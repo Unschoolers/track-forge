@@ -54,7 +54,7 @@ def world_sheets() -> tuple[Sheet, ...]:
                   (0.3, 1.4, 0.3 if environment == "kids-room" else 0.7, 0.9),
                   (True, True, False, True)),
         ))
-    return (*sheets, *grass_paint_sheets(), *city_paint_sheets(), *terrain_sheets(), *scenery_sheets())
+    return (*sheets, *grass_paint_sheets(), *city_brush_sheets(), *terrain_sheets(), *scenery_sheets())
 
 
 def detail_sheet(source: str, columns: int, rows: int, source_cell: tuple[int, int],
@@ -111,6 +111,11 @@ def grass_paint_sheets() -> tuple[Sheet, ...]:
 
 
 def city_paint_sheets() -> tuple[Sheet, ...]:
+    ground = next(sheet for sheet in world_sheets() if sheet.source == "environments/cityscape/ground.webp")
+    return (ground, *city_brush_sheets())
+
+
+def city_brush_sheets() -> tuple[Sheet, ...]:
     return tuple(Sheet(f"environments/cityscape/{name}.webp", 1, 1, 512,
                        (strength,), (True,))
                  for name, strength in (("concrete", 1.0), ("brick-paving", 1.25), ("service-asphalt", .9)))
@@ -270,7 +275,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "src/assets/normal-maps")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--grass-paint", action="store_true", help="Generate only Grass brush maps")
-    scope.add_argument("--city-paint", action="store_true", help="Generate only Cityscape brush maps")
+    scope.add_argument("--city-paint", action="store_true", help="Generate Cityscape pavement and brush maps")
     scope.add_argument("--world", action="store_true", help="Generate all environment and weather maps")
     args = parser.parse_args()
     sheets = source_sheets()

@@ -1,3 +1,4 @@
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import {
   COVERAGE_BITS, GRASS_MATERIALS, type GrassMaterial, MAX_COVERAGE,
   PAINT_ALPHABET, PAINT_GRID, type TextureChunk, type TexturePaint,
@@ -140,17 +141,50 @@ function filteredLine(values: Uint32Array, start: number, step: number): number 
 }
 
 // Filter the stored dither in place. Each pass reads forward of its writes.
-function filterSource(values: Uint32Array): void {
+function filterSource(values: Uint32Array, weathering?: TextureChunk): void {
   for (let y = 0; y < SOURCE_SIDE; y++) {
     for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
       values[start] = filteredLine(values, start, 1)
     }
   }
+  if (weathering) {
+    weatheredColumns(values, weathering)
+    return
+  }
   for (let y = 0; y < FILTERED_SIDE; y++) {
     for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
       values[start] = filteredLine(values, start, SOURCE_SIDE)
+    }
+  }
+}
+
+// Shift the two cumulative boundaries of the packed concrete/stone/asphalt
+// mixture. The same monotone map moves both, so no material appears from
+// nowhere and the original total coverage (including partial strokes) survives.
+const CHIP_SALT = 0xd6e8feb9
+const CHIP_RANGE = 128
+const ASPHALT_SHIFT = MATERIAL_BITS + MATERIAL_BITS
+function chipMixture(sample: number, x: number, y: number): number {
+  const concrete = sample & OPAQUE
+  const stone = sample >>> MATERIAL_BITS & OPAQUE
+  const asphalt = sample >>> ASPHALT_SHIFT
+  const total = concrete + stone + asphalt
+  if (total === concrete || total === stone || total === asphalt) return sample
+  const shift = ((noiseSeed(x, y, CHIP_SALT) & OPAQUE) - CHIP_RANGE) / CHIP_RANGE
+  const slab = concrete + Math.round(shift * Math.min(concrete, total - concrete))
+  const tar = asphalt - Math.round(shift * Math.min(asphalt, total - asphalt))
+  return slab | ((total - slab - tar) << MATERIAL_BITS) | (tar << ASPHALT_SHIFT)
+}
+
+function weatheredColumns(values: Uint32Array, chunk: TextureChunk): void {
+  const left = chunk.x * PAINT_GRID - MASK_PADDING
+  const top = chunk.y * PAINT_GRID - MASK_PADDING
+  for (let y = 0; y < FILTERED_SIDE; y++) {
+    for (let x = 0; x < FILTERED_SIDE; x++) {
+      const start = y * SOURCE_SIDE + x
+      values[start] = chipMixture(filteredLine(values, start, SOURCE_SIDE), left + x, top + y)
     }
   }
 }
@@ -290,7 +324,7 @@ function seamColumns(occupied: readonly boolean[], dy: number): boolean[] {
   return [-1, 0, 1].map(dx => !!(occupied[CENTER + dx] && occupied[row] && occupied[row + dx]))
 }
 
-export function coverage(chunk: TextureChunk, paint: TexturePaint): Map<GrassMaterial, ImageData> {
+export function coverage(chunk: TextureChunk, paint: TexturePaint, environment: TrackEnvironmentId = 'grass'): Map<GrassMaterial, ImageData> {
   const values = new Uint32Array(SOURCE_SIDE * SOURCE_SIDE)
   const occupied = Array<boolean>(NEIGHBORHOOD_SIDE * NEIGHBORHOOD_SIDE).fill(false)
   let materials = copySource(values, { tile: chunk, dx: 0, dy: 0 })
@@ -311,7 +345,7 @@ export function coverage(chunk: TextureChunk, paint: TexturePaint): Map<GrassMat
   }
   if (!layers.length) return masks
 
-  filterSource(values)
+  filterSource(values, environment === 'cityscape' && layers.length > 1 ? chunk : undefined)
   writeMask({ values, layers, noise: featherGrid(chunk) }, occupied)
   return masks
 }

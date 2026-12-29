@@ -175,7 +175,7 @@ material identifiers or district choices cannot leak into its appearance.
 }
 ```
 
-City materials are Concrete (0), Brick paving (1), and Weathered asphalt (2).
+City materials are Concrete (0), Old stone (1), and Weathered asphalt (2).
 Meadow uses its own palette. Material 3 erases; a zone stroke can choose kind
 `erase`. Put the actual course coordinates and desired district keys in the
 recipe. Keep the recipe and any personal course outside version control.

@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--grass-paint", action="store_true", help="Validate only the Grass brush materials")
-    scope.add_argument("--city-paint", action="store_true", help="Validate only Cityscape brush materials")
+    scope.add_argument("--city-paint", action="store_true", help="Validate Cityscape pavement and brush materials")
     scope.add_argument("--world", action="store_true", help="Validate only environment and weather maps")
     args = parser.parse_args()
     root = args.assets / "normal-maps"

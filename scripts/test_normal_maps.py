@@ -17,6 +17,19 @@ FLAT = (128, 128, 255)
 
 
 class NormalMapTests(unittest.TestCase):
+    def test_city_bake_matches_world_pavement_and_brush_settings(self):
+        city = maps.city_paint_sheets()
+        expected = {"ground", "concrete", "brick-paving", "service-asphalt"}
+        self.assertCountEqual([sheet.source for sheet in city],
+                              [f"environments/cityscape/{name}.webp" for name in expected])
+        world = maps.world_sheets()
+        for sheet in city:
+            self.assertEqual(world.count(sheet), 1)
+            self.assertEqual(sheet.max_cell, 512)
+            self.assertEqual(sheet.wrap, (True,))
+        ground = next(sheet for sheet in city if Path(sheet.source).stem == "ground")
+        self.assertEqual(ground.strengths, (.8,))
+
     def test_flat_color_and_transparent_gutters_are_neutral(self):
         flat = Image.new("RGBA", (8, 8), (90, 70, 50, 255))
         self.assertEqual(maps.normal_cell(flat, 2, True).getcolors(), [(64, FLAT)])

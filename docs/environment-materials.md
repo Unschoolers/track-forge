@@ -8,7 +8,7 @@ Each environment should be identifiable from its material treatment at **driving
 | --- | --- | --- | --- |
 | Grass | Meadow blades and clover | Charcoal asphalt, brown loam, fractured blue ice | Green earth mounds and natural water |
 | Desert | Golden wind ripples | Dusty asphalt, orange clay, turquoise ice | Sandstone slopes and turquoise oasis with sand-colored shoreline |
-| Cityscape | Offset limestone pavers | Slate asphalt, compacted gravel, blue-gray ice | Concrete embankments and blue-gray canal water |
+| Cityscape | Mixed-size limestone pavers with chipped edges and moss | Slate asphalt, compacted gravel, blue-gray ice | Concrete embankments and blue-gray canal water |
 | Kids' Room | Royal-blue carpet pile | Scuffed rubber, modeling sand, frosted acrylic | Stacked foam mats and a glossy blue pool |
 
 ## One visual authority
@@ -207,6 +207,13 @@ seeded by the existing tile variant. Day/night share the exact same
 placement geometry with different colors. The edge of every tile retains
 the original base bitmap phase to avoid visible seams. Meadow's existing
 generated patch art is unchanged.
+
+Cityscape's unpainted ground uses irregular limestone slabs that wrap across
+both edges of the tile. Mineral grain, chips, fine cracks and sparse moss
+are baked into the 1024 × 1024 diffuse texture. The 512 × 512 normal map
+uses the same wrapped sampling as the full world bake. Regenerate both
+alongside the three City brushes with `python scripts/generate-city-paint.py`.
+Check the four pairs with `python scripts/validate-normal-maps.py --city-paint`.
 
 The shared ground bitmap painter bakes the overlays into the existing
 eight cached tile variants per environment and lighting, not a new layer

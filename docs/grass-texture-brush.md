@@ -107,9 +107,19 @@ tests cover the independent boundaries above.
 ### Cityscape textures
 
 Cityscape reuses the cosmetic brush and painted-ground compositing path with
-three separate material IDs: concrete, brick paving and service asphalt.
+three separate material IDs: cracked concrete, old stone with grass in the joints and patched asphalt with faded parking bays.
+The old stone keeps the original brick-paving asset paths and material ID 1.
+Parking stripes are baked into the ground artwork and have no gameplay effect.
 Use `python scripts/generate-city-paint.py` for deterministic offline diffuse
 and normal generation, then
 `python scripts/validate-normal-maps.py --city-paint --output /tmp/city-maps`.
 The city layer is stored in optional `cityscapeAppearance` and the existing
 Meadow layer remains intact on environment changes.
+
+At mixed City joins, the column filter shifts the material proportions with a
+world-coordinate seed. It preserves total coverage and uses the same signed
+samples on both sides of a tile boundary. Slab moss and cracked paint are
+part of the material images. Asphalt reflects by column and row independently
+to preserve matching edges. Oil spots and occasional drains are drawn before
+masking and night tinting, while preparing the tile. Race frames reuse the
+existing atlas. Check a wide parking area and a three-way join at race zoom.
