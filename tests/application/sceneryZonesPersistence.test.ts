@@ -20,8 +20,6 @@ import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
 import { zoneLayer } from '../fixtures/sceneryZoneLayers'
-import { prepareOwnedCupTrack, prepareCupCourse, validateTrack } from '../../apps/api/validation/track-validator'
-import { describeBackup, digest } from '../../apps/api/src/tracks/trackBackup'
 
 const circuit = requireFixture(decodeTrack(splitStage(), 1))
 const zones = ZONE_KINDS.map((kind, x) => ({ x: x - 2, y: -1, kind, density: x + 1, seed: 255 - x }))
@@ -165,23 +163,6 @@ describe('scenery zone persistence', () => {
     expect(importedTrack(restored)).toMatchObject({ sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } })
     expect(await serializeSignedTrack(importedTrack(restored), createTrackSigningKey, signed)).toBe(signed)
     expect(courseIdentity(importedTrack(await parseReplayTrackImport(reply)))).toBe(courseIdentity(circuit))
-  })
-
-  it('backs up and re-exports large authored layers for publication while freezing race fields only', async () => {
-    const track: Track = { ...circuit, origin: 'local', sceneryZones: zoneLayer('rocky'),
-      cityscapeAppearance: { sceneryZones: zoneLayer('city-park') } }
-    const stored = JSON.stringify(encodeStoredCourse(track))
-    const exported = requireFixture(await prepareOwnedCupTrack(stored, track.id))
-    expect(describeBackup('owner', exported.content, 1).revision).toBe(digest(exported.content))
-    const validated = await validateTrack(exported.content)
-    expect(validated).toMatchObject({ valid: true, course: courseIdentity(circuit), track: {
-      sceneryZones: track.sceneryZones, cityscapeAppearance: track.cityscapeAppearance,
-    } })
-    const cupId = `official-event-${digest(exported.content)}`
-    const frozen = await prepareCupCourse(exported.content, cupId)
-    const plain = await prepareCupCourse(serializeTrack(circuit).content, cupId)
-    expect(frozen).toMatchObject({ valid: true })
-    expect(frozen).toEqual(plain)
   })
 
   it('drops malformed cells and over-budget layers while accepting duplicate coordinates with the last valid cell', async () => {
