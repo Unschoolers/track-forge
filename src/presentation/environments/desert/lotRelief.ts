@@ -2,7 +2,7 @@ import { raisedCutout } from '../raisedCutout'
 import type { DesertFeature } from './catalog'
 
 type Context = CanvasRenderingContext2D
-type Landmark = Exclude<DesertFeature, 'palm' | 'mesa'>
+type Landmark = Exclude<DesertFeature, 'palm' | 'mesa' | 'casino'>
 type Panel = { x: number; y: number; width: number; height: number; radius?: number }
 type Outline = Panel | string
 type Surface = { outline: Outline; lift: number }
@@ -88,45 +88,7 @@ const TENTS: readonly Panel[] = [
 ]
 const TENT_HEIGHT = 8
 const CAMP: readonly (readonly Surface[])[] = TENTS.map(tent => [{ outline: tent, lift: TENT_HEIGHT }])
-const STRIP: readonly (readonly Surface[])[] = [
-  [
-    { outline: { x: 22, y: 87, width: 32, height: 32, radius: 16 }, lift: 5 },
-    { outline: { x: 200, y: 87, width: 32, height: 32, radius: 16 }, lift: 5 },
-    { outline: { x: 102, y: 21, width: 52, height: 54, radius: 26 }, lift: 10 },
-  ],
-  [
-    { outline: { x: 94, y: 94, width: 68, height: 67, radius: 33 }, lift: 9 },
-    { outline: { x: 114, y: 113, width: 28, height: 28, radius: 14 }, lift: 5 },
-  ],
-  [
-    { outline: { x: 45, y: 26, width: 164, height: 29, radius: 5 }, lift: 8 },
-    { outline: 'M69 120 L128 97 L188 120 Z', lift: 5 },
-  ],
-  [
-    { outline: 'M31 30 L128 124 L222 30 L226 30 L132 129 L225 224 H220 L128 133 L35 225 H30 L124 129 L28 32 Z', lift: 4 },
-    { outline: { x: 121, y: 120, width: 16, height: 16, radius: 8 }, lift: 6 },
-  ],
-  [
-    { outline: 'M104 24 Q128 17 151 24 L139 64 H117 Z', lift: 8 },
-    { outline: 'M104 220 L119 186 H135 L150 220 Z', lift: 6 },
-  ],
-  [
-    { outline: { x: 90, y: 32, width: 24, height: 24, radius: 12 }, lift: 7 },
-    { outline: { x: 138, y: 32, width: 24, height: 24, radius: 12 }, lift: 7 },
-    { outline: { x: 34, y: 139, width: 25, height: 25, radius: 12 }, lift: 7 },
-    { outline: { x: 193, y: 139, width: 25, height: 25, radius: 12 }, lift: 7 },
-  ],
-  [
-    { outline: 'M82 209 A46 46 0 0 1 174 209 Z', lift: 7 },
-    { outline: { x: 66, y: 26, width: 23, height: 23, radius: 11 }, lift: 5 },
-    { outline: { x: 159, y: 26, width: 23, height: 23, radius: 11 }, lift: 5 },
-  ],
-  [
-    { outline: { x: 53, y: 42, width: 150, height: 151, radius: 75 }, lift: 9 },
-    { outline: { x: 105, y: 99, width: 44, height: 40, radius: 20 }, lift: 6 },
-  ],
-]
-const SURFACES = { roadhouse: ROUTE, frontier: GHOST, hangar: AREA, paddock: CAMP, casino: STRIP }
+const SURFACES = { roadhouse: ROUTE, frontier: GHOST, hangar: AREA, paddock: CAMP }
 
 const METAL = { day: ['#fff0c8bc', '#895a4354'], night: ['#c1e5ff91', '#171b346d'] }
 const MATERIAL = {
@@ -134,7 +96,6 @@ const MATERIAL = {
   frontier: { day: ['#e9bf8496', '#65473794'], night: ['#bba7b67a', '#2b182a90'] },
   hangar: { day: ['#e8f0efb7', '#34485665'], night: ['#93b7dbab', '#101a2d88'] },
   paddock: { day: ['#ffe0d1a8', '#70505d83'], night: ['#d9c8e895', '#342b448e'] },
-  casino: { day: ['#fff0b6d3', '#72513a7d'], night: ['#ffe49c9d', '#2d203977'] },
 } as const
 const EDGE = { near: 33, far: 205, width: 1.9, apron: 3.5 }
 const HALF = .5

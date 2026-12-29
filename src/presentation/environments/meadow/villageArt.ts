@@ -1,3 +1,5 @@
+import { DISTRICT_CELL } from '../districtCatalog'
+import { drawHouseRoofs } from '../cityscape/houseRoofs'
 import { raisedCutout } from '../raisedCutout'
 import { mixDistrictCell } from '../districtPaint'
 import { createGroundTileRandom } from '../groundTexture'
@@ -108,9 +110,14 @@ export function drawCottage(ctx: Context, variant: number, finish: number, night
   gardenPath(ctx, night)
   garden(ctx, variant, night)
   softArtShadow(ctx, EAVES, night, EAVES.shade)
-  const roof = mixDistrictCell('old-town-block', (ROOFS[variant] ?? ROOFS[0]).cell, finish, night)
+  const { cell, tree } = ROOFS[variant] ?? ROOFS[0]
+  const roof = mixDistrictCell('old-town-block', cell, finish, night)
   raisedCutout(ctx, EAVES.rise, night, () => ctx.drawImage(roof, HOME.x, HOME.y, HOME.width, HOME.width))
-  const tree = (ROOFS[variant] ?? ROOFS[0]).tree
+  ctx.save()
+  ctx.translate(HOME.x, HOME.y)
+  ctx.scale(HOME.width / DISTRICT_CELL, HOME.width / DISTRICT_CELL)
+  drawHouseRoofs(ctx, cell, finish, night)
+  ctx.restore()
   const x = (variant % SIDES.length ? 1 : -1) * GARDEN.corner
   raisedCutout(ctx, EAVES.treeRise, night, () => plant(ctx, tree, night, { x, y: GARDEN.rear, size: GARDEN.tree }))
 }

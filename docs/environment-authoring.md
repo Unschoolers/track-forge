@@ -249,9 +249,19 @@ ground shadows in the world-aligned pass.
 - Meadow crowns use the lit woodland sheet. Dark Forest grades the understory
   before adding the smaller sunlit or moonlit branches. City trees use smaller
   crowns over their grates.
-- Position Cityscape fittings and Desert outlines in their source cell
-  coordinates. When a sheet changes, review the corresponding fittings in
-  `cityscape/districtDetails.ts` or paths in `desert/lotRelief.ts`.
+- Work in the original 192 px district cell. Match the upper hips and wings in
+  `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
+  Old Town and Meadow cottages share the painter. Keep the tower pool,
+  helipad, bridge and radio mast open when editing `cityscape/towerRoofs.ts`.
+- In the freight yard, paint the stacks over the ground-level boxes. Keep
+  the crane load behind the portal, inside the existing crane stamp. The
+  cantilever over the road must stay open. Only the lot-specific crane pass
+  knows the world heading for the boom and load shadows.
+- Work in the original 256 px Desert cell. The Strip uses
+  `desert/resortRoofs.ts` for upper floors, inlay and domes. Paint the neon
+  and signs last. Other Desert lots use `desert/lotRelief.ts` to raise
+  individual regions of the base art. Use one technique per lot so a buried
+  surface never gets sampled and shaded a second time.
 - Layer the Kids’ Room silhouettes inside their existing landmark bounds.
   Keep spectator pennants in the existing poses so animation reuses the same
   sheet and frame count.

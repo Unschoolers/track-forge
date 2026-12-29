@@ -17,7 +17,7 @@ export function drawDistrict(ctx: CanvasRenderingContext2D, feature: DistrictFea
   const radius = side * CONTACT.radius
   softArtShadow(ctx, { x, y, rx: radius, ry: radius }, night, CONTACT.alpha)
   ctx.drawImage(mixDistrictCell(feature, cell, finish, night), x - side * HALF, y - side * HALF, side, side)
-  drawDistrictDetails(ctx, feature, roof, night)
+  drawDistrictDetails(ctx, feature, roof, finish, night)
   dressFrontage(ctx, feature, variant, night, finish)
   if (night) drawDistrictNeon(ctx, feature, variant, finish)
 }

@@ -59,6 +59,17 @@ describe('overhead harbor crane', () => {
     expect(roadFills.every(([, , width, height]) => width <= 11 && height <= 6)).toBe(true)
   })
 
+  it('hangs the load between the yard and the feet, leaving the road clear', () => {
+    const { context, drawing } = craneCanvas()
+    drawHarborCrane(context, 0, false)
+    const loads = drawing.fillRect.mock.calls.filter(([, , width]) => width >= 40)
+    expect(loads).toHaveLength(2) // Projected load and its solid silhouette
+    const [x, y, width, height] = requireFixture(loads.at(-1))
+    expect(x + width / 2).toBe(0)
+    expect(y + height).toBeLessThan(19)
+    expect(loads[0]).toEqual(loads[1])
+  })
+
   it('adds a red lamp halo at each portal end only in the night bake', () => {
     const { context, drawing } = craneCanvas()
     drawHarborCrane(context, 0, false)

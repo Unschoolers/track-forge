@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
 import { desertHabitat } from '@/presentation/environments/desert/habitat'
+import { drawResortRoof } from '@/presentation/environments/desert/resortRoofs'
 import { drawDesertLotRelief } from '@/presentation/environments/desert/lotRelief'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 
@@ -9,7 +10,7 @@ const { context, raised } = vi.hoisted(() => {
   const context = {
     createLinearGradient: gradient, createRadialGradient: gradient,
     save: vi.fn(), restore: vi.fn(), rotate: vi.fn(), translate: vi.fn(), scale: vi.fn(),
-    beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(),
+    beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(),
     ellipse: vi.fn(), arc: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
     fill: vi.fn<(path?: Path2D) => void>(), clip: vi.fn<(path: Path2D) => void>(), drawImage: vi.fn(),
   }
@@ -28,7 +29,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-it.each(['roadhouse', 'frontier', 'hangar', 'paddock', 'casino'] as const)(
+it.each(['roadhouse', 'frontier', 'hangar', 'paddock'] as const)(
   'casts each %s relief surface from the outline that contains its authored finish', feature => {
     const art = createArtCanvas(256)
     for (let variant = 0; variant < DESERT_FEATURES[feature].count; variant++) {
@@ -55,4 +56,16 @@ it.each(['mesa', 'palm'] as const)('projects distinct levels from the authored %
   expect(Math.max(...lifts)).toBeGreaterThan(firstLift ?? 0)
   expect(raised.mock.calls.every(([, , night]) => !night)).toBe(true)
   expect(context.drawImage.mock.calls.every(([image]) => image === art.canvas)).toBe(true)
+})
+
+it.each([false, true])('builds all eight casino roofs over the base without resampling it, night=%s', night => {
+  const art = createArtCanvas(256)
+  for (let variant = 0; variant < DESERT_FEATURES.casino.count; variant++) {
+    vi.clearAllMocks()
+    drawResortRoof(art.context, variant, night)
+    expect(raised.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(raised.mock.calls.every(([, lift, dark]) => lift > 0 && dark === night)).toBe(true)
+    expect(context.drawImage).not.toHaveBeenCalled()
+    expect(context.save.mock.calls.length).toEqual(context.restore.mock.calls.length)
+  }
 })

@@ -1,3 +1,6 @@
+import { drawTowerRoofs } from './towerRoofs'
+import { drawHouseRoofs } from './houseRoofs'
+import { drawCargoStacks } from './containers'
 import { DISTRICT_CELL, type DistrictFeature } from '../districtCatalog'
 import type { districtRoof } from '../districtSheet'
 import { raisedCutout } from '../raisedCutout'
@@ -44,10 +47,10 @@ const AIR_HANDLERS: Partial<Record<number, readonly Rect[]>> = {
   1: [{ x: 76, y: 32, width: 37, height: 9 }, { x: 76, y: 142, width: 37, height: 9 }],
   2: [{ x: 28, y: 144, width: 29, height: 11 }],
   3: [{ x: 17, y: 30, width: 13, height: 38 }],
-  4: [{ x: 75, y: 86, width: 13, height: 29 }],
-  5: [{ x: 59, y: 48, width: 9, height: 21 }, { x: 116, y: 117, width: 11, height: 28 }],
+  4: [{ x: 75, y: 146, width: 42, height: 10 }],
+  5: [{ x: 55, y: 23, width: 9, height: 21 }, { x: 116, y: 117, width: 11, height: 28 }],
   6: [{ x: 52, y: 43, width: 13, height: 21 }],
-  7: [{ x: 35, y: 53, width: 17, height: 9 }, { x: 140, y: 116, width: 18, height: 9 }],
+  7: [{ x: 34, y: 133, width: 17, height: 9 }, { x: 140, y: 116, width: 18, height: 9 }],
 }
 const LOUVER = { inset: 3, pitch: 4, cap: 2.5, latch: 2 }
 const BRIDGE = {
@@ -126,6 +129,7 @@ function roofVent(ctx: CanvasRenderingContext2D, vent: Rect, night: boolean): vo
 }
 
 function downtown(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  drawTowerRoofs(ctx, variant, night)
   for (const handler of AIR_HANDLERS[variant] ?? []) roofVent(ctx, handler, night)
   if (variant !== BRIDGE.cell) return
   const paint = night ? '#789699' : '#b2c5b8'
@@ -159,14 +163,19 @@ function freight(ctx: CanvasRenderingContext2D, variant: number, night: boolean)
   }
 }
 
-export function drawDistrictDetails(ctx: CanvasRenderingContext2D, feature: DistrictFeature, roof: Roof, night: boolean): void {
+export function drawDistrictDetails(ctx: CanvasRenderingContext2D, feature: DistrictFeature, roof: Roof, finish: number, night: boolean): void {
   const { x, y, side, cell } = roof
   const scale = side / DISTRICT_CELL
   ctx.save()
   ctx.translate(x - side * HALF, y - side * HALF)
   ctx.scale(scale, scale)
-  if (feature === 'old-town-block') town(ctx, cell, night)
-  else if (feature === 'downtown-block') downtown(ctx, cell, night)
-  else freight(ctx, cell, night)
+  if (feature === 'old-town-block') {
+    drawHouseRoofs(ctx, cell, finish, night)
+    town(ctx, cell, night)
+  } else if (feature === 'downtown-block') downtown(ctx, cell, night)
+  else {
+    freight(ctx, cell, night)
+    drawCargoStacks(ctx, cell, night)
+  }
   ctx.restore()
 }

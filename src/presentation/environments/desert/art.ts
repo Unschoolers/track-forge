@@ -1,3 +1,4 @@
+import { drawResortRoof } from './resortRoofs'
 import { desertSheet } from '../sceneryBitmapArt'
 import { DESERT_FEATURES, type DesertFeature } from './catalog'
 import { desertHabitat } from './habitat'
@@ -82,7 +83,8 @@ export function drawDesertArt(ctx: Context, feature: DesertFeature, variant: num
   ctx.save()
   ctx.translate(left, top)
   ctx.scale(width / CELL, width / CELL)
-  drawDesertLotRelief(ctx, feature, variant, night, image)
+  if (feature === 'casino') drawResortRoof(ctx, variant, night)
+  else drawDesertLotRelief(ctx, feature, variant, night, image)
   ctx.restore()
   if (feature === 'casino') resortIllumination(ctx, variant, night)
   else if (night) lightOutpost(ctx, feature, variant)
