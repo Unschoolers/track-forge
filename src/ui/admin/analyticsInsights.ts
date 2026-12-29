@@ -10,6 +10,10 @@ export function analyticsAverage(total: number, sample: number) {
 const MILLISECONDS_PER_SECOND = 1000
 const SECONDS_PER_MINUTE = 60
 const MINUTES_PER_HOUR = 60
+const REPORT_GRACE_MINUTES = 15
+
+// Hourly materialized reports may finish shortly after their scheduled tick.
+export const HOURLY_REPORT_STALE_MS = (MINUTES_PER_HOUR + REPORT_GRACE_MINUTES) * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND
 
 export function analyticsDuration(ms: number | null) {
   if (ms === null) return 'Unavailable'
