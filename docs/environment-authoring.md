@@ -9,6 +9,7 @@ required. Run from the repository root with Node 26 and installed dependencies.
 | Goal | Command |
 | --- | --- |
 | Validate the catalogs, build a course and inspect counts without a browser | `node qa/visual/district-review.mjs --environment grass --recipe-only` |
+| Audit fixed colors, magenta masks and every finish | `node qa/visual/paint-review.mjs` |
 | Inspect ground, roads, manual props, brush samples and zone art at game scale | `node qa/visual/atlas.mjs --environment cityscape` |
 | See day and night in the editor and on the grid with a race sample | `node qa/visual/district-review.mjs --environment cityscape --measure` |
 | Check a portrait layout and compare the unpainted course | `node qa/visual/district-review.mjs --environment grass --viewport 390x844 --compare-source` |
@@ -32,6 +33,60 @@ same source. The unedited recipe reproduces the identical painted export.
 node qa/visual/district-review.mjs --environment cityscape --recipe-only --out qa/results/base
 node qa/visual/district-review.mjs --track qa/results/base/source.trackforge --recipe qa/results/base/recipe.json --compare-source --out qa/results/replay
 ```
+
+## Environment paint masks
+
+Run `node qa/visual/paint-review.mjs` to check the entire catalog. To see which
+finishes occur on one or more courses, supply exported tracks as local inputs.
+
+```sh
+node qa/visual/paint-review.mjs --track first.trackforge --track second.trackforge
+```
+
+Open `index.html` offline. Each row shows the original, baked artwork, white
+paint mask and all finishes before night lighting. Orange outlines count actual
+placements from the active zones on the imported tracks. The full audit runs
+even when a course uses no paintable features. Fixed artwork has its own gallery.
+Check visually that windows, lettering, reflections and weathering are in the
+right places. A color key alone cannot tell whether glass was painted by mistake.
+
+`paint.json` contains per-cell coverage, mask overlap, diagnostics and usage
+counts. JSON and errors use zero-based indices, while gallery numbers start at
+one. The optional summaries include track names. Keep private reports local.
+The tool never writes back to a track or exports the course, challenge or ghost.
+
+### Adding artwork
+
+1. Declare each diffuse sheet under `src/assets/environments` in
+   `qa/visual/paintCatalog.ts`. Include its actual baked URL when available.
+   Reuse the renderer's cell layout and palette. The inventory test compares
+   both directories with the declarations so an omitted or duplicate path fails.
+   [Normal maps](normal-map-coverage.md) are checked separately.
+2. Choose `fixed` for authored colors, including Meadow flowers and manual
+   scenery. Every inspected sheet or cell must contain visible art. Strong
+   visible magenta is reserved. Fixed art fails for a keyed pixel where
+   `(min(red, blue) - green) × alpha / 255` reaches 112. This allows soft pink
+   highlights and compression noise without tinting them.
+3. Choose `magenta` for a recolorable sheet. Declare its stable feature ID,
+   finish count, label resolver and production paint function. Use
+   `paintKeyedPixels` from `src/presentation/environments/keyedPaint.ts` when
+   mixing a pigment. Author the shaded mask with the shared `isMagentaPaint`
+   rule. Red and blue carry the pigment, green carries the neutral base.
+   Keep glazing, decals, permanent metal and contact shadows outside the key.
+4. Reserve at least 2% of the visible area of **each** paintable cell for the
+   mask in both versions. Their intersection divided by their union must reach
+   75%, weighted by alpha. These bounds allow small details and some drift from
+   lighting and compression. They reject missing or displaced masks.
+5. Preserve alpha through baking and painting. Every finish must remove the
+   visible key, keep the base shading and leave all other RGBA bytes unchanged.
+   The audit checks shading with a light and dark swatch of equal pigment.
+   Distinct finish labels must give distinct pixels. Reuse a label only for
+   intentional repeats, such as the two alternating finishes on aged roofs.
+
+The mobile Chromium suite runs `qa/browser/environment-paint.spec.mjs` against
+the real files with no private inputs or gallery rendering. Run it locally with
+`npx playwright test --config=playwright.mobile.config.mjs qa/browser/environment-paint.spec.mjs`.
+The CLI and the browser test use the same audit. A failed audit exits nonzero.
 
 ## Where changes belong
 
@@ -68,8 +123,8 @@ node qa/visual/district-review.mjs --track qa/results/base/source.trackforge --r
 ## Regression checks
 
 ```sh
-node --test qa/visual/atlas.test.mjs qa/visual/district-review.test.mjs qa/visual/environment-course.test.mjs
-npx vitest run environmentAuthoring paintMaterialIsolation zonePlacement zonePresentation editorZoneControls normalMapCoverage raceFlyoverRenderer
+node --test qa/visual/paint-review.test.mjs qa/visual/atlas.test.mjs qa/visual/district-review.test.mjs qa/visual/environment-course.test.mjs
+npx vitest run environmentAuthoring paintCatalog paintCheck paintReference districtPaint paintMaterialIsolation zonePlacement zonePresentation editorZoneControls normalMapCoverage raceFlyoverRenderer
 ```
 
 The course covers street, dirt, ice, two hill levels, water and each manual

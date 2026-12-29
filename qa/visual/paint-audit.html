@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Wheeligans paint audit</title></head>
+  <body>
+    <output>Checking source artwork and baked pixels…</output>
+    <script type="module">
+      import { auditPaint } from './paintAudit.ts'
+      const output = document.querySelector('output')
+      try {
+        const report = await auditPaint(window.collectPaintSheet)
+        output.textContent = JSON.stringify(report)
+        output.dataset.state = 'complete'
+      } catch (error) {
+        output.textContent = String(error)
+        output.dataset.state = 'failed'
+      }
+    </script>
+  </body>
+</html>
