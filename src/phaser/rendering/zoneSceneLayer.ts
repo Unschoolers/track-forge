@@ -3,18 +3,24 @@ import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { groundViewportBounds, type GroundViewport } from '@/presentation/environments/groundTexture'
 import type { ZonePlacement } from '@/presentation/environments/zonePlacement'
-import type { SceneryZones } from '@/domain/track/sceneryZones'
+import { LEGACY_ZONE_CELLS, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track } from '@/domain/model'
 import { prepareSceneryZones } from '@/presentation/environments/zonePresentation'
 import { SceneryZoneRenderer } from './sceneryZoneRenderer'
+import { zoneRaceCoverage } from './sceneryZoneRaceCoverage'
 
 export function raceZones(scene: Phaser.Scene, track: Track, geometry: TrackGeometry, night: boolean, animate: boolean) {
-  const items = prepareSceneryZones(track, geometry)?.all()
-  if (!items?.length) return
+  const zones = activeSceneryZones(track)
+  const placement = prepareSceneryZones(track, geometry, zones)
+  if (!placement) return
+  const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
+  const window = coverage?.placementWindow
+  const items = window ? placement.itemsIn(window) : placement.all()
+  if (!items.length) return
   const renderer = new SceneryZoneRenderer(scene)
   try {
-    renderer.render(items, night, animate)
+    renderer.render(items, night, animate, coverage)
     return renderer
   } catch (error) {
     renderer.destroy()

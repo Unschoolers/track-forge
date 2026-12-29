@@ -5,6 +5,8 @@ import {
   compareZoneCells, isZoneDensity, isZoneSeed, MAX_ZONE_CELLS, sameZoneStyle, ZONE_CELL_HALF_SIZE,
   ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, zoneCellKey, zoneKindsForEnvironment, type SceneryZones, type ZoneCell, type ZoneKind,
 } from '@/domain/track/sceneryZones'
+import { zoneCellIndex, type ZoneCellIndex, type ZoneCellWindow, type ZoneWorldBounds } from '@/domain/track/zoneCellIndex'
+import { ZonePaintDelta } from './zonePaintDelta'
 
 export interface ZoneBrush {
   readonly kind: ZoneKind | 'erase'
@@ -63,6 +65,11 @@ function lastCell(edge: number): number {
   return Math.floor((edge - ZONE_CELL_HALF_SIZE) / ZONE_CELL_SIZE)
 }
 
+function sweptRows(sweep: Sweep): readonly [number, number] {
+  const endY = sweep.start.y + sweep.dy
+  return [firstCell(Math.min(sweep.start.y, endY) - sweep.radius), lastCell(Math.max(sweep.start.y, endY) + sweep.radius)]
+}
+
 /** Consider only the part of the segment within one radius of this row. */
 function sweptColumns(sweep: Sweep, row: number): readonly [number, number] {
   const offset = row * ZONE_CELL_SIZE + ZONE_CELL_HALF_SIZE - sweep.start.y
@@ -73,15 +80,16 @@ function sweptColumns(sweep: Sweep, row: number): readonly [number, number] {
   return [firstCell(Math.min(a, b) - sweep.radius), lastCell(Math.max(a, b) + sweep.radius)]
 }
 
-export class ZoneStroke {
-  private readonly cells: Map<string, ZoneCell>
-  private changed = false
-  private cached: SceneryZones | undefined
+export class ZoneStroke implements ZoneCellWindow {
+  private readonly base: ZoneCellIndex
+  private readonly painted = new ZonePaintDelta()
+  private readonly replaced = new Set<ZoneCell>()
+  private newCells = 0
   private last: Vector2 | undefined
   private rejection: ZoneStrokeRejection | undefined
 
   constructor(readonly brush: ZoneBrush, base: SceneryZones) {
-    this.cells = new Map(base.map(cell => [zoneCellKey(cell.x, cell.y), cell]))
+    this.base = zoneCellIndex(base)
   }
 
   add(position: Vector2): ZoneStrokeRejection | undefined {
@@ -99,24 +107,34 @@ export class ZoneStroke {
     return this.rejection
   }
 
-  preview(): SceneryZones | undefined {
-    if (this.rejection || !this.changed) return undefined
-    this.cached ??= [...this.cells.values()].sort(compareZoneCells)
-    return this.cached
+  preview(): ZoneCellWindow | undefined {
+    if (this.rejection || (this.painted.empty && this.replaced.size === 0)) return undefined
+    return this
+  }
+
+  *inBounds(bounds: ZoneWorldBounds): Iterable<ZoneCell> {
+    for (const cell of this.base.inBounds(bounds)) {
+      if (!this.replaced.has(cell)) yield cell
+    }
+    yield* this.painted.inBounds(bounds)
+  }
+
+  materialize(): SceneryZones | undefined {
+    if (!this.preview()) return undefined
+    // The index and its rows share the same cell objects. A single identity
+    // check avoids allocating coordinate and bucket strings across the layer.
+    const cells = this.base.cells.filter(cell => !this.replaced.has(cell))
+    if (this.painted.empty) return cells
+    for (const cell of this.painted.all()) cells.push(cell)
+    return cells.sort(compareZoneCells)
   }
 
   private erase(sweep: Sweep): void {
-    for (const [key, cell] of this.cells) {
-      if (!coversCell(sweep, cell.x, cell.y)) continue
-      this.cells.delete(key)
-      this.invalidatePreview()
-    }
+    for (const cell of this.coveredBaseCells(sweep)) this.replaced.add(cell)
   }
 
   private paint(sweep: Sweep, style: ZoneStyle): boolean {
-    const endY = sweep.start.y + sweep.dy
-    const first = firstCell(Math.min(sweep.start.y, endY) - sweep.radius)
-    const last = lastCell(Math.max(sweep.start.y, endY) + sweep.radius)
+    const [first, last] = sweptRows(sweep)
     for (let y = first; y <= last; y += 1) {
       if (this.paintRow(sweep, y, style)) continue
       this.repaintExisting(sweep, style)
@@ -135,23 +153,26 @@ export class ZoneStroke {
   }
 
   private repaintExisting(sweep: Sweep, style: ZoneStyle): void {
-    for (const cell of this.cells.values()) {
-      if (coversCell(sweep, cell.x, cell.y)) this.setCell(cell.x, cell.y, style)
+    for (const cell of this.coveredBaseCells(sweep)) this.setCell(cell.x, cell.y, style)
+  }
+
+  private *coveredBaseCells(sweep: Sweep): Iterable<ZoneCell> {
+    const [first, last] = sweptRows(sweep)
+    for (const cell of this.base.inRows(first, last, row => sweptColumns(sweep, row))) {
+      if (coversCell(sweep, cell.x, cell.y)) yield cell
     }
   }
 
   private setCell(x: number, y: number, style: ZoneStyle): boolean {
     const key = zoneCellKey(x, y)
-    const cell = this.cells.get(key)
+    const cell = this.painted.get(key, x, y) ?? this.base.cellAt(key)
     if (cell && sameZoneStyle(cell, style)) return true
-    if (!cell && this.cells.size >= MAX_ZONE_CELLS) return false
-    this.cells.set(key, { x, y, ...style })
-    this.invalidatePreview()
+    if (cell) this.replaced.add(cell)
+    else {
+      if (this.base.cells.length + this.newCells >= MAX_ZONE_CELLS) return false
+      this.newCells += 1
+    }
+    this.painted.set(key, { x, y, ...style })
     return true
-  }
-
-  private invalidatePreview(): void {
-    this.changed = true
-    this.cached = undefined
   }
 }

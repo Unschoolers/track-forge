@@ -11,7 +11,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { DistanceSample } from '@/domain/terrain/terrainDistanceLookup'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { createGroundTileRandom, type WorldBounds } from './groundTexture'
-import { zoneCellIndex, type ZoneCellIndex } from './zoneCellIndex'
+import { zoneCellIndex, type ZoneCellIndex } from '@/domain/track/zoneCellIndex'
 import {
   allowsZoneSurface, authoredZoneObstacles, CROWD_ROAD_LIMIT, nearZoneShore, overlapsAuthoredZoneObstacle,
   ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup, type ZoneSurface,

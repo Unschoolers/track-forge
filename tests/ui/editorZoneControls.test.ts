@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createEditorState } from '@/domain/editor/editorState'
 import type { AppSnapshot } from '@/application/appState'
 import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
-import { MAX_ZONE_SEED, ZONE_KINDS, MAX_ZONE_CELLS, type ZoneCell } from '@/domain/track/sceneryZones'
+import { MAX_ZONE_SEED, ZONE_KINDS, type ZoneCell } from '@/domain/track/sceneryZones'
 import { createEditorContextDock } from '@/ui/editor/editorContextDock'
 import { captureEditorDockFocus, restoreEditorDockFocus } from '@/ui/editor/editorDockFocus'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
@@ -64,7 +64,7 @@ describe('environment zone controls', () => {
     expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, radius: 256 })
   })
 
-  it('offers Cityscape kinds and counts only the current environment’s capacity', () => {
+  it('offers Cityscape kinds with a dedicated density row and no cell meter', () => {
     const city: ZoneCell = { x: 1, y: 0, kind: 'city-old-town', density: 80, seed: 0 }
     const { dock, click, zone, zoneEditMode } = zoneDock(DEFAULT_ZONE_BRUSH, {
       editor: { environmentId: 'cityscape', sceneryZones: [{ ...city, kind: 'forest' }, { ...city, x: 2, kind: 'forest' }], cityscapeAppearance: { sceneryZones: [city] } },
@@ -73,9 +73,9 @@ describe('environment zone controls', () => {
       'Old Town', 'Downtown', 'Industrial & Harbor', 'Urban Park', 'Race Festival', 'Erase zones',
     ])
     expect(dock.querySelector('[data-action="zone-kind-city-old-town"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(dock.textContent).toContain(`1 / ${MAX_ZONE_CELLS} cells`)
-    expect(dock.querySelector('progress')?.value).toBe(1)
-    expect(dock.querySelector('progress')?.max).toBe(MAX_ZONE_CELLS)
+    expect(dock.textContent).not.toContain('cells')
+    expect(dock.querySelector('progress')).toBeNull()
+    expect(dock.querySelector('.zone-density-controls input')).not.toBeNull()
     click('zone-kind-city-industrial')
     expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, kind: 'city-industrial' })
     click('zone-edit-mode')
@@ -88,6 +88,7 @@ describe('environment zone controls', () => {
       city, { ...city, x: 2, density: 70 }, { ...city, x: 4, density: 90 },
     ] } }
     const waiting = zoneDock(DEFAULT_ZONE_BRUSH, { editor, ui: { zoneEditMode: true } })
+    expect(waiting.dock.dataset.layout).toBe('two-row')
     expect(waiting.dock.textContent).toContain('Tap a painted zone')
     expect(waiting.dock.querySelector('input')).toBeNull()
     const { dock, click, zone, zoneDensity, zoneEditMode } = zoneDock(DEFAULT_ZONE_BRUSH, {

@@ -1,6 +1,6 @@
 import { DEFAULT_TEXTURE_BRUSH, ERASE_TEXTURE, TEXTURE_SIZES, textureMaterialsForEnvironment, type TextureBrush } from '@/domain/track/texturePaint'
 import { DEFAULT_ZONE_BRUSH, zoneBrushForEnvironment, type ZoneBrush } from '@/domain/editor/zoneBrush'
-import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, MAX_ZONE_SEED, MIN_ZONE_DENSITY, zoneKindsForEnvironment, type SceneryZones } from '@/domain/track/sceneryZones'
+import { MAX_ZONE_DENSITY, MAX_ZONE_SEED, MIN_ZONE_DENSITY, zoneKindsForEnvironment, type SceneryZones } from '@/domain/track/sceneryZones'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import { connectedZoneAt } from '@/domain/editor/zoneSelection'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
@@ -101,7 +101,7 @@ export function createEditorContextDock(
   }
 
   if (state.editorUi.tool === 'zone') {
-    dock.dataset.layout = 'three-row'
+    dock.dataset.layout = state.editorUi.zoneEditMode ? 'two-row' : 'three-row'
     appendZoneControls(dock, state, actions)
     return dock
   }
@@ -500,7 +500,7 @@ function zoneBrushControls(brush: ZoneBrush, select: (brush: ZoneBrush) => void)
   shuffle.disabled = brush.kind === 'erase'
   const controls = createContextRow(sizes)
   controls.classList.add('zone-controls')
-  controls.append(zoneDensityControl(brush.density, brush.kind === 'erase', density => select({ ...brush, density })), shuffle)
+  controls.append(shuffle)
   return controls
 }
 
@@ -520,22 +520,6 @@ function zoneSelectionControls(
   return controls
 }
 
-function zoneFootprintControls(cells: number, editing: boolean, toggle: ((enabled: boolean) => void) | undefined): HTMLElement {
-  const meter = element('progress', 'zone-capacity-meter')
-  meter.max = MAX_ZONE_CELLS
-  meter.value = cells
-  meter.setAttribute('aria-label', 'Painted zone capacity')
-  const capacity = element('div', 'zone-capacity')
-  capacity.append(element('span', 'zone-capacity-value', `${cells} / ${MAX_ZONE_CELLS} cells`), meter)
-  const select = button(editing ? 'Done' : 'Select', 'zone-edit-mode', () => toggle?.(!editing), 'editor-segmented-button')
-  select.setAttribute('aria-pressed', String(editing))
-  select.disabled = !toggle
-  const row = createContextRow(capacity)
-  row.append(select)
-  row.classList.add('zone-footprint-controls')
-  return row
-}
-
 function appendZoneControls(
   dock: HTMLElement, state: Pick<AppSnapshot, 'editorUi' | 'editor'>, actions: Parameters<typeof createEditorContextDock>[1],
 ): void {
@@ -543,11 +527,20 @@ function appendZoneControls(
   const { editor, editorUi } = state
   const brush = zoneBrushForEnvironment(editorUi.zoneBrush, editor.environmentId)
   const editing = editorUi.zoneEditMode === true
-  const zones = activeSceneryZones(editor)
-  const selection = editorUi.selectedZone ? connectedZoneAt(zones, editorUi.selectedZone) : []
-  const controls = editing
-    ? zoneSelectionControls(selection, editor.environmentId, density => actions.zoneDensity?.(density))
-    : zoneBrushControls(brush, actions.zone)
-  dock.append(createContextRow(zoneKindChoices(brush, editor.environmentId, editing, actions.zone)),
-    controls, zoneFootprintControls(zones.length, editing, actions.zoneEditMode))
+  const toggle = button(editing ? 'Done' : 'Select', 'zone-edit-mode', () => actions.zoneEditMode?.(!editing), 'editor-segmented-button')
+  toggle.setAttribute('aria-pressed', String(editing))
+  toggle.disabled = !actions.zoneEditMode
+  dock.append(createContextRow(zoneKindChoices(brush, editor.environmentId, editing, actions.zone)))
+  if (editing) {
+    const selection = editorUi.selectedZone ? connectedZoneAt(activeSceneryZones(editor), editorUi.selectedZone) : []
+    const controls = zoneSelectionControls(selection, editor.environmentId, density => actions.zoneDensity?.(density))
+    controls.append(toggle)
+    dock.append(controls)
+    return
+  }
+  const density = zoneDensityControl(brush.density, brush.kind === 'erase', value => actions.zone({ ...brush, density: value }))
+  const row = createContextRow(density)
+  row.classList.add('zone-density-controls')
+  row.append(toggle)
+  dock.append(zoneBrushControls(brush, actions.zone), row)
 }
