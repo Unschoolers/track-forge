@@ -9,7 +9,7 @@ const LIGHTS = [
   { color: '#a54aff', trim: '#ffcc46', line: 'M-33 -36 L33 30 V-36 L-33 30 V-36 H33 M-33 30 H33' },
   { color: '#00ffe5', trim: '#ff246e', line: 'M-36 -32 H36 V-9 H9 V27 H-9 V-9 H-36 Z' },
   { color: '#ff4263', trim: '#ffd54b', line: 'M-29 22 C-60 -53 60 -53 29 22 M-13 22 C-41 -28 41 -28 13 22' },
-  { color: '#f533cc', trim: '#ffa92e', line: 'M-35 -14 L-11 -28 L2 -3 L-23 11 Z M3 -4 L16 -29 L37 -16 L23 8 Z' },
+  { color: '#f533cc', trim: '#ffa92e', line: 'M-34 -19 L-12 -32 L0 -9 L-22 4 Z M-1 -7 L11 -31 L34 -19 L22 5 Z' },
   { color: '#278cff', trim: '#00ffec', line: 'M-33 -3 A33 33 0 1 0 33 -3 A33 33 0 1 0 -33 -3 M-20 -3 A20 20 0 1 0 20 -3 A20 20 0 1 0 -20 -3' },
 ] as const
 
@@ -91,6 +91,37 @@ export function resortPlaza(ctx: Context, variant: number, night: boolean): void
   ctx.restore()
 }
 
+const DICE = [{ x: -17, y: -15, angle: -.51 }, { x: 16, y: -12.5, angle: .47 }]
+const SNAKE_EYES = { index: 6, side: 25, half: 12.5, radius: 4, rim: 1.3, pip: 3.6, halo: 10 }
+function snakeEyes(ctx: Context, night: boolean): void {
+  const { side, half, radius, rim, pip, halo } = SNAKE_EYES
+  for (const die of DICE) {
+    ctx.save()
+    ctx.translate(die.x, die.y)
+    ctx.rotate(die.angle)
+    const pearl = ctx.createLinearGradient(-half, -half, half, half)
+    pearl.addColorStop(0, night ? '#f2ccd8' : '#fffdf3')
+    pearl.addColorStop(1, night ? '#915484' : '#dfbe83')
+    ctx.fillStyle = pearl
+    ctx.strokeStyle = '#d19c50'
+    ctx.lineWidth = rim
+    ctx.beginPath()
+    ctx.roundRect(-half, -half, side, side, radius)
+    ctx.fill()
+    ctx.stroke()
+    if (night) glow(ctx, 0, 0, halo, '#ee0376')
+    ctx.fillStyle = '#570f3a'
+    ctx.beginPath()
+    ctx.arc(0, 0, pip, 0, TAU)
+    ctx.fill()
+    ctx.fillStyle = '#ffe2c1'
+    ctx.beginPath()
+    ctx.arc(-1, -1, 1, 0, TAU)
+    ctx.fill()
+    ctx.restore()
+  }
+}
+
 const MARQUEE = { x: -36, y: 29, width: 72, height: 13, cornerRadius: 4, titleY: 36, maxTitleWidth: 66 }
 
 function marquee(ctx: Context, variant: number, night: boolean): void {
@@ -99,7 +130,7 @@ function marquee(ctx: Context, variant: number, night: boolean): void {
   if (!title) throw new Error('Missing resort name')
   const { x, y, width, height, cornerRadius, titleY, maxTitleWidth } = MARQUEE
   ctx.save()
-  ctx.fillStyle = '#100f22'
+  ctx.fillStyle = night ? '#100f22' : '#3a2135'
   ctx.strokeStyle = night ? color : '#daa249'
   ctx.lineWidth = 1.6
   ctx.beginPath()
@@ -119,6 +150,7 @@ function marquee(ctx: Context, variant: number, night: boolean): void {
 }
 
 export function resortIllumination(ctx: Context, variant: number, night: boolean): void {
+  if (variant === SNAKE_EYES.index) snakeEyes(ctx, night)
   if (night) {
     const { color, line } = lighting(variant)
     lightTube(ctx, new Path2D(line), color)

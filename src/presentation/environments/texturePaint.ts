@@ -1,3 +1,5 @@
+import { gradeDayGround } from './daylightMaterials'
+import { NIGHT_LIGHTING } from '../nightLighting'
 import { paintNightSky } from './kidsRoom/nightSky'
 import { groundTileVariant, GROUND_TILE_SIZE } from './groundTexture'
 import { drawCityParking } from './cityParkingWear'
@@ -76,8 +78,9 @@ export function paintMaskBounds(pixels: Uint8ClampedArray, size: number) {
 let scratch: { mask: CanvasRenderingContext2D; layer: CanvasRenderingContext2D } | undefined
 
 function lightPaintAtNight(ctx: CanvasRenderingContext2D, chunk: TextureChunk, size: number, environment: TrackEnvironmentId) {
-  ctx.globalCompositeOperation = 'multiply'
-  ctx.fillStyle = '#526696'
+  const dunes = environment === 'desert'
+  ctx.globalCompositeOperation = dunes ? 'source-atop' : 'multiply'
+  ctx.fillStyle = dunes ? NIGHT_LIGHTING.desert.groundTint : '#526696'
   ctx.fillRect(0, 0, size, size)
   if (environment !== 'kids-room') return
   ctx.save()
@@ -96,6 +99,7 @@ function drawMaterial(
   if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
   else layer.drawImage(material, 0, 0, size, size)
   if (night) lightPaintAtNight(layer, chunk, size, environment)
+  else if (environment === 'desert') gradeDayGround(layer, environment)
 }
 
 // Start on the caller's cleared tile. Each subsequent contribution needs

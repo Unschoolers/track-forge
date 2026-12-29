@@ -191,6 +191,29 @@ describe('scenery zone persistence', () => {
     expect(decodeTrack({ ...circuit, sceneryZones: [] }, 1)).toEqual(circuit)
   })
 
+  it('preserves Desert texture paint and scenery zones across edits to the other layer', () => {
+    const texturePaint = [{ x: 0, y: 0, data: 'f'.repeat(PAINT_SAMPLES) }]
+    const sceneryZones: ZoneCell[] = [{ x: 0, y: 0, density: 80, seed: 0, kind: 'desert-oasis' }]
+    const { open } = repository()
+    const session = new EditorSession(open(), () => 100)
+    let track: Track = { ...circuit, environmentId: 'desert', desertAppearance: { texturePaint } }
+    let editor = createEditorState(track.points, track.trees, track.start, track.terrain, track)
+    const apply = (command: EditorCommand) => {
+      const result = session.apply(editor, track, command)
+      if ('rejection' in result) throw new Error(result.rejection)
+      editor = result.editor
+      track = requireFixture(result.track)
+      return track.desertAppearance
+    }
+
+    expect(apply({ type: 'set-scenery-zones', zones: sceneryZones })).toEqual({ texturePaint, sceneryZones })
+    expect(apply({ type: 'set-scenery-zones', zones: [] })).toEqual({ texturePaint })
+    expect(apply({ type: 'set-scenery-zones', zones: sceneryZones })).toEqual({ texturePaint, sceneryZones })
+    const sandstone = [{ x: 0, y: 0, data: 'P'.repeat(PAINT_SAMPLES) }]
+    expect(apply({ type: 'set-texture-paint', paint: sandstone })).toEqual({ texturePaint: sandstone, sceneryZones })
+    expect(apply({ type: 'set-texture-paint', paint: [] })).toEqual({ sceneryZones })
+  })
+
   it('marks the editor dirty and preserves the creator replay through undo, save and erase', () => {
     const original = { ...circuit, raceRevision: 42, creatorChallenge: ghost }
     const { open } = repository()

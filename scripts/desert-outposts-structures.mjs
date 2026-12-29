@@ -1,4 +1,4 @@
-import { chalk, lamp, line, linear, oval, polygon, rect, round, scatter, shadow, smear } from './desert-outposts-art.mjs'
+import { chalk, line, linear, oval, polygon, rect, round, scatter, shadow, smear } from './desert-outposts-art.mjs'
 
 function roofDust(ctx, [x, y, w, h], random) {
   scatter(ctx, [x + 1, y + 1, w - 2, h - 2], random, ['#1c161c54', '#ffffff50', '#5e393046'], Math.round(w * h * 0.11))
@@ -65,8 +65,6 @@ export function canopy(ctx, [x, y, w, h], colors, random, stripe) {
   roofDust(ctx, [x, y, w, h], random)
   rect(ctx, [x, y + h - 3.5, w, 3.5], stripe ?? trim)
   line(ctx, [[x + 2, y + h - 1], [x + w - 2, y + h - 1]], light, 1.15)
-  rect(ctx, [x + 8, y + h - 3.7, 6, 1.9], lamp)
-  rect(ctx, [x + w - 14, y + h - 3.7, 6, 1.9], lamp)
 }
 
 export function tent(ctx, [x, y, w, h], colors, random, accent) {
@@ -82,8 +80,6 @@ export function tent(ctx, [x, y, w, h], colors, random, accent) {
   line(ctx, [[x, y + h], [x + w, y + h]], '#432c3b', 1.8)
   line(ctx, [[x, y], [x + w, y]], '#eed0ce', 1.1)
   scatter(ctx, [x + 1, y + 1, w - 2, h - 2], random, ['#23172238', '#fff0d758'], Math.round(w * h * 0.09))
-  rect(ctx, [x + 8, y + h - 1.9, 6, 1.9], lamp)
-  rect(ctx, [x + w - 14, y + h - 1.9, 6, 1.9], lamp)
 }
 
 function fencePanel(ctx, [x, y], [endX, endY]) {

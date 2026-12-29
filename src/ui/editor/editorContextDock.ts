@@ -404,7 +404,7 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
 const TEXTURE_SHORT_LABELS: Readonly<Record<string, string>> = {
   'Weathered asphalt': 'Asphalt',
   'Red sandstone': 'Red rock',
-  'Oasis grass': 'Oasis',
+  'Oasis grass': 'Grass',
   'Casino terrazzo': 'Terrazzo',
 }
 

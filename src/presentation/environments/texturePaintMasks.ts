@@ -23,9 +23,11 @@ const ALPHA = 3
 const MASK_STRIDE = MASK_SIDE * RGBA
 const OPAQUE = 255
 const FILTER_MIDDLE = 2
-const ROW_WEIGHT = 1 + FILTER_MIDDLE + 1
-const FILTER_SUM = ROW_WEIGHT * ROW_WEIGHT
-const ALPHA_STEP = OPAQUE / (MAX_COVERAGE * FILTER_SUM)
+// The Desert averages the same three samples with equal weights. This makes
+// the leading and trailing slopes shallower while retaining the same gutter.
+const DESERT_FILTER_MIDDLE = 1
+const ALPHA_STEP = filterAlphaStep(FILTER_MIDDLE)
+const DESERT_ALPHA_STEP = filterAlphaStep(DESERT_FILTER_MIDDLE)
 const MATERIAL_BITS = 8
 const FEATHER = {
   broad: { step: 16, weight: .69, salt: 0x3c6ef372 },
@@ -73,6 +75,12 @@ interface MaskField {
   readonly values: Uint32Array
   readonly layers: readonly MaskLayer[]
   readonly noise: NoiseGrid
+  readonly alphaStep: number
+}
+
+function filterAlphaStep(middle: number): number {
+  const rowWeight = 1 + middle + 1
+  return OPAQUE / (MAX_COVERAGE * rowWeight * rowWeight)
 }
 
 function* adjacentTiles(chunk: TextureChunk, paint: TexturePaint): Generator<Neighbor> {
@@ -136,26 +144,26 @@ function copySource(values: Uint32Array, { tile, dx, dy }: Neighbor): number {
   return materials
 }
 
-function filteredLine(values: Uint32Array, start: number, step: number): number {
-  return (values[start] ?? 0) + FILTER_MIDDLE * (values[start + step] ?? 0) + (values[start + FILTER_EXTENT * step] ?? 0)
+function filteredLine(values: Uint32Array, start: number, step: number, middle: number): number {
+  return (values[start] ?? 0) + middle * (values[start + step] ?? 0) + (values[start + FILTER_EXTENT * step] ?? 0)
 }
 
 // Filter the stored dither in place. Each pass reads forward of its writes.
-function filterSource(values: Uint32Array, weathering?: TextureChunk): void {
+function filterSource(values: Uint32Array, middle: number, weathering?: TextureChunk): void {
   for (let y = 0; y < SOURCE_SIDE; y++) {
     for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
-      values[start] = filteredLine(values, start, 1)
+      values[start] = filteredLine(values, start, 1, middle)
     }
   }
   if (weathering) {
-    weatheredColumns(values, weathering)
+    weatheredColumns(values, weathering, middle)
     return
   }
   for (let y = 0; y < FILTERED_SIDE; y++) {
     for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
-      values[start] = filteredLine(values, start, SOURCE_SIDE)
+      values[start] = filteredLine(values, start, SOURCE_SIDE, middle)
     }
   }
 }
@@ -178,13 +186,13 @@ function chipMixture(sample: number, x: number, y: number): number {
   return slab | ((total - slab - tar) << MATERIAL_BITS) | (tar << ASPHALT_SHIFT)
 }
 
-function weatheredColumns(values: Uint32Array, chunk: TextureChunk): void {
+function weatheredColumns(values: Uint32Array, chunk: TextureChunk, middle: number): void {
   const left = chunk.x * PAINT_GRID - MASK_PADDING
   const top = chunk.y * PAINT_GRID - MASK_PADDING
   for (let y = 0; y < FILTERED_SIDE; y++) {
     for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
-      values[start] = chipMixture(filteredLine(values, start, SOURCE_SIDE), left + x, top + y)
+      values[start] = chipMixture(filteredLine(values, start, SOURCE_SIDE, middle), left + x, top + y)
     }
   }
 }
@@ -259,11 +267,11 @@ function featherGrid(chunk: TextureChunk): NoiseGrid {
   return fine
 }
 
-function writeFlatBlock(layers: readonly MaskLayer[], sample: number, offset: number): void {
+function writeFlatBlock({ layers, alphaStep }: MaskField, sample: number, offset: number): void {
   let coverage = 0
   let rounded = 0
   for (const { shift, alpha } of layers) {
-    coverage += (sample >>> shift & OPAQUE) * ALPHA_STEP
+    coverage += (sample >>> shift & OPAQUE) * alphaStep
     const total = Math.round(coverage)
     const value = total - rounded
     alpha[offset] = value
@@ -275,7 +283,7 @@ function writeFlatBlock(layers: readonly MaskLayer[], sample: number, offset: nu
 }
 
 function writeMaskBlock(field: MaskField, x: MaskAxis, y: MaskAxis, offset: number): void {
-  const { values, layers, noise } = field
+  const { values, layers, noise, alphaStep } = field
   const top = y.index * SOURCE_SIDE + x.index
   const bottom = top + SOURCE_SIDE
   const a = values[top] ?? 0
@@ -284,7 +292,7 @@ function writeMaskBlock(field: MaskField, x: MaskAxis, y: MaskAxis, offset: numb
   const d = values[bottom + 1] ?? 0
   if ((a | b | c | d) === 0) return
   if (a === b && a === c && a === d) {
-    writeFlatBlock(layers, a, offset)
+    writeFlatBlock(field, a, offset)
     return
   }
 
@@ -302,10 +310,10 @@ function writeMaskBlock(field: MaskField, x: MaskAxis, y: MaskAxis, offset: numb
     const lowerLeft = mixDiffuse(cLane, dLane, fx)
     const upperRight = upperLeft + (bLane - aLane) * HALF_SAMPLE
     const lowerRight = lowerLeft + (dLane - cLane) * HALF_SAMPLE
-    const nw = northwest + mixDiffuse(upperLeft, lowerLeft, fy) * ALPHA_STEP
-    const ne = northeast + mixDiffuse(upperRight, lowerRight, fy) * ALPHA_STEP
-    const sw = southwest + mixDiffuse(upperLeft, lowerLeft, fy + HALF_SAMPLE) * ALPHA_STEP
-    const se = southeast + mixDiffuse(upperRight, lowerRight, fy + HALF_SAMPLE) * ALPHA_STEP
+    const nw = northwest + mixDiffuse(upperLeft, lowerLeft, fy) * alphaStep
+    const ne = northeast + mixDiffuse(upperRight, lowerRight, fy) * alphaStep
+    const sw = southwest + mixDiffuse(upperLeft, lowerLeft, fy + HALF_SAMPLE) * alphaStep
+    const se = southeast + mixDiffuse(upperRight, lowerRight, fy + HALF_SAMPLE) * alphaStep
     // Cumulative rounding preserves the total alpha of adjacent materials.
     alpha[offset] = Math.round(nw) - Math.round(northwest)
     alpha[offset + RGBA] = Math.round(ne) - Math.round(northeast)
@@ -345,8 +353,9 @@ export function coverage(chunk: TextureChunk, paint: TexturePaint, environment: 
   }
   if (!layers.length) return masks
 
-  filterSource(values, environment === 'cityscape' && layers.length > 1 ? chunk : undefined)
-  writeMask({ values, layers, noise: featherGrid(chunk) }, occupied)
+  const desert = environment === 'desert'
+  filterSource(values, desert ? DESERT_FILTER_MIDDLE : FILTER_MIDDLE, environment === 'cityscape' && layers.length > 1 ? chunk : undefined)
+  writeMask({ values, layers, noise: featherGrid(chunk), alphaStep: desert ? DESERT_ALPHA_STEP : ALPHA_STEP }, occupied)
   return masks
 }
 

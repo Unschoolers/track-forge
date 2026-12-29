@@ -88,7 +88,7 @@ export const KIDS_ROOM_ZONES = {
     ],
   },
   spectators: {
-    short: 'Fans', full: 'Toy Spectators', guidance: 'Paint beside the track to seat toy spectators', thumbnail: 'kids-teddy',
+    short: 'Fans', full: 'Toy Spectators', guidance: 'Seat toys beside the track', thumbnail: 'kids-teddy',
     trackDecorations: ['crosswalk', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       { feature: 'kids-teddy', chance: .72, minSize: 44, maxSize: 67 },

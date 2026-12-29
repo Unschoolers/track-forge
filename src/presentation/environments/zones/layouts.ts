@@ -42,7 +42,7 @@ export const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   roadhouse: DESERT_LOT,
   frontier: DESERT_LOT,
   hangar: DESERT_LOT,
-  paddock: { ...DESERT_LOT, priority: 1 },
+  paddock: { ...DESERT_LOT, priority: 2 },
   mesa: { spacing: .37, surface: 'land', surfaceReach: .47, rotation: FULL_ROTATION_RANGE, priority: 3 },
   palm: { spacing: .29, surface: 'land', surfaceReach: .17, rotation: FULL_ROTATION_RANGE, priority: 2 },
   ...TOY_FOOTPRINTS,

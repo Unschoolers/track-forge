@@ -5,22 +5,22 @@ import { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 
 export const MEADOW_ZONES = {
   forest: {
-    short: 'Forest', full: 'Forest', guidance: 'Paint on land', thumbnail: 'tree', thumbnailVariant: 1,
+    short: 'Forest', full: 'Forest', guidance: 'Plant trees on land', thumbnail: 'tree', thumbnailVariant: 1,
     trackDecorations: ['arrows', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.grass,
     rules: HABITAT_RULES.forest, select: meadowHabitat,
   },
   'dark-forest': {
-    short: 'Dark', full: 'Dark Forest', guidance: 'Paint on land', thumbnail: 'pine',
+    short: 'Dark', full: 'Dark Forest', guidance: 'Group pines on land', thumbnail: 'pine',
     trackDecorations: ['chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.grass,
     rules: HABITAT_RULES['dark-forest'], select: meadowHabitat,
   },
   rocky: {
-    short: 'Rocks', full: 'Rocky Wilderness', guidance: 'Paint on land', thumbnail: 'outcrop',
+    short: 'Rocks', full: 'Rocky Wilderness', guidance: 'Place boulders on land', thumbnail: 'outcrop',
     trackDecorations: ['chevrons', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES.grass,
     rules: HABITAT_RULES.rocky, select: meadowHabitat,
   },
   wetlands: {
-    short: 'Marsh', full: 'Wetlands', guidance: 'Paint along water', thumbnail: 'lilies',
+    short: 'Marsh', full: 'Wetlands', guidance: 'Add reeds along water', thumbnail: 'lilies',
     trackDecorations: ['chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.grass,
     rules: [
       { feature: 'reeds', chance: 0.94, minSize: 32, maxSize: 56 },
@@ -28,7 +28,7 @@ export const MEADOW_ZONES = {
     ],
   },
   spectators: {
-    short: 'Fans', full: 'Spectators', guidance: 'Paint beside a road', thumbnail: 'crowd',
+    short: 'Fans', full: 'Spectators', guidance: 'Gather fans beside the road', thumbnail: 'crowd',
     trackDecorations: ['crosswalk', 'arrows', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES.grass,
     rules: [CROWD_RULE],
   },

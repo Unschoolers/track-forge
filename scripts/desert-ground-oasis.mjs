@@ -7,7 +7,15 @@ const oasisFields = {
   dust: noise(3210, 81),
   roots: noise(1127, 46),
 }
-const grasses = [[44, 64, 35], [81, 106, 56], [115, 134, 67], [162, 164, 92], [201, 182, 109]]
+const grasses = [[40, 67, 59], [61, 99, 81], [89, 121, 91], [131, 145, 101], [182, 175, 115]]
+const substrate = {
+  sand: { red: 187, green: 152, blue: 93 },
+  grass: { red: 66, green: 105, blue: 83 },
+  edge: 0.22,
+  canopy: 0.84,
+  edgeBlend: 0.58,
+}
+const floral = { opacity: 0.72, attempts: 54, cluster: 4 }
 const blossoms = [[218, 174, 79], [221, 202, 148], [153, 140, 167]]
 
 function cover(x, y) {
@@ -25,9 +33,11 @@ function soil(ctx) {
       const grit = (grain(x, y) - 0.5) * 16 + (dust(x, y) - 0.5) * 13
       const shade = smooth(0.3, 0.85, density) * (dust(x, y) - 0.5) * 22
       const tone = (ground(x, y) - 0.5) * 15 + grit + shade
-      color[0] = mix(174, 86, density)
-      color[1] = mix(145, 106, density)
-      color[2] = mix(91, 54, density)
+      const packedRoots = smooth(substrate.edge, substrate.canopy, density)
+      const transition = mix(packedRoots, density, substrate.edgeBlend)
+      color[0] = mix(substrate.sand.red, substrate.grass.red, transition)
+      color[1] = mix(substrate.sand.green, substrate.grass.green, transition)
+      color[2] = mix(substrate.sand.blue, substrate.grass.blue, transition)
       writeColor(image.data, (y * SIZE + x) * 4, color, tone)
     }
   }
@@ -60,7 +70,7 @@ function tuft(ctx, random, x, y, density) {
   const extent = mix(5, 17, random()) * (0.6 + density * 0.55)
   const leaves = blades(random, density, extent)
   wrapped(x, y, extent + 2, (col, row) => {
-    dot(ctx, col, row, extent * 0.15, 'rgba(54,59,27,0.44)')
+    dot(ctx, col, row, extent * 0.15, 'rgba(39,58,41,0.38)')
     for (const leaf of leaves) blade(ctx, col, row, leaf)
   })
 }
@@ -68,7 +78,7 @@ function tuft(ctx, random, x, y, density) {
 function flower(ctx, random, x, y, palette) {
   const scale = mix(0.65, 1.85, random())
   const angle = random() * TAU
-  const color = rgba(palette, 0.89)
+  const color = rgba(palette, floral.opacity)
   wrapped(x, y, 5, (col, row) => {
     dot(ctx, col + 0.7, row + 0.8, scale * 1.55, 'rgba(47,53,30,0.29)')
     for (let petal = 0; petal < 5; petal++) {
@@ -80,14 +90,13 @@ function flower(ctx, random, x, y, palette) {
 }
 
 function blooms(ctx, random) {
-  const attempts = 70
-  for (let index = 0; index < attempts; index++) {
+  for (let index = 0; index < floral.attempts; index++) {
     const x = random() * SIZE
     const y = random() * SIZE
     const density = cover(x, y)
     if (density < 0.46 || density > 0.88) continue
     const color = blossoms[Math.floor(random() * blossoms.length)]
-    for (let bloom = 0; bloom < 6; bloom++) {
+    for (let bloom = 0; bloom < floral.cluster; bloom++) {
       const dx = (random() - 0.5) * 26
       const dy = (random() - 0.5) * 20
       flower(ctx, random, x + dx, y + dy, color)

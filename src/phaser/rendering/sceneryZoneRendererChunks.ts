@@ -15,6 +15,7 @@ const CHUNK_PIXELS_PER_UNIT = {
   sixteenth: .0625, thirtySecond: .03125,
 }
 const RESOLUTION_DIVISORS = [...Object.values(CHUNK_PIXELS_PER_UNIT).map(density => 1 / density), CHUNK_SIZE]
+const DESERT_DENSITIES = { fine: .875, medium: .75 }
 const MAX_DETAIL_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.double
 const ROAD_DETAIL_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.half
 const OFF_ROAD_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.eighth
@@ -108,7 +109,18 @@ function fitZoneChunkDivisor(chunks: () => Iterable<ZoneChunk>, bytes: number, f
 }
 
 export function chooseZoneChunkDivisor(chunks: ReadonlyMap<string, ZoneChunk>): number {
-  return fitZoneChunkDivisor(() => chunks.values(), CHUNK_TEXTURE_BUDGET, MAX_DETAIL_DIVISOR)
+  const divisor = fitZoneChunkDivisor(() => chunks.values(), CHUNK_TEXTURE_BUDGET, MAX_DETAIL_DIVISOR)
+  if (divisor !== ROAD_DETAIL_DIVISOR) return divisor
+  // Protect small lettering when the native-resolution tiles just exceed
+  // the cap. Both intermediate densities align to the 256-unit tile grid.
+  for (const chunk of chunks.values()) {
+    if (!chunk.items.some(item => item.kind.startsWith('desert-') || item.feature === 'paddock')) continue
+    for (const density of Object.values(DESERT_DENSITIES)) {
+      if (zoneTextureBytes(chunks.values(), 1 / density, CHUNK_TEXTURE_BUDGET) <= CHUNK_TEXTURE_BUDGET) return 1 / density
+    }
+    break
+  }
+  return divisor
 }
 
 interface ZoneBakeTile {
