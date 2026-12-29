@@ -130,7 +130,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 61)
+        self.assertEqual(len(sheets), 62)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
@@ -143,7 +143,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_world_scope_contains_only_environment_and_weather_maps(self):
         sheets = maps.world_sheets()
-        self.assertEqual(len(sheets), 56)
+        self.assertEqual(len(sheets), 57)
         self.assertEqual({sheet.source.split("/")[0] for sheet in sheets}, {"environments", "weather"})
         self.assertEqual({sheet.source for sheet in maps.terrain_sheets()}, {
             "environments/cityscape/setts.webp", "environments/terrain/water.webp", "environments/terrain/slopes.webp",
@@ -181,14 +181,14 @@ class NormalMapTests(unittest.TestCase):
             "grass": (8, 2), "desert": (8, 2), "cityscape": (8, 2),
             "old-town": (4, 3), "downtown": (4, 2), "docks": (4, 3),
             "park": (4, 1), "festival": (4, 1),
-            "woodland": (4, 4), "desert-habitat": (4, 4), "desert-strip": (4, 2), "desert-outposts": (4, 6),
+            "woodland": (4, 4), "broadleaf": (4, 1), "desert-habitat": (4, 4), "desert-strip": (4, 2), "desert-outposts": (4, 6),
             "kids-room": (8, 3), "bedroom": (4, 4), "plush": (4, 1), "shared": (8, 2),
             "house-views": (4, 3), "shelter-views": (4, 3), "tower-views": (4, 3),
             "bin-views": (4, 2),
         }
         sheets = maps.scenery_sheets()
         self.assertEqual({Path(s.source).stem: (s.columns, s.rows) for s in sheets}, expected_layouts)
-        self.assertEqual(sum(s.columns * s.rows for s in sheets), 256)
+        self.assertEqual(sum(s.columns * s.rows for s in sheets), 260)
         for sheet in sheets:
             if Path(sheet.source).stem in {"old-town", "downtown", "docks"}:
                 self.assertEqual(sheet.source_cell, (192, 192))

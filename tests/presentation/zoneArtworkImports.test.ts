@@ -10,7 +10,7 @@ const artworkRoutes = [
 ]
 const zoneSheetExports = new Set([
   'bedroomZoneBitmap', 'bedroomZoneCell', 'isBedroomZoneFeature', 'desertSheet',
-  'districtSheet', 'SCENERY_SPRITE_SIZE', 'WOODLAND_ATLAS', 'woodlandSheet',
+  'districtSheet', 'SCENERY_SPRITE_SIZE', 'BROADLEAF_ATLAS', 'WOODLAND_ATLAS', 'woodlandSheet',
 ])
 
 function sourcePath(from: string, specifier: string): string {

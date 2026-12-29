@@ -91,7 +91,7 @@ def scenery_sheets() -> tuple[Sheet, ...]:
         ("grass", 8, 2, .58), ("desert", 8, 2, .56), ("cityscape", 8, 2, .34),
         ("old-town", 4, 3, .34), ("downtown", 4, 2, .34), ("docks", 4, 3, .34),
         ("park", 4, 1, .34), ("festival", 4, 1, .34),
-        ("woodland", 4, 4, .58),
+        ("woodland", 4, 4, .58), ("broadleaf", 4, 1, .58),
         ("desert-habitat", 4, 4, .58), ("desert-strip", 4, 2, .34), ("desert-outposts", 4, 6, .34),
         ("kids-room", 8, 3, .4), ("bedroom", 4, 4, .4), ("plush", 4, 1, .4), ("shared", 8, 2, .58),
         ("house-views", 4, 3, .34), ("shelter-views", 4, 3, .34), ("tower-views", 4, 3, .34),

@@ -9,7 +9,9 @@ import { DISTRICT_COUNTS } from '@/presentation/environments/districtCatalog'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
 import { createZoneStamp, flyoverPaving, zoneSpriteRotation, zoneStampBitmapCells } from '@/presentation/environments/zoneStamps'
-import { bedroomZoneBitmap, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
+import { drawBroadleaf } from '@/presentation/environments/meadow/woodlandCrown'
+import { zonePlantingProfile } from '@/presentation/environments/zonePlantingProfiles'
+import { BROADLEAF_ATLAS, SCENERY_SPRITE_SIZE, bedroomZoneBitmap, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { drawZonePlanting } from '@/presentation/environments/zoneArtPlanting'
 import { drawZoneBoulder, drawZoneLog } from '@/presentation/environments/zoneArtMeadowDetails'
@@ -17,7 +19,7 @@ import { drawZoneToy } from '@/presentation/environments/kidsRoom/zoneToyArt'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { requireFixture } from '../fixtures/requireFixture'
 
-const { context, art, bedroomArt, woodland } = vi.hoisted(() => {
+const { context, art, bedroomArt, woodland, broadleaf } = vi.hoisted(() => {
   const gradient = { addColorStop: vi.fn() }
   const context = {
     getTransform: () => ({ a: 1, b: 0 }), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
@@ -25,7 +27,7 @@ const { context, art, bedroomArt, woodland } = vi.hoisted(() => {
     beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     createRadialGradient: () => gradient, createLinearGradient: () => gradient,
   }
-  return { context, woodland: {}, art: vi.fn(() => ({})), bedroomArt: vi.fn(() => ({})) }
+  return { context, woodland: {}, broadleaf: {}, art: vi.fn(() => ({})), bedroomArt: vi.fn(() => ({})) }
 })
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
@@ -39,7 +41,7 @@ vi.mock('@/presentation/environments/zoneArtPlanting', () => ({ drawZonePlanting
 vi.mock('@/presentation/environments/zoneArtMeadowDetails', () => ({ drawZoneBoulder: vi.fn(), drawZoneLog: vi.fn() }))
 vi.mock('@/presentation/environments/kidsRoom/zoneToyArt', () => ({ drawZoneToy: vi.fn() }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
-  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt, woodlandSheet: () => woodland,
+  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt, woodlandSheet: (atlas?: typeof BROADLEAF_ATLAS) => atlas?.id === 'broadleaf' ? broadleaf : woodland,
 }))
 
 const track = createStarterTrack(asTrackId('zone-review'), 1)
@@ -100,6 +102,21 @@ describe('zone presentation contracts', () => {
       for (let variant = 0; variant < variants; variant++) checkLighting(feature, 'forest', variant)
     }
     checkLighting('flowers', 'dark-forest', 3)
+  })
+
+  it.each([false, true])('keeps a detailed, independent upper crown above shaded park boughs at night=%s', night => {
+    const art = createArtCanvas(288)
+    const profile = zonePlantingProfile('city-park')
+    for (let variant = 0; variant < BROADLEAF_ATLAS.columns; variant++) {
+      vi.clearAllMocks()
+      drawBroadleaf(art.context, variant, profile, night, 0)
+      const draws = context.drawImage.mock.calls
+      expect(draws[0]?.[0]).toBe(woodland)
+      const x = variant * SCENERY_SPRITE_SIZE
+      expect(draws.at(-1)?.slice(0, 5)).toEqual([broadleaf, x, 0, SCENERY_SPRITE_SIZE, SCENERY_SPRITE_SIZE])
+      expect(zoneStampBitmapCells('tree')).toContainEqual({ atlas: BROADLEAF_ATLAS, x, y: 0 })
+      expect(getSceneryBitmap).not.toHaveBeenCalled()
+    }
   })
 
   it.each(['tree', 'pine', 'birch', 'shrub'] as const)('bakes overlapping woodland cutouts once per Dark Forest %s and exposure', feature => {

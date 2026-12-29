@@ -3,7 +3,7 @@ import { DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
 import { districtPigment, paintDistrictPixels } from '@/presentation/environments/districtPaint'
 import { CITY_SHEETS, type CitySheetFeature } from '@/presentation/environments/districtSheet'
 import { paintPlushPixels, PLUSH_FINISHES, plushFinishName } from '@/presentation/environments/kidsRoom/plushPaint'
-import { BEDROOM_ATLAS, PLUSH_ATLAS, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
+import { BROADLEAF_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
 import { HALF_SCALE, type NormalPolicy } from './normalCheck'
 import type { PaintPolicy } from './paintCheck'
 
@@ -69,7 +69,7 @@ const fixedScenery: PaintAsset[] = [
     path: `scenery/${id}.webp`, baked: url, normal: HALF, policy: spritePolicies[id],
     grid: { cell: SCENERY_SPRITE_SIZE, columns, rows: Math.ceil(kinds.length / columns) },
   })),
-  ...[WOODLAND_ATLAS, BEDROOM_ATLAS].map(({ id, url, columns, rows }) => ({
+  ...[WOODLAND_ATLAS, BROADLEAF_ATLAS, BEDROOM_ATLAS].map(({ id, url, columns, rows }) => ({
     path: `scenery/${id}.webp`, baked: url, normal: HALF, policy: FIXED,
     grid: { columns, rows, cell: SCENERY_SPRITE_SIZE },
   })),

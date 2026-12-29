@@ -21,7 +21,7 @@ import { CITY_DETAIL_ATLASES, DISTRICT_ATLASES } from '@/presentation/environmen
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
-import { BEDROOM_ATLAS, PLUSH_ATLAS, propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
+import { BROADLEAF_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS, propSpriteKind, SCENERY_ATLASES, SCENERY_SPRITE_SIZE, sceneryAtlasCell, treeSpriteKind, WOODLAND_ATLAS } from '@/presentation/environments/sceneryBitmapArt'
 
 vi.mock('phaser', () => ({ default: { WEBGL: 2, Scene: class {} } }))
 
@@ -175,10 +175,11 @@ const cityDetails: Coverage[] = Object.values(CITY_DETAIL_ATLASES).map(atlas => 
   reason: `Cityscape detail frames: ${atlas.id}`,
   diffuseLayout: size => expect(size).toEqual([atlas.columns * 128, atlas.rows * 128]),
 }))
-const woodland: Coverage = {
-  diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
-  diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
-}
+const woodlandAtlases = [WOODLAND_ATLAS, BROADLEAF_ATLAS] as const
+const woodland: Coverage[] = woodlandAtlases.map(({ id, columns, rows }) => ({
+  diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
+  diffuseLayout: size => expect(size).toEqual([columns * SCENERY_SPRITE_SIZE, rows * SCENERY_SPRITE_SIZE]),
+}))
 const bedroomAtlases = [BEDROOM_ATLAS, PLUSH_ATLAS] as const
 const bedroom: Coverage[] = bedroomAtlases.map(({ id, columns, rows }) => ({
   diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Bedroom scenery zone frames',
@@ -194,7 +195,7 @@ const desert: Coverage[] = desertAtlases.map(sheet => ({
   diffuseLayout: size => expect(size).toEqual([sheet.columns * sheet.cell, sheet.rows * sheet.cell]),
 }))
 
-const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland, ...bedroom, ...desert]
+const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, ...woodland, ...bedroom, ...desert]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 
 describe('world normal map coverage', () => {
@@ -264,7 +265,7 @@ describe('world normal map coverage', () => {
   })
 
   it('binds the woodland, bedroom and desert zone atlases to their offline normal bakes', () => {
-    expect(WOODLAND_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(woodland.diffuse)
+    expect(woodlandAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(woodland.map(entry => entry.diffuse))
     expect(bedroomAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(bedroom.map(entry => entry.diffuse))
     expect(desertAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(desert.map(entry => entry.diffuse))
   })
