@@ -23,10 +23,15 @@ export function getEnvironmentTileImage(environmentId: TrackEnvironmentId, varia
   if (bitmap) {
     paintBitmapGround(context, bitmap, boundedVariant, GROUND_TILE_PADDING, overlayOnly)
     if (environmentId === 'kids-room' && night) paintNightSky(context, boundedVariant, GROUND_TILE_PADDING)
-    images.set(key, canvas)
-    return canvas
+  } else {
+    paintPrimitiveGround(context, environmentId, boundedVariant, night)
   }
-  for (const shape of getTrackEnvironment(environmentId).groundArt(boundedVariant, night)) {
+  images.set(key, canvas)
+  return canvas
+}
+
+function paintPrimitiveGround(context: CanvasRenderingContext2D, environmentId: TrackEnvironmentId, variant: number, night: boolean): void {
+  for (const shape of getTrackEnvironment(environmentId).groundArt(variant, night)) {
     context.fillStyle = `#${shape.color.toString(16).padStart(6, '0')}`
     context.globalAlpha = shape.alpha ?? 1
     context.beginPath()
@@ -40,6 +45,4 @@ export function getEnvironmentTileImage(environmentId: TrackEnvironmentId, varia
     }
     context.fill()
   }
-  images.set(key, canvas)
-  return canvas
 }

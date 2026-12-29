@@ -429,7 +429,7 @@ function withRoadSceneryAppearance(track: Track, raw: Record<string, unknown> | 
   return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
 }
 
-function decodeEnvironmentAppearance(value: unknown, environment: 'cityscape' | 'kids-room'): EnvironmentAppearance | undefined {
+function decodeEnvironmentAppearance(value: unknown, environment: 'grass' | 'cityscape' | 'kids-room'): EnvironmentAppearance | undefined {
   const raw = object(value)
   const texturePaint = decodeTexturePaint(raw?.texturePaint)
   const sceneryZones = decodeSceneryZones(raw?.sceneryZones, environment)
@@ -440,15 +440,13 @@ function decodeEnvironmentAppearance(value: unknown, environment: 'cityscape' | 
 export function withTrackAppearance(track: Track, source: unknown): Track {
   const raw = object(source)
   const styled = withRoadSceneryAppearance(track, raw)
-  const texturePaint = decodeTexturePaint(raw?.texturePaint)
-  const sceneryZones = decodeSceneryZones(raw?.sceneryZones)
+  const meadow = decodeEnvironmentAppearance(raw, 'grass')
   const cityscapeAppearance = decodeEnvironmentAppearance(raw?.cityscapeAppearance, 'cityscape')
   const kidsRoomAppearance = decodeEnvironmentAppearance(raw?.kidsRoomAppearance, 'kids-room')
-  if (!texturePaint && !sceneryZones && !cityscapeAppearance && !kidsRoomAppearance) return styled
+  if (!meadow && !cityscapeAppearance && !kidsRoomAppearance) return styled
   return {
     ...styled,
-    ...(texturePaint ? { texturePaint } : {}),
-    ...(sceneryZones ? { sceneryZones } : {}),
+    ...meadow,
     ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
     ...(kidsRoomAppearance ? { kidsRoomAppearance } : {}),
   }

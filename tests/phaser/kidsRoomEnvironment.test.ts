@@ -121,7 +121,7 @@ describe("Kids' Room environment", () => {
     }
   })
 
-  it('renders toy-pool water and foam hills through the shared terrain primitives', () => {
+  it('renders toy-pool water and paper hills through the shared terrain primitives', () => {
     const palette = getTrackEnvironment('kids-room').day
     const fills: number[] = []
     const strokes: number[] = []
