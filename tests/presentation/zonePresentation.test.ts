@@ -17,15 +17,15 @@ import { drawZoneToy } from '@/presentation/environments/kidsRoom/zoneToyArt'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { requireFixture } from '../fixtures/requireFixture'
 
-const { context, art, bedroomArt } = vi.hoisted(() => {
+const { context, art, bedroomArt, woodland } = vi.hoisted(() => {
   const gradient = { addColorStop: vi.fn() }
   const context = {
-    translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    getTransform: () => ({ a: 1, b: 0 }), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
     moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), stroke: vi.fn(),
     beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     createRadialGradient: () => gradient, createLinearGradient: () => gradient,
   }
-  return { context, art: vi.fn(() => ({})), bedroomArt: vi.fn(() => ({})) }
+  return { context, woodland: {}, art: vi.fn(() => ({})), bedroomArt: vi.fn(() => ({})) }
 })
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
@@ -39,7 +39,7 @@ vi.mock('@/presentation/environments/zoneArtPlanting', () => ({ drawZonePlanting
 vi.mock('@/presentation/environments/zoneArtMeadowDetails', () => ({ drawZoneBoulder: vi.fn(), drawZoneLog: vi.fn() }))
 vi.mock('@/presentation/environments/kidsRoom/zoneToyArt', () => ({ drawZoneToy: vi.fn() }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
-  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt,
+  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt, woodlandSheet: () => woodland,
 }))
 
 const track = createStarterTrack(asTrackId('zone-review'), 1)
@@ -99,7 +99,23 @@ describe('zone presentation contracts', () => {
       const variants = isDesertFeature(feature) ? DESERT_FEATURES[feature].count : variantCounts[feature] ?? 4
       for (let variant = 0; variant < variants; variant++) checkLighting(feature, 'forest', variant)
     }
-    checkLighting('tree', 'dark-forest', 3)
+    checkLighting('flowers', 'dark-forest', 3)
+  })
+
+  it.each(['tree', 'pine', 'birch', 'shrub'] as const)('bakes overlapping woodland cutouts once per Dark Forest %s and exposure', feature => {
+    const item = { feature, kind: 'dark-forest', variant: 3, angle: 0 } as const
+    for (const night of [false, true]) {
+      vi.clearAllMocks()
+      const stamp = createZoneStamp(item, night, 0)
+      const layers = context.drawImage.mock.calls
+      expect(layers.length).toBeGreaterThanOrEqual(5)
+      expect(layers.every(([image]) => image === woodland)).toBe(true)
+      expect(drawZonePlanting).not.toHaveBeenCalled()
+      expect(getSceneryBitmap).not.toHaveBeenCalled()
+      context.drawImage.mockClear()
+      expect(createZoneStamp(item, night, 0)).toBe(stamp)
+      expect(context.drawImage).not.toHaveBeenCalled()
+    }
   })
 
   it('shares textured block stamps across headings and rotates them in world space', () => {
