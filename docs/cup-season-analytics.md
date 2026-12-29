@@ -3,7 +3,7 @@
 Operations → Data analytics → Cups compares the current verified Weekly Cup and
 the previous Cup after the dedicated storage cutover. An owner-authenticated
 `GET /api/trackforge/admin/analytics?report=cup` reads one aggregate document.
-The timer refreshes this document every 15 minutes using the effective Cup
+The timer refreshes this document hourly at minute 50 UTC using the effective Cup
 calendar, including early handoffs.
 
 - Official starters and finishers count players once per Cup. A start requires a
