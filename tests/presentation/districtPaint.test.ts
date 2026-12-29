@@ -35,3 +35,18 @@ describe('district paint', () => {
     expect(data.slice(0, DISTRICT_CELL * 4)).toEqual(data.slice(DISTRICT_CELL * 4))
   })
 })
+
+it('keeps blue glass, berry-red decals, near-neutral metal and hidden RGB byte-identical', () => {
+  const protectedPixels = [
+    44, 41, 226, 255,
+    220, 32, 37, 255,
+    67, 61, 68, 176,
+    255, 0, 255, 0,
+  ]
+  for (let finish = 0; finish < DISTRICT_FINISHES; finish++) {
+    const pixels = new Uint8ClampedArray([...protectedPixels, 205, 40, 210, 100])
+    paintDistrictPixels(pixels, 'city-festival', 0, finish)
+    expect([...pixels.slice(0, protectedPixels.length)]).toEqual(protectedPixels)
+    expect(pixels.at(-1)).toBe(100)
+  }
+})
