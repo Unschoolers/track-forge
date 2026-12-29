@@ -21,68 +21,98 @@ const ROCK_SURFACE = [
   { x: 39, y: -17 }, { x: 29, y: 12 }, { x: 10, y: 24 }, { x: -22, y: 20 },
 ]
 const STONE_COLORS = ['#88907e', '#95877b', '#81929a', '#818776'] as const
+const PAIR = 2
+const LOG = {
+  rise: 8, shadow: { rx: 55, ry: 33 }, shadowOpacity: .63, variantTaper: .045,
+  relief: { ...ORIGIN, rx: 35, ry: 18 },
+}
+const LOG_GRAIN = {
+  seed: 0x897a, count: 17, x: -35, y: -8, spreadX: 61, spreadY: 19,
+  bendX: 5, bendY: .7, endX: 10, endY: -1, endJitter: 6, width: .85, widthJitter: 1.35,
+}
+const LOG_LICHEN = { count: 14, x: -22, y: -9, spreadX: 48, spreadY: 8, radius: 1.5, radiusJitter: 4, flatten: .54 }
+const CUT_END_RINGS = [
+  { x: -43, y: 1, rx: 6.4, ry: 10, color: '#aa8b67' },
+  { x: -44, y: 1.5, rx: 3.4, ry: 6, color: '#765b45' },
+  { x: -44.5, y: 2, rx: 1.5, ry: 3.8, color: '#bc9c79' },
+]
+const ROCK_VEINS = {
+  x: -8, y: -5, spreadX: 15, spreadY: 9,
+  deepWidth: 2.1, paleWidth: 1.2,
+  inlet: { x: -34, y: -20 }, bend: { x: -19, y: -13 }, outlet: { x: 12, y: 12 }, tip: { x: 23, y: 18 },
+  seamBend: { x: 16, y: -17 }, seamTip: { x: 27, y: -17 },
+}
+const ROCK_MOSS = { count: 32, x: -28, y: -21, spreadX: 51, spreadY: 31, radius: .9, radiusJitter: 2.6, flatten: .67, darkEvery: 3 }
+const BOULDER = {
+  seed: 0x7a51, rise: 12, shadow: { rx: 57, ry: 48 }, shadowOpacity: .61,
+  variantCenter: 1.5, turnPerVariant: .23, aspectPerVariant: .045, relief: { ...ORIGIN, rx: 42, ry: 32 },
+}
+const SCREE = { count: 16, bedRadius: 39, bedJitter: 21, bedFlatten: .78, radius: 1.4, radiusJitter: 3.5, flatten: .68 }
 
 function logGrain(ctx: CanvasRenderingContext2D, variant: number, dark: boolean, night: boolean): void {
-  const rand = createGroundTileRandom(variant, 0x897a)
-  for (let i = 0; i < 17; i++) {
-    const y = -8 + rand() * 19
-    const x = -35 + rand() * 61
-    const color = i % 2 ? '#46382e' : '#a58562'
-    strokeArtPath(ctx, [{ x, y }, { x: x + 5, y: y + .7 }, { x: x + 10 + rand() * 6, y: y - 1 }], flatArtColor(color, night), .85 + rand() * 1.35)
+  const rand = createGroundTileRandom(variant, LOG_GRAIN.seed)
+  for (let i = 0; i < LOG_GRAIN.count; i++) {
+    const y = LOG_GRAIN.y + rand() * LOG_GRAIN.spreadY
+    const x = LOG_GRAIN.x + rand() * LOG_GRAIN.spreadX
+    const color = i % PAIR ? '#46382e' : '#a58562'
+    const grain = [
+      { x, y }, { x: x + LOG_GRAIN.bendX, y: y + LOG_GRAIN.bendY },
+      { x: x + LOG_GRAIN.endX + rand() * LOG_GRAIN.endJitter, y: y + LOG_GRAIN.endY },
+    ]
+    strokeArtPath(ctx, grain, flatArtColor(color, night), LOG_GRAIN.width + rand() * LOG_GRAIN.widthJitter)
   }
-  for (let i = 0; i < 14; i++) {
-    const x = -22 + rand() * 48
-    const y = -9 + rand() * 8
-    const size = 1.5 + rand() * 4
-    fillArtEllipse(ctx, { x, y, rx: size, ry: size * .54 }, flatArtColor(dark ? '#597267' : '#869351', night))
+  for (let i = 0; i < LOG_LICHEN.count; i++) {
+    const x = LOG_LICHEN.x + rand() * LOG_LICHEN.spreadX
+    const y = LOG_LICHEN.y + rand() * LOG_LICHEN.spreadY
+    const size = LOG_LICHEN.radius + rand() * LOG_LICHEN.radiusJitter
+    fillArtEllipse(ctx, { x, y, rx: size, ry: size * LOG_LICHEN.flatten }, flatArtColor(dark ? '#597267' : '#869351', night))
   }
 }
 
 export function drawZoneLog(ctx: CanvasRenderingContext2D, item: { readonly kind: ZoneKind; readonly variant: number }, night: boolean, rotation: number): void {
   const dark = item.kind === 'dark-forest'
-  const shadow = projectSunShadow(ORIGIN, 8)
-  softArtShadow(ctx, { ...shadow, rx: 55, ry: 33 }, night, .63)
+  const shadow = projectSunShadow(ORIGIN, LOG.rise)
+  softArtShadow(ctx, { ...shadow, ...LOG.shadow }, night, LOG.shadowOpacity)
   ctx.rotate(rotation)
-  const roll = item.variant % 2 ? -1 : 1
-  ctx.scale(roll, 1 - item.variant * .045)
-  const relief = reliefFill(ctx, { ...ORIGIN, rx: 35, ry: 18 }, { albedo: dark ? '#605647' : '#816047', finish: 'stone' }, night)
+  const roll = item.variant % PAIR ? -1 : 1
+  ctx.scale(roll, 1 - item.variant * LOG.variantTaper)
+  const relief = reliefFill(ctx, LOG.relief, { albedo: dark ? '#605647' : '#816047', finish: 'stone' }, night)
   fillArtPolygon(ctx, LOG_SHAPE, relief)
   logGrain(ctx, item.variant, dark, night)
-  fillArtEllipse(ctx, { x: -43, y: 1, rx: 6.4, ry: 10 }, flatArtColor('#aa8b67', night))
-  fillArtEllipse(ctx, { x: -44, y: 1.5, rx: 3.4, ry: 6 }, flatArtColor('#765b45', night))
-  fillArtEllipse(ctx, { x: -44.5, y: 2, rx: 1.5, ry: 3.8 }, flatArtColor('#bc9c79', night))
+  for (const ring of CUT_END_RINGS) fillArtEllipse(ctx, ring, flatArtColor(ring.color, night))
 }
 
 function rockVeins(ctx: CanvasRenderingContext2D, random: () => number, night: boolean): void {
-  const center = { x: -8 + random() * 15, y: -5 + random() * 9 }
-  strokeArtPath(ctx, [{ x: -34, y: -20 }, { x: -19, y: -13 }, center, { x: 12, y: 12 }, { x: 23, y: 18 }], flatArtColor('#68736a', night), 2.1)
-  strokeArtPath(ctx, [center, { x: 16, y: -17 }, { x: 27, y: -17 }], flatArtColor('#a5a89a', night), 1.2)
-  for (let i = 0; i < 32; i++) {
-    const x = -28 + random() * 51
-    const y = -21 + random() * 31
-    const size = .9 + random() * 2.6
-    const color = i % 3 ? '#a0ad80' : '#63794d'
-    fillArtEllipse(ctx, { x, y, rx: size, ry: size * .67 }, flatArtColor(color, night))
+  const { x, y, spreadX, spreadY, inlet, bend, outlet, tip, seamBend, seamTip, deepWidth, paleWidth } = ROCK_VEINS
+  const center = { x: x + random() * spreadX, y: y + random() * spreadY }
+  strokeArtPath(ctx, [inlet, bend, center, outlet, tip], flatArtColor('#68736a', night), deepWidth)
+  strokeArtPath(ctx, [center, seamBend, seamTip], flatArtColor('#a5a89a', night), paleWidth)
+  for (let i = 0; i < ROCK_MOSS.count; i++) {
+    const x = ROCK_MOSS.x + random() * ROCK_MOSS.spreadX
+    const y = ROCK_MOSS.y + random() * ROCK_MOSS.spreadY
+    const size = ROCK_MOSS.radius + random() * ROCK_MOSS.radiusJitter
+    const color = i % ROCK_MOSS.darkEvery ? '#a0ad80' : '#63794d'
+    fillArtEllipse(ctx, { x, y, rx: size, ry: size * ROCK_MOSS.flatten }, flatArtColor(color, night))
   }
 }
 
 export function drawZoneBoulder(ctx: CanvasRenderingContext2D, variant: number, night: boolean, rotation: number): void {
-  const random = createGroundTileRandom(variant, 0x7a51)
-  const shadow = projectSunShadow(ORIGIN, 12)
-  softArtShadow(ctx, { ...shadow, rx: 57, ry: 48 }, night, .61)
-  for (let i = 0; i < 16; i++) {
+  const random = createGroundTileRandom(variant, BOULDER.seed)
+  const shadow = projectSunShadow(ORIGIN, BOULDER.rise)
+  softArtShadow(ctx, { ...shadow, ...BOULDER.shadow }, night, BOULDER.shadowOpacity)
+  for (let i = 0; i < SCREE.count; i++) {
     const angle = random() * TAU
-    const radius = 39 + random() * 21
+    const radius = SCREE.bedRadius + random() * SCREE.bedJitter
     const x = Math.cos(angle) * radius
-    const y = Math.sin(angle) * radius * .78
-    const size = 1.4 + random() * 3.5
-    const stone = { x, y, rx: size, ry: size * .68 }
+    const y = Math.sin(angle) * radius * SCREE.bedFlatten
+    const size = SCREE.radius + random() * SCREE.radiusJitter
+    const stone = { x, y, rx: size, ry: size * SCREE.flatten }
     fillArtEllipse(ctx, stone, reliefFill(ctx, stone, { albedo: '#9b9481', finish: 'stone' }, night))
   }
-  ctx.rotate(rotation + (variant - 1.5) * .23)
-  ctx.scale(1 - variant * .045, 1 + variant * .045)
+  ctx.rotate(rotation + (variant - BOULDER.variantCenter) * BOULDER.turnPerVariant)
+  ctx.scale(1 - variant * BOULDER.aspectPerVariant, 1 + variant * BOULDER.aspectPerVariant)
   const albedo = STONE_COLORS[variant] ?? STONE_COLORS[0]
   fillArtPolygon(ctx, ROCK_EDGE, flatArtColor('#515c52', night))
-  fillArtPolygon(ctx, ROCK_SURFACE, reliefFill(ctx, { ...ORIGIN, rx: 42, ry: 32 }, { albedo, finish: 'stone' }, night))
+  fillArtPolygon(ctx, ROCK_SURFACE, reliefFill(ctx, BOULDER.relief, { albedo, finish: 'stone' }, night))
   rockVeins(ctx, random, night)
 }

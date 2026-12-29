@@ -25,6 +25,57 @@ const CRAYON_PIGMENTS = ['#d65c68', '#e18a54', '#e8b552', '#84b175', '#5fa7b9', 
 const INK = '#625274'
 const CREAM = '#f6e3bc'
 const ORIGIN = { x: 0, y: 0 }
+const DIAMETER_PER_RADIUS = 2
+const FACE_RELIEF = .54
+const TOY_SHADOW_OPACITY = .64
+
+const BLOCK = {
+  first: { x: -21, y: -16, rx: 24, ry: 24 }, second: { x: 21, y: 17, rx: 24, ry: 24 },
+  firstTurn: -.16, secondTurn: .2, turnPerVariant: .08,
+  tileRadius: 4, inlayRadius: 2, borderInset: 3, trimInset: 7, labelInset: 8, fontScale: 1.15,
+  letters: ['R', 'A', 'W', 'M'], numbers: ['2', '6', '4', '9'],
+} as const
+
+const BOOK = {
+  cover: { ...ORIGIN, rx: 49, ry: 40 }, coverRadius: 5, edgeRadius: 4, pageRadius: 5, printRadius: 4,
+  leftEdge: { x: -23, y: 0, rx: 23, ry: 36 }, rightEdge: { x: 23, y: 0, rx: 23, ry: 36 },
+  leftPage: { x: -23, y: -3, rx: 22, ry: 34 }, rightPage: { x: 23, y: -3, rx: 22, ry: 34 },
+  binding: [{ x: 0, y: -35 }, { x: 0, y: 35 }], borderWidth: 2,
+  illustration: { x: 25, y: -5, rx: 16, ry: 22 }, caption: [{ x: 13, y: 24 }, { x: 37, y: 21 }],
+  bookmark: [{ x: 4, y: 32 }, { x: 11, y: 32 }, { x: 11, y: 47 }, { x: 7, y: 43 }, { x: 4, y: 47 }],
+} as const
+
+const PAGE_RULING = {
+  lineCount: 7, firstY: -23, rowGap: 7, leftX: -38, middleX: -23, rightX: -7,
+  rightDrop: 3, width: 1.45, alternatingPeriod: 2, oddLineInset: 5,
+} as const
+
+const CRAYON = {
+  count: 4, spacing: 21, centerIndex: 1.5, staggerHeight: 9, fanCenter: 1.4, baseTurn: .13, turnPerVariant: .055,
+  tip: [{ x: -7, y: -27 }, { x: -3, y: -39 }, { x: 2, y: -39 }, { x: 7, y: -27 }],
+  body: { x: 0, y: 3, rx: 7, ry: 31 }, bodyRadius: 2, wrapper: { ...ORIGIN, rx: 7.6, ry: 20 },
+  bands: { x: -7.5, rows: [{ y: -14 }, { y: 13 }], width: 15, height: 3.5 },
+} as const
+
+const TOP_BEADS = { baseCount: 5, orbitRadius: 33, centerOffset: 1, rx: 2.4, ry: 2.4 } as const
+const MIRRORED_SIDES = [-1, 1] as const
+
+const DINO_TAIL = {
+  curlPeriod: 2, base: { x: -14, y: -13 },
+  curves: [
+    { first: { x: -32, y: -12 }, second: { x: -50, y: -10 }, end: { x: -47, y: 13 } },
+    { first: { x: -42, y: -1 }, second: { x: -34, y: 3 }, end: { x: -13, y: 8 } },
+  ],
+  relief: { x: -27, y: 0, rx: 23, ry: 14 },
+} as const
+
+const DINO = {
+  rearFoot: { x: -12, offsetY: 17, rx: 10, ry: 15 }, frontFoot: { x: 13, offsetY: 15, rx: 7, shortRy: 10, ry: 14 },
+  claw: { inset: 4, gap: 4, rx: 1.3, ry: 2.3 },
+  head: { x: 30, reach: 38, longVariant: 3, rx: 13, tallRy: 16, ry: 11 },
+  spine: { count: 5, firstX: -20, gap: 8, rx: 3.8, tallVariant: 2, tallRy: 8, ry: 4.8 },
+  eye: { offsetY: 7, whiteX: 1, pupilX: 2 },
+} as const
 
 function oval(ctx: CanvasRenderingContext2D, form: ArtEllipse, albedo: string, dark: boolean): void {
   fillArtEllipse(ctx, form, reliefFill(ctx, form, { albedo, finish: 'cloth' }, dark))
@@ -37,12 +88,12 @@ function disk(ctx: CanvasRenderingContext2D, form: ArtEllipse, albedo: string, d
 function roundedFace(ctx: CanvasRenderingContext2D, form: ArtEllipse, color: string | CanvasGradient, radius: number): void {
   ctx.fillStyle = color
   ctx.beginPath()
-  ctx.roundRect(form.x - form.rx, form.y - form.ry, form.rx * 2, form.ry * 2, radius)
+  ctx.roundRect(form.x - form.rx, form.y - form.ry, form.rx * DIAMETER_PER_RADIUS, form.ry * DIAMETER_PER_RADIUS, radius)
   ctx.fill()
 }
 
 function raisedFace(ctx: CanvasRenderingContext2D, form: ArtEllipse, albedo: string, dark: boolean, radius: number): void {
-  roundedFace(ctx, form, reliefFill(ctx, form, { albedo, finish: 'cloth' }, dark, .54), radius)
+  roundedFace(ctx, form, reliefFill(ctx, form, { albedo, finish: 'cloth' }, dark, FACE_RELIEF), radius)
 }
 
 function blockTile(ctx: CanvasRenderingContext2D, form: ArtEllipse, turn: number, symbol: string, paint: ToyPaint): void {
@@ -51,11 +102,11 @@ function blockTile(ctx: CanvasRenderingContext2D, form: ArtEllipse, turn: number
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(turn)
-  raisedFace(ctx, { ...ORIGIN, rx, ry }, paint.alternate ? '#98765f' : '#a7684a', paint.dark, 4)
-  raisedFace(ctx, { x: -1, y: -1.5, rx: rx - 3, ry: ry - 3 }, pigment, paint.dark, 4)
-  raisedFace(ctx, { x: -1, y: -1.5, rx: rx - 7, ry: ry - 7 }, '#d5a052', paint.dark, 2)
-  raisedFace(ctx, { x: -1, y: -2, rx: rx - 8, ry: ry - 8 }, '#ecd1a3', paint.dark, 2)
-  ctx.font = `bold ${rx * 1.15}px sans-serif`
+  raisedFace(ctx, { ...ORIGIN, rx, ry }, paint.alternate ? '#98765f' : '#a7684a', paint.dark, BLOCK.tileRadius)
+  raisedFace(ctx, { x: -1, y: -1.5, rx: rx - BLOCK.borderInset, ry: ry - BLOCK.borderInset }, pigment, paint.dark, BLOCK.tileRadius)
+  raisedFace(ctx, { x: -1, y: -1.5, rx: rx - BLOCK.trimInset, ry: ry - BLOCK.trimInset }, '#d5a052', paint.dark, BLOCK.inlayRadius)
+  raisedFace(ctx, { x: -1, y: -2, rx: rx - BLOCK.labelInset, ry: ry - BLOCK.labelInset }, '#ecd1a3', paint.dark, BLOCK.inlayRadius)
+  ctx.font = `bold ${rx * BLOCK.fontScale}px sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = flatArtColor(pigment, paint.dark)
@@ -64,22 +115,22 @@ function blockTile(ctx: CanvasRenderingContext2D, form: ArtEllipse, turn: number
 }
 
 function blocks(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
-  const letters = ['R', 'A', 'W', 'M']
-  const numbers = ['2', '6', '4', '9']
-  blockTile(ctx, { x: -21, y: -16, rx: 24, ry: 24 }, -.16, (paint.alternate ? numbers : letters)[paint.variant] ?? 'R', paint)
-  blockTile(ctx, { x: 21, y: 17, rx: 24, ry: 24 }, .2 + paint.variant * .08, paint.alternate ? '★' : '◆', paint)
+  const symbols = paint.alternate ? BLOCK.numbers : BLOCK.letters
+  blockTile(ctx, BLOCK.first, BLOCK.firstTurn, symbols[paint.variant] ?? 'R', paint)
+  blockTile(ctx, BLOCK.second, BLOCK.secondTurn + paint.variant * BLOCK.turnPerVariant, paint.alternate ? '★' : '◆', paint)
 }
 
 function ruledPage(ctx: CanvasRenderingContext2D, dark: boolean): void {
-  for (let i = 0; i < 7; i++) {
-    const y = -23 + i * 7
-    strokeArtPath(ctx, [{ x: -38, y }, { x: -23, y: y + 1 }, { x: -7 - i % 2 * 5, y: y + 3 }], flatArtColor('#b79c8d', dark), 1.45)
+  const { firstY, rowGap, lineCount, leftX, middleX, rightX, rightDrop, width, alternatingPeriod, oddLineInset } = PAGE_RULING
+  for (let i = 0; i < lineCount; i++) {
+    const y = firstY + i * rowGap
+    strokeArtPath(ctx, [{ x: leftX, y }, { x: middleX, y: y + 1 }, { x: rightX - i % alternatingPeriod * oddLineInset, y: y + rightDrop }], flatArtColor('#b79c8d', dark), width)
   }
 }
 
 function bookIllustration(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
   const color = TOY_PIGMENTS[paint.variant] ?? TOY_PIGMENTS[0]
-  raisedFace(ctx, { x: 25, y: -5, rx: 16, ry: 22 }, paint.alternate ? '#bdcede' : '#e7c99d', paint.dark, 4)
+  raisedFace(ctx, BOOK.illustration, paint.alternate ? '#bdcede' : '#e7c99d', paint.dark, BOOK.printRadius)
   if (paint.alternate) {
     disk(ctx, { x: 25, y: -9, rx: 10, ry: 10 }, '#e6af64', paint.dark)
     disk(ctx, { x: 29, y: -12, rx: 8, ry: 8 }, '#bdcede', paint.dark)
@@ -88,41 +139,41 @@ function bookIllustration(ctx: CanvasRenderingContext2D, paint: ToyPaint): void 
     fillArtPolygon(ctx, [{ x: 12, y: 7 }, { x: 27, y: -23 }, { x: 36, y: 9 }, { x: 26, y: 3 }], flatArtColor(color, paint.dark))
     disk(ctx, { x: 27, y: -6, rx: 3, ry: 3 }, CREAM, paint.dark)
   }
-  strokeArtPath(ctx, [{ x: 13, y: 24 }, { x: 37, y: 21 }], flatArtColor('#ad8d85', paint.dark), 2)
+  strokeArtPath(ctx, BOOK.caption, flatArtColor('#ad8d85', paint.dark), BOOK.borderWidth)
 }
 
 function book(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
   const cover = TOY_PIGMENTS[paint.variant] ?? TOY_PIGMENTS[0]
-  raisedFace(ctx, { ...ORIGIN, rx: 49, ry: 40 }, cover, paint.dark, 5)
-  raisedFace(ctx, { x: -23, y: 0, rx: 23, ry: 36 }, '#e2cca3', paint.dark, 4)
-  raisedFace(ctx, { x: 23, y: 0, rx: 23, ry: 36 }, '#e0c6a2', paint.dark, 4)
-  raisedFace(ctx, { x: -23, y: -3, rx: 22, ry: 34 }, '#f5e6c7', paint.dark, 5)
-  raisedFace(ctx, { x: 23, y: -3, rx: 22, ry: 34 }, '#f8e8cb', paint.dark, 5)
-  strokeArtPath(ctx, [{ x: 0, y: -35 }, { x: 0, y: 35 }], flatArtColor('#a58d7c', paint.dark), 2)
+  raisedFace(ctx, BOOK.cover, cover, paint.dark, BOOK.coverRadius)
+  raisedFace(ctx, BOOK.leftEdge, '#e2cca3', paint.dark, BOOK.edgeRadius)
+  raisedFace(ctx, BOOK.rightEdge, '#e0c6a2', paint.dark, BOOK.edgeRadius)
+  raisedFace(ctx, BOOK.leftPage, '#f5e6c7', paint.dark, BOOK.pageRadius)
+  raisedFace(ctx, BOOK.rightPage, '#f8e8cb', paint.dark, BOOK.pageRadius)
+  strokeArtPath(ctx, BOOK.binding, flatArtColor('#a58d7c', paint.dark), BOOK.borderWidth)
   ruledPage(ctx, paint.dark)
   bookIllustration(ctx, paint)
-  fillArtPolygon(ctx, [{ x: 4, y: 32 }, { x: 11, y: 32 }, { x: 11, y: 47 }, { x: 7, y: 43 }, { x: 4, y: 47 }], flatArtColor(cover, paint.dark))
+  fillArtPolygon(ctx, BOOK.bookmark, flatArtColor(cover, paint.dark))
 }
 
 function crayon(ctx: CanvasRenderingContext2D, index: number, paint: ToyPaint): void {
   const { dark, variant } = paint
   const color = CRAYON_PIGMENTS[(index + variant) % CRAYON_PIGMENTS.length] ?? CRAYON_PIGMENTS[0]
   ctx.save()
-  ctx.translate((index - 1.5) * 21, Math.sin(index + variant) * 9)
-  ctx.rotate((index - 1.4) * (.13 + variant * .055))
-  fillArtPolygon(ctx, [{ x: -7, y: -27 }, { x: -3, y: -39 }, { x: 2, y: -39 }, { x: 7, y: -27 }], flatArtColor(color, dark))
-  raisedFace(ctx, { x: 0, y: 3, rx: 7, ry: 31 }, color, dark, 2)
-  raisedFace(ctx, { ...ORIGIN, rx: 7.6, ry: 20 }, '#dfc5a1', dark, 1)
-  for (const y of [-14, 13]) {
+  ctx.translate((index - CRAYON.centerIndex) * CRAYON.spacing, Math.sin(index + variant) * CRAYON.staggerHeight)
+  ctx.rotate((index - CRAYON.fanCenter) * (CRAYON.baseTurn + variant * CRAYON.turnPerVariant))
+  fillArtPolygon(ctx, CRAYON.tip, flatArtColor(color, dark))
+  raisedFace(ctx, CRAYON.body, color, dark, CRAYON.bodyRadius)
+  raisedFace(ctx, CRAYON.wrapper, '#dfc5a1', dark, 1)
+  for (const { y } of CRAYON.bands.rows) {
     ctx.fillStyle = flatArtColor(color, dark)
-    ctx.fillRect(-7.5, y, 15, 3.5)
+    ctx.fillRect(CRAYON.bands.x, y, CRAYON.bands.width, CRAYON.bands.height)
   }
   disk(ctx, { ...ORIGIN, rx: 4, ry: 6 }, color, dark)
   ctx.restore()
 }
 
 function crayons(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
-  for (let i = 0; i < 4; i++) crayon(ctx, i, paint)
+  for (let i = 0; i < CRAYON.count; i++) crayon(ctx, i, paint)
 }
 
 function top(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
@@ -133,11 +184,12 @@ function top(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
   oval(ctx, { x: -1, y: -1, rx: 38, ry: 38 }, color, dark)
   oval(ctx, { x: -1, y: -1, rx: 29, ry: 29 }, '#dfba83', dark)
   oval(ctx, { x: -1, y: -1, rx: 25, ry: 25 }, color, dark)
-  for (let i = 0; i < 5 + variant; i++) {
-    const angle = TAU * i / (5 + variant)
-    const x = Math.cos(angle) * 33 - 1
-    const y = Math.sin(angle) * 33 - 1
-    disk(ctx, { x, y, rx: 2.4, ry: 2.4 }, CREAM, dark)
+  const beadCount = TOP_BEADS.baseCount + variant
+  for (let i = 0; i < beadCount; i++) {
+    const angle = TAU * i / beadCount
+    const x = Math.cos(angle) * TOP_BEADS.orbitRadius - TOP_BEADS.centerOffset
+    const y = Math.sin(angle) * TOP_BEADS.orbitRadius - TOP_BEADS.centerOffset
+    disk(ctx, { x, y, rx: TOP_BEADS.rx, ry: TOP_BEADS.ry }, CREAM, dark)
   }
   oval(ctx, { x: -1, y: -1, rx: 10, ry: 10 }, '#9b725a', dark)
   oval(ctx, { x: -2, y: -3, rx: 6, ry: 6 }, '#f0cc90', dark)
@@ -146,45 +198,48 @@ function top(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
 const DINO_PIGMENTS = ['#649875', '#ba8b61', '#62969c', '#9a79aa'] as const
 
 function dinoTail(ctx: CanvasRenderingContext2D, paint: ToyPaint, color: string): void {
-  const curl = paint.variant % 2 ? 1 : -1
+  const curl = paint.variant % DINO_TAIL.curlPeriod ? 1 : -1
   ctx.save()
   ctx.scale(1, curl)
   ctx.beginPath()
-  ctx.moveTo(-14, -13)
-  ctx.bezierCurveTo(-32, -12, -50, -10, -47, 13)
-  ctx.bezierCurveTo(-42, -1, -34, 3, -13, 8)
+  ctx.moveTo(DINO_TAIL.base.x, DINO_TAIL.base.y)
+  for (const { first, second, end } of DINO_TAIL.curves) {
+    ctx.bezierCurveTo(first.x, first.y, second.x, second.y, end.x, end.y)
+  }
   ctx.closePath()
-  ctx.fillStyle = reliefFill(ctx, { x: -27, y: 0, rx: 23, ry: 14 }, { albedo: color, finish: 'cloth' }, paint.dark)
+  ctx.fillStyle = reliefFill(ctx, DINO_TAIL.relief, { albedo: color, finish: 'cloth' }, paint.dark)
   ctx.fill()
   ctx.restore()
 }
 
 function dinoFoot(ctx: CanvasRenderingContext2D, form: ArtEllipse, color: string, paint: ToyPaint): void {
   oval(ctx, form, color, paint.dark)
-  const tip = form.y + Math.sign(form.y) * (form.ry - 4)
-  for (let i = -1; i <= 1; i++) disk(ctx, { x: form.x + i * 4, y: tip, rx: 1.3, ry: 2.3 }, CREAM, paint.dark)
+  const { inset, gap, rx, ry } = DINO.claw
+  const tip = form.y + Math.sign(form.y) * (form.ry - inset)
+  for (let i = -1; i <= 1; i++) disk(ctx, { x: form.x + i * gap, y: tip, rx, ry }, CREAM, paint.dark)
 }
 
 function dinosaur(ctx: CanvasRenderingContext2D, paint: ToyPaint): void {
   const { dark, variant, alternate } = paint
   const color = DINO_PIGMENTS[variant] ?? DINO_PIGMENTS[0]
   const spine = alternate ? '#df7455' : '#dbc178'
-  const head = variant === 3 ? 38 : 30
+  const { head, rearFoot, frontFoot, spine: plates, eye } = DINO
+  const headX = variant === head.longVariant ? head.reach : head.x
   dinoTail(ctx, paint, color)
-  for (const sign of [-1, 1]) {
-    dinoFoot(ctx, { x: -12, y: 17 * sign, rx: 10, ry: 15 }, color, paint)
-    dinoFoot(ctx, { x: 13, y: 15 * sign, rx: 7, ry: (variant === 0 ? 10 : 14) }, color, paint)
+  for (const sign of MIRRORED_SIDES) {
+    dinoFoot(ctx, { x: rearFoot.x, y: rearFoot.offsetY * sign, rx: rearFoot.rx, ry: rearFoot.ry }, color, paint)
+    dinoFoot(ctx, { x: frontFoot.x, y: frontFoot.offsetY * sign, rx: frontFoot.rx, ry: variant === 0 ? frontFoot.shortRy : frontFoot.ry }, color, paint)
   }
   oval(ctx, { x: -3, y: 0, rx: 27, ry: 18 }, color, dark)
   oval(ctx, { x: 22, y: 0, rx: 17, ry: 9 }, color, dark)
-  oval(ctx, { x: head, y: 0, rx: 13, ry: variant === 1 ? 16 : 11 }, color, dark)
-  for (let i = 0; i < 5; i++) {
-    const x = -20 + i * 8
-    oval(ctx, { x, y: 0, rx: 3.8, ry: variant === 2 ? 8 : 4.8 }, spine, dark)
+  oval(ctx, { x: headX, y: 0, rx: head.rx, ry: variant === 1 ? head.tallRy : head.ry }, color, dark)
+  for (let i = 0; i < plates.count; i++) {
+    const x = plates.firstX + i * plates.gap
+    oval(ctx, { x, y: 0, rx: plates.rx, ry: variant === plates.tallVariant ? plates.tallRy : plates.ry }, spine, dark)
   }
-  for (const sign of [-1, 1]) {
-    disk(ctx, { x: head + 1, y: 7 * sign, rx: 3.1, ry: 2.3 }, CREAM, dark)
-    disk(ctx, { x: head + 2, y: 7 * sign, rx: 1.55, ry: 1.65 }, INK, dark)
+  for (const sign of MIRRORED_SIDES) {
+    disk(ctx, { x: headX + eye.whiteX, y: eye.offsetY * sign, rx: 3.1, ry: 2.3 }, CREAM, dark)
+    disk(ctx, { x: headX + eye.pupilX, y: eye.offsetY * sign, rx: 1.55, ry: 1.65 }, INK, dark)
   }
   if (alternate) raisedFace(ctx, { x: 21, y: 0, rx: 3, ry: 10 }, '#e89455', dark, 1)
 }
@@ -204,7 +259,7 @@ export function drawZoneToy(ctx: CanvasRenderingContext2D, item: Toy, night: boo
   const { feature, variant } = item
   const { height, rx, ry } = CONTACT[feature]
   const shadow = projectSunShadow(ORIGIN, height)
-  softArtShadow(ctx, { ...shadow, rx, ry }, night, .64)
+  softArtShadow(ctx, { ...shadow, rx, ry }, night, TOY_SHADOW_OPACITY)
   ctx.rotate(rotation)
   TOY_DRAWERS[feature](ctx, { dark: night, variant, alternate: usesAlternatePaint(item) })
 }

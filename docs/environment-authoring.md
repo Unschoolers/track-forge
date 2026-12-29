@@ -250,3 +250,7 @@ atlases. Any overlap fails the audit. Procedural plantings, logs, boulders and
 playroom toys use analytic relief from `zoneArtMaterials.ts` and are composed
 into the same bounded stamp cache as the independently authored zone bitmaps.
 The atlas gallery shows variants at world scale in daylight and at night.
+The zone artwork import test follows static imports and re-exports through
+presentation and Phaser helpers. It rejects access to manual sprite files and
+manual resolvers, including renamed imports. Keep type-only dependencies
+explicit and use the dedicated zone sheet readers.

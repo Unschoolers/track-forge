@@ -145,25 +145,48 @@ const ZONE_SAMPLES = {
   'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', DESERT_SAMPLE.outpost) },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
-type PlantingSample = readonly [label: string, feature: ZoneItem['feature'], size: number]
+type PlantingSample = { readonly label: string; readonly feature: ZoneItem['feature']; readonly size: number }
 const PLANTING_SAMPLES: Partial<Record<ZoneKind, readonly PlantingSample[]>> = {
-  forest: [['Oak crowns', 'tree', 84], ['Fern fans', 'shrub', 38], ['Woodland flowers', 'flowers', 32], ['Fallen timber', 'log', 46]],
-  'dark-forest': [['Shaded crowns', 'tree', 96], ['Dark undergrowth', 'shrub', 35], ['Bluebells', 'flowers', 26], ['Mossy deadwood', 'log', 46]],
-  rocky: [['Glacial boulders', 'boulder', 52]],
-  'city-old-town': [['Courtyard crowns', 'tree', 65], ['Courtyard shrubs', 'shrub', 28]],
-  'city-downtown': [['Grate trees', 'tree', 71], ['Clipped shrubs', 'shrub', 24]],
-  'city-industrial': [['Rail-siding scrub', 'shrub', 24]],
-  'city-park': [['Park crowns', 'tree', 90], ['Park shrubs', 'shrub', 34], ['Circular beds', 'flowers', 33]],
-  'desert-canyon': [['Canyon sage', 'shrub', 25]],
-  'desert-oasis': [['Oasis ferns', 'shrub', 30], ['Oasis flowers', 'flowers', 32]],
-  'desert-route': [['Roadside scrub', 'shrub', 25]],
-  'desert-ghost': [['Silver sage', 'shrub', 25]],
+  forest: [
+    { label: 'Oak crowns', feature: 'tree', size: 84 },
+    { label: 'Fern fans', feature: 'shrub', size: 38 },
+    { label: 'Woodland flowers', feature: 'flowers', size: 32 },
+    { label: 'Fallen timber', feature: 'log', size: 46 },
+  ],
+  'dark-forest': [
+    { label: 'Shaded crowns', feature: 'tree', size: 96 },
+    { label: 'Dark undergrowth', feature: 'shrub', size: 35 },
+    { label: 'Bluebells', feature: 'flowers', size: 26 },
+    { label: 'Mossy deadwood', feature: 'log', size: 46 },
+  ],
+  rocky: [{ label: 'Glacial boulders', feature: 'boulder', size: 52 }],
+  'city-old-town': [
+    { label: 'Courtyard crowns', feature: 'tree', size: 65 },
+    { label: 'Courtyard shrubs', feature: 'shrub', size: 28 },
+  ],
+  'city-downtown': [
+    { label: 'Grate trees', feature: 'tree', size: 71 },
+    { label: 'Clipped shrubs', feature: 'shrub', size: 24 },
+  ],
+  'city-industrial': [{ label: 'Rail-siding scrub', feature: 'shrub', size: 24 }],
+  'city-park': [
+    { label: 'Park crowns', feature: 'tree', size: 90 },
+    { label: 'Park shrubs', feature: 'shrub', size: 34 },
+    { label: 'Circular beds', feature: 'flowers', size: 33 },
+  ],
+  'desert-canyon': [{ label: 'Canyon sage', feature: 'shrub', size: 25 }],
+  'desert-oasis': [
+    { label: 'Oasis ferns', feature: 'shrub', size: 30 },
+    { label: 'Oasis flowers', feature: 'flowers', size: 32 },
+  ],
+  'desert-route': [{ label: 'Roadside scrub', feature: 'shrub', size: 25 }],
+  'desert-ghost': [{ label: 'Silver sage', feature: 'shrub', size: 25 }],
 }
 
 function plantingRows(kinds: readonly ZoneKind[]): AtlasRow[] {
   return kinds.flatMap(kind => {
     const samples = PLANTING_SAMPLES[kind] ?? []
-    return samples.map(([label, feature, size]) => {
+    return samples.map(({ label, feature, size }) => {
       const frames = specimens(feature, ['I', 'II', 'III', 'IV'], size)
       return { label, distinct: true, day: zoneStrips(kind, frames, false), night: zoneStrips(kind, frames, true) }
     })
