@@ -142,10 +142,10 @@ body{margin:clamp(12px,3vw,44px);font:16px system-ui;background:#12151b;color:#e
 }
 
 async function captureReview(options, local, copies) {
+  if (options.environment) await writeAtlas(local.url, options.output, options.environment)
   const browser = await launchSceneBrowser()
   try {
     const captures = []
-    if (options.environment) await writeAtlas(browser, local.url, options.output, options.environment)
     const subjects = options.compareSource || !copies.painted ? Object.keys(copies) : ['painted']
     for (const subject of subjects) captures.push(...await capturePair(browser, options, local.url, subject, copies[subject]))
     const fingerprints = Object.fromEntries(subjects.map(subject => [subject, digest(copies[subject])]))

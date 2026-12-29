@@ -31,7 +31,7 @@ Forest, Dark and Rocky share a four-by-four woodland sheet. The first three rows
 
 ## Adding another environment
 
-Reuse the stroke, storage, placement constraints, renderer and controls. Register the environment in the availability policy once it has its own recipe, obstacle footprints and artwork. Keep Meadow-specific props and colors in the presentation layer. Extend the typed recipe and label tables, explicitly classify each feature's lighting and motion, and exercise exported tracks, editor, race, flyover and unsupported environments. Leave saved layers intact on an environment switch.
+Reuse the stroke, storage, placement constraints, renderer and controls. Register the environment in the availability policy once it has its own recipe, obstacle footprints and artwork. Keep Meadow-specific props and colors in the presentation layer. Put each brush's label, guidance, thumbnail and rules together in the [environment's zone catalog](environment-authoring.md). Classify each feature's lighting and motion, then exercise exports, editor, race, flyover and unsupported environments. Leave saved layers intact on an environment switch.
 
 ## Verification
 

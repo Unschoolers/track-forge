@@ -94,13 +94,15 @@ async function capture(page, origin, environment) {
   return { report, png, issues, screenshotMs }
 }
 
-export async function writeAtlas(browser, origin, output, environment) {
+export async function writeAtlas(origin, output, environment) {
   const pngPath = resolve(output, 'atlas.png')
   const jsonPath = resolve(output, 'atlas.json')
   await Promise.all([checkDestination(pngPath), checkDestination(jsonPath)])
   const started = performance.now()
-  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 })
+  // Release the full-resolution canvas sheet before starting any WebGL scenes.
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE })
   try {
+    const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 })
     const { report, png, issues, screenshotMs } = await capture(page, origin, environment)
     const metrics = {
       ...report.metrics, screenshotMs, totalMs: Math.round(performance.now() - started),
@@ -114,7 +116,7 @@ export async function writeAtlas(browser, origin, output, environment) {
     if (issues.length) throw new Error(issues.join('\n'))
     return result
   } finally {
-    await page.close()
+    await browser.close()
   }
 }
 
@@ -124,15 +126,13 @@ async function run(output, environment) {
     server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   })
-  let browser
   try {
     await server.listen()
     const origin = server.resolvedUrls?.local[0]
     if (!origin) throw new Error('The visual atlas server did not start')
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE })
-    await writeAtlas(browser, origin, output, environment)
+    await writeAtlas(origin, output, environment)
   } finally {
-    await Promise.all([browser?.close(), server.close()])
+    await server.close()
   }
 }
 

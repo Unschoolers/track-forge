@@ -47,7 +47,7 @@ function assertBrushCoverage(environment, { recipe, summary }, track) {
   const activePaint = catalogs.activeTexturePaint(track)
   const activeZones = catalogs.activeSceneryZones(track)
   assert.deepEqual(recipe.paint.map(stroke => stroke.material), materials)
-  assert.deepEqual(recipe.zones.map(stroke => stroke.kind), kinds)
+  assert.deepEqual([...new Set(recipe.zones.map(stroke => stroke.kind))], kinds)
   assert.equal(summary.textureChunks, activePaint.length)
   assert.equal(summary.zoneCells, activeZones.length)
   assert.deepEqual(Object.keys(summary.textureSamplesByMaterial), materials.map(String))
@@ -73,6 +73,8 @@ for (const environment of ['grass', 'cityscape']) {
       assert.ok(!Object.hasOwn(fixture.candidate.track, 'texturePaint'))
       assert.ok(!Object.hasOwn(fixture.candidate.track, 'sceneryZones'))
       assert.ok(Object.hasOwn(fixture.candidate.track, 'cityscapeAppearance'))
+      assert.ok(fixture.summary.placementsByFeature['city-marina'] > 0)
+      assert.ok(fixture.summary.placementsByFeature['city-festival'] > 0)
     }
   })
 }

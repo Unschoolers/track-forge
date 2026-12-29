@@ -16,26 +16,13 @@ const PLACEMENT_WINDOWS = [
   { left: -512, top: -192, right: 320, bottom: 360 },
   { left: -288, top: -448, right: 544, bottom: 296 },
 ]
-const ZONE_SEED = 8
-const ZONE_LAYOUTS = {
-  forest: { radius: 84, start: { x: -475, y: -66 }, end: { x: -340, y: -56 } },
-  'dark-forest': { radius: 100, start: { x: -452, y: 320 }, end: { x: -330, y: 342 } },
-  rocky: { radius: 98, start: { x: 294, y: -59 }, end: { x: 357, y: -68 } },
-  wetlands: { radius: 84, start: { x: -86, y: -66 }, end: { x: 166, y: -66 } },
-  spectators: { radius: 48, start: { x: 213, y: 252 }, end: { x: 361, y: 248 } },
-  'city-old-town': { radius: 126, start: { x: -575, y: -46 }, end: { x: -335, y: 40 } },
-  'city-downtown': { radius: 142, start: { x: -114, y: -470 }, end: { x: 247, y: -470 } },
-  'city-industrial': { radius: 146, start: { x: 622, y: -185 }, end: { x: 651, y: 53 } },
-  'city-park': { radius: 106, start: { x: -453, y: 325 }, end: { x: -324, y: 345 } },
+const COAST = { column: -14, row: 12, width: 28, depth: 8 }
+
+function coastCells() {
+  return Array.from({ length: COAST.width * COAST.depth }, (_, index) => ({
+    column: COAST.column + index % COAST.width, row: COAST.row + Math.floor(index / COAST.width), kind: 'water',
+  }))
 }
-const KEY_ZONE_FEATURES = new Map([
-  ['wetlands', ['reeds', 'lilies']],
-  ['spectators', ['crowd']],
-  ['city-old-town', ['old-town-block']],
-  ['city-downtown', ['downtown-block']],
-  ['city-industrial', ['freight-block']],
-  ['city-park', ['city-bench']],
-])
 
 function roadSurface(index) {
   if (index < DIRT_FROM || index >= STREET_AGAIN_FROM) return 'street'
@@ -63,24 +50,20 @@ function sourceCourse(environment, propKinds) {
   track.name = `Lakeside · ${environment}`
   track.environmentId = environment
   track.points = track.points.map((point, index) => ({ ...point, surface: roadSurface(index) }))
-  track.terrain.cells.push(...mesaCells())
+  track.terrain.cells.push(...mesaCells(), ...coastCells())
   if (propKinds.length > VERGES.length) throw new Error(`Add a verge position for each ${environment} prop`)
   track.scenery = propKinds.map((kind, index) => ({ kind, ...VERGES[index] }))
   return source
 }
 
-function brushRecipe({ environment, materials, zones }, radius, density) {
+function brushRecipe({ environment, materials }, radius, examples) {
   const paint = materials.map(({ id }, index) => {
     const y = PAINT_SWATH.y + index * PAINT_SWATH.step
     return { material: id, radius, opacity: PAINT_SWATH.opacity,
       points: [[-PAINT_SWATH.halfWidth, y], [PAINT_SWATH.halfWidth, y]] }
   })
-  const zoneStrokes = zones.map(kind => {
-    if (!Object.hasOwn(ZONE_LAYOUTS, kind)) throw new Error(`Missing fixture layout for ${environment}/${kind}`)
-    const { radius, start, end } = ZONE_LAYOUTS[kind]
-    return { kind, radius, density, seed: ZONE_SEED, points: [[start.x, start.y], [end.x, end.y]] }
-  })
-  return paint.length || zoneStrokes.length ? { environment, paint, zones: zoneStrokes } : null
+  const zones = examples.flatMap(example => example.strokes)
+  return paint.length || zones.length ? { environment, paint, zones } : null
 }
 
 function countBy(items, key) {
@@ -137,7 +120,7 @@ function verifyPlacementWindows(plan, placements) {
   }
 }
 
-function scenicCounts(track, geometry, catalogs, { materials, zones: kinds }) {
+function scenicCounts(track, geometry, catalogs, { materials, zones: kinds }, examples) {
   const { texture, appearance, prepareSceneryZones } = catalogs
   const paint = appearance.activeTexturePaint(track)
   const zones = appearance.activeSceneryZones(track)
@@ -152,7 +135,10 @@ function scenicCounts(track, geometry, catalogs, { materials, zones: kinds }) {
   requireCounts(materials.map(material => material.id), textureSamplesByMaterial, 'paint samples')
   requireCounts(kinds, zonesByKind, 'painted zone cells')
   requireCounts(kinds, placementsByKind, 'zone placements')
-  requireCounts(kinds.flatMap(kind => KEY_ZONE_FEATURES.get(kind) ?? []), placementsByFeature, 'zone features')
+  for (const { kind, required } of examples) {
+    const features = countBy(placements.filter(item => item.kind === kind), item => item.feature)
+    requireCounts(required, features, `${kind} placements`)
+  }
   if (materials.length && !seam.textureSeamRows) throw new Error('The environment course has no paint crossing the signed tile seam')
   if (materials.length > 1 && !seam.textureMixedSeamRows) throw new Error('The environment course has no materials meeting at the signed tile seam')
   return { textureChunks: paint.length, textureSamplesByMaterial, ...seam,
@@ -174,10 +160,10 @@ function courseCounts(track, geometry, propKinds) {
 }
 
 export async function environmentCourse(server, environment) {
-  const [runtime, texture, { MAX_ZONE_DENSITY }, appearance, { buildTrackGeometry }, { prepareSceneryZones }] = await Promise.all([
+  const [runtime, texture, { zoneExamples }, appearance, { buildTrackGeometry }, { prepareSceneryZones }] = await Promise.all([
     loadReviewRuntime(server),
     server.ssrLoadModule('/src/domain/track/texturePaint.ts'),
-    server.ssrLoadModule('/src/domain/track/sceneryZones.ts'),
+    server.ssrLoadModule('/qa/visual/zoneExamples.ts'),
     server.ssrLoadModule('/src/domain/track/environmentAppearance.ts'),
     server.ssrLoadModule('/src/domain/track/trackGeometry.ts'),
     server.ssrLoadModule('/src/presentation/environments/zonePresentation.ts'),
@@ -185,13 +171,14 @@ export async function environmentCourse(server, environment) {
   const contract = runtime.environmentContract(environment)
   const source = sourceCourse(environment, contract.props)
   source.formatVersion = runtime.trackExportFormatVersion(source.track)
-  const recipe = brushRecipe(contract, texture.DEFAULT_TEXTURE_BRUSH.radius, MAX_ZONE_DENSITY)
+  const examples = zoneExamples(environment, contract.zones)
+  const recipe = brushRecipe(contract, texture.DEFAULT_TEXTURE_BRUSH.radius, examples)
   const { candidate } = recipe ? await prepareReviewCourse(JSON.stringify(source), recipe, runtime) : { candidate: source }
   const imported = runtime.parseTrackImport(JSON.stringify(candidate))
   if (!imported.ok) throw new Error(imported.message)
   if (imported.track.environmentId !== environment) throw new Error(`The game import did not preserve ${environment}`)
   const geometry = buildTrackGeometry(imported.track)
   const summary = { environment, ...courseCounts(imported.track, geometry, contract.props),
-    ...scenicCounts(imported.track, geometry, { texture, appearance, prepareSceneryZones }, contract) }
+    ...scenicCounts(imported.track, geometry, { texture, appearance, prepareSceneryZones }, contract, examples) }
   return { source, candidate, recipe, summary }
 }

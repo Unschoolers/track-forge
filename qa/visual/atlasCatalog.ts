@@ -4,6 +4,7 @@ import { PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { GRASS_SCENERY } from '@/presentation/environments/grass'
 import { loadCityPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { MARINA } from '@/presentation/environments/marinaLayout'
 import { createArtCanvas, loadEnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryBitmap, loadSceneryBitmapArt, propSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { paintTextureChunk } from '@/presentation/environments/texturePaint'
@@ -94,6 +95,7 @@ const ZONE_SAMPLES = {
   ] },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
+const MARINA_SAMPLE = specimens('city-marina', ['Empty berth', 'Tug', 'Lighter and tug', 'Tug and lighter'], MARINA.size)
 const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
 const MATERIAL_DAB_RADIUS = 112
 const MATERIAL_PREVIEW_RESOLUTION = 512
@@ -252,6 +254,7 @@ function spectatorGroup(): AtlasGroup {
 function zoneRows({ zones, environment }: Catalog) {
   const rows = staticZoneRows(zones)
   if (environment === 'cityscape') {
+    rows.push({ label: 'Harbor', day: zoneStrips('city-industrial', MARINA_SAMPLE, false), night: zoneStrips('city-industrial', MARINA_SAMPLE, true) })
     rows.push({ label: 'Race festival', day: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, false), night: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, true) })
   }
   return rows

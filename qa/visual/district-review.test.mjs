@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { lakesideExport } from '../scene-check/fixture.mjs'
-import { checkReviewCaptures, parseReviewOptions } from './district-review.mjs'
+import { checkReviewCaptures, parseReviewOptions, runReview } from './district-review.mjs'
 import { loadReviewRuntime, prepareReviewCourse } from './review-course.mjs'
 
 let server
@@ -170,4 +173,23 @@ test('a working editor cannot hide a frozen night race or a missing image', () =
   assert.throws(() => checkReviewCaptures(captures, { source: 'same' }), /Identical day\/night.*race/)
   delete captures[1].images.race
   assert.throws(() => checkReviewCaptures(captures, { source: 'same' }), /Missing.*race/)
+})
+
+test('generated recipes replay byte for byte through private review and never overwrite a review', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'environment-review-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const first = parseReviewOptions(['--environment', 'cityscape', '--recipe-only', '--out', 'first'], root)
+  await runReview(first)
+  const replay = parseReviewOptions([
+    '--track', 'first/source.trackforge', '--recipe', 'first/recipe.json', '--recipe-only', '--out', 'replay',
+  ], root)
+  await runReview(replay)
+  const read = (options, file) => readFile(join(options.output, file), 'utf8')
+  const report = JSON.parse(await read(replay, 'review.json'))
+  assert.equal(report.sourceUnchanged, true)
+  assert.deepEqual(report.captures, [])
+  await assert.rejects(runReview(first), { code: 'EEXIST' })
+  for (const file of ['source.trackforge', 'painted.trackforge']) {
+    assert.equal(await read(first, file), await read(replay, file))
+  }
 })
