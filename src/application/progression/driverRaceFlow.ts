@@ -6,7 +6,7 @@ import type { CareerRaceReceipt, CareerRaceStart, CareerRunStatus } from './driv
 import { isRaceTestDrive, type RaceSessionSnapshot } from '@/application/race/raceSessionTypes'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
-import { TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { trackFileContent } from '@/domain/track/trackFile'
 import { driverRaceFacts } from './driverRaceFacts'
 
 interface Run {
@@ -28,15 +28,18 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
   if (!track || !setup || setup.cupPractice || setup.cupTraining || isRaceTestDrive(setup)) return undefined
   const mode = setup.mode ?? 'normal'
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
-  const { signedSource: _signedSource, signedChallengeSource: _signedChallengeSource, inboxCourse: _inboxCourse,
-    inboxChallengeOrigin: _inboxChallengeOrigin, creatorChallenge: _creatorChallenge, ...exported } = track
-  return { content: JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(exported), track: exported }),
-    car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
-    personalGhost: mode === 'ghost' && snapshot.ghostOrigin === 'personal',
-    ...(mode === 'ghost' && snapshot.ghostOrigin ? { ghostOrigin: snapshot.ghostOrigin } : {}),
-    ...(mode === 'ghost' && snapshot.ghostOrigin === 'creator' && snapshot.personalGhostTime !== undefined
+  return { content: trackFileContent(track), car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
+    ...careerGhostDetails(snapshot, mode) }
+}
+
+function careerGhostDetails(snapshot: RaceSessionSnapshot, mode: CareerRaceStart['mode']) {
+  if (mode !== 'ghost') return { personalGhost: false }
+  return {
+    personalGhost: snapshot.ghostOrigin === 'personal',
+    ...(snapshot.ghostOrigin ? { ghostOrigin: snapshot.ghostOrigin } : {}),
+    ...(snapshot.ghostOrigin === 'creator' && snapshot.personalGhostTime !== undefined
       ? { personalGhostTime: snapshot.personalGhostTime } : {}),
-    ...(mode === 'ghost' && snapshot.ghostTime !== undefined ? { ghostTime: snapshot.ghostTime } : {}) }
+    ...(snapshot.ghostTime !== undefined ? { ghostTime: snapshot.ghostTime } : {}) }
 }
 
 /** Persist eligible online finishes before submitting, and reconcile them by race ID. */

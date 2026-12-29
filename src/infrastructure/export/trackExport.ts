@@ -3,7 +3,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { trackFileContent } from '@/domain/track/trackFile'
+import { MAX_TRACK_EXPORT_CHARS } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import {
   serializeSignedTrack,
@@ -30,17 +31,9 @@ function trackFilename(track: Track): string {
 }
 
 export function serializeTrack(track: Track): { filename: string; content: string } {
-  const legacyTrack = { ...track }
-  delete legacyTrack.signedSource
-  delete legacyTrack.signedChallengeSource
-  delete legacyTrack.inboxCourse
-  delete legacyTrack.inboxChallengeOrigin
-  delete legacyTrack.creatorChallenge
-  const content = JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(legacyTrack),
-    track: legacyTrack })
   return {
     filename: trackFilename(track),
-    content,
+    content: trackFileContent(track),
   }
 }
 

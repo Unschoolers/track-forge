@@ -9,8 +9,8 @@ import {
 import { TextureStroke } from '@/domain/editor/textureBrush'
 import { ZoneStroke, type ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush, TexturePaint } from '@/domain/track/texturePaint'
-import { ZONE_CELL_SIZE, supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZones'
-import { connectedZoneAt } from '@/domain/editor/zoneSelection'
+import { ZONE_CELL_SIZE, supportsSceneryZones, zoneCellKey, type SceneryZones } from '@/domain/track/sceneryZones'
+import { zoneCellIndex, type ZoneCellWindow } from '@/domain/track/zoneCellIndex'
 import type { Vector2 } from '@/domain/model'
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 
@@ -97,7 +97,7 @@ export class EditorTextureInput {
     const draft = this.activeDraft()
     this.reset()
     if (draft?.tool === 'zone') {
-      const zones = draft.stroke.preview()
+      const zones = draft.stroke.materialize()
       if (zones) this.dependencies.dispatch({ type: 'set-scenery-zones', zones })
     } else if (draft?.tool === 'texture') {
       const paint = draft.stroke.preview()
@@ -112,7 +112,7 @@ export class EditorTextureInput {
     const position = this.worldPosition(pointer)
     const target = { x: Math.floor(position.x / ZONE_CELL_SIZE), y: Math.floor(position.y / ZONE_CELL_SIZE) }
     const zones = activeSceneryZones(this.dependencies.editor())
-    this.dependencies.onZoneSelected?.(connectedZoneAt(zones, target).length ? target : null)
+    this.dependencies.onZoneSelected?.(zoneCellIndex(zones).cellAt(zoneCellKey(target.x, target.y)) ? target : null)
   }
 
   reset(): void {
@@ -129,7 +129,7 @@ export class EditorTextureInput {
     return undefined
   }
 
-  zonesPreview(): SceneryZones | undefined {
+  zonesPreview(): ZoneCellWindow | undefined {
     const draft = this.activeDraft()
     if (draft?.tool === 'zone') return draft.stroke.preview()
     return undefined

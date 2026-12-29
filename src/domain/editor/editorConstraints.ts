@@ -106,7 +106,7 @@ export const EXPAND_TEXTURE_BOUNDS_REJECTION: EditorCommandRejection = {
 
 export const ZONE_CAPACITY_REJECTION: EditorCommandRejection = {
   code: 'zone-capacity',
-  message: 'Zone capacity reached. New cells are skipped; existing paint is kept.',
+  message: 'This layer is too large for more cells. You can still repaint or erase.',
 }
 
 export const ZONE_BOUNDS_REJECTION: EditorCommandRejection = {
@@ -121,7 +121,7 @@ export const INVALID_ZONES_REJECTION: EditorCommandRejection = {
 
 export const EXPAND_ZONE_CAPACITY_REJECTION: EditorCommandRejection = {
   code: 'expand-zone-capacity',
-  message: 'Expand cancelled. Erase part of a scenery zone before expanding the track.',
+  message: 'Expanding would make a scenery layer too large. Your track is unchanged.',
 }
 
 export const EXPAND_ZONE_BOUNDS_REJECTION: EditorCommandRejection = {

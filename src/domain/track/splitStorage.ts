@@ -1,8 +1,9 @@
 import type { RoadSplit, Track } from '../model.js'
+import { encodeTrackZones, type EncodedTrack } from './sceneryZonesCodec.js'
 
 const ROAD_LAYOUT_VERSION = 1
 
-type StoredSplitCourse = Omit<Track, 'points' | 'splits'> & {
+type StoredSplitCourse = Omit<EncodedTrack, 'points' | 'splits'> & {
   readonly roadLayout: {
     readonly version: typeof ROAD_LAYOUT_VERSION
     readonly points: Track['points']
@@ -11,9 +12,10 @@ type StoredSplitCourse = Omit<Track, 'points' | 'splits'> & {
 }
 
 /** Older raw-track readers require top-level points, so they reject split courses. */
-export function encodeStoredCourse(track: Track): Track | StoredSplitCourse {
-  if (!track.splits?.length) return track
-  const { points, splits, ...metadata } = track
+export function encodeStoredCourse(track: Track): EncodedTrack | StoredSplitCourse {
+  const encoded = encodeTrackZones(track)
+  if (!encoded.splits?.length) return encoded
+  const { points, splits, ...metadata } = encoded
   return { ...metadata, roadLayout: { version: ROAD_LAYOUT_VERSION, points, splits } }
 }
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { editorToolAvailable } from '@/domain/editor/editorGeometry'
 import { applyEditorCommand, createEditorState, reduceEditor } from '@/domain/editor/editorState'
 import { DEFAULT_ZONE_BRUSH, ZoneStroke, type ZoneBrush } from '@/domain/editor/zoneBrush'
-import { MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
+import { LEGACY_ZONE_CELLS, MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
+import { zoneCellIndex } from '@/domain/track/zoneCellIndex'
 
 const zone: ZoneCell = { x: 0, y: 0, kind: 'forest', density: 80, seed: 0 }
 const brush: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, radius: 16 }
@@ -13,18 +14,18 @@ describe('scenery zone strokes', () => {
   it('uses world-aligned cells and sweeps sparse events without filling the diagonal corners', () => {
     const draft = new ZoneStroke(brush, [])
     expect(draft.add(start)).toBeUndefined()
-    const dab = draft.preview()
+    const dab = draft.materialize()
     expect(dab).toEqual([{ ...zone, x: -2, y: -2 }])
     draft.add(finish)
     const expected = Array.from({ length: 7 }, (_, index) => ({ ...zone, x: index - 2, y: index - 2 }))
-    expect(draft.preview()).toEqual(expected)
+    expect(draft.materialize()).toEqual(expected)
     expect(dab).toEqual([{ ...zone, x: -2, y: -2 }])
 
     const sampled = new ZoneStroke(brush, [])
     sampled.add(start)
     sampled.add({ x: 16, y: 16 })
     sampled.add(finish)
-    expect(sampled.preview()).toEqual(expected)
+    expect(sampled.materialize()).toEqual(expected)
   })
 
   it('overwrites only touched cells, erases them without changing untouched cells, and skips identical dabs', () => {
@@ -35,12 +36,12 @@ describe('scenery zone strokes', () => {
     expect(unchanged.preview()).toBeUndefined()
     const overpaint = new ZoneStroke({ ...brush, kind: 'rocky', density: 41, seed: 255 }, base)
     overpaint.add({ x: 16, y: 16 })
-    const painted = overpaint.preview()
+    const painted = overpaint.materialize()
     expect(painted).toEqual([{ ...zone, kind: 'rocky', density: 41, seed: 255 }, other])
     expect(painted?.[1]).toBe(other)
     const erase = new ZoneStroke({ ...brush, kind: 'erase' }, painted ?? [])
     erase.add({ x: 16, y: 16 })
-    expect(erase.preview()).toEqual([other])
+    expect(erase.materialize()).toEqual([other])
     expect(base).toEqual([zone, other])
   })
 
@@ -48,10 +49,11 @@ describe('scenery zone strokes', () => {
     const full = Array.from({ length: MAX_ZONE_CELLS }, (_, x) => ({ ...zone, x }))
     const paint = new ZoneStroke({ ...brush, kind: 'spectators' }, full)
     paint.add({ x: 16, y: 16 })
-    expect(paint.preview()?.[0]?.kind).toBe('spectators')
+    expect(paint.materialize()?.[0]?.kind).toBe('spectators')
     expect(paint.add({ x: -16, y: 16 })).toBe('capacity')
-    expect(paint.preview()).toHaveLength(MAX_ZONE_CELLS)
-    expect(paint.preview()?.[0]?.kind).toBe('spectators')
+    const painted = paint.materialize()
+    expect(painted).toHaveLength(MAX_ZONE_CELLS)
+    expect(painted?.[0]?.kind).toBe('spectators')
     expect(paint.add({ x: 16, y: 16 })).toBe('capacity')
     expect(full[0]?.kind).toBe('forest')
 
@@ -60,8 +62,9 @@ describe('scenery zone strokes', () => {
     clipped.add({ x: 16, y: 16 })
     expect(clipped.add({ x: -16, y: 16 })).toBeUndefined()
     expect(clipped.add({ x: -48, y: 16 })).toBe('capacity')
-    expect(clipped.preview()).toHaveLength(MAX_ZONE_CELLS)
-    expect(clipped.preview()?.[0]).toEqual({ ...zone, x: -1, kind: 'spectators' })
+    const clippedCells = clipped.materialize()
+    expect(clippedCells).toHaveLength(MAX_ZONE_CELLS)
+    expect(clippedCells?.[0]).toEqual({ ...zone, x: -1, kind: 'spectators' })
 
     const boundary = new ZoneStroke(brush, [])
     boundary.add({ x: 16, y: 16 })
@@ -74,8 +77,42 @@ describe('scenery zone strokes', () => {
     const paint = new ZoneStroke({ ...brush, kind: 'spectators' }, full)
     paint.add({ x: -16, y: 16 })
     expect(paint.add({ x: (MAX_ZONE_CELLS - 1) * ZONE_CELL_SIZE + 16, y: 16 })).toBe('capacity')
-    expect(paint.preview()).toHaveLength(MAX_ZONE_CELLS)
-    expect(paint.preview()?.every(cell => cell.kind === 'spectators')).toBe(true)
+    const painted = paint.materialize()
+    expect(painted).toHaveLength(MAX_ZONE_CELLS)
+    expect(painted?.every(cell => cell.kind === 'spectators')).toBe(true)
+
+    const erase = new ZoneStroke({ ...brush, kind: 'erase' }, full)
+    erase.add({ x: (MAX_ZONE_CELLS - 1) * ZONE_CELL_SIZE + 16, y: 16 })
+    expect(erase.materialize()).toHaveLength(MAX_ZONE_CELLS - 1)
+  })
+
+  it('indexes, previews and erases cells beyond the legacy capacity', () => {
+    const x = LEGACY_ZONE_CELLS
+    const at = x * ZONE_CELL_SIZE
+    const window = { left: at, top: 0, right: at + ZONE_CELL_SIZE - 1, bottom: ZONE_CELL_SIZE - 1 }
+    const paint = new ZoneStroke(brush, [])
+    paint.add({ x: 16, y: 16 })
+    expect(paint.add({ x: at + 16, y: 16 })).toBeUndefined()
+    expect([...paint.preview()?.inBounds(window) ?? []]).toEqual([{ ...zone, x }])
+    const full = paint.materialize() ?? []
+    expect(full).toHaveLength(LEGACY_ZONE_CELLS + 1)
+    expect([...zoneCellIndex(full).inBounds(window)]).toEqual([{ ...zone, x }])
+
+    const erase = new ZoneStroke({ ...brush, kind: 'erase' }, full)
+    erase.add({ x: at + 16, y: 16 })
+    expect([...erase.preview()?.inBounds(window) ?? []]).toEqual([])
+    expect(erase.materialize()).toHaveLength(LEGACY_ZONE_CELLS)
+    expect(full.at(-1)).toEqual({ ...zone, x })
+  })
+
+  it('erases only the existing cells covered by a long diagonal sweep', () => {
+    const nearLimit = ZONE_WORLD_LIMIT / ZONE_CELL_SIZE - 1
+    const missed = { ...zone, x: 1 }
+    const base = [{ ...zone, x: -nearLimit, y: -nearLimit }, zone, missed, { ...zone, x: nearLimit, y: nearLimit }]
+    const erase = new ZoneStroke({ ...brush, kind: 'erase' }, base)
+    erase.add({ x: -nearLimit * ZONE_CELL_SIZE + 16, y: -nearLimit * ZONE_CELL_SIZE + 16 })
+    erase.add({ x: nearLimit * ZONE_CELL_SIZE + 16, y: nearLimit * ZONE_CELL_SIZE + 16 })
+    expect(erase.materialize()).toEqual([missed])
   })
 })
 

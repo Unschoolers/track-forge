@@ -10,6 +10,7 @@ import { newQuestLedger } from '@/domain/progression/quests'
 import { validateTrack } from '../../apps/api/validation/track-validator'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { emptyDriverProgress, finishDriverRace, issueDriverRace } from '../../apps/api/src/progression/driverProgress'
+import { zoneLayer } from '../fixtures/sceneryZoneLayers'
 
 const track = OFFICIAL_CIRCUITS[0].track
 const setup = { car: 'yellow', difficulty: 'normal', laps: 1, mode: 'normal' } as const
@@ -95,6 +96,19 @@ describe('Career race authorization', () => {
     expect(f.finish).not.toHaveBeenCalled()
     expect(f.flow.status()).toBeUndefined()
     f.destroy()
+  })
+
+  it('authorizes a large painted track with compact appearance and the same course identity', async () => {
+    const f = await fixture()
+    try {
+      f.session.start({ ...track, sceneryZones: zoneLayer('forest'),
+        cityscapeAppearance: { sceneryZones: zoneLayer('city-park') } }, setup)
+      await f.allow()
+      const request = requireFixture(f.start.mock.calls.at(-1)?.[0])
+      expect(JSON.parse(request.content)).toMatchObject({
+        track: { sceneryZones: { version: 1 }, cityscapeAppearance: { sceneryZones: { version: 1 } } },
+      })
+    } finally { f.destroy() }
   })
 
   it('holds the countdown until authorized and persists the winning XP through the server award policy', async () => {

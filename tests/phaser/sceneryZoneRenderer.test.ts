@@ -2,11 +2,13 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { createEditorState } from '@/domain/editor/editorState'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { zoneRaceCoverage } from '@/phaser/rendering/sceneryZoneRaceCoverage'
+import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds } from '@/phaser/rendering/sceneryZoneRendererChunks'
 import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
 import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
-import { MAX_ZONE_CELLS } from '@/domain/track/sceneryZones'
+import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
@@ -86,10 +88,10 @@ function dispersedTrees(count: number): ZoneItem[] {
   return Array.from({ length: count }, (_, index) => ({ ...fern, x: index * 512 + 128, size: 108, feature: 'tree' }))
 }
 
-it('reduces texture resolution for dispersed max-budget scenery', () => {
-  const chunks = planZoneChunks(dispersedTrees(MAX_ZONE_CELLS))
+it('reduces texture resolution for dispersed legacy-cap scenery', () => {
+  const chunks = planZoneChunks(dispersedTrees(LEGACY_ZONE_CELLS))
   const divisor = chooseZoneChunkDivisor(chunks)
-  expect(chunks.size).toBe(MAX_ZONE_CELLS)
+  expect(chunks.size).toBe(LEGACY_ZONE_CELLS)
   expect(divisor).toBeGreaterThan(0.5)
   let bytes = 0
   for (const chunk of chunks.values()) {
@@ -217,9 +219,9 @@ it('keeps wetlands static and wraps each spectator variant after four 180 ms pos
 
 it('binds only nearby static chunks with no new uploads as a rotated race camera moves', () => {
   const { renderer, textures, images, camera, windowForCamera } = rendererFixture()
-  renderer.render(dispersedTrees(MAX_ZONE_CELLS), false, false)
+  renderer.render(dispersedTrees(LEGACY_ZONE_CELLS), false, false)
   expect(images).toHaveLength(0)
-  expect(textures.create).toHaveBeenCalledTimes(MAX_ZONE_CELLS)
+  expect(textures.create).toHaveBeenCalledTimes(LEGACY_ZONE_CELLS)
   camera.rotation = Math.PI / 3
   const window = windowForCamera()
   renderer.updateWindow(window)
@@ -230,7 +232,31 @@ it('binds only nearby static chunks with no new uploads as a rotated race camera
   renderer.updateWindow(windowForCamera())
   expect(images[0]?.setPosition).toHaveBeenCalledWith(500 * 512 + 128, 128)
   expect(images).toHaveLength(1)
-  expect(textures.create).toHaveBeenCalledTimes(MAX_ZONE_CELLS)
+  expect(textures.create).toHaveBeenCalledTimes(LEGACY_ZONE_CELLS)
+})
+
+it('bakes only retained extreme-dispersal tiles and moves to off-road art without new uploads', () => {
+  const { renderer, textures, images, camera, windowForCamera } = rendererFixture()
+  const zones = Array.from({ length: LEGACY_ZONE_CELLS + 1 }, (_, i) => ({
+    x: i * 16, y: 0, kind: 'forest' as const, density: 100, seed: 7,
+  }))
+  const path = buildRoadPath([
+    { x: 0, y: 0, surface: 'street' },
+    { x: 600, y: 0, surface: 'street' },
+  ], { cellSize: 32, cells: [] }, undefined, 'point-to-point')
+  const coverage = zoneRaceCoverage(path, zones)
+  const excursion = { ...fern, y: 6 * 256 + 128 }
+  renderer.render([fern, excursion, ...dispersedTrees(20_000).map(item => ({ ...item, x: item.x + 4096 }))], false, false, coverage)
+  expect(textures.create).toHaveBeenCalledTimes(2)
+  expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 28, height: 28 })
+  expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 10, height: 10 })
+
+  renderer.updateWindow(windowForCamera())
+  camera.scrollY = excursion.y - 50
+  renderer.updateWindow(windowForCamera())
+  expect(images).toHaveLength(1)
+  expect(images[0]?.setPosition).toHaveBeenCalledWith(excursion.x, excursion.y)
+  expect(textures.create).toHaveBeenCalledTimes(2)
 })
 
 it('queries local editor placement and reuses the rendered chunks across intra-tile pans', () => {

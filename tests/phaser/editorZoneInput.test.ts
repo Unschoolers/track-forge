@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
 import { DEFAULT_ZONE_BRUSH, type ZoneBrush } from '@/domain/editor/zoneBrush'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
-import { MAX_ZONE_CELLS, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
+import { LEGACY_ZONE_CELLS, MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
 import { EditorInputController, type EditorTool } from '@/phaser/input/editorInput'
@@ -11,6 +11,10 @@ import { EditorInputController, type EditorTool } from '@/phaser/input/editorInp
 const dab = { id: 1, x: 16, y: 16 }
 const brush: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, radius: 16 }
 const zone = { x: 0, y: 0, kind: 'forest', density: 80, seed: 0 } as const
+
+function visiblePreview(input: EditorInputController, left = 0, right = 63) {
+  return [...input.sceneryZonesPreview()?.inBounds({ left, top: 0, right, bottom: 31 }) ?? []]
+}
 
 function fixture(environmentId: TrackEnvironmentId = 'grass') {
   let editor = createEditorState([], [], undefined, undefined, { environmentId })
@@ -31,7 +35,7 @@ describe('editor scenery zone pointer gestures', () => {
     const { input, editor, dispatch } = fixture()
     input.pointerDown(dab)
     input.pointerMove({ ...dab, x: 48 })
-    expect(input.sceneryZonesPreview()).toEqual([zone, { ...zone, x: 1 }])
+    expect(visiblePreview(input)).toEqual([zone, { ...zone, x: 1 }])
     expect(input.texturePaintPreview()).toBeUndefined()
     expect(editor().sceneryZones).toEqual([])
     expect(dispatch).not.toHaveBeenCalled()
@@ -49,6 +53,21 @@ describe('editor scenery zone pointer gestures', () => {
     expect(editor().sceneryZones).toEqual([])
     dispatch({ type: 'redo' })
     expect(editor().sceneryZones).toBe(committed)
+  })
+
+  it('previews the far end of a large sweep before committing all accepted cells', () => {
+    const { input, editor, dispatch } = fixture()
+    const x = LEGACY_ZONE_CELLS
+    const left = x * ZONE_CELL_SIZE
+    const end = { ...dab, x: left + dab.x }
+    input.pointerDown(dab)
+    input.pointerMove(end)
+    expect(visiblePreview(input, left, left + ZONE_CELL_SIZE - 1)).toEqual([{ ...zone, x }])
+    expect(dispatch).not.toHaveBeenCalled()
+    input.pointerUp(end)
+    expect(editor().sceneryZones).toHaveLength(LEGACY_ZONE_CELLS + 1)
+    expect(editor().sceneryZones.at(-1)).toEqual({ ...zone, x })
+    expect(editor().history).toHaveLength(1)
   })
 
   it('discards a preview on pinch, pointer cancellation or leaving the tool before release', () => {
@@ -80,7 +99,7 @@ describe('editor scenery zone pointer gestures', () => {
     const historyBefore = editor().history.length
     dispatch.mockClear()
     input.pointerDown(dab)
-    expect(input.sceneryZonesPreview()?.[0]).toEqual({ ...zone, kind: paintedKind })
+    expect(visiblePreview(input, 0, 31)).toEqual([{ ...zone, kind: paintedKind }])
     input.pointerMove({ ...dab, x: -16 })
     input.pointerMove({ ...dab, x: -32 })
     expect(input.texture.cursor()?.rejected).toBe(true)

@@ -53,6 +53,32 @@ test('reuses real production brush and import contracts and preserves the hidden
   assert.deepEqual(JSON.parse(content), source)
 })
 
+test('reviews compact City zones and preserves the exact decoded cells in both layers', async () => {
+  const { LEGACY_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_CELL_HALF_SIZE } = await server.ssrLoadModule('/src/domain/track/sceneryZones.ts')
+  const source = cityCourse()
+  const meadow = Array.from({ length: LEGACY_ZONE_CELLS + 1 }, (_, x) => ({ x, y: -1, kind: 'forest', density: 70, seed: 2 }))
+  const city = meadow.map(cell => ({ ...cell, kind: 'city-old-town' }))
+  source.track.sceneryZones = meadow
+  source.track.cityscapeAppearance = { sceneryZones: city }
+  source.track = runtime.encodeTrackZones(source.track)
+  const x = LEGACY_ZONE_CELLS
+  const brush = { kind: 'city-park', density: 90, seed: 3, radius: 1, points: [[x * ZONE_CELL_SIZE + ZONE_CELL_HALF_SIZE, -ZONE_CELL_HALF_SIZE]] }
+  const recipe = { environment: 'cityscape', zones: [brush] }
+  const { candidate, summary } = await prepareReviewCourse(JSON.stringify(source), recipe, runtime)
+  assert.deepEqual(candidate.track.sceneryZones, source.track.sceneryZones)
+  assert.ok(!Array.isArray(candidate.track.cityscapeAppearance.sceneryZones))
+  assert.deepEqual(summary.zonesByKind, { 'city-old-town': LEGACY_ZONE_CELLS, 'city-park': 1 })
+  const imported = runtime.parseTrackImport(JSON.stringify(candidate))
+  assert.ok(imported.ok)
+  assert.deepEqual(imported.track.sceneryZones, meadow)
+  assert.deepEqual(imported.track.cityscapeAppearance.sceneryZones, [
+    ...city.slice(0, -1), { x, y: -1, kind: brush.kind, density: brush.density, seed: brush.seed },
+  ])
+
+  source.track.cityscapeAppearance.sceneryZones.version = 0
+  await assert.rejects(prepareReviewCourse(JSON.stringify(source), recipe, runtime), /did not preserve sceneryZones/)
+})
+
 test('paints Meadow with its existing fields, not the City palette', async () => {
   const source = JSON.parse(lakesideExport().toString('utf8'))
   const recipe = {

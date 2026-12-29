@@ -11,6 +11,44 @@ async function storagePage(page) {
   await page.goto('/storage-regression')
 }
 
+test('stores versioned scenery rows and restores both environment layers after reload', async ({ page }) => {
+  await storagePage(page)
+  const saved = await page.evaluate(async () => {
+    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
+    const { splitStage } = await import('/tests/fixtures/splitStage.ts')
+    const { zoneLayer } = await import('/tests/fixtures/sceneryZoneLayers.ts')
+    const repository = await IndexedDbTrackRepository.open()
+    const track = { ...splitStage(), sceneryZones: zoneLayer('forest'),
+      cityscapeAppearance: { sceneryZones: zoneLayer('city-park') } }
+    const success = await repository.save(track)
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('trackforge-track-library', 1)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const stored = await new Promise((resolve, reject) => {
+      const request = db.transaction('tracks').objectStore('tracks').get(track.id)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    db.close()
+    return { success, road: stored.roadLayout.version, meadow: stored.sceneryZones.version,
+      city: stored.cityscapeAppearance.sceneryZones.version }
+  })
+  expect(saved).toEqual({ success: true, road: 1, meadow: 1, city: 1 })
+  await page.reload()
+  const restored = await page.evaluate(async () => {
+    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
+    const { splitStage } = await import('/tests/fixtures/splitStage.ts')
+    const { LARGE_ZONE_LAYER_CELLS } = await import('/tests/fixtures/sceneryZoneLayers.ts')
+    const track = (await IndexedDbTrackRepository.open()).find(splitStage().id)
+    return track?.sceneryZones?.length === LARGE_ZONE_LAYER_CELLS &&
+      track?.cityscapeAppearance?.sceneryZones?.length === LARGE_ZONE_LAYER_CELLS &&
+      track.sceneryZones.at(-1)?.kind === 'forest' && track.cityscapeAppearance.sceneryZones.at(-1)?.kind === 'city-park'
+  })
+  expect(restored).toBe(true)
+})
+
 test('migrates large legacy tracks, exceeds the old quota and preserves committed records on reload', async ({ page }) => {
   await storagePage(page)
   const result = await page.evaluate(async () => {

@@ -10,8 +10,9 @@ import { sameZoneWindow, ZONE_CHUNK_SIZE, zoneChunkWindow, zoneItemWindow, zoneS
 import { terrainChunkVisible } from './raceTerrainChunks'
 import { raceBoundsVisibility } from './raceTileVisibility'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
+import type { ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
 import {
-  bakeZoneChunk, chooseZoneChunkDivisor, planZoneChunks,
+  bakeZoneChunk, chooseZoneChunkDivisor, planRaceZoneDivisors, planZoneChunks,
   type ZoneChunk, ZONE_CHUNK_GUTTER, zoneChunkTextureBounds,
 } from './sceneryZoneRendererChunks'
 
@@ -137,6 +138,7 @@ export class SceneryZoneRenderer {
   private crowdByTile = new Map<string, ZoneItem[]>()
   private animationTexture: string | undefined
   private source: readonly ZoneItem[] | Pick<ZonePlacement, 'itemsIn'> | undefined
+  private coverage: ZoneRaceCoverage | undefined
   private night = false
   private animate = false
   private tick = -1
@@ -145,14 +147,18 @@ export class SceneryZoneRenderer {
   constructor(private readonly scene: ZoneScene) {}
 
   /** Bake every race tile before the countdown so driving only binds ready artwork. */
-  render(items: readonly ZoneItem[], night: boolean, animate: boolean): void {
-    if (this.source === items && this.night === night && this.animate === animate) return
+  render(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage): void {
+    if (this.source === items && this.night === night && this.animate === animate && this.coverage === coverage) return
     this.source = undefined
     this.night = night
     this.animate = animate
     this.renderedWindow = undefined
     const moving = animate ? items.filter(item => item.feature === 'crowd') : []
-    this.renderChunks(planZoneChunks(moving.length ? items.filter(item => item.feature !== 'crowd') : items))
+    const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
+    const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
+    const chunks = planZoneChunks(staticItems, undefined, allowedTiles)
+    this.renderChunks(chunks, coverage)
+    this.coverage = coverage
     this.clearAnimations()
     if (moving.length) this.prepareAnimations(moving)
     this.source = items
@@ -192,6 +198,7 @@ export class SceneryZoneRenderer {
     for (const sprite of this.spareChunks.splice(0)) sprite.destroy()
     this.clearAnimations()
     this.source = undefined
+    this.coverage = undefined
     this.renderedWindow = undefined
   }
 
@@ -221,15 +228,19 @@ export class SceneryZoneRenderer {
     this.activeChunks = visible
   }
 
-  private renderChunks(plan: ReadonlyMap<string, ZoneChunk>): void {
-    const divisor = chooseZoneChunkDivisor(plan)
-    const signatures = new Map([...plan].map(([id, chunk]) => [id, chunkSignature(chunk, divisor, this.night)]))
-    for (const [id, chunk] of this.chunks) {
-      if (chunk.signature !== signatures.get(id)) this.removeChunk(id, chunk)
-    }
+  private renderChunks(plan: ReadonlyMap<string, ZoneChunk>, coverage?: ZoneRaceCoverage): void {
+    const divisors = coverage ? planRaceZoneDivisors(plan, coverage) : undefined
+    const uniformDivisor = divisors ? undefined : chooseZoneChunkDivisor(plan)
+    const desired = new Map<string, { chunk: ZoneChunk; divisor: number; signature: string }>()
     for (const [id, chunk] of plan) {
-      const signature = signatures.get(id)
-      if (signature !== undefined && !this.chunks.has(id)) this.renderChunk(id, signature, chunk, divisor)
+      const divisor = uniformDivisor ?? divisors?.get(id)
+      if (divisor !== undefined) desired.set(id, { chunk, divisor, signature: chunkSignature(chunk, divisor, this.night) })
+    }
+    for (const [id, chunk] of this.chunks) {
+      if (chunk.signature !== desired.get(id)?.signature) this.removeChunk(id, chunk)
+    }
+    for (const [id, { chunk, divisor, signature }] of desired) {
+      if (!this.chunks.has(id)) this.renderChunk(id, signature, chunk, divisor)
     }
   }
 

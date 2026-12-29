@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
-import { digest } from '../../src/tracks/trackBackup.js'
+import { describeBackup, digest } from '../../src/tracks/trackBackup.js'
 import { encodeContent } from '../../src/infrastructure/compressedContent.js'
 import { TrackMarketplace, type PublicTrackRow, type TrackMarketplaceStore } from '../../src/marketplace/trackMarketplace.js'
 
@@ -38,6 +38,29 @@ it('preserves bounded grass paint in an authored export without changing Career 
   const plain = await prepareOwnedCupTrack(JSON.stringify(track), track.id)
   if (!plain) throw new Error('Unable to export the unpainted circuit.')
   expect(await validateCareerTrack(released.content)).toEqual(await validateCareerTrack(plain.content))
+})
+
+it('backs up large compact layers and freezes only the original Cup race fields', async () => {
+  const { prepareOwnedCupTrack, prepareCupCourse, validateCareerTrack, validatePublication } = await import(compiled)
+  const { splitStage } = await import('../../../../tests/fixtures/splitStage.js')
+  const { zoneLayer } = await import('../../../../tests/fixtures/sceneryZoneLayers.js')
+  const { encodeStoredCourse } = await import('../../../../src/domain/track/splitStorage.js')
+  const { trackFileContent } = await import('../../../../src/domain/track/trackFile.js')
+  const circuit = splitStage()
+  const track = { ...circuit, origin: 'local' as const, sceneryZones: zoneLayer('rocky'),
+    cityscapeAppearance: { sceneryZones: zoneLayer('city-park') } }
+  const exported = await prepareOwnedCupTrack(JSON.stringify(encodeStoredCourse(track)), track.id)
+  if (!exported) throw new Error('Unable to export the compact track.')
+  expect(describeBackup('owner', exported.content, 1).revision).toBe(digest(exported.content))
+  expect(await validatePublication(exported.content)).toMatchObject({ valid: true, track: {
+    sceneryZones: track.sceneryZones, cityscapeAppearance: track.cityscapeAppearance,
+  } })
+  const plain = trackFileContent(circuit)
+  expect(await validateCareerTrack(exported.content)).toEqual(await validateCareerTrack(plain))
+  const cupId = `official-event-${digest(exported.content)}`
+  const frozen = await prepareCupCourse(exported.content, cupId)
+  expect(frozen).toMatchObject({ valid: true })
+  expect(frozen).toEqual(await prepareCupCourse(plain, cupId))
 })
 
 it('rejects a published track and Cup course whose only checkpoint resolves to the start line', async () => {

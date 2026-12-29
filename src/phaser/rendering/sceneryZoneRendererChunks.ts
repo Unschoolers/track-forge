@@ -6,13 +6,19 @@ import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createZoneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 
 import { ZONE_CHUNK_SIZE as CHUNK_SIZE, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
+import { MAX_RACE_ZONE_TEXTURES, OFF_ROAD_CHUNKS, ROAD_DETAIL_CHUNKS, type ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
+
 const RGBA_BYTES = 4
-const CHUNK_TEXTURE_BUDGET = 23_068_672 // 22 MiB
+export const CHUNK_TEXTURE_BUDGET = 23_068_672 // 22 MiB
 const CHUNK_PIXELS_PER_UNIT = {
   double: 2, supersampled: 1.5, native: 1, half: .5, quarter: .25, eighth: .125,
   sixteenth: .0625, thirtySecond: .03125,
 }
-const RESOLUTION_DIVISORS = Object.values(CHUNK_PIXELS_PER_UNIT).map(density => 1 / density)
+const RESOLUTION_DIVISORS = [...Object.values(CHUNK_PIXELS_PER_UNIT).map(density => 1 / density), CHUNK_SIZE]
+const MAX_DETAIL_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.double
+const ROAD_DETAIL_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.half
+const OFF_ROAD_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.eighth
+const OFF_ROAD_RESERVE_DIVISOR = 1 / CHUNK_PIXELS_PER_UNIT.sixteenth
 export const ZONE_CHUNK_GUTTER = 1
 const GUTTER_SIDES = 2
 const RADIUS_RATIO = 0.5
@@ -29,15 +35,21 @@ export interface ZoneChunk {
   readonly items: ZoneItem[]
 }
 
-function addStampToChunk(chunks: Map<string, ZoneChunk>, x: number, y: number, bounds: WorldBounds, item: ZoneItem): void {
+interface ZoneChunkPlan {
+  readonly chunks: Map<string, ZoneChunk>
+  readonly allowedTiles: ReadonlyMap<string, number> | undefined
+}
+
+function addStampToChunk(plan: ZoneChunkPlan, x: number, y: number, bounds: WorldBounds, item: ZoneItem): void {
   const key = zoneCellKey(x, y)
+  if (plan.allowedTiles && !plan.allowedTiles.has(key)) return
   const left = Math.max(x * CHUNK_SIZE, Math.floor(bounds.left))
   const top = Math.max(y * CHUNK_SIZE, Math.floor(bounds.top))
   const right = Math.min((x + 1) * CHUNK_SIZE, Math.ceil(bounds.right))
   const bottom = Math.min((y + 1) * CHUNK_SIZE, Math.ceil(bounds.bottom))
-  const chunk = chunks.get(key)
+  const chunk = plan.chunks.get(key)
   if (!chunk) {
-    chunks.set(key, { bounds: { left, top, right, bottom }, items: [item] })
+    plan.chunks.set(key, { bounds: { left, top, right, bottom }, items: [item] })
     return
   }
   chunk.bounds.left = Math.min(chunk.bounds.left, left)
@@ -47,19 +59,23 @@ function addStampToChunk(chunks: Map<string, ZoneChunk>, x: number, y: number, b
   chunk.items.push(item)
 }
 
-export function planZoneChunks(items: readonly ZoneItem[], window?: WorldBounds): ReadonlyMap<string, ZoneChunk> {
-  const chunks = new Map<string, ZoneChunk>()
-  for (const item of items) {
-    const bounds = zoneStampBounds(item)
-    const firstX = Math.floor(Math.max(bounds.left, window?.left ?? -Infinity) / CHUNK_SIZE)
-    const firstY = Math.floor(Math.max(bounds.top, window?.top ?? -Infinity) / CHUNK_SIZE)
-    const endX = Math.ceil(Math.min(bounds.right, window?.right ?? Infinity) / CHUNK_SIZE)
-    const endY = Math.ceil(Math.min(bounds.bottom, window?.bottom ?? Infinity) / CHUNK_SIZE)
-    for (let y = firstY; y < endY; y += 1) {
-      for (let x = firstX; x < endX; x += 1) addStampToChunk(chunks, x, y, bounds, item)
-    }
+function addStampToChunks(plan: ZoneChunkPlan, item: ZoneItem, window: WorldBounds | undefined): void {
+  const bounds = zoneStampBounds(item)
+  const firstX = Math.floor(Math.max(bounds.left, window?.left ?? -Infinity) / CHUNK_SIZE)
+  const firstY = Math.floor(Math.max(bounds.top, window?.top ?? -Infinity) / CHUNK_SIZE)
+  const endX = Math.ceil(Math.min(bounds.right, window?.right ?? Infinity) / CHUNK_SIZE)
+  const endY = Math.ceil(Math.min(bounds.bottom, window?.bottom ?? Infinity) / CHUNK_SIZE)
+  for (let y = firstY; y < endY; y += 1) {
+    for (let x = firstX; x < endX; x += 1) addStampToChunk(plan, x, y, bounds, item)
   }
-  return chunks
+}
+
+export function planZoneChunks(
+  items: readonly ZoneItem[], window?: WorldBounds, allowedTiles?: ReadonlyMap<string, number>,
+): ReadonlyMap<string, ZoneChunk> {
+  const plan: ZoneChunkPlan = { chunks: new Map(), allowedTiles }
+  for (const item of items) addStampToChunks(plan, item, window)
+  return plan.chunks
 }
 
 export function zoneChunkTextureBounds(bounds: WorldBounds, divisor: number): WorldBounds {
@@ -69,16 +85,60 @@ export function zoneChunkTextureBounds(bounds: WorldBounds, divisor: number): Wo
   }
 }
 
-export function chooseZoneChunkDivisor(chunks: ReadonlyMap<string, ZoneChunk>): number {
-  for (const divisor of RESOLUTION_DIVISORS) {
-    let pixels = 0
-    for (const chunk of chunks.values()) {
-      const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
-      pixels += zoneChunkPixels(bounds.right - bounds.left, divisor) * zoneChunkPixels(bounds.bottom - bounds.top, divisor)
-    }
-    if (pixels * RGBA_BYTES <= CHUNK_TEXTURE_BUDGET) return divisor
+export function zoneChunkTextureBytes(chunk: ZoneChunk, divisor: number): number {
+  const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
+  return zoneChunkPixels(bounds.right - bounds.left, divisor) *
+    zoneChunkPixels(bounds.bottom - bounds.top, divisor) * RGBA_BYTES
+}
+
+function zoneTextureBytes(chunks: Iterable<ZoneChunk>, divisor: number, limit = Infinity): number {
+  let bytes = 0
+  for (const chunk of chunks) {
+    bytes += zoneChunkTextureBytes(chunk, divisor)
+    if (bytes > limit) break
   }
-  throw new Error('Scenery zone artwork exceeds its texture budget')
+  return bytes
+}
+
+function fitZoneChunkDivisor(chunks: () => Iterable<ZoneChunk>, bytes: number, firstDivisor: number): number {
+  for (const divisor of RESOLUTION_DIVISORS) {
+    if (divisor >= firstDivisor && zoneTextureBytes(chunks(), divisor, bytes) <= bytes) return divisor
+  }
+  return CHUNK_SIZE
+}
+
+export function chooseZoneChunkDivisor(chunks: ReadonlyMap<string, ZoneChunk>): number {
+  return fitZoneChunkDivisor(() => chunks.values(), CHUNK_TEXTURE_BUDGET, MAX_DETAIL_DIVISOR)
+}
+
+interface ZoneBakeTile {
+  readonly id: string
+  readonly chunk: ZoneChunk
+  readonly distance: number
+}
+
+export function planRaceZoneDivisors(chunks: ReadonlyMap<string, ZoneChunk>, coverage: ZoneRaceCoverage): ReadonlyMap<string, number> {
+  const ranked = [...chunks].map(([id, chunk]) => ({
+    id, chunk, distance: coverage.distanceByTile.get(id) ?? OFF_ROAD_CHUNKS + 1,
+  }))
+  if (ranked.length > MAX_RACE_ZONE_TEXTURES) ranked.sort((a, b) => a.distance - b.distance)
+  const retained = ranked.slice(0, MAX_RACE_ZONE_TEXTURES)
+  const road = retained.filter(tile => tile.distance <= ROAD_DETAIL_CHUNKS)
+  const offRoad = retained.filter(tile => tile.distance > ROAD_DETAIL_CHUNKS)
+  return reserveRaceZoneDivisors(road, offRoad)
+}
+
+function reserveRaceZoneDivisors(road: readonly ZoneBakeTile[], offRoad: readonly ZoneBakeTile[]): ReadonlyMap<string, number> {
+  const roadside = road.map(tile => tile.chunk)
+  const distant = offRoad.map(tile => tile.chunk)
+  const minimumOffRoadBytes = zoneTextureBytes(distant, OFF_ROAD_RESERVE_DIVISOR)
+  const roadDivisor = fitZoneChunkDivisor(() => roadside, CHUNK_TEXTURE_BUDGET - minimumOffRoadBytes, ROAD_DETAIL_DIVISOR)
+  const offRoadBytes = CHUNK_TEXTURE_BUDGET - zoneTextureBytes(roadside, roadDivisor)
+  const offRoadDivisor = fitZoneChunkDivisor(() => distant, offRoadBytes, Math.max(OFF_ROAD_DIVISOR, roadDivisor))
+  const divisors = new Map<string, number>()
+  for (const { id } of road) divisors.set(id, roadDivisor)
+  for (const { id } of offRoad) divisors.set(id, offRoadDivisor)
+  return divisors
 }
 
 function zoneChunkPixels(worldSize: number, divisor: number): number {
