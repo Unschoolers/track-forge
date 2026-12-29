@@ -36,7 +36,10 @@ function setup({ drawMaterials = false } = {}) {
   vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockImplementation(function (this: HTMLCanvasElement) {
     return {
       canvas: this, clearRect, save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
-      drawImage: vi.fn(), fillRect: vi.fn(), putImageData: vi.fn(),
+      drawImage: vi.fn(), fillRect: vi.fn(), putImageData: vi.fn(), scale: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
+      createImageData: vi.fn((width: number, height: number) => new ImageData(width, height)),
+      moveTo: vi.fn(), quadraticCurveTo: vi.fn(), stroke: vi.fn(),
+      arc: vi.fn(), fill: vi.fn(), createPattern: vi.fn(() => ({ setTransform: vi.fn() })),
     }
   })
   const paint = vi.spyOn(paintArt, 'paintTextureChunk')

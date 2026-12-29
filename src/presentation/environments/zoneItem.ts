@@ -44,5 +44,7 @@ export interface ZoneItem extends Vector2 {
 
 export type KidsZoneFeature = (typeof SCENERY_KINDS_BY_ENVIRONMENT)['kids-room'][number] | BedroomZoneFeature
 
-export type ZoneFeature = RoomLandmark | KidsZoneFeature | DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
+export type MeadowFieldFeature = 'cow' | 'hay-bale' | 'fruit-tree' | 'cottage' | 'market' | 'farmstead' | 'hedgerow'
+
+export type ZoneFeature = RoomLandmark | MeadowFieldFeature | KidsZoneFeature | DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
   | 'city-bench' | 'city-festival' | 'city-marina'

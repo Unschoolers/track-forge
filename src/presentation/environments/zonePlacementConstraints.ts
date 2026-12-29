@@ -31,7 +31,7 @@ const WATER_DIRECTIONS: readonly Vector2[] = [
   { x: -SQRT_HALF, y: SQRT_HALF }, { x: SQRT_HALF, y: SQRT_HALF },
 ]
 
-type RoadLookup = (position: Vector2) => DistanceSample
+type RoadLookup = (position: Vector2, reach?: number) => DistanceSample
 const roadLookups = new WeakMap<RoadPath, RoadLookup>()
 
 function append<T>(buckets: Map<string, T[]>, column: number, row: number, item: T): void {
@@ -68,10 +68,16 @@ export function zoneRoadLookup(path: RoadPath): RoadLookup {
   indexRoadPath(buckets, path)
   for (const split of path.splits ?? []) indexRoadPath(buckets, split.path)
   const sample = createBucketDistanceLookup(buckets)
-  const lookup: RoadLookup = position => sample(position, {
-    column: Math.floor(position.x / ROAD_BUCKET_SIZE),
-    row: Math.floor(position.y / ROAD_BUCKET_SIZE),
-  }, 1)
+  // Rear cottage addresses can span two buckets across the road. Keep their
+  // wider neighborhood separate so nearby vegetation retains its hot cache.
+  const far = createBucketDistanceLookup(buckets)
+  const lookup: RoadLookup = (position, reach = ROAD_BUCKET_SIZE) => {
+    const query = reach > ROAD_BUCKET_SIZE ? far : sample
+    return query(position, {
+      column: Math.floor(position.x / ROAD_BUCKET_SIZE),
+      row: Math.floor(position.y / ROAD_BUCKET_SIZE),
+    }, Math.ceil(reach / ROAD_BUCKET_SIZE))
+  }
   roadLookups.set(path, lookup)
   return lookup
 }

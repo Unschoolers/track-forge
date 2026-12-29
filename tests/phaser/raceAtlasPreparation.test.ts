@@ -154,6 +154,32 @@ describe('race atlas preparation', () => {
     expect(textures.remove).toHaveBeenCalledOnce()
   })
 
+  it('reuses a Meadow atlas for unrelated brush edits and retires it when a verge moves', () => {
+    const { scene, textures, geometry } = fixture()
+    const fields: SceneryZones = (['pasture', 'orchard', 'small-town'] as const)
+      .map((kind, x) => ({ x, y: 3, kind, density: 100, seed: 0 }))
+    const forest = { x: 5, y: 3, kind: 'forest' as const, density: 100, seed: 0 }
+    Array.from(prepareRaceAtlas(textures, geometry, false, 'grass', { roadZones: [...fields, forest] }))
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, 'grass', 'none', fields)
+
+    const editedForest = { ...forest, seed: 20 }
+    const warmed = createRaceBitmapAtlas(scene, geometry, false, 'grass', { roadZones: [...structuredClone(fields), editedForest] })
+    expect(warmed).toBeDefined()
+    expect(textures.create).toHaveBeenCalledOnce()
+    expect(bake).toHaveBeenCalledTimes(2)
+
+    const movedTown = fields.map(cell => cell.kind === 'small-town' ? { ...cell, y: cell.y + 1 } : cell)
+    const edited = createRaceBitmapAtlas(scene, geometry, false, 'grass', { roadZones: movedTown })
+    expect(edited).toBeDefined()
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, 'grass', 'none', movedTown)
+    expect(textures.create).toHaveBeenCalledTimes(2)
+    expect(bake).toHaveBeenCalledTimes(4)
+    expect(textures.remove).not.toHaveBeenCalled()
+    warmed?.destroy()
+    expect(textures.remove).toHaveBeenCalledOnce()
+    edited?.destroy()
+  })
+
   it('releases a failed upload and retries without keeping a corrupt atlas', () => {
     const { scene, textures, geometry } = fixture()
     textures.addSpriteSheet.mockImplementationOnce(() => { throw new Error('upload failed') })

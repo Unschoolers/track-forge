@@ -5,6 +5,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { zoneCellIndex } from '@/domain/track/zoneCellIndex'
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { roomBands, roomRoadside } from '@/presentation/environments/kidsRoom/roadside'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -34,6 +35,17 @@ function key(zones: SceneryZones, items: readonly RoadRibbonQuad[] = [street]) {
 }
 
 describe('Kids’ Room roadside bands', () => {
+  it('keeps the room layers and filters mixed Meadow strokes before the road bake', () => {
+    const room = [paint(0, 32, 'kids-bedtime'), paint(0, 64, 'spectators')]
+    const meadow = [paint(0, 96, 'small-town')]
+    const mixed = [...room, ...meadow]
+    expect(roadsideZones('kids-room', meadow)).toBeUndefined()
+    expect(roadsideZones('kids-room', room)).toBe(room)
+    const selected = roadsideZones('kids-room', mixed)
+    expect(selected).toEqual(room)
+    expect(roadsideZones('kids-room', mixed)).toBe(selected)
+  })
+
   it('samples both sides independently, keeps thin paint, and preserves side paint order', () => {
     const left = cellAt(street, 0, 78)
     const right = cellAt(street, 1, 78, 0, 'kids-crafts')

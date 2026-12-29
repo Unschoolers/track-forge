@@ -171,10 +171,10 @@ const LILIES = [
 ] as const satisfies readonly LilyStyle[]
 
 const LILY_PAD = {
-  aspect: .76, relief: .71,
+  aspect: .9, relief: .48,
   notch: { angle: .23, x: .16, y: .14 },
   rim: { inset: .3, start: 3.52, end: 4.51 },
-  shadow: { x: 2.1, y: 2.8, extraWidth: 3.3, extraHeight: 2.4, aspect: .81, alpha: .45 },
+  shadow: { x: 1.1, y: 1.5, extraWidth: 2.4, extraHeight: 1.8, aspect: .91, alpha: .32 },
 }
 const LILY_VEINS = {
   spokes: [
@@ -185,9 +185,39 @@ const LILY_VEINS = {
   curve: { angleX: .18, angleY: .2, x: .46, y: .38 },
   tip: { x: .89, y: .65 },
 }
-const LILY_FLOWER = { x: -.23, y: -.18, relief: .83, innerTurn: .62, shadowOpacity: .6 }
-const OUTER_PETALS = { count: 8, spread: 2.23, width: 1.05, height: 2.4 }
-const INNER_PETALS = { count: 5, spread: 1.45, width: .85, height: 1.7 }
+const LILY_FLOWER = { x: -.2, y: -.16, relief: .66, innerTurn: .62, innerPetalTurn: -.55, shadowOpacity: .42 }
+const OUTER_PETALS = { count: 9, spread: 2.15, width: 1.08, height: 2.2 }
+const BLUSH_PETALS = { count: 7, spread: 1.65, width: .83, height: 1.72 }
+const INNER_PETALS = { count: 5, spread: 1.08, width: .62, height: 1.26 }
+
+const LILY_RIPPLES = {
+  first: { radius: 1.08, start: .24, end: 1.82 },
+  second: { radius: 1.24, start: 3.55, end: 5.14 },
+  width: .52,
+  day: '#a6c8bd',
+  night: '#c4e8e4',
+  interval: 2,
+  dayOpacity: .2,
+  nightOpacity: .38,
+}
+
+function lilyRipples(ctx: CanvasRenderingContext2D, pad: LilyPad, night: boolean, index: number): void {
+  if (index % LILY_RIPPLES.interval !== 0) return
+  const { first, second, width, dayOpacity, nightOpacity } = LILY_RIPPLES
+  ctx.save()
+  ctx.translate(pad.x, pad.y)
+  ctx.rotate(pad.turn)
+  ctx.strokeStyle = flatArtColor(night ? LILY_RIPPLES.night : LILY_RIPPLES.day, night)
+  ctx.lineWidth = width
+  ctx.lineCap = 'round'
+  ctx.globalAlpha *= night ? nightOpacity : dayOpacity
+  for (const arc of [first, second]) {
+    ctx.beginPath()
+    ctx.ellipse(0, 0, pad.radius * arc.radius, pad.radius * arc.radius * LILY_PAD.aspect, 0, arc.start, arc.end)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
 
 function petalRing(ctx: CanvasRenderingContext2D, ring: typeof OUTER_PETALS, tint: string, phase: number, night: boolean): void {
   for (let i = 0; i < ring.count; i++) {
@@ -203,10 +233,11 @@ function lilyBloom(ctx: CanvasRenderingContext2D, radius: number, style: LilySty
   ctx.save()
   ctx.translate(radius * LILY_FLOWER.x, radius * LILY_FLOWER.y)
   softArtShadow(ctx, { x: 2, y: 2.5, rx: 6.4, ry: 5 }, night, LILY_FLOWER.shadowOpacity)
-  petalRing(ctx, OUTER_PETALS, style.bloom, 0, night)
-  petalRing(ctx, INNER_PETALS, '#fff2e3', LILY_FLOWER.innerTurn, night)
-  fillArtEllipse(ctx, { x: -.18, y: -.18, rx: 1.45, ry: 1.28 }, flatArtColor('#edb241', night))
-  fillArtEllipse(ctx, { x: -.51, y: -.63, rx: .71, ry: .53 }, flatArtColor('#fff0a9', night))
+  petalRing(ctx, OUTER_PETALS, '#fff8ed', 0, night)
+  petalRing(ctx, BLUSH_PETALS, style.bloom, LILY_FLOWER.innerTurn, night)
+  petalRing(ctx, INNER_PETALS, '#fff2e3', LILY_FLOWER.innerTurn * LILY_FLOWER.innerPetalTurn, night)
+  fillArtEllipse(ctx, { x: -.18, y: -.18, rx: 1.28, ry: 1.12 }, flatArtColor('#d99b33', night))
+  fillArtEllipse(ctx, { x: -.51, y: -.63, rx: .61, ry: .47 }, flatArtColor('#ffdc75', night))
   ctx.restore()
 }
 
@@ -253,6 +284,7 @@ function lilySurface(ctx: CanvasRenderingContext2D, pad: LilyPad, color: string,
 export function drawZoneLilies(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const style = LILIES[variant] ?? LILIES[0]
   const { shadow } = LILY_PAD
+  for (const [index, pad] of style.pads.entries()) lilyRipples(ctx, pad, night, index)
   for (const pad of style.pads) {
     const { x, y, radius, bloom } = pad
     softArtShadow(ctx, { x: x + shadow.x, y: y + shadow.y, rx: radius + shadow.extraWidth, ry: radius * shadow.aspect + shadow.extraHeight }, night, shadow.alpha)

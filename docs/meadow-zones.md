@@ -9,13 +9,24 @@ Open **Tools → Zones** on a Meadow track. Pick a swatch, a brush size and a de
 | Forest | Groves of birch, pine and flowering broadleaf trees with shrubs, logs and wildflowers | Dry land |
 | Dark | Taller pine and broadleaf groups with cool shadows, birch fringes and less flowering undergrowth | Dry land |
 | Rocks | Folded rock shelves with moss, boulders, scree and small stones | Dry land |
-| Marsh | Reeds along the shore and floating lily pads | Across an existing water edge |
+| Marsh | Reeds, lily pads, ripples and pink water lilies | Across an existing water edge |
+| Pasture | Herds, hay rolls, timber gates and occasional cattle shelters with fenced yards and water troughs | Open grass, up to one or both sides of a road |
+| Orchard | Staggered fruit trees, blossoms, windfalls, picking ladders and a flowering roadside hedge | Wide strokes on dry ground |
+| Town | Cottages with kitchen gardens, a footpath and outdoor markets with shoppers around fountains | Use L or XL along a road or paint an inland village |
 | Fans | Groups jumping and cheering in place, facing the nearest road or split arm | Beside roads |
 | Erase | Reveals all painted cells and clears the ones under the brush | Any painted area |
 
 Roads, water and hand-placed objects take priority. A stroke can be temporarily hidden by these constraints. The tint during a stroke and in Erase shows the stored footprint. Moving the road or editing terrain re-evaluates placement. Wetlands leave water depth, terrain and grip unchanged. Zone scenery has no collision or checkpoint behavior.
 
 Forest, Dark and Rocky share a four-by-four woodland sheet. The first three rows hold four silhouettes each of conifers, birches and mossy rock shelves. A fourth row supplies fern beds, wildflowers, fallen birch and lupines. The stamp painter projects the silhouette into a shadow and tucks ground cover under its edges. Night shading uses the same stamp, keeping a second full sheet out of memory. This detail adds no extra placements or collisions.
+
+## Countryside scale and lighting
+
+The road surface is 72 world units across. A stock car is about 32–43 units long. Cattle use a 27–34 unit stamp and fruit trees use a 56–68 unit stamp on staggered rows 64 units apart. Cottages use the Cityscape road offsets (125 and 240 units from the centerline), with a roof about 81–86 units wide in both rows. Front and rear addresses draw from separate groups of four roof shapes. Markets replace a house on the same lot. A cattle shelter and its paddock occupy a 106–116 unit stamp. Away from roads, lots use the 128-unit grid.
+
+A painted roadside adds timber rails, a flowering hedge or a village path on that side. The road baker clips them to land and skips bridge transitions. Night artwork adds lanterns, strings of lights above market stalls, fireflies and a cooler forest canopy. Wetland reeds get their own banks of ferns and flowers. All three rural zones use independent artwork and the zone-only woodland and district sheets. Static details share the existing road and scenery caches. The three new IDs are `pasture`, `orchard` and `small-town`. Older editors can discard unrecognized cells or a whole compact layer on resave. Use an updated editor to keep all artwork.
+
+Use **Terrain** for a mossy lower hillside and a pale summit with slate ledges. Use **Textures → Dry grass** for a light scatter of wildflowers. Elevation and texture paint remain separate from zone placement.
 
 ## Contracts
 

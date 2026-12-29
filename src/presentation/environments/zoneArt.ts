@@ -1,4 +1,11 @@
 import { isRoomLandmark, ROOM_LANDMARKS, type RoomLandmark } from './kidsRoom/landmarks'
+import { drawPasture } from './meadow/pastureArt'
+import { drawFruitTree } from './meadow/orchardArt'
+import { drawMarket } from './meadow/marketArt'
+import { drawFarmstead } from './meadow/farmsteadArt'
+import { drawHedgerow } from './meadow/planting'
+import { drawCottage } from './meadow/villageArt'
+import type { MeadowFieldFeature } from './zoneItem'
 import { rallyVerge } from './desert/forecourt'
 import { drawDesertArt } from './desert/art'
 import { type DesertFeature, isDesertFeature } from './desert/catalog'
@@ -11,7 +18,7 @@ import { drawCityDetail } from './zoneArtCity'
 import { drawZoneCrowd } from './zoneArtCrowd'
 import { drawZoneLilies, drawZoneReeds, drawZoneStones } from './zoneArtWetland'
 
-export type ZoneArtFeature = RoomLandmark | DesertFeature | HabitatFeature | 'reeds' | 'lilies' | 'crowd' | 'stones'
+export type ZoneArtFeature = RoomLandmark | MeadowFieldFeature | DesertFeature | HabitatFeature | 'reeds' | 'lilies' | 'crowd' | 'stones'
   | DistrictFeature | 'city-bench' | 'city-festival' | 'city-marina'
 
 interface ZoneArtwork {
@@ -42,8 +49,14 @@ export function drawZoneArt(ctx: CanvasRenderingContext2D, { feature, variant, f
   ctx.restore()
 }
 
-function drawRegionalArt(ctx: CanvasRenderingContext2D, feature: RoomLandmark | DesertFeature | HabitatFeature, variant: number, finish: number, night: boolean): void {
+function drawRegionalArt(ctx: CanvasRenderingContext2D, feature: RoomLandmark | DesertFeature | HabitatFeature | MeadowFieldFeature, variant: number, finish: number, night: boolean): void {
   if (isRoomLandmark(feature)) ROOM_LANDMARKS[feature](ctx, variant, night)
+  else if (feature === 'cow' || feature === 'hay-bale') drawPasture(ctx, feature, variant, night)
+  else if (feature === 'farmstead') drawFarmstead(ctx, variant, night)
+  else if (feature === 'market') drawMarket(ctx, variant, night)
+  else if (feature === 'hedgerow') drawHedgerow(ctx, variant, night)
+  else if (feature === 'fruit-tree') drawFruitTree(ctx, variant, finish, night)
+  else if (feature === 'cottage') drawCottage(ctx, variant, finish, night)
   else if (isDesertFeature(feature)) drawDesertArt(ctx, feature, variant, finish, night)
   else drawHabitat(ctx, feature, variant, night)
 }

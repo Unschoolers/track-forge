@@ -1,3 +1,4 @@
+import { isMeadowVerge, MEADOW_VERGES, paintMeadowVerge } from './meadow/verge'
 import { insidePromenade, paintPromenade, promenadeCoverage, promenadeFixture } from './desert/promenade'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
@@ -20,9 +21,11 @@ const APRON = { fence: 18, textureScale: .5, stripe: 3.8, wear: 4.6, repeat: 16,
 type Furniture = Fixture | 'neon' | 'palm'
 const FURNITURE = { tree: 19, lamp: 16, neon: 12, palm: 14 }
 type Side = (typeof SIDES)[number]
+const VERGE_CENTER = 13
 const SLAB = { joint: .74, course: 10, lip: 1.4, trim: 2.2, overlap: .8, length: 12 }
 const PATINA = ['#2e20172a', '#fff9ea0b', '#39465418', '#1b1e250d', '#fff2bd0b', '#4e3f3421', '#39465418'] as const
 const MATERIAL = {
+  ...MEADOW_VERGES,
   'city-old-town': ['#b9ab96', '#434451'],
   'city-downtown': ['#a2abae', '#394458'],
   'city-industrial': ['#5f6060', '#293343'],
@@ -79,6 +82,11 @@ function paintSide(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, [a, b]: 
   const band: Band = (inner, outer, color) => {
     ctx.fillStyle = color
     fillRoadPolygon(ctx, [start(inner), end(inner), end(outer), start(outer)], quad)
+  }
+  if (isMeadowVerge(kind)) {
+    const verge = { at: quad.from.distance, end: quad.to.distance, point: end(VERGE_CENTER) }
+    paintMeadowVerge(ctx, band, kind, verge, paint.night)
+    return
   }
   if (kind === 'city-industrial') {
     paintApron(band, quad.from.distance, paint)

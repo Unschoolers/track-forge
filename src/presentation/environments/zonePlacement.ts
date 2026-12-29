@@ -48,6 +48,7 @@ const GRID_START = 311
 const DEEP_LOT = 200
 const NEAR_SCALE = .81
 const CITY_ANCHOR_JITTER = 3
+const ORCHARD_JITTER = 9
 const FINISH_NEIGHBORHOOD_CELLS = 12
 const FRONTAGE_SHAPE_GROUPS = 2
 const EMPTY_PLAN: readonly ZoneItem[] = []
@@ -70,17 +71,22 @@ function isZoneEdge(cell: ZoneCell, index: ZoneCellIndex): boolean {
 
 function lotAllows(cell: ZoneCell, rule: ZoneRule): boolean {
   const period = rule.gridPeriod
-  return period === undefined || (cell.x % period === 0 && cell.y % period === 0)
+  if (period === undefined) return true
+  if (cell.y % period !== 0) return false
+  // Quincunx rows leave diagonal walking lanes between fruit trees.
+  const offset = rule.feature === 'fruit-tree' ? cell.y / period : 0
+  return (cell.x + offset) % period === 0
 }
 
-function anchor(cell: number, noise: number, gridAligned: boolean): number {
-  if (gridAligned) return cell * ZONE_CELL_SIZE + ZONE_CELL_SIZE * HALF + (noise - HALF) * CITY_ANCHOR_JITTER
+function anchor(cell: number, noise: number, jitter: number): number {
+  if (jitter) return cell * ZONE_CELL_SIZE + ZONE_CELL_SIZE * HALF + (noise - HALF) * jitter
   return cell * ZONE_CELL_SIZE + CELL_INSET + noise * CELL_INTERIOR
 }
 
 function locationInCell(cell: ZoneCell, rule: ZoneRule, random: () => number): Vector2 {
   const aligned = FEATURE_LAYOUTS[rule.feature].gridAligned === true || rule.gridPeriod !== undefined
-  return { x: anchor(cell.x, random(), aligned), y: anchor(cell.y, random(), aligned) }
+  const jitter = rule.feature === 'fruit-tree' ? ORCHARD_JITTER : CITY_ANCHOR_JITTER
+  return { x: anchor(cell.x, random(), aligned ? jitter : 0), y: anchor(cell.y, random(), aligned ? jitter : 0) }
 }
 
 function isNearFrontage(lot?: Frontage): boolean {
@@ -126,8 +132,20 @@ function candidateVariant(rule: ZoneRule, roll: number): number {
   return variants ? variants[Math.floor(roll * variants.length)] ?? variants[0] : Math.floor(roll * ATLAS_VARIANTS)
 }
 
+function cottageShape(lot: Frontage | undefined, roll: number, phase: number): number {
+  if (!lot) return Math.floor(roll * ATLAS_VARIANTS)
+  const rear = !isNearFrontage(lot)
+  const pair = Math.floor((rear ? phase : roll) * FRONTAGE_SHAPE_GROUPS)
+  return pair * FRONTAGE_SHAPE_GROUPS + lot.parity + (rear ? ATLAS_VARIANTS : 0)
+}
+
 function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined, salt: number, roll: number): void {
   const { feature } = item
+  if (feature === 'fruit-tree') Object.assign(item, { finish: Math.floor(item.phase * ATLAS_VARIANTS) })
+  if (feature === 'market') Object.assign(item, { variant: Math.floor(item.phase * ATLAS_VARIANTS) })
+  if (feature === 'cottage') {
+    Object.assign(item, { variant: cottageShape(lot, roll, item.phase), finish: districtFinish(cell, item.phase) })
+  }
   if (isPaintedFeature(feature)) Object.assign(item, lotAppearance(cell, feature, lot, salt))
   if (!isDesertFeature(feature)) return
   const variant = desertVariant(feature, roll, lot?.parity)
@@ -135,8 +153,14 @@ function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined
   Object.assign(item, DESERT_FEATURES[feature].sheet === 'outposts' ? { variant, finish } : { variant })
 }
 
+function villageLot(feature: ZoneFeature): boolean {
+  return feature === 'cottage' || feature === 'market'
+}
+
 function candidateSize(rule: ZoneRule, lot: Frontage | undefined, roll: number): number {
-  const scale = !rule.wideFrontage && isNearFrontage(lot) ? NEAR_SCALE : 1
+  // Both rows of cottages need room between a rear gate and the next roof.
+  const compact = villageLot(rule.feature) ? Boolean(lot) : !rule.wideFrontage && isNearFrontage(lot)
+  const scale = compact ? NEAR_SCALE : 1
   return scale * (rule.minSize + roll * (rule.maxSize - rule.minSize))
 }
 
@@ -291,7 +315,7 @@ function constrainCandidates(geometry: TrackGeometry, obstacles: ReturnType<type
     const { item } = candidate
     const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
     const radius = artworkRadius(item)
-    const road = sampleRoad(item)
+    const road = sampleRoad(item, villageLot(item.feature) ? GRID_START : undefined)
     if (road.distance < ZONE_ROAD_CLEARANCE + radius) return undefined
     if (road.distance > audienceRoadLimit(item)) return undefined
     if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return undefined
@@ -373,12 +397,13 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
 
 function streetLots(geometry: TrackGeometry) {
   const sampleRoad = zoneRoadLookup(geometry.path)
-  return (cell: ZoneCell, wide: boolean | undefined): Frontage | undefined | false => {
-    const lot = streetFrontages(geometry.path, wide).get(zoneCellKey(cell.x, cell.y))
+  return (cell: ZoneCell, rule: ZoneRule): Frontage | undefined | false => {
+    const lot = streetFrontages(geometry.path, rule.wideFrontage).get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
+    if (!lotAllows(cell, rule)) return false
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
-    return sampleRoad(center).distance >= GRID_START ? undefined : false
+    return sampleRoad(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START ? undefined : false
   }
 }
 
@@ -394,7 +419,11 @@ function* collectCandidates(
 ) {
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
+  // The catalog bounds the query window. Only the candidates inside it
+  // can block a placement, so a rocky slope need not search for houses.
+  let largest = 0
   const add = (candidate: Candidate) => {
+    largest = Math.max(largest, candidate.spacing)
     candidates.push(candidate)
     nearby.add(candidate)
   }
@@ -410,7 +439,7 @@ function* collectCandidates(
     const rules = zone.select ? zone.select(cell, edge, index) : zone.rules
     const paint = zone.densityWeight ? { ...cell, density: cell.density * zone.densityWeight(cell) } : cell
     rules.forEach((rule, ruleIndex) => {
-      const lot = rule.gridPeriod && lots ? lots(cell, rule.wideFrontage) : undefined
+      const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule) : undefined
       if (lot === false) return
       const sample = makeCandidate(paint, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)
@@ -420,7 +449,7 @@ function* collectCandidates(
       add(placed)
     })
   }
-  return { nearby, candidates }
+  return { nearby, candidates, largest }
 }
 
 export interface ZonePlacement {
@@ -452,9 +481,9 @@ function createZonePlanner(
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates } = yield* collectCandidates(index, cells, constrain, context)
-    const fits = fillLots ? yield* streetSpacing(candidates, nearby, maxSpacing)
-      : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
+    const { nearby, candidates, largest } = yield* collectCandidates(index, cells, constrain, context)
+    const fits = fillLots ? yield* streetSpacing(candidates, nearby, largest)
+      : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, largest)
     const winners: Candidate[] = []
     let visited = 0
     for (const candidate of candidates) {
@@ -463,7 +492,7 @@ function createZonePlanner(
       if (inside(candidate, winnerBounds) && fits(candidate)) winners.push(candidate)
     }
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
-    const items = fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    const items = fitSpectators(visible, winners, constrain, geometry, largest).sort(comparePaintOrder)
     if (environmentId === 'desert') return dressDesert(items, winners, geometry)
     return city ? joinCityPavements(items, winners) : items
   }
