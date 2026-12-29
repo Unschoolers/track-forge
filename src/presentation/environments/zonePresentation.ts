@@ -7,17 +7,21 @@ import { supportsSceneryZones, type SceneryZones } from '@/domain/track/sceneryZ
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from './groundTexture'
-import { createZonePlacement, type ZoneItem } from './zonePlacement'
+import { createZonePlacement, type ZoneItem, type ZonePlacement } from './zonePlacement'
 import { createZoneStamp, drawCraneStamp, flyoverPaving, pavingScale, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneStamps'
 
 import { sameZoneWindow, ZONE_CHUNK_SIZE, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from './zoneViewBounds'
 
 const HALF = 0.5
 
+export interface PreparedSceneryZones extends ZonePlacement {
+  readonly scenes?: SceneTiles
+}
+
 type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppearance' | 'desertAppearance' | 'kidsRoomAppearance' | 'trees' | 'scenery'>
 
 /** Only the authored layer is persisted. Every view uses the same placement constraints. */
-export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)) {
+export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)): PreparedSceneryZones | undefined {
   const environmentId = normalizeTrackEnvironmentId(track.environmentId)
   if (!zones?.length || !supportsSceneryZones(environmentId)) return
   const placement = createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environmentId)
