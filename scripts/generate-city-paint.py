@@ -49,19 +49,20 @@ def fractures() -> np.ndarray:
 
 
 def concrete() -> Image.Image:
-    joint = np.minimum(joint_distance(warp(X, .16) + 128, 512), joint_distance(warp(Y, .16) + 128, 512))
-    slab = RNG.normal(0, 5, (2, 2))[((Y + 128) % SIZE) // 512, ((X + 128) % SIZE) // 512]
+    joint = np.minimum(joint_distance(warp(X, .16) + 64, 256), joint_distance(warp(Y, .16) + 64, 256))
+    slab = RNG.normal(0, 5, (4, 4))[((Y + 64) % SIZE) // 256, ((X + 64) % SIZE) // 256]
     wear = periodic_noise(8) * 6 + periodic_noise(40) * 4 + periodic_noise(192) * 4
     aggregate = RNG.normal(0, 6, X.shape)
     chips = np.maximum(0, periodic_noise(105) * 4 + aggregate * .32)
     seam = -62 * np.exp(-joint / (3 + chips)) - 18 * np.exp(-joint / 36)
-    return finish((155, 149, 137), wear + slab + aggregate + seam - 72 * fractures())
+    pits = np.clip(periodic_noise(320) - 1.2, 0, 1) * 27
+    return finish((155, 149, 137), wear + slab + aggregate + seam - 72 * fractures() - pits)
 
 
 def flagstones() -> tuple[np.ndarray, np.ndarray]:
     """The two closest jittered centers define each stone and its eroded rim."""
-    cols, rows = 11, 14
-    x, y = warp(X, .85) * cols / SIZE, warp(Y, .85) * rows / SIZE
+    cols, rows = 28, 35
+    x, y = warp(X, .38) * cols / SIZE, warp(Y, .38) * rows / SIZE
     u, v = np.floor(x).astype(int), np.floor(y).astype(int)
     offsets = RNG.uniform(.08, .92, (2, rows, cols))
     shades = RNG.normal(0, 13, (rows, cols))
@@ -83,27 +84,38 @@ def stone() -> Image.Image:
     grit = periodic_noise(180) * 6 + RNG.normal(0, 6, X.shape)
     rim += grit * .12
     bevel = np.clip((rim - 1.5) / 5, 0, 1)
-    face = tone + periodic_noise(48) * 7 + periodic_noise(10) * 5
+    face = tone + periodic_noise(116) * 7 + periodic_noise(10) * 5
     rock = np.array([140, 134, 120]) + (face + 14 * np.exp(-((rim - 7) / 3) ** 2))[:, :, None]
     earth = np.array([61, 55, 43])
     rgb = earth + (rock - earth) * bevel[:, :, None]
-    growth = periodic_noise(10) + .6 * periodic_noise(40) + .035 * grit
+    growth = periodic_noise(16) + .6 * periodic_noise(68) + .035 * grit
     grass = np.clip((growth - .28) * 2, 0, 1) * np.clip((9 + growth * 4 - rim) / 5, 0, 1)
-    leaves = np.array([91, 112, 47]) + (grit * 2 + periodic_noise(112) * 14)[:, :, None]
+    leaves = np.array([91, 112, 47]) + (grit * 2 + periodic_noise(232) * 14)[:, :, None]
     rgb += (leaves - rgb) * grass[:, :, None] + grit[:, :, None]
     return Image.fromarray(np.uint8(np.clip(rgb, 0, 255)), "RGB")
+
+
+def parking_lines() -> np.ndarray:
+    """Nominal 25.6 x 45 world-unit bays per row, with a turning aisle between rows."""
+    x = X + 37
+    y = (Y + 84) % (SIZE // 2) - 256
+    # Two back-to-back rows share a curb line. Leave one double-width bay per side.
+    divider = joint_distance(x, SIZE / 10)
+    stall = np.rint(x * 10 / SIZE).astype(int) % 10
+    wide = np.where(y < 0, stall == 3, stall == 8)
+    line = (divider < 2.8) & (np.abs(y) <= 180) & ~wide
+    return line | (np.abs(y) < 2.8)
 
 
 def asphalt() -> Image.Image:
     grain = RNG.normal(0, 10, X.shape) + periodic_noise(220) * 6
     stains = periodic_noise(6) * 6 + periodic_noise(38) * 4
-    repair = np.clip((periodic_noise(6) + periodic_noise(72) * .09 - .94) * 16, 0, 1)
-    # Leave a clear driving aisle alongside each row of three worn bays.
-    divider = joint_distance(X + 75, SIZE / 3)
-    stripe = ((divider < 7) & (Y >= 112) & (Y < 704)) | (np.abs(Y - 112) < 7)
+    repair = np.clip((periodic_noise(9) + periodic_noise(96) * .09 - .94) * 16, 0, 1)
+    stripe = parking_lines()
     chalk = np.clip(.68 + periodic_noise(28) * .24 + periodic_noise(196) * .27 + grain * .026, 0, 1)
     paint = stripe * chalk * (1 - repair)
-    base = stains + grain - 19 * repair - 65 * fractures()
+    chips = np.clip(periodic_noise(370) - 1.1, 0, 1) * 22
+    base = stains + grain + chips - 19 * repair - 65 * fractures()
     rgb = np.array([88, 89, 89]) + base[:, :, None] + paint[:, :, None] * [142, 132, 106]
     return Image.fromarray(np.uint8(np.clip(rgb, 0, 255)), "RGB")
 
@@ -112,7 +124,7 @@ def main() -> None:
     output = ROOT / "src/assets/environments/cityscape"
     for stem, material in (("concrete", concrete), ("brick-paving", stone), ("service-asphalt", asphalt)):
         path = output / f"{stem}.webp"
-        material().save(path, quality=76, method=6)
+        material().save(path, quality=71, method=6)
         print(f"{path.name}: {SIZE}x{SIZE}, {path.stat().st_size} bytes")
     subprocess.run([sys.executable, str(ROOT / "scripts/generate-normal-maps.py"), "--city-paint"], check=True)
 
