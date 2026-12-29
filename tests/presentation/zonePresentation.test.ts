@@ -9,8 +9,11 @@ import { DISTRICT_COUNTS } from '@/presentation/environments/districtCatalog'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
 import { createZoneStamp, flyoverPaving, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
-import { bedroomZoneBitmap, getSceneryBitmap, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
+import { bedroomZoneBitmap, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
+import { drawZonePlanting } from '@/presentation/environments/zoneArtPlanting'
+import { drawZoneBoulder, drawZoneLog } from '@/presentation/environments/zoneArtMeadowDetails'
+import { drawZoneToy } from '@/presentation/environments/kidsRoom/zoneToyArt'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -32,6 +35,9 @@ vi.mock('@/presentation/environments/meadow/planting', async original => ({
   ...await original<typeof import('@/presentation/environments/meadow/planting')>(), drawRushBed: vi.fn(),
 }))
 vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: vi.fn() }))
+vi.mock('@/presentation/environments/zoneArtPlanting', () => ({ drawZonePlanting: vi.fn() }))
+vi.mock('@/presentation/environments/zoneArtMeadowDetails', () => ({ drawZoneBoulder: vi.fn(), drawZoneLog: vi.fn() }))
+vi.mock('@/presentation/environments/kidsRoom/zoneToyArt', () => ({ drawZoneToy: vi.fn() }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
   ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt,
 }))
@@ -50,14 +56,14 @@ const coverage = {
   cow: 'analytic', 'hay-bale': 'analytic', 'fruit-tree': 'analytic', cottage: 'districts',
   market: 'analytic', farmstead: 'analytic', hedgerow: 'woodland',
   pine: 'woodland', birch: 'woodland', outcrop: 'woodland',
-  tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
+  tree: 'planting', flowers: 'planting', log: 'log', shrub: 'planting', boulder: 'boulder',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
   'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
   'city-marina': 'analytic', 'city-bench': 'districts', 'city-festival': 'districts',
   'kids-sock': 'bedroom', 'kids-bricks': 'bedroom', 'kids-pillow': 'bedroom', 'kids-yarn': 'bedroom',
-  'kids-teddy': 'bedroom', 'kids-blocks': 'bedroom', 'kids-dinosaur': 'bedroom',
-  'kids-crayons': 'kids-room', 'kids-book': 'kids-room', 'kids-top': 'kids-room',
-} as const satisfies Record<ZoneItem['feature'], 'desert' | 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic' | 'bedroom' | 'kids-room'>
+  'kids-teddy': 'bedroom', 'kids-blocks': 'toy', 'kids-dinosaur': 'toy',
+  'kids-crayons': 'toy', 'kids-book': 'toy', 'kids-top': 'toy',
+} as const satisfies Record<ZoneItem['feature'], 'desert' | 'planting' | 'boulder' | 'log' | 'districts' | 'woodland' | 'analytic' | 'bedroom' | 'toy'>
 const variantCounts: Partial<Record<ZoneItem['feature'], number>> = { ...DISTRICT_COUNTS, cottage: 8 }
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
@@ -67,24 +73,23 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
   const day = createZoneStamp(request, false, 0)
   expect(createZoneStamp(request, false, 0)).toBe(day)
   expect(createZoneStamp(request, true, 0)).not.toBe(day)
+  expect(getSceneryBitmap).not.toHaveBeenCalled()
   if (type === 'analytic' || type === 'districts' || type === 'woodland' || type === 'desert') {
     expect(drawZoneArt).toHaveBeenNthCalledWith(1, context, { feature, variant, finish: 0 }, 0, false)
     expect(drawZoneArt).toHaveBeenNthCalledWith(2, context, { feature, variant, finish: 0 }, 0, true)
-    expect(getSceneryBitmap).not.toHaveBeenCalled()
     return
   }
   if (type === 'bedroom') {
     expect(bedroomZoneBitmap).toHaveBeenNthCalledWith(1, feature, variant + 1, false, 0)
     expect(bedroomZoneBitmap).toHaveBeenNthCalledWith(2, feature, variant + 1, true, 0)
-    expect(getSceneryBitmap).not.toHaveBeenCalled()
     expect(drawZoneArt).not.toHaveBeenCalled()
     return
   }
-  expect(getSceneryBitmap).toHaveBeenCalledTimes(2)
-  for (const [frame] of vi.mocked(getSceneryBitmap).mock.calls) {
-    expect(sceneryAtlasCell(frame).atlas.id).toBe(type)
-  }
+  const painters = { planting: drawZonePlanting, log: drawZoneLog, boulder: drawZoneBoulder, toy: drawZoneToy }
+  expect(painters[type]).toHaveBeenNthCalledWith(1, context, type === 'boulder' ? variant : request, false, 0)
+  expect(painters[type]).toHaveBeenNthCalledWith(2, context, type === 'boulder' ? variant : request, true, 0)
   expect(drawZoneArt).not.toHaveBeenCalled()
+  expect(bedroomZoneBitmap).not.toHaveBeenCalled()
 }
 
 describe('zone presentation contracts', () => {

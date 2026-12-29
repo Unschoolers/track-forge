@@ -8,7 +8,10 @@ import type { CitySheetFeature } from './districtSheet'
 import { gridPavement, joinCityPavements } from './streetJoins'
 import { marinaCandidates } from './marinaPlacement'
 import { PLUSH_FINISHES } from './kidsRoom/plushPaint'
+import { farmsteadPlacement } from './meadow/farmsteadPlacement'
+import { PASTURE_FARMSTEAD } from './meadow/zones'
 import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
+import { featherZoneFringe, type ZoneBoundary, zoneBoundary, ZONE_FRINGE_REACH } from './zoneFringe'
 import { FEATURE_LAYOUTS, isKidsZoneFeature } from './zones/layouts'
 import type { ZoneDefinitions, ZoneRule } from './zones/types'
 import { CITY_WALK_WIDTH, DOWNTOWN_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
@@ -54,7 +57,6 @@ const FRONTAGE_SHAPE_GROUPS = 2
 const EMPTY_PLAN: readonly ZoneItem[] = []
 const CELLS_PER_SLICE = 64
 const CANDIDATES_PER_SLICE = 128
-const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
 
 const LEDGE_ANGLE = .39
 
@@ -63,10 +65,6 @@ interface Candidate extends Vector2 {
   readonly spacing: number
   readonly priority: number
   readonly densityRoll: number
-}
-
-function isZoneEdge(cell: ZoneCell, index: ZoneCellIndex): boolean {
-  return CARDINAL_CELLS.some(offset => index.kindAt(cell.x + offset.x, cell.y + offset.y) !== cell.kind)
 }
 
 function lotAllows(cell: ZoneCell, rule: ZoneRule): boolean {
@@ -410,13 +408,24 @@ function streetLots(geometry: TrackGeometry) {
 interface PlacementContext {
   readonly definitions: ZoneDefinitions
   readonly lots: ReturnType<typeof streetLots> | undefined
+  readonly constrain: ReturnType<typeof constrainCandidates>
   readonly marina: ReturnType<typeof marinaCandidates>
+  readonly farm: (cell: ZoneCell) => Candidate | undefined
 }
 
-function* collectCandidates(
-  index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>,
-  { definitions, lots, marina }: PlacementContext,
-) {
+function regularCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, boundary: ZoneBoundary, { lots, constrain }: PlacementContext): Candidate | undefined {
+  const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule) : undefined
+  if (lot === false) return
+  const sample = makeCandidate(cell, rule, ruleIndex, boundary.edge, lot)
+  if (!sample) return
+  const item = featherZoneFringe(sample.item, cell, boundary.shared)
+  const candidate = constrain(item === sample.item ? sample : { ...sample, x: item.x, y: item.y, item })
+  if (!candidate || lot || !rule.gridPeriod || !rule.feature.endsWith('-block')) return candidate
+  return { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) }
+}
+
+function* collectCandidates(index: ZoneCellIndex, cells: Iterable<ZoneCell>, context: PlacementContext) {
+  const { definitions, marina, farm } = context
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
   // The catalog bounds the query window. Only the candidates inside it
@@ -435,18 +444,17 @@ function* collectCandidates(
     if (!zone) continue
     const harbor = marina?.(cell)
     if (harbor) add(harbor)
-    const edge = isZoneEdge(cell, index)
-    const rules = zone.select ? zone.select(cell, edge, index) : zone.rules
+    const boundary = zoneBoundary(index, cell)
+    const rules = zone.select ? zone.select(cell, boundary.edge, index) : zone.rules
     const paint = zone.densityWeight ? { ...cell, density: cell.density * zone.densityWeight(cell) } : cell
     rules.forEach((rule, ruleIndex) => {
-      const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule) : undefined
-      if (lot === false) return
-      const sample = makeCandidate(paint, rule, ruleIndex, edge, lot)
-      const candidate = sample && constrain(sample)
-      if (!candidate) return
-      const placed = !lot && rule.gridPeriod && rule.feature.endsWith('-block')
-        ? { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) } : candidate
-      add(placed)
+      if (rule.feature === 'farmstead') {
+        const candidate = farm(cell)
+        if (candidate) add(candidate)
+        return
+      }
+      const candidate = regularCandidate(paint, rule, ruleIndex, boundary, context)
+      if (candidate) add(candidate)
     })
   }
   return { nearby, candidates, largest }
@@ -471,17 +479,19 @@ function createZonePlanner(
   const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
   // Filler items can see a building whose own spacing needs one more ring.
   const fillLots = city || environmentId === 'kids-room'
-  const spacingReach = fillLots ? winnerReach + winnerReach : winnerReach
+  const spacingReach = (fillLots ? winnerReach + winnerReach : winnerReach) + ZONE_FRINGE_REACH
   const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
   const constrain = constrainCandidates(geometry, obstacles)
   const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
-  const context = { definitions, lots, marina }
+  const farm = farmsteadPlacement(index, cell =>
+    makeCandidate({ ...cell, density: MAX_ZONE_DENSITY }, PASTURE_FARMSTEAD.rule, PASTURE_FARMSTEAD.index, false), constrain)
+  const context = { definitions, lots, constrain, marina, farm }
   return function* (bounds?: WorldBounds) {
     // An item competes only with nearby candidates. Crowd scaling and street joins
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates, largest } = yield* collectCandidates(index, cells, constrain, context)
+    const { nearby, candidates, largest } = yield* collectCandidates(index, cells, context)
     const fits = fillLots ? yield* streetSpacing(candidates, nearby, largest)
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, largest)
     const winners: Candidate[] = []

@@ -36,14 +36,15 @@ const prefs: Preferences = {
 }
 const input = { steering: 0, throttle: 1, braking: false }
 
-function finishSecondTick(state: RaceState) {
+function finishSecondTick(state: RaceState, time: () => number) {
   const advanced = { ...state, tick: state.tick + 1 }
   if (advanced.tick < 2) return { state: advanced, events: [] }
+  const finishedAt = time()
   return { state: { ...advanced, phase: 'finished' as const, vehicles: advanced.vehicles.map(vehicle =>
-    vehicle.player ? { ...vehicle, finishedAt: 1 } : vehicle) }, events: [] }
+    vehicle.player ? { ...vehicle, finishedAt } : vehicle) }, events: [] }
 }
 
-async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean } = {}) {
+async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; finishTimes?: readonly number[] } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now)
   onTestFinished(() => { vi.useRealTimers() })
@@ -87,9 +88,10 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
   const drivingTicks = vi.fn()
   const flushDrivingTime = vi.fn()
   const geometry = new TrackGeometryService()
+  let runIndex = 0
   const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghost, drivingTicks, flushDrivingTime,
     feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
-    random: { next: () => 0.5 }, step: finishSecondTick })
+    random: { next: () => 0.5 }, step: state => finishSecondTick(state, () => options.finishTimes?.[runIndex++] ?? 1) })
   const proof = vi.spyOn(race, 'startProofCapture')
   const start = vi.spyOn(race, 'start')
   const restart = vi.spyOn(race, 'restart')
@@ -132,6 +134,46 @@ describe('weekly Cup Garage', () => {
 })
 
 describe('published Cup round training', () => {
+  it('compares measured finishes across Garage saves and retries, scoped to the profile', async () => {
+    const { app, race, officialAttempt, changeEpoch } = await fixture({ tuned: true, finishTimes: [4, 3.5, 3.25, 4.25] })
+    const car = configuration.snapshot.car
+    const previous = DEFAULT_PLAYER_BUILDS[car]
+    const current = { ...previous, speed: 7, braking: 3 }
+    officialAttempt.mockResolvedValue({ protocol: 1, attempt: null })
+    app.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    const finishTraining = async () => {
+      app.dispatch(train)
+      await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+      race.advance(4, input)
+      return app.snapshot().overlay
+    }
+    const save = (builds: NonNullable<Preferences['playerBuilds']>) => {
+      app.dispatch({ type: 'open-garage', returnTo: 'cup' })
+      app.dispatch({ type: 'save-player-builds', car, builds })
+      app.dispatch({ type: 'close-overlay' })
+    }
+
+    expect(await finishTraining()).toEqual({ type: 'results' })
+    app.dispatch({ type: 'go-home' })
+    save({ ...DEFAULT_PLAYER_BUILDS, [car]: current })
+    expect(await finishTraining()).toEqual({ type: 'results', trainingSetupComparison: {
+      current, previous, previousTime: 4, timeDelta: -0.5,
+    } })
+
+    app.dispatch({ type: 'restart-race' })
+    race.advance(4, input)
+    expect(app.snapshot().overlay).toEqual({ type: 'results', trainingSetupComparison: {
+      current, previous, previousTime: 4, timeDelta: -0.75,
+    } })
+
+    app.dispatch({ type: 'go-home' })
+    save(DEFAULT_PLAYER_BUILDS)
+    changeEpoch()
+    app.dispatch({ type: 'cup-refresh-weekly' })
+    await vi.waitFor(() => expect(app.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', courseStatus: undefined }))
+    expect(await finishTraining()).toEqual({ type: 'results' })
+  })
+
   it.each([false, true])('uses the featured saved or frozen build without opening a run (active=%s)', async active => {
     const { app, race, officialAttempt, preferencesStore, rivalRound } = await fixture({ tuned: true })
     const car = configuration.snapshot.car

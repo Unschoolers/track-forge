@@ -49,15 +49,10 @@ export const PLUSH_ATLAS = { id: 'plush', url: plushUrl, columns: 4, rows: 1 } a
 const BEDROOM_FEATURES = [
   'kids-sock', 'kids-bricks', 'kids-yarn', 'kids-pillow',
 ] as const
-export type BedroomZoneFeature = (typeof BEDROOM_FEATURES)[number] | 'kids-teddy' | 'kids-blocks' | 'kids-dinosaur'
-
-/** These two zone sprites still resolve to the exact manually placed prop art. */
-export function isManualBedroomProp(feature: BedroomZoneFeature): feature is 'kids-blocks' | 'kids-dinosaur' {
-  return feature === 'kids-blocks' || feature === 'kids-dinosaur'
-}
+export type BedroomZoneFeature = (typeof BEDROOM_FEATURES)[number] | 'kids-teddy'
 
 export function isBedroomZoneFeature(feature: string): feature is BedroomZoneFeature {
-  return feature === 'kids-teddy' || feature === 'kids-blocks' || feature === 'kids-dinosaur' || BEDROOM_FEATURES.some(kind => kind === feature)
+  return feature === 'kids-teddy' || BEDROOM_FEATURES.some(kind => kind === feature)
 }
 
 interface AtlasDefinition {
@@ -201,12 +196,6 @@ export function woodlandSheet(): HTMLImageElement {
   return sheet
 }
 
-export function bedroomSheet(): HTMLImageElement {
-  const sheet = artwork?.get(BEDROOM_ATLAS.id)
-  if (!sheet) throw new Error('Bedroom artwork requires the loaded scenery atlas')
-  return sheet
-}
-
 export function districtSheet(feature: CitySheetFeature): HTMLImageElement {
   const { id } = CITY_SHEETS[feature]
   const sheet = artwork?.get(id)
@@ -252,35 +241,32 @@ export function getSceneryBitmap(kind: ScenerySpriteKind, night: boolean): HTMLC
   return retainBitmap(key, atlas.source, cell.x, cell.y)
 }
 
-/** The bedroom sheet supplies the overhead versions used by zone brushes. */
-export function bedroomZoneBitmap(feature: BedroomZoneFeature, variant: SceneryVariant, night: boolean, finish = 0): HTMLCanvasElement {
-  if (feature === 'kids-teddy') return plushZoneBitmap(variant, finish, night)
-  if (isManualBedroomProp(feature)) {
-    const bitmap = getSceneryBitmap(propSpriteKind(feature, variant), night)
-    if (!bitmap) throw new Error('Zone artwork requires the loaded scenery atlas')
-    return bitmap
-  }
-  const key = `${BEDROOM_ATLAS.id}:${feature}:${variant}:${night}`
-  const existing = bitmaps.get(key)
-  if (existing) return existing
-  const size = SCENERY_SPRITE_SIZE
-  const row = BEDROOM_FEATURES.indexOf(feature)
-  return retainBitmap(key, bedroomSheet(), (variant - 1) * size, row * size, night ? tintSceneryCell : undefined)
+/** These are the exact source coordinates used by the crop and artwork audit. */
+export function bedroomZoneCell(feature: BedroomZoneFeature, variant: SceneryVariant) {
+  const x = (variant - 1) * SCENERY_SPRITE_SIZE
+  return feature === 'kids-teddy'
+    ? { atlas: PLUSH_ATLAS, x, y: 0 }
+    : { atlas: BEDROOM_ATLAS, x, y: BEDROOM_FEATURES.indexOf(feature) * SCENERY_SPRITE_SIZE }
 }
 
-function plushZoneBitmap(variant: SceneryVariant, finish: number, night: boolean): HTMLCanvasElement {
-  const key = `${PLUSH_ATLAS.id}:${variant}:${finish}:${night}`
+export function bedroomZoneBitmap(feature: BedroomZoneFeature, variant: SceneryVariant, night: boolean, finish = 0): HTMLCanvasElement {
+  const { atlas, x, y } = bedroomZoneCell(feature, variant)
+  const key = `${atlas.id}:${feature}:${variant}:${night}:${finish}`
   const existing = bitmaps.get(key)
   if (existing) return existing
-  const image = artwork?.get(PLUSH_ATLAS.id)
-  if (!image) throw new Error('Plush artwork requires the loaded scenery atlas')
-  const size = SCENERY_SPRITE_SIZE
-  return retainBitmap(key, image, (variant - 1) * size, 0, context => {
-    const pixels = context.getImageData(0, 0, size, size)
-    paintPlushPixels(pixels.data, finish)
-    context.putImageData(pixels, 0, 0)
+  const image = artwork?.get(atlas.id)
+  if (!image) throw new Error(`Zone artwork requires the loaded ${atlas.id} atlas`)
+  return retainBitmap(key, image, x, y, context => {
+    if (feature === 'kids-teddy') paintPlushCell(context, finish)
     if (night) tintSceneryCell(context)
   })
+}
+
+function paintPlushCell(context: CanvasRenderingContext2D, finish: number): void {
+  const size = SCENERY_SPRITE_SIZE
+  const pixels = context.getImageData(0, 0, size, size)
+  paintPlushPixels(pixels.data, finish)
+  context.putImageData(pixels, 0, 0)
 }
 
 function tintSceneryCell(context: CanvasRenderingContext2D): void {

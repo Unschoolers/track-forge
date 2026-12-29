@@ -233,7 +233,7 @@ export async function environmentCourse(server, environment) {
   if (imported.track.environmentId !== environment) throw new Error(`The game import did not preserve ${environment}`)
   const geometry = buildTrackGeometry(imported.track)
   const artwork = auditZonePropArtwork(environment)
-  if (artwork.newConflicts.length) throw new Error(`${environment} has ${artwork.newConflicts.length} new zone and manual prop artwork conflicts`)
+  if (artwork.conflicts.length) throw new Error(`${environment} has ${artwork.conflicts.length} zone and manual prop artwork conflicts`)
   const summary = { environment, ...courseCounts(imported.track, geometry, contract.props, roadSurfaceBlends),
     roadDecorations: decorationCounts(imported.track, geometry, choices, buildRoadDecorations),
     ...scenicCounts(imported.track, geometry, catalogs, contract, examples), zoneContracts: zoneContracts(contract, zoneDefinition), artwork }

@@ -25,8 +25,9 @@ import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { SHOP_TRIAL_TRACK } from './shopTrialTrack'
 import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { isSharedTrack } from '@/domain/track/trackAccess'
+import { safeSector, sectorSetup } from './sectorPractice'
 import { prepareEditorTestDrive } from './editorTestDrive'
-import { personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
+import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
@@ -480,7 +481,30 @@ export class RaceGameCoordinator {
     return true
   }
 
+  private switchPractice(command: Extract<AppCommand, { type: 'practice-sector' | 'return-to-full-race' }>): void {
+    const { raceSession, update } = this.dependencies
+    const race = raceSession.snapshot()
+    const { track } = race
+    if (!track || this.state.overlay.type !== 'results' || this.dependencies.nearbyBusy()) return
+    const target = this.practiceTarget(race, command)
+    if (!target) return
+    raceSession.start(track, target)
+    update({ ...this.state, paused: false, overlay: { type: 'none' }, newTimeMedal: null, notice: null })
+  }
+
+  private practiceTarget(race: RaceSessionSnapshot, command: Extract<AppCommand, { type: 'practice-sector' | 'return-to-full-race' }>) {
+    const { state, setup } = race
+    if (!setup || !state) return
+    if (command.type === 'return-to-full-race') return race.result?.practiceOnly ? setup.sectorPractice?.source : undefined
+    if (!allowsSectorPractice(this.state, race) || !this.dependencies.raceSession.coaching?.() || !safeSector(state, command.gate)) return
+    return sectorSetup(setup, command.gate)
+  }
+
   dispatchRaceRestart(command: AppCommand): boolean {
+    if (command.type === 'practice-sector' || command.type === 'return-to-full-race') {
+      this.switchPractice(command)
+      return true
+    }
     if (command.type !== 'restart-race') return false
     if (this.state.mode !== 'race' || this.state.overlay.type === 'garage' || this.dependencies.nearbyActive()) return true
     const session = this.dependencies.raceSession
@@ -488,6 +512,11 @@ export class RaceGameCoordinator {
       this.dependencies.update({ ...this.state, notice: 'Test drive access has expired.' })
       return true
     }
+    this.restartWithCupProgress(session)
+    return true
+  }
+
+  private restartWithCupProgress(session: RaceSessionPort): void {
     const cup = this.state.cup ? retryCupRace(this.state.cup) : null
     const savedCup = cup ? this.dependencies.cupFlow().persistCup(cup) : null
     session.restart()
@@ -499,7 +528,6 @@ export class RaceGameCoordinator {
       overlay: { type: 'none' },
       notice: savedCup?.notice ?? null,
     })
-    return true
   }
 
   private prepareSavedRace(saved: { race: LastRace; track: Track }): void {

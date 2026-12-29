@@ -1,9 +1,8 @@
 import type { Vector2 } from '@/domain/model'
-import { getSceneryBitmap, treeSpriteKind } from './sceneryBitmapArt'
-import { softArtShadow } from './zoneArtMaterials'
+import { drawZonePlantingAccent } from './zoneArtPlanting'
 import type { FrontageSpan } from './streetFrontages'
 
-const PIT = { side: 11, half: 5.5, inset: 1, canopy: 20, radius: 10, shade: .48 }
+const PIT = { side: 11, half: 5.5, inset: 1, canopy: 20 }
 const LAMP = { radius: 14, falloff: .32, half: 2, size: 4, lens: 2.6, edge: 1.3, core: 1 }
 const LINE = { gate: 29, light: -18, tree: 12, post: 15 }
 export type Fixture = 'rail' | 'light' | 'post' | 'tree' | 'lamp'
@@ -19,15 +18,12 @@ export function streetFixture(span: FrontageSpan, dock: boolean): Fixture | unde
 }
 
 function tree(ctx: CanvasRenderingContext2D, night: boolean): void {
-  const { half, side, inset, radius, shade, canopy } = PIT
-  const sprite = getSceneryBitmap(treeSpriteKind('summer', 1), night)
-  if (!sprite) throw new Error('Boulevard trees need the loaded scenery atlas')
+  const { half, side, inset, canopy } = PIT
   ctx.fillStyle = night ? '#738192' : '#d9d5bd'
   ctx.fillRect(-half, -half, side, side)
   ctx.fillStyle = night ? '#13252c' : '#443e30'
   ctx.fillRect(inset - half, inset - half, side - inset - inset, side - inset - inset)
-  softArtShadow(ctx, { x: inset, y: inset + inset, rx: radius, ry: radius }, night, shade)
-  ctx.drawImage(sprite, -radius, -radius, canopy, canopy)
+  drawZonePlantingAccent(ctx, { x: 0, y: 0, kind: 'city-downtown', feature: 'tree', variant: 0, size: canopy }, night)
 }
 
 function lamp(ctx: CanvasRenderingContext2D, night: boolean): void {

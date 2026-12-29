@@ -1,3 +1,6 @@
+import type { RaceCoaching } from '@/application/race/raceCoaching'
+import type { TrainingSetupComparison } from '@/application/race/trainingSetupComparison'
+import { createRaceCoaching, appendSetupComparison } from '@/ui/components/raceCoaching'
 import { addResultSheet } from './resultSheet'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { formatGap } from '@/ui/screens/raceHudGap'
@@ -22,6 +25,9 @@ import { createModalFrame, type ModalFrame } from '@/ui/modals/modalFrame'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 
 interface ResultsActions {
+  readonly practiceSector?: ((gate: number) => void) | undefined
+  readonly coaching?: RaceCoaching | undefined
+  readonly trainingComparison?: TrainingSetupComparison | undefined
   readonly retry: () => void
   readonly training?: RaceSessionSnapshot['telemetry']
   readonly skinTrial?: boolean
@@ -77,6 +83,36 @@ function summaryTitle(actions: ResultsActions, result: RaceResult, headline: str
   return result.practiceOnly ? 'CUP PRACTICE · COMPLETE' : headline
 }
 
+export function createSectorResult(result: RaceResult, gate: number, actions: { retry: () => void; fullRace: () => void; home: () => void }) {
+  const title = result.outcome === 'finished' ? 'Sector complete' : 'Sector ended'
+  const frame = createModalFrame(title, `Sector ${gate} · ${result.trackName}`, undefined, 'results-modal race-summary')
+  frame.overlay.dataset.modal = 'results'
+  const home = button('', 'results-home', actions.home, 'modal-close')
+  home.append(createRaceIcon('home', 'result-icon'))
+  home.setAttribute('aria-label', 'Home')
+  frame.header.prepend(home)
+  if (result.playerTime !== null) frame.body.append(createFinishTime(result.playerTime))
+  frame.body.append(element('p', 'modal-subtitle', 'Standing start · Practice only'))
+  frame.footer.append(button('Retry sector', 'retry-race', actions.retry, 'button button-primary'),
+    button('Full race', 'return-to-full-race', actions.fullRace))
+  return frame.overlay
+}
+
+function trainingResults(frame: ModalFrame, details: HTMLElement, result: RaceResult, actions: ResultsActions,
+  telemetry: RaceSessionSnapshot['telemetry']): HTMLElement {
+  appendGhostComparison(frame, result, actions)
+  const stats = element('div', 'training-results')
+  createTrainingStats(stats, telemetry)
+  frame.body.append(stats, element('p', 'modal-subtitle', 'Training · Session stats clear on exit.'))
+  if (actions.trainingComparison) appendSetupComparison(frame.body, details, actions.trainingComparison)
+  if (actions.trainingComparison || actions.coaching) addBreakdown(frame, details, actions)
+  const controls = element('div', 'results-primary-actions')
+  controls.append(button('Restart', 'retry-cup-training', actions.retry, 'button button-primary'),
+    button('Exit Training', 'exit-cup-training', actions.home, 'button'))
+  frame.footer.append(controls)
+  return frame.overlay
+}
+
 export function createResultsModal(
   result: RaceResult,
   actions: ResultsActions,
@@ -90,17 +126,7 @@ export function createResultsModal(
   const title = summaryTitle(actions, result, headline)
   const frame = createModalFrame(title, result.trackName, undefined, 'results-modal race-summary')
   const details = resultContent(frame, result, actions, playerName)
-  if (actions.training) {
-    appendGhostComparison(frame, result, actions)
-    const stats = element('div', 'training-results')
-    createTrainingStats(stats, actions.training)
-    frame.body.append(stats, element('p', 'modal-subtitle', 'Training · Session stats clear on exit.'))
-    const controls = element('div', 'results-primary-actions')
-    controls.append(button('Restart', 'retry-cup-training', actions.retry, 'button button-primary'),
-      button('Exit Training', 'exit-cup-training', actions.home, 'button'))
-    frame.footer.append(controls)
-    return frame.overlay
-  }
+  if (actions.training) return trainingResults(frame, details, result, actions, actions.training)
   if (!cupAction) appendRankedStatus(frame, actions)
   const finalCup = result.outcome !== 'abandoned' && cupAction && isFinalCup(cupAction.cup)
   appendResultRaceSummary(frame, details, result, actions, { finalCup: Boolean(finalCup), timeTrial, boostPractice, newTimeMedal, playerName })
@@ -114,18 +140,20 @@ export function createResultsModal(
       frame.footer.append(button('RETRY', 'retry-race', actions.retry, 'button button-primary'),
         button('LEAVE CUP', 'results-home', actions.home, 'button'))
     } else appendResultCupRound(frame, details, actions, cupAction, playerName)
-    addBreakdown(frame, details)
+    addBreakdown(frame, details, actions)
     return frame.overlay
   }
   appendRaceActions(frame, result, actions)
-  if (!frame.overlay.classList.contains('ghost-reply-results')) addBreakdown(frame, details)
+  if (!frame.overlay.classList.contains('ghost-reply-results')) addBreakdown(frame, details, actions)
   return frame.overlay
 }
 
 
-function addBreakdown(frame: ModalFrame, details: HTMLElement): void {
-  if (!details.childElementCount) return
-  const open = addResultSheet(frame, 'Race details', details, 'race-details')
+function addBreakdown(frame: ModalFrame, details: HTMLElement, { coaching, practiceSector, trainingComparison }: ResultsActions): void {
+  if (!details.childElementCount && !coaching) return
+  const title = coaching || trainingComparison ? 'Race analysis' : 'Race details'
+  const open = addResultSheet(frame, title, details, 'race-details')
+  if (coaching) open.addEventListener('click', () => details.prepend(createRaceCoaching(coaching, practiceSector)), { once: true })
   open.classList.add('race-details-action')
   open.prepend(createRaceIcon('leaderboard', 'result-icon'))
   open.append(createRaceIcon('back', 'result-chevron'))

@@ -160,6 +160,10 @@ it('keeps the last checkpoint gap through real manual recovery and includes elap
     expect(session.snapshot().result?.outcome).toBe('finished')
     expect(session.snapshot().result?.ghostSaved).toBe(true)
     expect(session.snapshot().telemetry.bestLapTime).toBeNull()
+    const coaching = session.coaching()
+    expect(coaching?.estimated).toBe(false)
+    expect(coaching?.laps[0]?.map(sector => sector.reference)).toEqual([15, 15, 15, 15])
+    expect(coaching?.laps[0]?.at(-1)?.to).toBe((coaching?.route.path.points.length ?? 0) - 1)
     const saved = store.load(stage, setup)
     expect(saved?.frames.some(frame => frame.cut)).toBe(true)
     expect(saved?.splits).toBeUndefined()
@@ -167,6 +171,7 @@ it('keeps the last checkpoint gap through real manual recovery and includes elap
     // The next run races against the real recovered replay we just recorded.
     session.restart()
     session.advance(3.7, input)
+    expect(session.coaching()).toBeUndefined()
     const replayedFirst = advanceToGate(1)
     expect(session.snapshot().ghostTime).toBe(saved?.time)
     expect(session.snapshot().telemetry.ghostGap).toBeCloseTo(replayedFirst.time - first.time, 1)
@@ -174,6 +179,8 @@ it('keeps the last checkpoint gap through real manual recovery and includes elap
     expect(session.snapshot().playerRecovered).toBe(true)
     const replayedSecond = advanceToGate(2)
     expect(session.snapshot().telemetry.ghostGap).toBeCloseTo(replayedSecond.time - second.time, 1)
+    advanceToGate(4)
+    expect(session.coaching()?.estimated).toBe(true)
   } finally {
     session.destroy()
   }

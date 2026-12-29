@@ -4,9 +4,8 @@ import { districtRoof } from './districtSheet'
 import { TAU } from '@/domain/config'
 import { environmentPaintMaterial } from './grassPaintMaterials'
 import { createGroundTileRandom } from './groundTexture'
-import { getSceneryBitmap, propSpriteKind, treeSpriteKind, type ScenerySpriteKind } from './sceneryBitmapArt'
 import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
-import { softArtShadow } from './zoneArtMaterials'
+import { drawZonePlantingAccent, type PlantingFeature } from './zoneArtPlanting'
 
 const HALF = .5
 const COURT = {
@@ -35,7 +34,6 @@ const WEAR = {
 const BORDER = { x: 44, y: -48, width: 87, depth: 13, step: 10, min: 16, range: 12, jitter: 4, seed: 78131 }
 const GROVE = { x: 30, y: -43, size: 48, alternate: 32, offset: 8, flower: 17, front: 24, side: 43, corner: 15 }
 const PLAZA = { side: 42, size: 35, upper: -31, lower: 17, planter: 19, lamp: 3, trim: 1.3, span: 58 }
-const SHADOW = { dx: 3, dy: 5, width: .57, height: .43, shade: .78 }
 const SIDES = [-1, 1]
 
 // First layer on the empty district stamp. Overlap neighboring yards
@@ -78,23 +76,21 @@ function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant
   return texture
 }
 
-function greenery(ctx: CanvasRenderingContext2D, frame: ScenerySpriteKind, night: boolean, [x, y, size]: readonly [number, number, number]): void {
-  const image = getSceneryBitmap(frame, night)
-  if (!image) throw new Error('District planting needs the loaded scenery atlas')
-  const shadow = { x: x + SHADOW.dx, y: y + SHADOW.dy, rx: size * SHADOW.width, ry: size * SHADOW.height }
-  softArtShadow(ctx, shadow, night, SHADOW.shade)
-  ctx.drawImage(image, x - size * HALF, y - size * HALF, size, size)
+function greenery(
+  ctx: CanvasRenderingContext2D, feature: PlantingFeature, style: SceneryVariant, night: boolean,
+  [x, y, size, kind = 'city-old-town']: readonly [number, number, number, ('city-old-town' | 'city-downtown')?],
+): void {
+  drawZonePlantingAccent(ctx, { feature, kind, variant: style - 1, x, y, size }, night)
 }
 
 const HEDGE = { rear: -38, step: 13, drift: 5, size: 21, foot: 12, canopy: 34, x: 49 }
 
 function sideGarden(ctx: CanvasRenderingContext2D, sign: number, style: SceneryVariant, night: boolean): void {
   const { rear, step, drift, size, foot, canopy, x } = HEDGE
-  const shrub = propSpriteKind('grass-shrub', style)
   for (let y = rear; y < foot; y += step) {
-    greenery(ctx, shrub, night, [sign * GROVE.side + drift * Math.sin(y + style), y, size])
+    greenery(ctx, 'shrub', style, night, [sign * GROVE.side + drift * Math.sin(y + style), y, size])
   }
-  greenery(ctx, treeSpriteKind('summer', style), night, [sign * x, rear + step, canopy])
+  greenery(ctx, 'tree', style, night, [sign * x, rear + step, canopy])
 }
 
 const GARDENS = [
@@ -110,14 +106,13 @@ function backBorder(ctx: CanvasRenderingContext2D, random: () => number, tone: s
   ctx.fillRect(-x, y - depth * HALF, width, depth)
   for (let u = -x; u < x; u += plantStep) {
     const index = Math.floor(random() * SCENERY_VARIANTS.length)
-    const shrub = propSpriteKind('grass-shrub', SCENERY_VARIANTS[index] ?? 1)
-    greenery(ctx, shrub, night, [u, y + random() * jitter, min + random() * range])
+    greenery(ctx, 'shrub', SCENERY_VARIANTS[index] ?? 1, night, [u, y + random() * jitter, min + random() * range])
   }
 }
 
 function bloomBed(ctx: CanvasRenderingContext2D, corner: number, style: SceneryVariant, night: boolean): void {
-  greenery(ctx, propSpriteKind('grass-shrub', style), night, [corner, GROVE.front, GROVE.flower])
-  greenery(ctx, propSpriteKind('grass-wildflowers', style), night, [corner, GROVE.front, GROVE.corner])
+  greenery(ctx, 'shrub', style, night, [corner, GROVE.front, GROVE.flower])
+  greenery(ctx, 'flowers', style, night, [corner, GROVE.front, GROVE.corner])
 }
 
 function gardenEdges(ctx: CanvasRenderingContext2D, variant: number, style: SceneryVariant, night: boolean, design?: typeof GARDENS[number]): void {
@@ -138,10 +133,9 @@ function garden(ctx: CanvasRenderingContext2D, variant: number, night: boolean, 
   backBorder(ctx, random, tone, legacy ? BORDER.step : design.step, night)
   const side = variant % SIDES.length ? 1 : -1
   const offset = random() * GROVE.offset
-  const season = (variant + finish) % SCENERY_VARIANTS.length ? 'summer' : 'spring'
   const style = SCENERY_VARIANTS[(variant + finish) % SCENERY_VARIANTS.length] ?? 1
-  greenery(ctx, treeSpriteKind(season, style), night, [side * (GROVE.x - offset), GROVE.y, GROVE.size + offset])
-  greenery(ctx, treeSpriteKind('summer', style), night, [-side * GROVE.x, GROVE.y + offset, GROVE.alternate + offset])
+  greenery(ctx, 'tree', style, night, [side * (GROVE.x - offset), GROVE.y, GROVE.size + offset])
+  greenery(ctx, 'tree', style, night, [-side * GROVE.x, GROVE.y + offset, GROVE.alternate + offset])
   gardenEdges(ctx, variant, style, night, legacy ? undefined : design)
 }
 
@@ -155,11 +149,9 @@ function plaza(ctx: CanvasRenderingContext2D, variant: number, night: boolean): 
     ctx.fillRect(x - lamp, lower, lamp + lamp, lamp)
     ctx.fillStyle = night ? '#18202a' : '#454d47'
     ctx.fillRect(x - planter * HALF, upper, planter, lower - upper)
-    const canopy = treeSpriteKind('summer', style)
-    const shrub = propSpriteKind('grass-shrub', style)
     const front = sign === 1
-    greenery(ctx, front ? shrub : canopy, night, [x, upper, front ? planter : size])
-    greenery(ctx, front ? canopy : shrub, night, [x, lower, front ? size : planter])
+    greenery(ctx, front ? 'shrub' : 'tree', style, night, [x, upper, front ? planter : size, 'city-downtown'])
+    greenery(ctx, front ? 'tree' : 'shrub', style, night, [x, lower, front ? size : planter, 'city-downtown'])
   }
 }
 
@@ -182,22 +174,8 @@ function plantedPlaza(ctx: CanvasRenderingContext2D, variant: number, night: boo
     ctx.fillStyle = night ? '#1d2b2b' : '#515941'
     ctx.fillRect(left + lip, y + lip, width - lip - lip, depth - lip - lip)
     const planted = depth >= treeDepth
-    const frame = planted ? treeSpriteKind('summer', style) : propSpriteKind('grass-shrub', style)
-    greenery(ctx, frame, night, [x, y + depth * HALF, planted ? canopy : shrub])
+    greenery(ctx, planted ? 'tree' : 'shrub', style, night, [x, y + depth * HALF, planted ? canopy : shrub, 'city-downtown'])
   }
-}
-
-// A small planted bed fills the space below city canopies. It shares
-// the tree's footprint and rotates with it, including in the flyover.
-const BED = { x: 35, y: 21, broad: 44, small: 31, bloom: 27 }
-export function plantStreetTree(ctx: CanvasRenderingContext2D, style: SceneryVariant, night: boolean): void {
-  const { x, y, broad, small, bloom } = BED
-  const side = style % SIDES.length ? 1 : -1
-  const bush = propSpriteKind('grass-shrub', style)
-  greenery(ctx, bush, night, [-x, side * y, broad])
-  greenery(ctx, bush, night, [-y, side * x, small])
-  greenery(ctx, propSpriteKind('grass-wildflowers', style), night, [-x, side * x, bloom])
-  greenery(ctx, bush, night, [x, -side * y, small])
 }
 
 /** A thin layer over the kerb and apron breaks up fresh paint. It is

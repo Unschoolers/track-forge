@@ -1,3 +1,4 @@
+import { isRaceLapCount } from '@/domain/race/raceLaps'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import type { CarId, DifficultyId, LightingMode, RouteKind, Track, TrackId } from '@/domain/model'
@@ -14,6 +15,8 @@ import type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 export type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 
 export interface RaceSetup {
+  /** In-memory, untimed by the leaderboard. Never persist the drill or its source. */
+  readonly sectorPractice?: { readonly gate: number; readonly source: RaceSetup }
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
   readonly skinTrial?: VehicleSkinId
   /** Public Garage preview scoped to this practice run. */
@@ -47,11 +50,11 @@ export interface RaceSetup {
 
 /** Test drives have no effect on records, ghosts or progression. */
 export function isRaceTestDrive(setup: RaceSetup | null | undefined): boolean {
-  return Boolean(setup?.skinTrial || setup?.shopTrial || setup?.editorTestDrive)
+  return Boolean(setup?.sectorPractice || setup?.skinTrial || setup?.shopTrial || setup?.editorTestDrive)
 }
 
 export function isTransientPreview(setup: RaceSetup | null): boolean {
-  return Boolean(setup?.shopTrial || setup?.editorTestDrive || setup?.cupTraining)
+  return Boolean(setup?.sectorPractice || setup?.shopTrial || setup?.editorTestDrive || setup?.cupTraining)
 }
 
 export interface RaceSplit { readonly lap: number; readonly gate: number; readonly time: number }
@@ -135,4 +138,16 @@ export interface RaceSessionSnapshot {
   readonly ghostTime?: number
   /** Personal PB captured when a creator ghost race starts. */
   readonly personalGhostTime?: number
+}
+
+export function cupTrainingSetup(setup: RaceSetup): RaceSetup {
+  if (!setup.cupTraining) return setup
+  if (setup.cupPractice || isRaceTestDrive(setup) || !isRaceLapCount(setup.laps)) {
+    throw new Error('Invalid Cup Training setup.')
+  }
+  return { ...setup, mode: 'time-trial' }
+}
+
+export function isTrainingOrTestDrive(setup: RaceSetup): boolean {
+  return Boolean(setup.cupTraining || isRaceTestDrive(setup))
 }

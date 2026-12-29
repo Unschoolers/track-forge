@@ -96,6 +96,11 @@ export function personalRematch({ track, setup }: RaceSessionSnapshot) {
   return { track, setup: { ...settings, mode: 'ghost' as const } }
 }
 
+export function allowsSectorPractice(state: AppSnapshot, race: RaceSessionSnapshot): boolean {
+  if (state.mode !== 'race' || state.overlay.type !== 'results' || state.cup || state.rankedRun || state.cupPractice) return false
+  return race.result?.outcome === 'finished' && !race.result.practiceOnly && Boolean(personalRematch(race))
+}
+
 /** Only completed ordinary solo sessions can enter the post-race tuning loop. */
 export function garageRematchAvailable(race: RaceSessionSnapshot | undefined): boolean {
   return Boolean(race?.track && race.setup && race.result && !race.setup.cupTraining && !race.result.practiceOnly &&

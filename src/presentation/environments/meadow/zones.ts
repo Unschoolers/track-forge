@@ -11,6 +11,7 @@ const PLANTING = [
 const COTTAGES = [{ ...LOT, feature: 'cottage' }, ...PLANTING] as const
 const SQUARE = [{ ...LOT, feature: 'market' }, ...PLANTING] as const
 const MARKET = { interval: 6, pitch: 3, offset: 2 }
+const FARMSTEAD = { feature: 'farmstead', chance: 1, minSize: 140, maxSize: 148 } as const
 
 // A market replaces a house on the same street grid. The cross-street offset
 // separates nearby squares even in the second row and on signed coordinates.
@@ -44,13 +45,13 @@ export const MEADOW_ZONES = {
     ],
   },
   pasture: {
-    short: 'Pasture', full: 'Pasture', guidance: 'Group cattle on open land', thumbnail: 'cow',
+    short: 'Pasture', full: 'Pasture', guidance: 'Paint wide fields for barns and cattle', thumbnail: 'farmstead',
     trackDecorations: ['arrows', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.grass,
     densityWeight: pastureDensity,
     rules: [
       { feature: 'cow', chance: .42, edgeChance: .15, minSize: 27, maxSize: 34 },
       { feature: 'hay-bale', chance: .10, edgeChance: .23, minSize: 24, maxSize: 32 },
-      { feature: 'farmstead', chance: 1, minSize: 106, maxSize: 116, gridPeriod: 6 },
+      FARMSTEAD,
       { feature: 'hedgerow', chance: .08, edgeChance: .36, minSize: 24, maxSize: 42 },
     ],
   },
@@ -73,3 +74,5 @@ export const MEADOW_ZONES = {
     rules: [CROWD_RULE],
   },
 } as const satisfies Record<(typeof ZONE_KINDS)[number], ZoneDefinition<'grass'>>
+
+export const PASTURE_FARMSTEAD = { rule: FARMSTEAD, index: MEADOW_ZONES.pasture.rules.indexOf(FARMSTEAD) }

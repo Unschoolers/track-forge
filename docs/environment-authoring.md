@@ -243,13 +243,14 @@ or tree atlas cell, including aliases with different feature names, or
 another environment's manual props. Use independent zone artwork and
 register the real binding with the normal-map and paint contracts.
 
-The authoring audit in `qa/visual/zonePropArtworkAudit.ts` inspects all
-declared placement rules (including dynamic habitat alternatives) and
-thumbnails against the actual manual-artwork resolver. The
-`zonePropArtworkAudit` suite blocks any new shared binding and requires
-removing obsolete exceptions when artwork is replaced. Existing conflicts
-are a fixed, explicit debt list, **not** permission to share art in new zones.
-The 30 current conflicts are retained for a dedicated art pass; changing
-them here would alter the established look of existing tracks. A repeated
-semantic object type with genuinely separate artwork (for example a
-zone-only plush illustration) is not the same sprite.
+The authoring audit in `qa/visual/zonePropArtworkAudit.ts` inspects all declared
+rules, including dynamic habitat alternatives and thumbnails. It compares
+bitmap sheet URLs and cell coordinates with the manual scenery and shared tree
+atlases. Any overlap fails the audit. Procedural plantings, logs, boulders and
+playroom toys use analytic relief from `zoneArtMaterials.ts` and are composed
+into the same bounded stamp cache as the independently authored zone bitmaps.
+The atlas gallery shows variants at world scale in daylight and at night.
+The zone artwork import test follows static imports and re-exports through
+presentation and Phaser helpers. It rejects access to manual sprite files and
+manual resolvers, including renamed imports. Keep type-only dependencies
+explicit and use the dedicated zone sheet readers.

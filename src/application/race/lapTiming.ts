@@ -9,7 +9,7 @@ export class LapTiming {
   private valid = true
   private lapValid = true
 
-  constructor(private readonly target?: readonly number[], private readonly gatesPerLap = target?.length ?? 1,
+  constructor(readonly target?: readonly number[], private readonly gatesPerLap = target?.length ?? 1,
     private readonly training?: { readonly bestLap: number | null }) {
     if (training) this.bestLap = training.bestLap
   }

@@ -1,27 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { manualArtworkForZoneFeature } from '@/presentation/environments/zoneStamps'
-import { allZonePropArtworkConflicts, auditZonePropArtwork, EXISTING_ZONE_PROP_ARTWORK_DEBT, zonePropConflictKey } from '../../qa/visual/zonePropArtworkAudit'
+import { bedroomZoneCell, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
+import { allZonePropArtworkConflicts, auditZonePropArtwork, manualArtworkAt } from '../../qa/visual/zonePropArtworkAudit'
+
+const MANUAL_CELLS = ['tree-autumn-2', 'grass-shrub-2', 'grass-wildflowers', 'kids-blocks', 'kids-dinosaur-3', 'kids-crayons'] as const
 
 describe('zone and manual prop artwork ownership', () => {
-  it('recognizes manual atlas aliases and independent zone art', () => {
-    expect(manualArtworkForZoneFeature('shrub')).toBe('grass-shrub')
-    expect(manualArtworkForZoneFeature('flowers')).toBe('grass-wildflowers')
-    expect(manualArtworkForZoneFeature('tree')).toBe('tree')
-    expect(manualArtworkForZoneFeature('kids-blocks')).toBe('kids-blocks')
-    expect(manualArtworkForZoneFeature('kids-dinosaur')).toBe('kids-dinosaur')
-    expect(manualArtworkForZoneFeature('kids-crayons')).toBe('kids-crayons')
-    // A separate plush atlas is zone-only despite the shared semantic label.
-    expect(manualArtworkForZoneFeature('kids-teddy')).toBeUndefined()
-    expect(manualArtworkForZoneFeature('kids-bricks')).toBeUndefined()
-    expect(manualArtworkForZoneFeature('pine')).toBeUndefined()
-    expect(manualArtworkForZoneFeature('old-town-block')).toBeUndefined()
+  it('identifies every manual alias by its resolved sheet and cell', () => {
+    for (const frame of MANUAL_CELLS) expect(manualArtworkAt(sceneryAtlasCell(frame))).toBe(frame)
+    expect(manualArtworkAt(bedroomZoneCell('kids-teddy', 1))).toBeUndefined()
+    expect(manualArtworkAt(bedroomZoneCell('kids-bricks', 1))).toBeUndefined()
   })
 
-  it('blocks newly shared artwork and requires removing retired exceptions', () => {
-    const actual = allZonePropArtworkConflicts().map(zonePropConflictKey).sort()
-    expect(actual).toEqual([...EXISTING_ZONE_PROP_ARTWORK_DEBT].sort())
+  it('reports a concrete manual atlas cell bound to a different zone feature', () => {
+    const resolveArtwork = (feature: string) => feature === 'shrub' ? [sceneryAtlasCell('grass-shrub-2')] : []
+    expect(auditZonePropArtwork('grass', resolveArtwork).conflicts).toContainEqual({
+      environment: 'grass', zone: 'forest', feature: 'shrub', manualArtwork: 'grass-shrub-2',
+    })
+  })
+
+  it('blocks all shared artwork across the complete environment catalogs', () => {
+    expect(allZonePropArtworkConflicts()).toEqual([])
     for (const environment of ['grass', 'desert', 'cityscape', 'kids-room'] as const) {
-      expect(auditZonePropArtwork(environment).newConflicts).toEqual([])
+      expect(auditZonePropArtwork(environment).conflicts).toEqual([])
     }
   })
 })
