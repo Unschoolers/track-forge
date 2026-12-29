@@ -95,7 +95,8 @@ export function paintTextureChunk(
     layer.beginPath()
     layer.rect(x, y, width, height)
     layer.clip()
-    layer.globalCompositeOperation = 'copy'
+    // Opaque City images cover the entire clip. Avoid an extra clear for each layer.
+    layer.globalCompositeOperation = environment === 'cityscape' ? 'source-over' : 'copy'
     if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
     else layer.drawImage(material, 0, 0, size, size)
     if (night) {

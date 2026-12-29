@@ -148,7 +148,10 @@ function filterSource(values: Uint32Array, weathering?: TextureChunk): void {
       values[start] = filteredLine(values, start, 1)
     }
   }
-  if (weathering) return weatheredColumns(values, weathering)
+  if (weathering) {
+    weatheredColumns(values, weathering)
+    return
+  }
   for (let y = 0; y < FILTERED_SIDE; y++) {
     for (let x = 0; x < FILTERED_SIDE; x++) {
       const start = y * SOURCE_SIDE + x
