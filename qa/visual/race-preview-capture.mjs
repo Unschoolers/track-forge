@@ -7,6 +7,7 @@ import { enterTrackForge } from '../enter-game.mjs'
 import { readSavedTracks } from '../browser/saved-tracks.mjs'
 import { selectRaceLighting } from '../browser/race-lighting.mjs'
 import { selectRaceMode } from '../browser/race-choice.mjs'
+import { selectRaceWeather } from '../browser/race-weather.mjs'
 
 const DRIVE_TIMEOUT_MS = 230_000
 const POLL_MS = 25
@@ -25,7 +26,6 @@ const GRID_APPROACH_DISTANCE = 65
 const FINISH_CLEARANCE = 90
 const GRID_APPROACH_SECONDS = 1.5
 const MIN_ROUTE_POINTS = 2
-const WEATHER_MODES = 3
 const GRID_CAR_COUNT = 4
 const BASE_LOOKAHEAD_DISTANCE = 55
 const SPEED_LOOKAHEAD_FACTOR = .16
@@ -137,9 +137,7 @@ async function beginPreviewRace(page, options) {
   const setup = page.getByRole('dialog', { name: 'Race setup' })
   await selectRaceLighting(page, options.lighting)
   await selectRaceMode(page, 'normal')
-  const weather = setup.locator('[data-action="weather-toggle"]')
-  for (let attempt = 0; attempt < WEATHER_MODES && await weather.getAttribute('data-weather') !== options.weather; attempt++) await weather.click()
-  await expect(weather).toHaveAttribute('data-weather', options.weather)
+  await selectRaceWeather(setup, options.weather)
   return { name, path, setup }
 }
 

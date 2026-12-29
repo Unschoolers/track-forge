@@ -1,7 +1,7 @@
 import { availableParallelism } from 'node:os'
 
 const GIBIBYTE = 1_073_741_824
-const AUTO_WORKERS = 2
+const AUTO_WORKERS = 1
 const CPUS_PER_WORKER = 2
 const SHARED_MEMORY = GIBIBYTE
 const PHONE_MEMORY_PER_WORKER = GIBIBYTE

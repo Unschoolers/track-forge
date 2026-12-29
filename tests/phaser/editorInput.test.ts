@@ -16,6 +16,7 @@ import { TERRAIN_LIMITS } from '@/domain/config'
 import { buildTerrainPreviewRegions } from '@/phaser/rendering/terrainPreview'
 import type { RouteKind, TrackPoint } from '@/domain/model'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
+import { editorDecorationPalette } from '@/presentation/environments/zones'
 import type { SceneryVariant } from '@/domain/track/sceneryTransform'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -68,6 +69,21 @@ describe('road decoration brush', () => {
     input.pointerDown(finish)
     input.pointerUp(finish)
     expect(editor().points.map(point => point.decoration)).toEqual([undefined, undefined, undefined, 'crosswalk', undefined])
+  })
+
+  it('stamps the first permitted brush when the saved selection is unavailable', () => {
+    let editor = createEditorState(straightDecorationRoad, [], undefined, undefined, { environmentId: 'kids-room' })
+    const geometry = new TrackGeometryService()
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'decorate', surface: () => 'street',
+      decoration: () => editorDecorationPalette(editor, 'bus-stop').brush,
+      editor: () => editor, path: () => geometry.get(editor).path,
+      dispatch: command => { editor = reduceEditor(editor, command) },
+    })
+    const tap = { id: 1, x: 150, y: 0 }
+    input.pointerDown(tap)
+    input.pointerUp(tap)
+    expect(editor.points.map(point => point.decoration)).toEqual([undefined, 'crosswalk', undefined, undefined, undefined])
   })
 
   it('hits the curved road and maps the closing span to its outgoing control', () => {

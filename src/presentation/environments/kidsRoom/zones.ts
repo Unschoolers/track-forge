@@ -1,6 +1,7 @@
-import type { ZoneCell } from '@/domain/track/sceneryZones'
+import type { KIDS_ZONE_KINDS, ZoneCell } from '@/domain/track/sceneryZones'
 import { createGroundTileRandom } from '../groundTexture'
-import type { ZoneDefinitions } from '../zones/types'
+import type { ZoneDefinition } from '../zones/types'
+import { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 
 const PILE_CELLS = 5
 const PILE_CENTER = 2.5
@@ -25,6 +26,7 @@ const LETTER_BLOCK_VARIANTS = [0, 1, 3] as const
 export const KIDS_ROOM_ZONES = {
   'kids-laundry': {
     short: 'Socks', full: 'Laundry Pile', guidance: 'Scatter giant socks and balls of yarn', thumbnail: 'kids-sock',
+    trackDecorations: ['chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     densityWeight: pileDensity,
     rules: [
       { feature: 'kids-sock', chance: .58, minSize: 60, maxSize: 93 },
@@ -34,6 +36,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-cozy': {
     short: 'Cozy', full: 'Cozy Corner', guidance: 'Gather plush toys, pillows and yarn', thumbnail: 'kids-teddy',
+    trackDecorations: ['crosswalk', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     densityWeight: pileDensity,
     rules: [
       { feature: 'kids-teddy', chance: .32, minSize: 59, maxSize: 86 },
@@ -44,6 +47,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-bricks': {
     short: 'Blocks', full: 'Building Blocks', guidance: 'Stack colorful bricks and alphabet blocks', thumbnail: 'kids-bricks',
+    trackDecorations: ['arrows', 'chevrons', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     densityWeight: pileDensity,
     rules: [
       { feature: 'kids-bricks', chance: .34, minSize: 53, maxSize: 82 },
@@ -53,6 +57,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-crafts': {
     short: 'Crafts', full: 'Arts & Crafts', guidance: 'Scatter crayons and picture books', thumbnail: 'kids-crayons',
+    trackDecorations: ['crosswalk', 'arrows', 'chevrons'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     densityWeight: pileDensity,
     rules: [
       { feature: 'kids-crayons', chance: .52, minSize: 37, maxSize: 60 },
@@ -62,6 +67,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-toys': {
     short: 'Toys', full: 'Toy Box', guidance: 'Scatter dinosaurs, spinning tops and blocks', thumbnail: 'kids-dinosaur',
+    trackDecorations: ['chevrons', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     densityWeight: pileDensity,
     rules: [
       { feature: 'kids-dinosaur', chance: .29, minSize: 52, maxSize: 83 },
@@ -72,6 +78,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-bedtime': {
     short: 'Sleep', full: 'Bedtime', guidance: 'Gather pillows, storybooks and plush toys', thumbnail: 'kids-pillow',
+    trackDecorations: ['arrows', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     densityWeight: pileDensity,
     rules: [
       { feature: 'kids-pillow', chance: .60, minSize: 48, maxSize: 72 },
@@ -82,9 +89,10 @@ export const KIDS_ROOM_ZONES = {
   },
   spectators: {
     short: 'Fans', full: 'Toy Spectators', guidance: 'Seat toys beside the track', thumbnail: 'kids-teddy',
+    trackDecorations: ['crosswalk', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       { feature: 'kids-teddy', chance: .72, minSize: 44, maxSize: 67 },
       { feature: 'kids-dinosaur', chance: .40, minSize: 37, maxSize: 61 },
     ],
   },
-} as const satisfies ZoneDefinitions
+} as const satisfies Record<(typeof KIDS_ZONE_KINDS)[number], ZoneDefinition<'kids-room'>>

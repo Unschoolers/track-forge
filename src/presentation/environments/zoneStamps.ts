@@ -4,16 +4,17 @@ import { BOOM, drawHarborCrane } from './harborCrane'
 import { CURB_ACCESS } from './zoneItem'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
+import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import { projectSunShadow, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
-import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
+import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, isManualBedroomProp, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
 import { sceneryShadowCenter } from './sceneryGroundEffects'
 import { drawZoneArt } from './zoneArt'
-import type { KidsZoneFeature, ZoneItem } from './zoneItem'
+import type { KidsZoneFeature, ZoneFeature, ZoneItem } from './zoneItem'
 import { zoneDefinition } from './zones'
 import { isKidsZoneFeature } from './zones/layouts'
 
@@ -42,6 +43,20 @@ const STAMP_ORIGIN = { x: 0, y: 0 }
 const ART = {
   shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
 } as const
+/** The actual source binding, not the zone feature's display name. The authoring
+ * audit uses this to catch even renamed features that still draw manual art. */
+export function manualArtworkForZoneFeature(feature: ZoneFeature): SceneryPropKind | 'tree' | undefined {
+  if (feature === 'tree') return feature
+  if (isBakedProp(feature)) return ART[feature]
+  if (!isKidsZoneFeature(feature)) return undefined
+  if (!isBedroomZoneFeature(feature)) return feature
+  return isManualBedroomProp(feature) ? feature : undefined
+}
+
+function isBakedProp(feature: ZoneFeature): feature is keyof typeof ART {
+  return Object.hasOwn(ART, feature)
+}
+
 const HEIGHT = {
   tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
 }

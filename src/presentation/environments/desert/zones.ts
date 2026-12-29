@@ -1,5 +1,6 @@
 import type { DESERT_ZONE_KINDS } from '@/domain/track/sceneryZones'
 import { CROWD_RULE, type ZoneDefinition, type ZoneRule } from '../zones/types'
+import { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 
 const FRONTIER_CHANCE = .95
 const ADDRESS = 4
@@ -19,6 +20,7 @@ const ROCKS = { feature: 'stones', chance: .17, minSize: 16, maxSize: 30 } as co
 export const DESERT_ZONES = {
   'desert-canyon': {
     short: 'Canyon', full: 'Red Canyon', guidance: 'Place mesas on dry land', thumbnail: 'mesa',
+    trackDecorations: ['chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       { feature: 'mesa', chance: .62, edgeChance: .34, minSize: 82, maxSize: 136, spacing: .335 },
       ROCKS, SAGE,
@@ -26,6 +28,7 @@ export const DESERT_ZONES = {
   },
   'desert-oasis': {
     short: 'Oasis', full: 'Oasis', guidance: 'Add palms and reeds', thumbnail: 'palm',
+    trackDecorations: ['arrows', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       { feature: 'palm', chance: .65, edgeChance: .42, minSize: 58, maxSize: 94 },
       { feature: 'reeds', chance: .87, minSize: 28, maxSize: 49 },
@@ -35,6 +38,7 @@ export const DESERT_ZONES = {
   },
   'desert-route': {
     short: 'Rt 66', full: 'Route 66', guidance: 'Add diners and gas stations', thumbnail: 'roadhouse',
+    trackDecorations: ['crosswalk', 'highway', 'patches'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       ...roadside('roadhouse'),
       SAGE, ROCKS,
@@ -42,6 +46,7 @@ export const DESERT_ZONES = {
   },
   'desert-ghost': {
     short: 'Ghost', full: 'Ghost Town', guidance: 'Place saloons and water towers', thumbnail: 'frontier',
+    trackDecorations: ['arrows', 'cones', 'patches'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       ...roadside('frontier', FRONTIER_CHANCE),
       ROCKS, SAGE,
@@ -49,6 +54,7 @@ export const DESERT_ZONES = {
   },
   'desert-strip': {
     short: 'Strip', full: 'Casino Strip', guidance: 'Line the road with resorts', thumbnail: 'casino', thumbnailVariant: 1,
+    trackDecorations: ['crosswalk', 'parking', 'intersection'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       { feature: 'casino', chance: 1, minSize: 172, maxSize: 178, gridPeriod: WIDE_ADDRESS, wideFrontage: true },
       // Tighter bends and narrow strokes still have room for a smaller property.
@@ -58,6 +64,7 @@ export const DESERT_ZONES = {
   },
   'desert-area': {
     short: 'Area 51', full: 'Area 51', guidance: 'Add hangars and landing pads', thumbnail: 'hangar', thumbnailVariant: 6,
+    trackDecorations: ['highway', 'chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       ...roadside('hangar'),
       ROCKS,
@@ -65,9 +72,10 @@ export const DESERT_ZONES = {
   },
   spectators: {
     short: 'Rally', full: 'Rally Camp', guidance: 'Place pit crews and fans', thumbnail: 'crowd',
+    trackDecorations: ['arrows', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
       { ...CROWD_RULE, minSize: 36, maxSize: 46, spacing: .85 },
       { feature: 'paddock', chance: .31, minSize: 123, maxSize: 153 },
     ],
   },
-} as const satisfies Record<(typeof DESERT_ZONE_KINDS)[number], ZoneDefinition>
+} as const satisfies Record<(typeof DESERT_ZONE_KINDS)[number], ZoneDefinition<'desert'>>
