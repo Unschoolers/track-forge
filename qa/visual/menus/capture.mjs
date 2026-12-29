@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { visualCacheDirectory, withVisualResources } from '../resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import presets from './devices.json' with { type: 'json' }
@@ -80,18 +81,23 @@ async function run(browser, url) {
   console.log(`${rows.length} previews · ${rows.filter(row => row.clipped.length).length} clipping warnings · ${join(output, 'index.html')}`)
 }
 
-const started = performance.now()
-const server = await createServer({
-  logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
-})
-let browser
-try {
-  await server.listen()
-  const url = new URL('/qa/visual/menus/?single', server.resolvedUrls.local[0]).href
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE })
-  await run(browser, url)
-  console.log(`${Math.round(performance.now() - started)} ms`)
-} finally {
-  await browser?.close()
-  await server.close()
+async function captureMenus() {
+  const started = performance.now()
+  const server = await createServer({
+    cacheDir: visualCacheDirectory(process.cwd()),
+    logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+  })
+  let browser
+  try {
+    await server.listen()
+    const url = new URL('/qa/visual/menus/?single', server.resolvedUrls.local[0]).href
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE })
+    await run(browser, url)
+    console.log(`${Math.round(performance.now() - started)} ms`)
+  } finally {
+    await browser?.close()
+    await server.close()
+  }
 }
+
+await withVisualResources(output, captureMenus)
