@@ -264,22 +264,25 @@ export class BitmapTileRenderer {
   private readonly layerOrder: number
   private readonly tileLimit: number
   private readonly coherentWindow: boolean
+  private readonly retainVisibleTerrain: boolean
 
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly scheduler: BitmapTileUploadScheduler,
     private tiles: BitmapTiles,
-    { depth, layerOrder, tileLimit = BITMAP_TILE_LIMIT, coherentWindow = false }: {
+    { depth, layerOrder, tileLimit = BITMAP_TILE_LIMIT, coherentWindow = false, retainVisibleTerrain = false }: {
       depth: number
       layerOrder: number
       tileLimit?: number | undefined
       coherentWindow?: boolean | undefined
+      retainVisibleTerrain?: boolean | undefined
     },
   ) {
     this.depth = depth
     this.layerOrder = layerOrder
     this.tileLimit = tileLimit
     this.coherentWindow = coherentWindow
+    this.retainVisibleTerrain = retainVisibleTerrain
   }
 
   private tileSelectionSignature(grid: string, view: GroundViewport, bounds?: WorldBounds): string {
@@ -469,7 +472,9 @@ export class BitmapTileRenderer {
   private syncWindowVisibility(): void {
     const ready = this.hasReadyWindow()
     for (const [key, item] of this.images) {
-      const visible = ready && this.current.has(key)
+      // A pan must not erase terrain that is already textured at this LOD.
+      // Newly exposed tiles still reveal together; different-size keys never overlap.
+      const visible = this.current.has(key) && (ready || (this.retainVisibleTerrain && item.image.visible))
       if (item.image.visible !== visible) item.image.setVisible(visible)
     }
   }
@@ -574,6 +579,16 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
   }
 }
 
+/** Preserve only same-style terrain with an unchanged allocation. */
+function suspendOrDiscardTerrain(renderer: BitmapTileRenderer | undefined, canRetain: boolean): BitmapTileRenderer | undefined {
+  if (canRetain) {
+    renderer?.setSuspended(true)
+    return renderer
+  }
+  renderer?.destroy()
+  return undefined
+}
+
 /** Independent water and hill sources share the terrain tile budget. */
 function createEditorTerrainSources(scene: Phaser.Scene, scheduler: BitmapTileUploadScheduler, regionalCache: RegionalTerrainMeshCache | undefined) {
   let water: BitmapTileRenderer | undefined
@@ -586,35 +601,46 @@ function createEditorTerrainSources(scene: Phaser.Scene, scheduler: BitmapTileUp
   let hillLimit = BITMAP_TILE_LIMIT as number
   let hasWater = false
   let hasHill = false
+  let waterDirty = false
   const buildHillTiles = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId) =>
     regionalCache
       ? createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
       : createEditorHillBitmapTiles(geometry, night, environment, hillLimit)
   const resetTerrainSources = (terrain: TerrainMap, night: boolean, environment: TrackEnvironmentId): void => {
-    const changed = previousTerrain !== terrain || previousNight !== night || previousEnvironment !== environment
-    if (changed) {
-      water?.destroy()
-      water = undefined
-      hill?.destroy()
-      hill = undefined
-      previousHillInfluence = undefined
-      previousTerrain = terrain
-      previousNight = night
-      previousEnvironment = environment
-      hasWater = terrain.cells.some(cell => cell.kind === 'water')
-      hasHill = terrain.cells.some(cell => cell.kind === 'hill')
-      // Keep the original combined terrain cap even when the map contains
-      // both materials. Each source and GPU cache enforces its allocation.
-      waterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-      hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-    }
+    const sameStyle = previousNight === night && previousEnvironment === environment
+    if (previousTerrain === terrain && sameStyle) return
+    hasWater = terrain.cells.some(cell => cell.kind === 'water')
+    hasHill = terrain.cells.some(cell => cell.kind === 'hill')
+    // Keep the original combined terrain cap even when the map contains
+    // both materials. Each source and GPU cache enforces its allocation.
+    const nextWaterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
+    const nextHillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
+    // Never display stale authored terrain during a brush gesture, but retain
+    // valid resident pixels for exact reconciliation on commit or cancellation.
+    water = suspendOrDiscardTerrain(water, sameStyle && hasWater && waterLimit === nextWaterLimit)
+    hill = suspendOrDiscardTerrain(hill, sameStyle && hasHill && hillLimit === nextHillLimit)
+    waterLimit = nextWaterLimit
+    hillLimit = nextHillLimit
+    waterDirty = true
+    previousHillInfluence = undefined
+    previousTerrain = terrain
+    previousNight = night
+    previousEnvironment = environment
   }
   const updateWater = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId): void => {
-    if (!hasWater || water) return
+    if (!hasWater || (water && !waterDirty)) return
     const tiles = createEditorWaterBitmapTiles(geometry, night, environment, waterLimit)
-    if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, {
-      depth: WORLD_RENDER_DEPTH.terrain + 0.2, layerOrder: 1, tileLimit: waterLimit, coherentWindow: true,
+    if (!tiles) {
+      water?.destroy()
+      water = undefined
+      return
+    }
+    if (water) water.replaceTiles(tiles)
+    else water = new BitmapTileRenderer(scene, scheduler, tiles, {
+      depth: WORLD_RENDER_DEPTH.terrain + 0.2, layerOrder: 1, tileLimit: waterLimit, coherentWindow: true, retainVisibleTerrain: true,
     })
+    waterDirty = false
+    water.setSuspended(false)
   }
   const updateHill = (geometry: TrackGeometry, hillInfluence: string, night: boolean, environment: TrackEnvironmentId): void => {
     if (!hasHill || (hill && previousHillInfluence === hillInfluence)) return
@@ -626,7 +652,7 @@ function createEditorTerrainSources(scene: Phaser.Scene, scheduler: BitmapTileUp
     }
     if (hill) hill.replaceTiles(tiles)
     else hill = new BitmapTileRenderer(scene, scheduler, tiles, {
-      depth: WORLD_RENDER_DEPTH.terrain + 0.21, layerOrder: 4, tileLimit: hillLimit, coherentWindow: true,
+      depth: WORLD_RENDER_DEPTH.terrain + 0.21, layerOrder: 4, tileLimit: hillLimit, coherentWindow: true, retainVisibleTerrain: true,
     })
     previousHillInfluence = hillInfluence
   }
