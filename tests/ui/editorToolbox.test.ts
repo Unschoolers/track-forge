@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
+import { DEFAULT_TEXTURE_BRUSH, ERASE_TEXTURE } from '@/domain/track/texturePaint'
 import { DEFAULT_ZONE_BRUSH } from '@/domain/editor/zoneBrush'
 import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
@@ -63,8 +64,21 @@ describe('editor mobile toolbox', () => {
     const zoneUi: AppSnapshot['editorUi'] = { ...editorUi, tool: 'zone', zoneBrush: { ...DEFAULT_ZONE_BRUSH, kind: 'wetlands' } }
     const state = { currentTrack: null, editor: stroke, editorUi: zoneUi, notice: null }
     const geometry = buildTrackGeometry(stroke)
-    expect(createEditorStatus(state, geometry, vi.fn()).textContent).toBe('Wetlands · Paint along water')
+    expect(createEditorStatus(state, geometry, vi.fn()).textContent).toBe('Wetlands · Add reeds along water')
     expect(createEditorStatus({ ...state, notice: 'Zone limit reached' }, geometry, vi.fn()).textContent).toBe('Zone limit reached')
+  })
+
+  it('names the layer that each eraser preserves', () => {
+    const stroke = createEditorState([{ x: 0, y: 0, surface: 'street' }, { x: 350, y: 120, surface: 'street' }])
+    const geometry = buildTrackGeometry(stroke)
+    const hint = (ui: AppSnapshot['editorUi']) => createEditorStatus({
+      currentTrack: null, editor: stroke, editorUi: ui, notice: null,
+    }, geometry, vi.fn()).textContent
+    expect(hint({ ...editorUi, tool: 'texture' })).toBe('Textures · Paint the ground')
+    expect(hint({ ...editorUi, tool: 'texture', textureBrush: { ...DEFAULT_TEXTURE_BRUSH, material: ERASE_TEXTURE } }))
+      .toBe('Erase ground paint · Keep scenery')
+    expect(hint({ ...editorUi, tool: 'zone', zoneBrush: { ...DEFAULT_ZONE_BRUSH, kind: 'erase' } }))
+      .toBe('Erase zones · Keep ground paint')
   })
 
   it('retains undo/redo and groups view commands in a discoverable menu', () => {

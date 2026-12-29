@@ -1,19 +1,21 @@
 import { isDesertFeature } from './desert/catalog'
 import { plantStreetTree } from './districtLots'
 import { BOOM, drawHarborCrane } from './harborCrane'
+import { CURB_ACCESS } from './zoneItem'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
+import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import { projectSunShadow, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
-import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
+import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, isManualBedroomProp, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
 import { sceneryShadowCenter } from './sceneryGroundEffects'
-import { meadowLight } from './meadow/planting'
+import { drawRushBed, meadowLight } from './meadow/planting'
 import { drawZoneArt } from './zoneArt'
-import type { KidsZoneFeature, ZoneItem } from './zoneItem'
+import type { KidsZoneFeature, ZoneFeature, ZoneItem } from './zoneItem'
 import { zoneDefinition } from './zones'
 import { isKidsZoneFeature } from './zones/layouts'
 
@@ -42,11 +44,25 @@ const STAMP_ORIGIN = { x: 0, y: 0 }
 const ART = {
   shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
 } as const
+/** The actual source binding, not the zone feature's display name. The authoring
+ * audit uses this to catch even renamed features that still draw manual art. */
+export function manualArtworkForZoneFeature(feature: ZoneFeature): SceneryPropKind | 'tree' | undefined {
+  if (feature === 'tree') return feature
+  if (isBakedProp(feature)) return ART[feature]
+  if (!isKidsZoneFeature(feature)) return undefined
+  if (!isBedroomZoneFeature(feature)) return feature
+  return isManualBedroomProp(feature) ? feature : undefined
+}
+
+function isBakedProp(feature: ZoneFeature): feature is keyof typeof ART {
+  return Object.hasOwn(ART, feature)
+}
+
 const HEIGHT = {
   tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
 }
 type BakedFeature = keyof typeof HEIGHT
-type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle' | 'finish'>
+type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle' | 'finish' | 'rally'>
 
 function drawFoliageShade(ctx: CanvasRenderingContext2D, dark: boolean): void {
   const { core, edge, falloff } = CANOPY_SHADE
@@ -159,7 +175,7 @@ function drawToy(ctx: CanvasRenderingContext2D, feature: KidsZoneFeature, item: 
   drawToyCutout(ctx, appearance.art, rotation)
 }
 
-const LARGE_STAMPS = new Set<ZoneItem['feature']>(['cottage', 'city-marina', 'crowd', 'boulder', 'pine', 'birch', 'outcrop'])
+const LARGE_STAMPS = new Set<ZoneItem['feature']>(['cottage', 'market', 'farmstead', 'city-marina', 'crowd', 'boulder', 'pine', 'birch', 'outcrop'])
 
 function stampPixels(feature: ZoneItem['feature']): number {
   if (feature === 'tree' || feature === 'casino') return STAMP.canopy
@@ -205,6 +221,10 @@ function woodland(feature: ZoneItem['feature']): boolean {
   return feature === 'pine' || feature === 'birch'
 }
 
+function marshBed(item: Stamp): boolean {
+  return item.feature === 'reeds' && item.kind === 'wetlands'
+}
+
 function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
   const pixels = stampPixels(item.feature)
   const { canvas, context } = createArtCanvas(pixels)
@@ -221,7 +241,8 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
       break
     default:
       context.rotate(rotation)
-      drawZoneArt(context, { feature, variant, finish }, frame, night)
+      if (marshBed(item)) drawRushBed(context, variant, night)
+      drawZoneArt(context, { feature, variant, finish, ...(item.rally && { rally: true }) }, frame, night)
       if (woodland(feature) || feature === 'outcrop') dressWoodland(context, item, night)
   }
   return canvas
@@ -247,7 +268,8 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const turn = toy ? toyStampTurn(item.angle) : Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
   // Only baked foliage and rocks depend on the planting context. Toys keep
   // their own rotation steps and finishes across every brush that uses them.
-  const planting = Object.hasOwn(HEIGHT, feature) || (woodland(feature) && kind === 'dark-forest') ? kind : ''
+  const habitat = (woodland(feature) && kind === 'dark-forest') || marshBed(item)
+  const planting = item.rally ? 'rally' : Object.hasOwn(HEIGHT, feature) || habitat ? kind : ''
   const key = [planting, feature, variant, finish, night, frame, turn].join(':')
   const cached = cachedStamp(key)
   if (cached) return cached
@@ -277,25 +299,31 @@ export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, ni
 }
 
 const PAVING_PIXELS = 80
+const LONG_PAVING = 2.2
 const pavingKeys = new WeakMap<ZoneItem, string>()
 
 function pavingKey(item: ZoneItem): string {
   const cached = pavingKeys.get(item)
   if (cached) return cached
-  const key = ['ground', item.feature, item.variant, item.finish ?? 0, item.angle, item.bend, item.curbAccess, JSON.stringify(item.frontage)].join(':')
+  const key = ['ground', item.feature, item.variant, item.finish ?? 0, item.angle, item.bend, item.curbAccess, item.cast, JSON.stringify(item.frontage ?? item.desertLinks)].join(':')
   pavingKeys.set(item, key)
   return key
 }
 
 /** Flyovers run at a lower zoom. Reuse the existing canvas budget for the
  * curved pavement and projected shadow so neither is redrawn per frame. */
+export function pavingScale(item: ZoneItem): number {
+  return item.curbAccess && item.curbAccess > CURB_ACCESS.maxDepth ? LONG_PAVING : ZONE_STAMP_SCALE
+}
+
 export function flyoverPaving(item: ZoneItem, night: boolean): HTMLCanvasElement {
   const key = `${pavingKey(item)}:${night}`
   const cached = cachedStamp(key)
   if (cached) return cached
   const { context, canvas } = createArtCanvas(PAVING_PIXELS)
   context.translate(PAVING_PIXELS * HALF, PAVING_PIXELS * HALF)
-  context.scale(PAVING_PIXELS / STAMP.size, PAVING_PIXELS / STAMP.size)
+  const scale = PAVING_PIXELS / (STAMP.subject * pavingScale(item))
+  context.scale(scale, scale)
   context.rotate(-item.angle)
   drawBlockGround(context, { ...item, x: 0, y: 0, size: STAMP.subject }, night)
   return retainStamp(key, canvas)

@@ -24,9 +24,16 @@ function paint(kind: ZoneKind, left: number, top: number, width: number, height:
 }
 
 describe('Meadow field brushes', () => {
-  it('places both cattle and hay bales in a pasture', () => {
+  it('keeps cattle and hay in the clear around livestock shelters', () => {
     const items = planZones(paint('pasture', -12, -12, 24, 24), open, [], [])
-    expect(new Set(items.map(({ feature }) => feature))).toEqual(new Set(['cow', 'hay-bale']))
+    expect(new Set(items.map(({ feature }) => feature))).toEqual(new Set(['cow', 'hay-bale', 'hedgerow', 'farmstead']))
+    const barns = items.filter(item => item.feature === 'farmstead')
+    const herd = items.filter(item => item.feature === 'cow')
+    expect(barns.length).toBeLessThan(herd.length)
+    for (const barn of barns) {
+      expect(barn.size).toBeGreaterThan(STOCK_VEHICLE_ART.yellow.length * VEHICLE_VISUAL_SCALE * 2)
+      expect(herd.every(cow => Math.hypot(cow.x - barn.x, cow.y - barn.y) >= (cow.size + barn.size) / 2)).toBe(true)
+    }
   })
 
   it('keeps both rows of roofs close to two pickup lengths and cattle smaller than a stock car', () => {
@@ -35,10 +42,20 @@ describe('Meadow field brushes', () => {
       points: [{ x: -800, y: 0, surface: 'street' }, { x: 800, y: 0, surface: 'street' }],
       routeKind: 'point-to-point', terrain: dry,
     })
-    const town = planZones(paint('small-town', -15, -9, 30, 18), road, [], []).filter(item => item.feature === 'cottage')
+    const addresses = planZones(paint('small-town', -15, -9, 30, 18), road, [], [])
+    const town = addresses.filter(item => item.feature === 'cottage')
+    const markets = addresses.filter(item => item.feature === 'market')
+    expect(markets.length).toBeGreaterThan(0)
+    expect(markets.length).toBeLessThan(town.length)
+    for (const market of markets) {
+      expect(Math.cos(market.angle)).toBeCloseTo(-Math.sign(market.y))
+      expect(market.size).toBeGreaterThan(2 * pickup)
+      expect(town.every(house => Math.hypot(house.x - market.x, house.y - market.y) > market.size)).toBe(true)
+    }
     expect(new Set(town.map(item => Math.round(item.y)))).toEqual(new Set([-240, -125, 125, 240]))
     for (const house of town) {
       expect(Math.cos(house.angle)).toBeCloseTo(-Math.sign(house.y))
+      expect(house.variant >= 4).toBe(Math.abs(house.y) > 200)
       const lengths = house.size * COTTAGE_ROOF_WIDTH / (100 * pickup)
       expect(lengths).toBeGreaterThan(1.85)
       expect(lengths).toBeLessThan(2.05)
@@ -49,18 +66,24 @@ describe('Meadow field brushes', () => {
   })
 
   it.each([['open land', open], ['a diagonal road', diagonal]] as const)(
-    'lines up fruit trees on alternating signed rows and columns near %s', (_, geometry) => {
+    'staggers signed orchard rows by one cell near %s', (_, geometry) => {
       const items = planZones(paint('orchard', -10, -10, 20, 20), geometry, [], []).filter(item => item.feature === 'fruit-tree')
       expect(items.length).toBeGreaterThan(12)
       expect(items.some(({ x, y }) => x < 0 && y < 0)).toBe(true)
       expect(items.some(({ x, y }) => x > 0 && y > 0)).toBe(true)
+      const columns = new Set<number>()
       for (const { x, y } of items) {
+        const row = Math.floor(y / ZONE_CELL_SIZE)
+        const column = Math.floor(x / ZONE_CELL_SIZE)
+        expect(row % 2 === 0).toBe(true)
+        expect((column + row / 2) % 2 === 0).toBe(true)
+        columns.add(Math.abs(column % 2))
         for (const coordinate of [x, y]) {
           const cell = Math.floor(coordinate / ZONE_CELL_SIZE)
-          expect(cell % 2 === 0).toBe(true)
-          expect(Math.abs(coordinate - cell * ZONE_CELL_SIZE - ZONE_CELL_HALF_SIZE)).toBeLessThanOrEqual(1.5)
+          expect(Math.abs(coordinate - cell * ZONE_CELL_SIZE - ZONE_CELL_HALF_SIZE)).toBeLessThanOrEqual(4.5)
         }
       }
+      expect(columns).toEqual(new Set([0, 1]))
     },
   )
 

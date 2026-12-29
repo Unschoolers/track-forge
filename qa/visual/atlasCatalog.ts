@@ -50,6 +50,7 @@ type ZoneSample = { readonly label: string; readonly specimens: readonly ZoneSpe
 
 const HALF = .5
 const BLOCK_SIZE = 116
+const DESERT_SAMPLE = { outpost: 172, paddock: 146 }
 const FOREST_SAMPLE = { birch: 76, pine: 100, outcrop: 92 }
 function specimens(feature: ZoneItem['feature'], names: readonly string[], size = BLOCK_SIZE): ZoneSpecimen[] {
   return names.map((label, variant) => ({ label, feature, variant, size }))
@@ -64,7 +65,7 @@ const PARK_SAMPLE_SIZE = 50
 const FESTIVAL_SAMPLE_SIZE = 48
 
 // The sample sizes sit inside the production recipes' world-size ranges.
-const FARM_SIZE = { cow: 32, bale: 30, fruit: 60, cottage: 116 }
+const FARM_SIZE = { cow: 32, bale: 30, fruit: 60, cottage: 116, shelter: 112, hedge: 28 }
 const ZONE_SAMPLES = {
   'kids-laundry': { label: 'Laundry pile', specimens: [
     ...specimens('kids-sock', ['Candy stripe', 'Ocean stripe', 'Fair Isle', 'Starry'], 120),
@@ -107,9 +108,16 @@ const ZONE_SAMPLES = {
   pasture: { label: 'Pasture', specimens: [
     ...specimens('cow', ['Holstein', 'Chestnut', 'Caramel', 'Piebald'], FARM_SIZE.cow),
     ...specimens('hay-bale', ['Hay roll', 'Straw', 'Bales', 'Harvest'], FARM_SIZE.bale),
+    ...specimens('farmstead', ['Dairy', 'Byre', 'Paddock', 'Grazing shed'], FARM_SIZE.shelter),
   ] },
-  orchard: { label: 'Orchard', specimens: specimens('fruit-tree', ['Apple', 'Pear', 'Cherry', 'Blossom'], FARM_SIZE.fruit) },
-  'small-town': { label: 'Small Town', specimens: specimens('cottage', ['Tile', 'Gable', 'Farmhouse', 'Dormers'], FARM_SIZE.cottage) },
+  orchard: { label: 'Orchard', specimens: [
+    ...specimens('fruit-tree', ['Apple', 'Pear', 'Cherry', 'Blossom'], FARM_SIZE.fruit),
+    ...specimens('hedgerow', ['Clover', 'Daisies', 'Fern', 'Lupines'], FARM_SIZE.hedge),
+  ] },
+  'small-town': { label: 'Small Town', specimens: [
+    ...specimens('cottage', ['Tile', 'Gable', 'Farmhouse', 'Dormers', 'Courtyard', 'Bay', 'Turret', 'Terrace'], FARM_SIZE.cottage),
+    ...specimens('market', ['Farm stand', 'Market day', 'Produce stalls', 'Town square'], FARM_SIZE.cottage),
+  ] },
   'city-old-town': { label: 'Old town', specimens: specimens('old-town-block', [
     'Tile roof', 'Mansard', 'Turret', 'Twin gables', 'Courtyard', 'Terrace', 'Cross gable', 'Corner house',
     'Bay window', 'Attached pair', 'Laundry terrace', 'Twin turrets',
@@ -126,15 +134,15 @@ const ZONE_SAMPLES = {
   ] },
   'desert-canyon': { label: 'Red Canyon', specimens: desertSpecimens('mesa', 'Mesa', 96) },
   'desert-oasis': { label: 'Oasis', specimens: desertSpecimens('palm', 'Palm', 68) },
-  'desert-route': { label: 'Route 66', specimens: desertSpecimens('roadhouse', 'Roadhouse', 116) },
-  'desert-ghost': { label: 'Ghost Town', specimens: desertSpecimens('frontier', 'Frontier', 112) },
+  'desert-route': { label: 'Route 66', specimens: desertSpecimens('roadhouse', 'Roadhouse', DESERT_SAMPLE.outpost) },
+  'desert-ghost': { label: 'Ghost Town', specimens: desertSpecimens('frontier', 'Frontier', DESERT_SAMPLE.outpost) },
   'desert-strip': { label: 'Casino Strip', specimens: desertSpecimens('casino', 'Casino', 176) },
-  'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', 116) },
+  'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', DESERT_SAMPLE.outpost) },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
 const MARINA_SAMPLE = specimens('city-marina', ['Empty berth', 'Tug', 'Lighter and tug', 'Tug and lighter'], MARINA.size)
 const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
-const DESERT_PADDOCK_SAMPLE = desertSpecimens('paddock', 'Paddock', 92)
+const DESERT_PADDOCK_SAMPLE = desertSpecimens('paddock', 'Paddock', DESERT_SAMPLE.paddock)
 const MATERIAL_DAB_RADIUS = 112
 const MATERIAL_PREVIEW_RESOLUTION = 512
 

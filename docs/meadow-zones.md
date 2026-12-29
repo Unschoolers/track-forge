@@ -1,5 +1,7 @@
 # Meadow scenery zones
 
+**Textures** paint the ground. **Zones** add scenery over it. For example, in Desert, place an Oasis over sandstone or grass. Erasing the Oasis reveals the same ground underneath. Erasing the ground paint leaves the palms in place.
+
 Open **Tools → Zones** on a Meadow track. Pick a swatch, a brush size and a density. Drag a stroke to paint. Shuffle picks a new seed for subsequent strokes, so repainting changes the arrangement. The footprint follows your finger. The editor bakes the artwork on release, with one undo step per stroke. A second finger cancels the stroke for camera navigation.
 
 | Swatch | What appears | Where to paint |
@@ -8,9 +10,9 @@ Open **Tools → Zones** on a Meadow track. Pick a swatch, a brush size and a de
 | Dark | Taller pine and broadleaf groups with cool shadows, birch fringes and less flowering undergrowth | Dry land |
 | Rocks | Folded rock shelves with moss, boulders, scree and small stones | Dry land |
 | Marsh | Reeds, lily pads, ripples and pink water lilies | Across an existing water edge |
-| Pasture | Small groups of cattle, hay bales and a timber fence with gates | Open grass, up to one or both sides of a road |
-| Orchard | Apple, pear, cherry and flowering trees with a low roadside hedge | Wide strokes on dry ground |
-| Town | Small Town cottages, kitchen gardens, gates and a footpath | Use L or XL along a road or paint an inland village |
+| Pasture | Herds, hay rolls, timber gates and occasional cattle shelters with fenced yards and water troughs | Open grass, up to one or both sides of a road |
+| Orchard | Staggered fruit trees, blossoms, windfalls, picking ladders and a flowering roadside hedge | Wide strokes on dry ground |
+| Town | Cottages with kitchen gardens, a footpath and outdoor markets with shoppers around fountains | Use L or XL along a road or paint an inland village |
 | Fans | Groups jumping and cheering in place, facing the nearest road or split arm | Beside roads |
 | Erase | Reveals all painted cells and clears the ones under the brush | Any painted area |
 
@@ -20,9 +22,9 @@ Forest, Dark and Rocky share a four-by-four woodland sheet. The first three rows
 
 ## Countryside scale and lighting
 
-The road surface is 72 world units across. A stock car is about 32–43 units long. Cattle use a 27–34 unit stamp and fruit trees use a 52–64 unit canopy on a 64-unit world grid. Cottages use the Cityscape road offsets (125 and 240 units from the centerline), with a roof about 81–86 units wide in both rows. Neighboring addresses alternate roof groups. Away from roads, lots use the 128-unit grid.
+The road surface is 72 world units across. A stock car is about 32–43 units long. Cattle use a 27–34 unit stamp and fruit trees use a 56–68 unit stamp on staggered rows 64 units apart. Cottages use the Cityscape road offsets (125 and 240 units from the centerline), with a roof about 81–86 units wide in both rows. Front and rear addresses draw from separate groups of four roof shapes. Markets replace a house on the same lot. A cattle shelter and its paddock occupy a 106–116 unit stamp. Away from roads, lots use the 128-unit grid.
 
-A painted roadside adds timber rails, a flowering hedge or a village path on that side. The road baker clips them to land and skips bridge transitions. Night artwork adds warm gates and windows, fireflies, and a cooler forest canopy. Static details share the existing road and scenery caches. The three new IDs are `pasture`, `orchard` and `small-town`. Older editors can discard unrecognized cells or a whole compact layer on resave. Use an updated editor to keep all artwork.
+A painted roadside adds timber rails, a flowering hedge or a village path on that side. The road baker clips them to land and skips bridge transitions. Night artwork adds lanterns, strings of lights above market stalls, fireflies and a cooler forest canopy. Wetland reeds get their own banks of ferns and flowers. All three rural zones use independent artwork and the zone-only woodland and district sheets. Static details share the existing road and scenery caches. The three new IDs are `pasture`, `orchard` and `small-town`. Older editors can discard unrecognized cells or a whole compact layer on resave. Use an updated editor to keep all artwork.
 
 Use **Terrain** for a mossy lower hillside and a pale summit with slate ledges. Use **Textures → Dry grass** for a light scatter of wildflowers. Elevation and texture paint remain separate from zone placement.
 
@@ -37,7 +39,7 @@ Use **Terrain** for a mossy lower hillside and a pale summit with slate ledges. 
 - Spectator groups hold five or six fans. Resolve the original anchors first, then grow groups by up to 28% where clearance allows. Adjacent groups share free space. A failed terrain or object check retains the original footprint. Changing the art must preserve other scenery positions and keep the tape clear of the road.
 - `createZoneStamp` shares the [world lighting policy](normal-map-coverage.md) across views. Editor and flyover hold a static pose. Races on Medium and High animate only visible spectators. Each spectator variant uses a four-frame loop, with a new pose every 180 ms on the race clock. Both feet rise together and land at the same spot. Anchors, facing and ground shadows stay fixed. Staggered poses keep nearby groups from moving in sync. Pausing stops motion. Low quality and reduced motion use static artwork.
 - Static cutouts use cropped 256-unit tiles and a 22 MiB base RGBA budget including gutters. This excludes driver overhead, source canvases, the separate 10 MiB cutout cache and the shared animation atlas. The editor bakes the current window and reuses unchanged tiles. Test Drive drops editor textures before race allocation and restores them on return.
-- Small races keep the previous uniform resolution policy. For large layers, race preparation includes the main road, every split, the infield and a six-tile (1,536-unit) margin around the course bounds. Paint beyond that margin stays visible in the editor and flyover. Within three tiles of a route, textures start at half a texel per unit. Distant tiles start at one eighth. Both step down as needed to fit the pixel budget. Extremely dispersed paint spanning more than 8,192 tile addresses is restricted to the six-tile corridor along the routes. At most 8,192 static race textures are retained for extended layers, nearest first. This is a texture allocation bound, independent of the number of painted cells.
+- Small races keep uniform resolution. A Desert course that would step straight from native to half resolution can use 7/8 or 3/4 resolution within the same budget to preserve lettering. For large layers, race preparation includes the main road, every split, the infield and a six-tile (1,536-unit) margin around the course bounds. Paint beyond that margin stays visible in the editor and flyover. Within three tiles of a route, textures start at half a texel per unit. Distant tiles start at one eighth. Both step down as needed to fit the pixel budget. Extremely dispersed paint spanning more than 8,192 tile addresses is restricted to the six-tile corridor along the routes. At most 8,192 static race textures are retained for extended layers, nearest first. This is a texture allocation bound, independent of the number of painted cells.
 - Race preparation finishes before countdown. Driving reuses visible sprites and addresses baked tiles directly without new placement, canvas drawing or zone texture uploads.
 
 ## Adding another environment
@@ -121,16 +123,22 @@ Use **Tools → Zones** on a Desert track. All scenery uses a straight overhead 
 
 | Zone | Placement and details |
 | --- | --- |
-| Red Canyon | Layered sandstone mesas, scree and scrub on dry ground |
-| Oasis | Palm crowns and flowers on land, with reeds along existing water |
-| Route 66 | Eight roadside properties, including Gas & Furious and Motel 404 |
-| Ghost Town | Frontier rooftops, a saloon and a rare passenger still waiting for the bus |
-| Casino Strip | Eight resort plans, illuminated pools, palm planters and a gold-edged promenade |
-| Area 51 | Hangars, radar and landing pads with occasional signs of a close encounter |
-| Rally Camp | Roadside fans and four service tent layouts |
+| Red Canyon | Joined sandstone shelves with eroded edges, scree and taller rock faces on upper terraces |
+| Oasis | Clusters of palms, flowers and moonlit glades, with reeds along existing water |
+| Route 66 | Eight diners, motels and stations with worn asphalt entrances and illuminated signs |
+| Ghost Town | Lanterns, wagon ruts, timber walks and a rare passenger still waiting for the bus |
+| Casino Strip | Eight resorts, red carpets, illuminated pools, palm planters and a tapered gold-edged promenade |
+| Area 51 | Concrete checkpoints, runway lights, rotating radar and occasional signs of a close encounter |
+| Rally Camp | Smaller fan groups behind amber safety rails, four service tent layouts, tire ruts and campfires |
 
 The `desertAppearance` layer uses the existing paint and zone encodings. Rally Camp uses the shared `spectators` key. Switching environments retains every layer. The editor checks the combined zone count before measuring large exports against the file limit. Erasing every Desert edit removes the empty layer on export. Courses use the same geometry and replay rules.
 
 Resort centers follow the road at a setback and pitch of 182 world units. Full lots span 172–178 units, with smaller lots available in narrow or crowded areas. The 27-unit promenade follows the painted side only. Its lighting and palm crowns are cached with the road and clipped to land. Normal-lit rooftops, colored pools and signs are cached in the zone tiles. Night races with motion enabled use the spectator animation clock for transparent marquee bulbs, roulette highlights and fountain jets. Reduced motion, editor and flyover retain the illuminated static pose. A stable cell roll reserves 9% of Ghost Town building choices for the bus stop and 9% of Area 51 choices for the two incident variants combined.
+
+The promenade narrows over one 32-unit cell beyond the painted ends, with fixtures confined to painted land. Outpost entrances face the nearest road. The 166–177 unit wide lots place a 48-pixel parked car at about 32 world units, just under a racing car. Narrow strokes and hairpins keep compact lots. The rock, grass and terrazzo brushes use the same signed mask gutters as the other worlds, with a softer Desert transition and the dunes’ ambient color. They never change the road material.
+
+Scenery uses the terrain already drawn by the author. On a hillside, shadow length follows the slope under each landmark, shortening uphill and stretching downhill. The silhouette turns with the object while the cast direction stays fixed in world space. Daylight and shorter moonlit shadows bake below the artwork. This changes neither the height field nor the car’s path.
+
+Outpost lamps use cropped poses around their actual fixture locations. Nine fit one standard animation slot. The full catalog occupies at most a single 972 × 1620 motion atlas with the existing four-pose clock. The static tile budget stays at 22 MiB. The shadow masks use 64 pixels per cell and occupy at most 768 KiB of CPU canvas space for all three sheets. Driving has no new shadow pass.
 
 Use `node scripts/desert-ground-generate.mjs` and `node scripts/desert-outposts-generate.mjs` to regenerate procedural sources with Chromium. The outpost generator also needs ImageMagick. The habitat, casino and manual prop sheets are authored source images. After changing a source, [rebuild its normals and lighting](normal-map-lighting.md), run `node qa/visual/paint-review.mjs` and inspect `node qa/visual/atlas.mjs --environment desert`. For editor and starting grid captures run `node qa/visual/district-review.mjs --environment desert`.

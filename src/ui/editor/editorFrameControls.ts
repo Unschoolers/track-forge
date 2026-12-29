@@ -1,6 +1,7 @@
 import type { AppSnapshot } from '@/application/appState'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { zoneBrushForEnvironment } from '@/domain/editor/zoneBrush'
+import { ERASE_TEXTURE } from '@/domain/track/texturePaint'
 import { supportsSceneryZones } from '@/domain/track/sceneryZones'
 import { circuitWithinSnapRange, type EditorCameraAction } from '@/domain/editor/editorGeometry'
 import { analyzeTrack } from '@/domain/track/trackDiagnostics'
@@ -200,7 +201,7 @@ function drawingHint({ editor, editorUi, notice }: EditorStatusState, drivableSt
 function draftHint(state: EditorStatusState, path: TrackGeometry['path']): string | undefined {
   const stroke = openStrokeHint(state.editor, path)
   const drivable = Boolean(stroke) && path.totalLength >= MINIMUM_EDITOR_SPRINT_LENGTH
-  return drawingHint(state, drivable) ?? (stroke && (state.notice ?? (drivable ? zoneHint(state) : undefined) ?? stroke))
+  return drawingHint(state, drivable) ?? (stroke && (state.notice ?? (drivable ? brushHint(state) : undefined) ?? stroke))
 }
 
 export function createEditorStatus(
@@ -221,9 +222,12 @@ export function createEditorStatus(
   return standardStatus(state)
 }
 
-function zoneHint({ editorUi, editor }: EditorStatusState): string | undefined {
+function brushHint({ editorUi, editor }: EditorStatusState): string | undefined {
+  if (editorUi?.tool === 'texture') {
+    return editorUi.textureBrush?.material === ERASE_TEXTURE ? 'Erase ground paint · Keep scenery' : 'Textures · Paint the ground'
+  }
   if (editorUi?.tool !== 'zone' || !supportsSceneryZones(editor.environmentId)) return
-  if (editorUi.zoneEditMode) return 'Select a painted zone · Adjust its density'
+  if (editorUi.zoneEditMode) return 'Select a zone · Adjust its density'
   const brush = zoneBrushForEnvironment(editorUi.zoneBrush, editor.environmentId)
   return zoneBrushInfo(editor.environmentId, brush.kind).hint
 }
@@ -240,7 +244,7 @@ function standardStatus(
     'status-pill',
     (isSharedTrack(state.currentTrack) ? 'Shared original · read-only' : undefined) ??
       state.notice ?? (state.editorUi?.splitStatus?.draft ? 'Drawing split' : undefined) ??
-      zoneHint(state) ??
+      brushHint(state) ??
       (state.currentTrack ? readyHint(state) : `${state.editor.points.length} points · ${state.editor.trees.length} trees`),
   )
   status.setAttribute('role', 'status')

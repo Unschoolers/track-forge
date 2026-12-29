@@ -28,6 +28,9 @@ const { context, art, bedroomArt } = vi.hoisted(() => {
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: (width: number) => ({ canvas: { width, height: width }, context }),
 }))
+vi.mock('@/presentation/environments/meadow/planting', async original => ({
+  ...await original<typeof import('@/presentation/environments/meadow/planting')>(), drawRushBed: vi.fn(),
+}))
 vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: vi.fn() }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
   ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt,
@@ -43,6 +46,7 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 const coverage = {
   casino: 'desert', frontier: 'desert', hangar: 'desert', roadhouse: 'desert', paddock: 'desert', mesa: 'desert', palm: 'desert',
   cow: 'analytic', 'hay-bale': 'analytic', 'fruit-tree': 'analytic', cottage: 'districts',
+  market: 'analytic', farmstead: 'analytic', hedgerow: 'woodland',
   pine: 'woodland', birch: 'woodland', outcrop: 'woodland',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
@@ -52,7 +56,7 @@ const coverage = {
   'kids-teddy': 'bedroom', 'kids-blocks': 'bedroom', 'kids-dinosaur': 'bedroom',
   'kids-crayons': 'kids-room', 'kids-book': 'kids-room', 'kids-top': 'kids-room',
 } as const satisfies Record<ZoneItem['feature'], 'desert' | 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic' | 'bedroom' | 'kids-room'>
-const variantCounts: Partial<Record<ZoneItem['feature'], number>> = DISTRICT_COUNTS
+const variantCounts: Partial<Record<ZoneItem['feature'], number>> = { ...DISTRICT_COUNTS, cottage: 8 }
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
   const request = { kind, feature, variant, angle: 0 }
@@ -116,6 +120,19 @@ describe('zone presentation contracts', () => {
     const dark = createZoneStamp({ ...item, kind: 'dark-forest' }, true, 0)
     expect(forest).not.toBe(dark)
     expect(createZoneStamp({ ...item, kind: 'dark-forest' }, true, 0)).toBe(dark)
+  })
+
+  it('keeps the planted Meadow bank separate from the bare oasis reeds in both cache orders', () => {
+    const reed = { feature: 'reeds', variant: 0, angle: 0 } as const
+    for (const night of [false, true]) {
+      const marsh = () => createZoneStamp({ ...reed, kind: 'wetlands' }, night, 0)
+      const oasis = () => createZoneStamp({ ...reed, kind: 'desert-oasis' }, night, 0)
+      const first = night ? marsh() : oasis()
+      const second = night ? oasis() : marsh()
+      expect(first).not.toBe(second)
+      expect(marsh()).toBe(night ? first : second)
+      expect(oasis()).toBe(night ? second : first)
+    }
   })
 
   it('keeps tree kind and street context in the baked stamp identity', () => {

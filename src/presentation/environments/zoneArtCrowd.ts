@@ -318,6 +318,23 @@ function crowdBarrier(ctx: CanvasRenderingContext2D, variant: number, night: boo
   }
 }
 
+// Use the same proportions and overhead silhouettes as trackside spectators.
+// Each shopper is part of a static lot, without the track barrier or animation.
+const SHOPPER_SCALE = .72
+export function drawShopper(ctx: CanvasRenderingContext2D, position: Pick<Place, 'x' | 'y' | 'turn'>, variant: number, night: boolean): void {
+  const person = HEADS[variant] ?? HEADS[0]
+  const wardrobe = WARDROBES[variant] ?? WARDROBES[0]
+  ctx.save()
+  ctx.translate(position.x, position.y)
+  ctx.scale(SHOPPER_SCALE, SHOPPER_SCALE)
+  softArtShadow(ctx, CAST_SHADOW, night, CAST_SHADOW.alpha)
+  paintFan(ctx, {
+    ...person, turn: position.turn, x: 0, y: 0, pose: 'lean', size: person.size * FAN_SIZE_SCALE,
+    shirt: wardrobe.shirts[0], trim: wardrobe.trim, pennant: wardrobe.pennant,
+  }, 0, variant, night)
+  ctx.restore()
+}
+
 export function drawZoneCrowd(ctx: CanvasRenderingContext2D, variant: number, frame: number, night: boolean): void {
   const crowd = crowdFans(variant)
   for (const fan of crowd) {

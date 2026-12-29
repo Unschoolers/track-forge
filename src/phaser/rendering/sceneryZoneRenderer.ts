@@ -1,3 +1,5 @@
+import { isOutpost } from '@/presentation/environments/desert/catalog'
+import { outpostFocus, outpostMotion } from '@/presentation/environments/desert/outpostLighting'
 import type Phaser from 'phaser'
 import { ZONE_WORLD_LIMIT, zoneCellKey } from '@/domain/track/sceneryZones'
 import type { GroundViewport, WorldBounds } from '@/presentation/environments/groundTexture'
@@ -21,8 +23,10 @@ const ANIMATION_FRAME_MS = 180
 const ANIMATION_SIZE = 160
 const ANIMATION_ART_SPAN = 108
 const NORMALIZED_ART_SIZE = 100
-const ANIMATION_ART_SCALE = ANIMATION_SIZE / ANIMATION_ART_SPAN
-const ANIMATION_SPRITE_SCALE = ANIMATION_ART_SPAN / NORMALIZED_ART_SIZE
+const FULL_POSE = { x: 0, y: 0, span: ANIMATION_ART_SPAN }
+function poseFocus(item: ZoneItem) {
+  return isOutpost(item.feature) ? outpostFocus(item.feature, item.variant) : FULL_POSE
+}
 const ANIMATION_PADDING = 2
 const ANIMATION_STRIDE = ANIMATION_SIZE + ANIMATION_PADDING
 const ATLAS_COLUMNS = 6
@@ -70,6 +74,10 @@ interface AnimatedImage {
   frame: number
 }
 
+function animates({ feature }: ZoneItem, night: boolean): boolean {
+  return feature === 'crowd' || (night && (feature === 'casino' || isOutpost(feature)))
+}
+
 function motionKey(item: ZoneItem, frame: number): string {
   return `${item.feature}:${item.variant}:${frame}`
 }
@@ -78,28 +86,54 @@ function frameAt(phase: number, tick: number): number {
   return (Math.floor(phase * ZONE_ANIMATION_FRAMES) + tick) % ZONE_ANIMATION_FRAMES
 }
 
+// Nine cropped light poses fit a slot. The entire Desert catalog fits
+// on one 972 × 1620 sheet, including the full-size crowds and resorts.
+const MINI_COLUMNS = 3
+const MINI_CAPACITY = MINI_COLUMNS * MINI_COLUMNS
+const MINI_STRIDE = ANIMATION_STRIDE / MINI_COLUMNS
+
+function animationCell(slot: number, pose?: number) {
+  const left = slot % ATLAS_COLUMNS * ANIMATION_STRIDE
+  const top = Math.floor(slot / ATLAS_COLUMNS) * ANIMATION_STRIDE
+  if (pose === undefined) return { x: left, y: top, size: ANIMATION_SIZE }
+  return {
+    x: left + pose % MINI_COLUMNS * MINI_STRIDE,
+    y: top + Math.floor(pose / MINI_COLUMNS) * MINI_STRIDE,
+    size: MINI_STRIDE - ANIMATION_PADDING,
+  }
+}
+
+function paintPose(ctx: CanvasRenderingContext2D, item: ZoneItem, frame: number, night: boolean) {
+  if (isOutpost(item.feature)) outpostMotion(ctx, item.feature, item.variant, frame)
+  else if (item.feature === 'casino') drawMarqueeBulbs(ctx, item.variant, frame)
+  else drawZoneArt(ctx, { feature: 'crowd', variant: item.variant, ...(item.rally && { rally: true }) }, frame, night)
+}
+
 function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly ZoneItem[], night: boolean) {
   const variants = new Map(items.map(item => [motionKey(item, 0), item]))
-  const frameTotal = variants.size * ZONE_ANIMATION_FRAMES
-  const { canvas, context } = createArtCanvas(Math.min(frameTotal, ATLAS_COLUMNS) * ANIMATION_STRIDE, Math.ceil(frameTotal / ATLAS_COLUMNS) * ANIMATION_STRIDE)
+  let full = 0
+  for (const item of variants.values()) if (!isOutpost(item.feature)) full += ZONE_ANIMATION_FRAMES
+  const slots = full + Math.ceil((variants.size * ZONE_ANIMATION_FRAMES - full) / MINI_CAPACITY)
+  const { canvas, context } = createArtCanvas(Math.min(slots, ATLAS_COLUMNS) * ANIMATION_STRIDE, Math.ceil(slots / ATLAS_COLUMNS) * ANIMATION_STRIDE)
   const frames = []
-  let index = 0
+  let slot = 0, mini = 0
   for (const item of variants.values()) {
+    const focus = poseFocus(item)
     for (let frame = 0; frame < ZONE_ANIMATION_FRAMES; frame += 1) {
-      const x = index % ATLAS_COLUMNS * ANIMATION_STRIDE
-      const y = Math.floor(index / ATLAS_COLUMNS) * ANIMATION_STRIDE
-      context.setTransform(ANIMATION_ART_SCALE, 0, 0, ANIMATION_ART_SCALE, x + ANIMATION_SIZE * HALF, y + ANIMATION_SIZE * HALF)
-      if (item.feature === 'casino') drawMarqueeBulbs(context, item.variant, frame)
-      else drawZoneArt(context, { feature: 'crowd', variant: item.variant }, frame, night)
-      frames.push({ key: motionKey(item, frame), x, y })
-      index += 1
+      const cell = focus === FULL_POSE ? animationCell(slot++) :
+        animationCell(full + Math.floor(mini / MINI_CAPACITY), mini++ % MINI_CAPACITY)
+      const { size, x, y } = cell
+      const scale = size / focus.span
+      context.setTransform(scale, 0, 0, scale, x + size * HALF - focus.x * scale, y + size * HALF - focus.y * scale)
+      paintPose(context, item, frame, night)
+      frames.push({ key: motionKey(item, frame), ...cell })
       yield
     }
   }
   const texture = scene.textures.create(key, canvas)
   if (!texture) throw new Error('Could not register scenery zone animation atlas')
   for (const frame of frames) {
-    if (texture.add(frame.key, 0, frame.x, frame.y, ANIMATION_SIZE, ANIMATION_SIZE)) continue
+    if (texture.add(frame.key, 0, frame.x, frame.y, frame.size, frame.size)) continue
     scene.textures.remove(key)
     throw new Error(`Could not register scenery zone frame ${frame.key}`)
   }
@@ -161,9 +195,8 @@ export class SceneryZoneRenderer {
     this.night = night
     this.animate = animate
     this.renderedWindow = undefined
-    // Casino buildings stay in the static tiles. Only the transparent bulbs
-    // use the shared race-clock atlas, with no per-frame canvas or uploads.
-    const moving = animate ? items.filter(item => item.feature === 'crowd' || (night && item.feature === 'casino')) : []
+    // Roofs stay in static tiles. Only the transparent lights and fans change frames.
+    const moving = animate ? items.filter(item => animates(item, night)) : []
     const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
     const chunks = planZoneChunks(staticItems, undefined, allowedTiles)
@@ -334,12 +367,20 @@ export class SceneryZoneRenderer {
   }
 
   private createAnimation(key: string, item: ZoneItem): AnimatedImage {
-    const size = item.size * ANIMATION_SPRITE_SCALE
+    const focus = poseFocus(item)
+    const size = item.size * (focus.span / NORMALIZED_ART_SIZE)
+    const angle = zoneSpriteRotation(item)
+    const cos = Math.cos(angle), sin = Math.sin(angle)
+    const scale = item.size / NORMALIZED_ART_SIZE
+    const x = item.x + (focus.x * cos - focus.y * sin) * scale
+    const y = item.y + (focus.x * sin + focus.y * cos) * scale
     const frame = frameAt(item.phase, Math.max(0, this.tick))
     const depth = MOTION_DEPTH_BASE + item.y / ZONE_WORLD_LIMIT * MOTION_DEPTH_OFFSET
-    const image = this.scene.add.image(item.x, item.y, key, motionKey(item, frame))
-      .setDisplaySize(size, size).setRotation(zoneSpriteRotation(item)).setDepth(depth)
-    return { bounds: zoneStampBounds(item), image, item, frame }
+    const image = this.scene.add.image(x, y, key, motionKey(item, frame))
+      .setDisplaySize(size, size).setRotation(angle).setDepth(depth)
+    const radius = size * HALF * (Math.abs(cos) + Math.abs(sin))
+    const bounds = { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }
+    return { bounds, image, item, frame }
   }
 
   private clearAnimations(): void {

@@ -1,3 +1,4 @@
+import { castReach } from './desert/relief'
 import { lotsOverlap } from './desert/lotSpacing'
 import { DESERT_FEATURES, desertVariant, isDesertFeature } from './desert/catalog'
 import { CURB_ACCESS, type ZoneItem, type ZoneFeature } from './zoneItem'
@@ -10,7 +11,7 @@ import { PLUSH_FINISHES } from './kidsRoom/plushPaint'
 import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
 import { FEATURE_LAYOUTS, isKidsZoneFeature } from './zones/layouts'
 import type { ZoneDefinitions, ZoneRule } from './zones/types'
-import { CITY_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
+import { CITY_WALK_WIDTH, DOWNTOWN_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
@@ -47,6 +48,7 @@ const GRID_START = 311
 const DEEP_LOT = 200
 const NEAR_SCALE = .81
 const CITY_ANCHOR_JITTER = 3
+const ORCHARD_JITTER = 9
 const FINISH_NEIGHBORHOOD_CELLS = 12
 const FRONTAGE_SHAPE_GROUPS = 2
 const EMPTY_PLAN: readonly ZoneItem[] = []
@@ -69,17 +71,22 @@ function isZoneEdge(cell: ZoneCell, index: ZoneCellIndex): boolean {
 
 function lotAllows(cell: ZoneCell, rule: ZoneRule): boolean {
   const period = rule.gridPeriod
-  return period === undefined || (cell.x % period === 0 && cell.y % period === 0)
+  if (period === undefined) return true
+  if (cell.y % period !== 0) return false
+  // Quincunx rows leave diagonal walking lanes between fruit trees.
+  const offset = rule.feature === 'fruit-tree' ? cell.y / period : 0
+  return (cell.x + offset) % period === 0
 }
 
-function anchor(cell: number, noise: number, gridAligned: boolean): number {
-  if (gridAligned) return cell * ZONE_CELL_SIZE + ZONE_CELL_SIZE * HALF + (noise - HALF) * CITY_ANCHOR_JITTER
+function anchor(cell: number, noise: number, jitter: number): number {
+  if (jitter) return cell * ZONE_CELL_SIZE + ZONE_CELL_SIZE * HALF + (noise - HALF) * jitter
   return cell * ZONE_CELL_SIZE + CELL_INSET + noise * CELL_INTERIOR
 }
 
 function locationInCell(cell: ZoneCell, rule: ZoneRule, random: () => number): Vector2 {
   const aligned = FEATURE_LAYOUTS[rule.feature].gridAligned === true || rule.gridPeriod !== undefined
-  return { x: anchor(cell.x, random(), aligned), y: anchor(cell.y, random(), aligned) }
+  const jitter = rule.feature === 'fruit-tree' ? ORCHARD_JITTER : CITY_ANCHOR_JITTER
+  return { x: anchor(cell.x, random(), aligned ? jitter : 0), y: anchor(cell.y, random(), aligned ? jitter : 0) }
 }
 
 function isNearFrontage(lot?: Frontage): boolean {
@@ -125,12 +132,19 @@ function candidateVariant(rule: ZoneRule, roll: number): number {
   return variants ? variants[Math.floor(roll * variants.length)] ?? variants[0] : Math.floor(roll * ATLAS_VARIANTS)
 }
 
+function cottageShape(lot: Frontage | undefined, roll: number, phase: number): number {
+  if (!lot) return Math.floor(roll * ATLAS_VARIANTS)
+  const rear = !isNearFrontage(lot)
+  const pair = Math.floor((rear ? phase : roll) * FRONTAGE_SHAPE_GROUPS)
+  return pair * FRONTAGE_SHAPE_GROUPS + lot.parity + (rear ? ATLAS_VARIANTS : 0)
+}
+
 function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined, salt: number, roll: number): void {
   const { feature } = item
+  if (feature === 'fruit-tree') Object.assign(item, { finish: Math.floor(item.phase * ATLAS_VARIANTS) })
+  if (feature === 'market') Object.assign(item, { variant: Math.floor(item.phase * ATLAS_VARIANTS) })
   if (feature === 'cottage') {
-    const pair = Math.floor(roll * FRONTAGE_SHAPE_GROUPS)
-    const variant = lot ? pair * FRONTAGE_SHAPE_GROUPS + lot.parity : item.variant
-    Object.assign(item, { variant, finish: districtFinish(cell, item.phase) })
+    Object.assign(item, { variant: cottageShape(lot, roll, item.phase), finish: districtFinish(cell, item.phase) })
   }
   if (isPaintedFeature(feature)) Object.assign(item, lotAppearance(cell, feature, lot, salt))
   if (!isDesertFeature(feature)) return
@@ -139,9 +153,13 @@ function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined
   Object.assign(item, DESERT_FEATURES[feature].sheet === 'outposts' ? { variant, finish } : { variant })
 }
 
+function villageLot(feature: ZoneFeature): boolean {
+  return feature === 'cottage' || feature === 'market'
+}
+
 function candidateSize(rule: ZoneRule, lot: Frontage | undefined, roll: number): number {
   // Both rows of cottages need room between a rear gate and the next roof.
-  const compact = rule.feature === 'cottage' ? Boolean(lot) : !rule.wideFrontage && isNearFrontage(lot)
+  const compact = villageLot(rule.feature) ? Boolean(lot) : !rule.wideFrontage && isNearFrontage(lot)
   const scale = compact ? NEAR_SCALE : 1
   return scale * (rule.minSize + roll * (rule.maxSize - rule.minSize))
 }
@@ -256,6 +274,14 @@ function curbAccess(item: ZoneItem, road: DistanceSample): number | undefined {
   return depth <= CURB_ACCESS.maxDepth ? depth : undefined
 }
 
+// Forward is local +Y. Tuck the driveway below the shoulder or just inside
+// the back edge of the Strip promenade. Rear lots have no driveway.
+function desertEntrance(item: ZoneItem, distanceToCenter: number): number | undefined {
+  const inset = item.feature === 'casino' ? DOWNTOWN_WALK_WIDTH - CURB_ACCESS.overlap : -CURB_ACCESS.overlap
+  const depth = (distanceToCenter - ROAD_GEOMETRY.edgeWidth * HALF - inset) * CURB_ACCESS.unit / item.size
+  return depth <= CURB_ACCESS.unit + CURB_ACCESS.overlap + CURB_ACCESS.overlap ? depth : undefined
+}
+
 function orientCandidate(candidate: Candidate, road: DistanceSample, sample: RoadSample): Candidate {
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
@@ -265,6 +291,11 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, sample: Roa
       ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample),
       ...(access !== undefined && { curbAccess: access }),
     } }
+  }
+  if (FEATURE_LAYOUTS[item.feature].squareLot) {
+    const depth = desertEntrance(item, road.distance)
+    const angle = orientCityFeature(item, road)
+    return { ...candidate, item: { ...item, angle, ...(depth !== undefined && { curbAccess: depth }) } }
   }
   if (FEATURE_LAYOUTS[item.feature].gridAligned || isToySpectator(item)) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
   return candidate
@@ -277,7 +308,7 @@ function constrainCandidates(geometry: TrackGeometry, obstacles: ReturnType<type
     const { item } = candidate
     const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
     const radius = artworkRadius(item)
-    const road = sampleRoad(item, item.feature === 'cottage' ? GRID_START : undefined)
+    const road = sampleRoad(item, villageLot(item.feature) ? GRID_START : undefined)
     if (road.distance < ZONE_ROAD_CLEARANCE + radius) return undefined
     if (road.distance > audienceRoadLimit(item)) return undefined
     if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return undefined
@@ -317,6 +348,38 @@ function fitSpectators(
   })
 }
 
+const BED_REACH = .53
+function habitat(item: ZoneItem) {
+  return item.feature === 'mesa' || (item.feature === 'palm' && item.kind === 'desert-oasis')
+}
+
+// Each side covers the same point, weighted by the size of its stamp. The
+// outermost edge stays inside the same clearance used by constrainCandidates.
+function dressDesert(items: ZoneItem[], winners: readonly Candidate[], geometry: TrackGeometry): ZoneItem[] {
+  const beds = new ZonePointIndex<ZoneItem>()
+  let largest = 0
+  for (const { item } of winners) {
+    if (!habitat(item)) continue
+    beds.add(item)
+    largest = Math.max(largest, item.size)
+  }
+  return items.map(item => {
+    if (item.feature === 'crowd') return { ...item, rally: true }
+    if (!isDesertFeature(item.feature)) return item
+    const cast = castReach(item, geometry.path.terrainSurface)
+    if (!habitat(item)) return { ...item, cast }
+    const desertLinks: Vector2[] = []
+    for (const other of beds.nearby(item, (item.size + largest) * BED_REACH)) {
+      if (other === item || other.kind !== item.kind) continue
+      const span = item.size + other.size
+      if (distance(item, other) > span * BED_REACH) continue
+      const scale = CURB_ACCESS.unit / span
+      desertLinks.push({ x: (other.x - item.x) * scale, y: (other.y - item.y) * scale })
+    }
+    return { ...item, cast, ...(desertLinks.length && { desertLinks }) }
+  })
+}
+
 function outset(bounds: WorldBounds, margin: number): WorldBounds {
   return { left: bounds.left - margin, top: bounds.top - margin, right: bounds.right + margin, bottom: bounds.bottom + margin }
 }
@@ -333,7 +396,7 @@ function streetLots(geometry: TrackGeometry) {
     if (!lotAllows(cell, rule)) return false
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
-    return sampleRoad(center, rule.feature === 'cottage' ? GRID_START : undefined).distance >= GRID_START ? undefined : false
+    return sampleRoad(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START ? undefined : false
   }
 }
 
@@ -422,6 +485,7 @@ function createZonePlanner(
     }
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
     const items = fitSpectators(visible, winners, constrain, geometry, largest).sort(comparePaintOrder)
+    if (environmentId === 'desert') return dressDesert(items, winners, geometry)
     return city ? joinCityPavements(items, winners) : items
   }
 }

@@ -30,15 +30,20 @@ export interface ZoneItem extends Vector2 {
   readonly finish?: number
   readonly phase: number
   readonly crane?: true
+  readonly rally?: true
+  /** Projected shadow length in normalized stamp coordinates. */
+  readonly cast?: number
   readonly bend?: number
   /** Depth of the curb-side walk in the block's normalized stamp coordinates. */
   readonly curbAccess?: number
   readonly frontage?: StreetJoins
+  /** Shared habitat edges relative to this center, in normalized world axes. */
+  readonly desertLinks?: readonly Vector2[]
 }
 
 export type KidsZoneFeature = (typeof SCENERY_KINDS_BY_ENVIRONMENT)['kids-room'][number] | BedroomZoneFeature
 
-export type MeadowFieldFeature = 'cow' | 'hay-bale' | 'fruit-tree' | 'cottage'
+export type MeadowFieldFeature = 'cow' | 'hay-bale' | 'fruit-tree' | 'cottage' | 'market' | 'farmstead' | 'hedgerow'
 
 export type ZoneFeature = MeadowFieldFeature | KidsZoneFeature | DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
   | 'city-bench' | 'city-festival' | 'city-marina'

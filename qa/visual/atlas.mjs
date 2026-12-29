@@ -1,3 +1,4 @@
+import { visualCacheDirectory, withVisualResources } from './resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -95,14 +96,21 @@ async function capture(page, origin, environment) {
 }
 
 export async function writeAtlas(origin, output, environment) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE })
+  try {
+    return await writeAtlasInBrowser(browser, origin, output, environment)
+  } finally {
+    await browser.close()
+  }
+}
+
+export async function writeAtlasInBrowser(browser, origin, output, environment) {
   const pngPath = resolve(output, 'atlas.png')
   const jsonPath = resolve(output, 'atlas.json')
   await Promise.all([checkDestination(pngPath), checkDestination(jsonPath)])
   const started = performance.now()
-  // Release the full-resolution canvas sheet before starting any WebGL scenes.
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? process.env.TRACKFORGE_CHROMIUM_EXECUTABLE })
+  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 })
   try {
-    const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 })
     const { report, png, issues, screenshotMs } = await capture(page, origin, environment)
     const metrics = {
       ...report.metrics, screenshotMs, totalMs: Math.round(performance.now() - started),
@@ -116,13 +124,14 @@ export async function writeAtlas(origin, output, environment) {
     if (issues.length) throw new Error(issues.join('\n'))
     return result
   } finally {
-    await browser.close()
+    // Release the full-resolution canvas sheet before starting any WebGL scenes.
+    await page.close()
   }
 }
 
 async function run(output, environment) {
   const server = await createServer({
-    root: fileURLToPath(ROOT), publicDir: false, logLevel: 'warn', appType: 'mpa',
+    root: fileURLToPath(ROOT), cacheDir: visualCacheDirectory(fileURLToPath(ROOT)), publicDir: false, logLevel: 'warn', appType: 'mpa',
     server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   })
@@ -142,7 +151,8 @@ if (import.meta.main) {
   else {
     try {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
-      await run(resolve(values.out ?? fileURLToPath(new URL(`qa/results/atlas/${timestamp}`, ROOT))), values.environment)
+      const output = resolve(values.out ?? fileURLToPath(new URL(`qa/results/atlas/${timestamp}`, ROOT)))
+      await withVisualResources(output, () => run(output, values.environment))
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error))
       process.exitCode = 1

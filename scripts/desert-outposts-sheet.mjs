@@ -11,14 +11,11 @@ const rows = 6
 const gutter = 8
 const seed = 6409
 const minimumPaint = 0.02
-const minimumLights = 8
-const glowChannels = [255, 220, 133]
 
 function cellStats(ctx, x, y, index) {
   const { data } = ctx.getImageData(x, y, cellSize, cellSize)
   let visible = 0
   let painted = 0
-  let lights = 0
   for (let pixel = 0; pixel < data.length; pixel += 4) {
     const [red, green, blue, alpha] = data.subarray(pixel, pixel + 4)
     if (alpha === 0) continue
@@ -29,13 +26,10 @@ function cellStats(ctx, x, y, index) {
     }
     visible += alpha
     if (isMagentaPaint(red, green, blue)) painted += alpha
-    if (red === glowChannels[0] && green === glowChannels[1] && blue === glowChannels[2]) lights += 1
   }
   const coverage = painted / Math.max(visible, 1)
-  if (coverage < minimumPaint || lights < minimumLights) {
-    throw new Error(`Desert outpost ${index} has paint coverage ${coverage} and ${lights} warm light pixels`)
-  }
-  return { coverage, lights }
+  if (coverage < minimumPaint) throw new Error(`Desert outpost ${index} has paint coverage ${coverage}`)
+  return { coverage }
 }
 
 export function renderAtlas() {

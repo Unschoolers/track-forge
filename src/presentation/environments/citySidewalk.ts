@@ -1,5 +1,5 @@
 import { isMeadowVerge, MEADOW_VERGES, paintMeadowVerge } from './meadow/verge'
-import { paintPromenade, promenadeFixture } from './desert/promenade'
+import { insidePromenade, paintPromenade, promenadeCoverage, promenadeFixture } from './desert/promenade'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import { type SceneryZones, ZONE_CELL_SIZE, ZONE_CELL_HALF_SIZE, type ZoneKind } from '@/domain/track/sceneryZones'
@@ -93,10 +93,6 @@ function paintSide(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, [a, b]: 
     return
   }
   const { night } = paint
-  if (kind === 'desert-strip') {
-    paintPromenade(band, quad.from.distance, night, MATERIAL[kind][night ? 1 : 0])
-    return
-  }
   const width = widthOf(kind)
   const { joint, course, lip, trim, overlap, length } = SLAB
   const seam = night ? '#1b2837' : '#766d60'
@@ -129,17 +125,64 @@ function sampleEdges(index: ZoneCellIndex, quad: WalkSegment): Edges {
   return SIDES.map(side => material(index, quad, side))
 }
 
-function overview(index: ZoneCellIndex, quad: WalkSegment, night: boolean) {
-  const pair = sampleEdges(index, quad)
-  return SIDES.flatMap(([a, b], i) => {
-    const kind = pair[i]
-    if (!kind) return []
-    const from = quad.edge[a], to = quad.edge[b]
-    return [{
-      kind, fill: MATERIAL[kind][night ? 1 : 0],
-      points: [from, to, extend(to, quad.to, widthOf(kind)), extend(from, quad.from, widthOf(kind))] as const,
-    }]
-  })
+type StripWidths = readonly [start: number, end: number]
+type SideWidths = readonly (StripWidths | undefined)[]
+type Overview = {
+  readonly kind: Paving
+  readonly fill: string
+  readonly points: WalkSegment['edge']
+  readonly litAt?: (fraction: number) => boolean
+}
+
+function crossSection(center: Vector2, edge: Vector2) {
+  return { center, normal: { x: (edge.x - center.x) / CURB, y: (edge.y - center.y) / CURB } }
+}
+
+function stripWidths(index: ZoneCellIndex) {
+  // Adjacent quads and the closing lap seam share their actual edge vertices.
+  const vertices = new WeakMap<Vector2, number>()
+  const sample = (center: Vector2, edge: Vector2) => {
+    const known = vertices.get(edge)
+    if (known !== undefined) return known
+    const weight = promenadeCoverage(index, crossSection(center, edge), PROBES)
+    vertices.set(edge, weight)
+    return weight
+  }
+  return (quad: WalkSegment, [a, b]: Side): StripWidths | undefined => {
+    const start = sample(quad.from, quad.edge[a])
+    const end = sample(quad.to, quad.edge[b])
+    if (start || end) return [start, end]
+  }
+}
+
+function interpolate(a: Vector2, b: Vector2, fraction: number): Vector2 {
+  return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction }
+}
+
+function overviewSide(index: ZoneCellIndex, quad: WalkSegment, [a, b]: Side,
+  style: { kind: Paving, night: boolean, widths: StripWidths | undefined },
+): Overview {
+  const { kind, night, widths } = style
+  const from = quad.edge[a], to = quad.edge[b]
+  const width = widthOf(kind)
+  const [start, end] = widths ?? [1, 1]
+  return {
+    kind, fill: MATERIAL[kind][night ? 1 : 0],
+    points: [from, to, extend(to, quad.to, width * end), extend(from, quad.from, width * start)],
+    ...(kind === 'desert-strip' && { litAt: (fraction: number) => insidePromenade(index,
+      crossSection(interpolate(quad.from, quad.to, fraction), interpolate(from, to, fraction)), PROBES) }),
+  }
+}
+
+function paintStripSide(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, [a, b]: Side,
+  [from, to]: StripWidths, night: boolean,
+): void {
+  const start = (width: number) => extend(quad.edge[a], quad.from, width * from)
+  const end = (width: number) => extend(quad.edge[b], quad.to, width * to)
+  paintPromenade((inner, outer, color) => {
+    ctx.fillStyle = color
+    fillRoadPolygon(ctx, [start(inner), end(inner), end(outer), start(outer)], quad)
+  }, quad.from.distance, night, MATERIAL['desert-strip'][night ? 1 : 0])
 }
 
 function fixture(path: RoadPath, quad: RoadRibbonQuad, side: Side, kind: Paving | undefined): Furniture | undefined {
@@ -178,28 +221,47 @@ function streetPaint(ctx: CanvasRenderingContext2D, night: boolean, road: HTMLCa
 export function citySidewalks(zones?: SceneryZones, path?: RoadPath) {
   if (!zones?.length) return
   const index = zoneCellIndex(zones)
-  const cache = new WeakMap<RoadRibbonQuad, { materials: Edges; fixtures: (Furniture | undefined)[] }>()
+  // Desert supplies only its filtered Strip layer. City keeps its existing sampling and key.
+  const strip = zones[0]?.kind === 'desert-strip' ? stripWidths(index) : undefined
+  const widthsFor = (quad: WalkSegment, materials: Edges): SideWidths | undefined =>
+    strip && materials.length ? SIDES.map(side => strip(quad, side)) : undefined
+  const cache = new WeakMap<RoadRibbonQuad, { materials: Edges; fixtures: (Furniture | undefined)[]; widths: SideWidths | undefined }>()
   const edges = (quad: RoadRibbonQuad) => {
     const known = cache.get(quad)
     if (known) return known
     const materials = sampleEdges(index, quad)
-    const fixtures = SIDES.map((side, i) => path && fixture(path, quad, side, materials[i]))
-    const pair = { materials, fixtures }
+    const widths = widthsFor(quad, materials)
+    const fixtures = SIDES.map((side, i) => {
+      const kind = materials[i]
+      if (!path || (kind === 'desert-strip' && widths?.[i]?.[0] !== 1)) return undefined
+      return fixture(path, quad, side, kind)
+    })
+    const pair = { materials, fixtures, widths }
     cache.set(quad, pair)
     return pair
   }
   return {
-    overview: (quad: WalkSegment, night: boolean) => overview(index, quad, night),
+    overview: (quad: WalkSegment, night: boolean) => {
+      const materials = sampleEdges(index, quad)
+      const widths = widthsFor(quad, materials)
+      return SIDES.flatMap((side, i) => {
+        const span = widths?.[i]
+        const kind = span ? 'desert-strip' : materials[i]
+        return kind ? [overviewSide(index, quad, side, { kind, night, widths: span })] : []
+      })
+    },
     key: (items: readonly RoadRibbonQuad[]) => JSON.stringify(items.map(edges)),
     paint(ctx: CanvasRenderingContext2D, items: readonly RoadRibbonQuad[], night: boolean, land: Path2D | undefined, road: HTMLCanvasElement) {
       ctx.save()
       if (land) ctx.clip(land, 'evenodd')
       const paint = streetPaint(ctx, night, road)
       for (const quad of items) {
-        const { materials } = edges(quad)
+        const { materials, widths } = edges(quad)
         SIDES.forEach((side, i) => {
           const kind = materials[i]
-          if (kind) paintSide(ctx, quad, side, kind, paint)
+          const span = widths?.[i]
+          if (span) paintStripSide(ctx, quad, side, span, night)
+          else if (kind && kind !== 'desert-strip') paintSide(ctx, quad, side, kind, paint)
         })
       }
       // Draw the furniture last so a following slab cannot cut off a pool of light.

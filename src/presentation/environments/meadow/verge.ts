@@ -2,8 +2,6 @@ import type { Vector2 } from '@/domain/model'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import { createGroundTileRandom } from '../groundTexture'
 import { fillArtEllipse } from '../zoneArtMaterials'
-import { propSpriteKind } from '../sceneryBitmapArt'
-import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { meadowLight, plant } from './planting'
 
 export const MEADOW_VERGES = {
@@ -31,8 +29,8 @@ function hedge(ctx: Context, { point, at, end }: Verge, night: boolean): void {
   const random = createGroundTileRandom(index, BORDER.seed)
   const x = point.x, y = point.y
   fillArtEllipse(ctx, { x: x + 1, y: y + 1, rx: BORDER.shadow, ry: BORDER.shadow }, '#131d1580')
-  const shrub = propSpriteKind('grass-shrub', SCENERY_VARIANTS[index % SCENERY_VARIANTS.length] ?? 1)
-  plant(ctx, shrub, night, [x, y, BORDER.leaf + random() * BORDER.growth])
+  const shrub = index % BORDER.petals ? 'fern' : 'lupine'
+  plant(ctx, shrub, night, { x, y, size: BORDER.leaf + random() * BORDER.growth })
   for (let i = 0; i < BORDER.petals; i++) {
     const dx = (random() - HALF) * BORDER.spread, dy = (random() - HALF) * BORDER.spread
     fillArtEllipse(ctx, { x: x + dx, y: y + dy, rx: 1, ry: 1 }, night ? '#a4b981' : '#fff2bd')
@@ -54,6 +52,7 @@ function fence(ctx: Context, band: Band, { point, at, end }: Verge, night: boole
   ctx.fillRect(x - post, y - post, post + post, post + post)
   ctx.fillStyle = night ? '#94816c' : '#dfb675'
   ctx.fillRect(x - inset, y - inset, inset + inset, inset + inset)
+  if (gap === 1 || gap === RAIL.span - 1) plant(ctx, 'daisy', night, { x, y, size: BORDER.leaf })
   if (night && gap === RAIL.span - 1) meadowLight(ctx, x, y, RAIL.glow, true)
 }
 

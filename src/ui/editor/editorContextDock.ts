@@ -6,7 +6,7 @@ import { connectedZoneAt } from '@/domain/editor/zoneSelection'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { textureSwatch } from '@/presentation/environments/texturePaint'
 import { zoneThumbnail } from '@/presentation/environments/zoneStamps'
-import { zoneBrushInfo } from '@/presentation/environments/zones'
+import { editorDecorationPalette, zoneBrushInfo } from '@/presentation/environments/zones'
 import type { RoadDecoration, RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import {
   type AppSnapshot,
@@ -113,7 +113,7 @@ export function createEditorContextDock(
   }
 
   if (state.editorUi.tool === 'decorate') {
-    appendDecorationControls(dock, state.editorUi.decoration ?? 'crosswalk', actions.decoration)
+    appendDecorationControls(dock, state, actions.decoration)
     return dock
   }
 
@@ -162,7 +162,6 @@ const decorationGroups: readonly {
 }[] = [
   { label: 'Lines', choices: ['crosswalk', 'arrows', 'highway', 'chevrons'] },
   { label: 'Edges', choices: ['cones', 'cones-left', 'cones-right', 'curbs'] },
-  { label: 'City', choices: ['bus-stop', 'parking', 'patches', 'intersection'] },
 ]
 
 const decorationLabels: Record<RoadDecoration, string> = {
@@ -172,14 +171,28 @@ const decorationLabels: Record<RoadDecoration, string> = {
 }
 
 function appendDecorationControls(
-  dock: HTMLElement, selected: RoadDecorationBrush, select: (choice: RoadDecorationBrush) => void,
+  dock: HTMLElement, state: Pick<AppSnapshot, 'editor' | 'editorUi'>,
+  select: (choice: RoadDecorationBrush) => void,
 ): void {
-  const active = selected === 'erase' ? undefined : decorationGroups.find(group => group.choices.includes(selected))
-  const groups = decorationGroups.map(group => ({
+  const { editor, editorUi } = state
+  const environment = editor.environmentId
+  const { choices: permitted, brush } = editorDecorationPalette(editor, editorUi.decoration)
+  const choicesByGroup = decorationGroups.map(group => ({
+    ...group, choices: group.choices.filter(choice => permitted.includes(choice)),
+  })).filter(group => group.choices.length)
+  const extras = permitted.filter(choice => !decorationGroups.some(group => group.choices.includes(choice)))
+  if (extras.length) choicesByGroup.push({
+    label: environment === 'cityscape' ? 'City' : 'Details', choices: extras,
+  })
+  const active = brush === 'erase' ? undefined : choicesByGroup.find(group => group.choices.includes(brush))
+  const groups = choicesByGroup.map(group => ({
     value: group.label, label: group.label, action: `decorations-${group.label.toLowerCase()}`,
-    pressed: group === active, select: () => select(group.choices[0]),
+    pressed: group === active, select: () => {
+      const [firstChoice] = group.choices
+      if (firstChoice) select(firstChoice)
+    },
   }))
-  groups.push({ value: 'erase', label: 'Erase', action: 'decoration-erase', pressed: selected === 'erase', select: () => select('erase') })
+  groups.push({ value: 'erase', label: 'Erase', action: 'decoration-erase', pressed: brush === 'erase', select: () => select('erase') })
   dock.dataset.layout = 'two-row'
   dock.append(createContextRow(createSegmentedButtons('Decoration category', groups)))
   if (!active) {
@@ -188,7 +201,7 @@ function appendDecorationControls(
   }
   const controls = createSegmentedButtons('Road decorations', active.choices.map(value => ({
     value, label: decorationLabels[value], action: `decoration-${value}`,
-    pressed: value === selected, data: { decoration: value }, select: () => select(value),
+    pressed: value === brush, data: { decoration: value }, select: () => select(value),
   })))
   controls.classList.add('editor-decoration-choices')
   dock.append(createContextRow(controls))
@@ -391,7 +404,7 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
 const TEXTURE_SHORT_LABELS: Readonly<Record<string, string>> = {
   'Weathered asphalt': 'Asphalt',
   'Red sandstone': 'Red rock',
-  'Oasis grass': 'Oasis',
+  'Oasis grass': 'Grass',
   'Casino terrazzo': 'Terrazzo',
 }
 

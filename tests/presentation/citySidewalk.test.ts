@@ -135,6 +135,37 @@ describe('Cityscape curb transitions', () => {
 })
 
 describe('Desert boulevard', () => {
+  it('tapers both ends of only the painted side while retaining full width inside', () => {
+    const walks = requireFixture(citySidewalks([paint(48, 85, 'desert-strip')]))
+    const edge = ROAD_GEOMETRY.edgeWidth / 2
+    const segments = [[0, 16], [16, 32], [32, 64], [64, 80], [80, 96]] as const
+    const widths = segments.map(([start, end]) => {
+      const strips = walks.overview(horizontalQuad(start, end), true)
+      expect(strips).toHaveLength(1)
+      const [a, b, c, d] = requireFixture(strips[0]).points
+      expect(a.y).toBe(edge)
+      expect(b.y).toBe(edge)
+      return [d.y - edge, c.y - edge]
+    })
+    expect(widths).toEqual([[0, 13.5], [13.5, 27], [27, 27], [27, 13.5], [13.5, 0]])
+    expect(walks.overview(horizontalQuad(96, 112), true)).toEqual([])
+  })
+
+  it('invalidates the feathered tile and allows overview fixtures only along the painted stroke', () => {
+    const before = paint(48, -85, 'desert-strip')
+    const moved = paint(112, -85, 'desert-strip')
+    const taper = horizontalQuad(16, 32)
+    const painted = horizontalQuad(32, 64)
+    const distant = horizontalQuad(256, 272)
+    const walks = requireFixture(citySidewalks([before]))
+    const faded = requireFixture(walks.overview(taper, true)[0])
+    const lit = requireFixture(walks.overview(painted, true)[0])
+    expect(faded.litAt?.(0.5)).toBe(false)
+    expect(lit.litAt?.(0.5)).toBe(true)
+    expect(key([before], [taper])).not.toBe(key([moved], [taper]))
+    expect(key([before], [distant])).toBe(key([moved], [distant]))
+  })
+
   it('caches just the Strip and leaves Rally, oasis, other environments and bridges clear', () => {
     const strip = paint(35, -85, 'desert-strip')
     const other = [paint(35, 85, 'spectators'), paint(35, 55, 'desert-oasis')]

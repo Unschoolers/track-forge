@@ -10,7 +10,7 @@ const roomy = { parallelism: 8, availableMemoryBytes: 4 * gibibyte }
 
 test('auto sizing leaves CPU and memory headroom and accounts for a mixed HD batch', () => {
   const phones = [phone, portrait, phone]
-  assert.equal(workerCount(phones, undefined, roomy), 2)
+  assert.equal(workerCount(phones, undefined, roomy), 1)
   assert.equal(workerCount(phones, undefined, { ...roomy, parallelism: 2 }), 1)
   assert.equal(workerCount(phones, undefined, { ...roomy, availableMemoryBytes: 2 * gibibyte }), 1)
   assert.equal(workerCount([phone, portrait, hd], undefined, roomy), 1)

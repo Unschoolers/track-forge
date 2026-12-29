@@ -11,12 +11,20 @@ const terrazzoFields = {
 }
 const brass = [[166, 121, 65], [122, 86, 48], [193, 153, 82], [153, 106, 53]]
 const ivory = [[204, 188, 148], [165, 146, 103], [219, 202, 159], [181, 157, 116]]
+const INLAY = { inset: 6.5, feather: 1.3, red: 28, green: 18, blue: 7 }
+const MARBLE = { veinCenter: 0.38, veinSoftness: 0.25, threadOffset: 0.12, threadSoftness: 0.07 }
+const MEDALLION = { longRay: 45, shortRay: 34, quietRay: 19, diagonal: 20, quietDiagonal: 8, border: 59, quietBorder: 39 }
 
 function tileEdge(point) {
   const local = point % TILE
   const bevel = smooth(1, 4.5, local) * (1 - smooth(4.5, 8, local))
   const joint = 1 - smooth(1, 3.4, Math.min(local, TILE - local))
-  return bevel * 13 - joint * 29
+  return bevel * 16 - joint * 22
+}
+
+function inlay(point) {
+  const local = point % TILE
+  return 1 - smooth(0, INLAY.feather, Math.abs(INLAY.inset - Math.min(local, TILE - local)))
 }
 
 function slateColor(x, y, channels) {
@@ -26,11 +34,14 @@ function slateColor(x, y, channels) {
   const twist = veins(x, y)
   const warped = (x + y * 2) / SIZE * TAU + offset * 2 + twist * 0.5
   const band = Math.sin(warped * 4)
-  const vein = (1 - smooth(0, 0.19, Math.abs(band - 0.38))) * smooth(0.4, 0.78, twist)
+  const veinDistance = Math.abs(band - MARBLE.veinCenter)
+  const vein = (1 - smooth(0, MARBLE.veinSoftness, veinDistance)) * smooth(0.4, 0.78, twist)
+  const thread = (1 - smooth(0, MARBLE.threadSoftness, Math.abs(veinDistance - MARBLE.threadOffset))) * vein
+  const gold = Math.max(inlay(x), inlay(y))
   const salt = smooth(0.63, 0.91, mica(x, y) * 0.72 + aggregate(x, y) * 0.28)
-  channels[0] = 32 + mineral * 12 + vein * 18 + salt * 61
-  channels[1] = 55 + mineral * 22 + vein * 16 + salt * 49
-  channels[2] = 52 + mineral * 20 + vein * 13 + salt * 34
+  channels[0] = 30 + mineral * 21 + vein * 15 + thread * 16 + salt * 47 + gold * INLAY.red
+  channels[1] = 55 + mineral * 31 + vein * 25 + thread * 19 + salt * 40 + gold * INLAY.green
+  channels[2] = 52 + mineral * 24 + vein * 23 + thread * 15 + salt * 28 + gold * INLAY.blue
   return tileEdge(x) + tileEdge(y)
 }
 
@@ -64,10 +75,11 @@ function ray(ctx, angle, length, palette) {
   ctx.rotate(angle)
   const waist = length * 0.13
   const bevel = length * 0.24
-  triangle(ctx, rgba(palette[0], 0.94), [[-waist, -bevel], [0, -length], [0, -5]])
-  triangle(ctx, rgba(palette[1], 0.94), [[0, -5], [0, -length], [waist, -bevel]])
-  triangle(ctx, rgba(palette[2], 0.93), [[-waist, -bevel], [0, -5], [0, 0]])
-  triangle(ctx, rgba(palette[3], 0.93), [[0, -5], [waist, -bevel], [0, 0]])
+  const crest = -Math.min(5, bevel)
+  triangle(ctx, rgba(palette[0], 0.94), [[-waist, -bevel], [0, -length], [0, crest]])
+  triangle(ctx, rgba(palette[1], 0.94), [[0, crest], [0, -length], [waist, -bevel]])
+  triangle(ctx, rgba(palette[2], 0.93), [[-waist, -bevel], [0, crest], [0, 0]])
+  triangle(ctx, rgba(palette[3], 0.93), [[0, crest], [waist, -bevel], [0, 0]])
   ctx.restore()
 }
 
@@ -86,11 +98,11 @@ function medallion(ctx, x, y, main) {
   const spokes = 4
   for (let index = 0; index < spokes; index++) {
     const angle = index * TAU / spokes
-    const length = main ? (index % 2 === 0 ? 53 : 39) : 31
+    const length = main ? (index % 2 === 0 ? MEDALLION.longRay : MEDALLION.shortRay) : MEDALLION.quietRay
     ray(ctx, angle, length, main ? ivory : brass)
-    ray(ctx, angle + TAU / 8, main ? 24 : 13, brass)
+    ray(ctx, angle + TAU / 8, main ? MEDALLION.diagonal : MEDALLION.quietDiagonal, brass)
   }
-  border(ctx, main ? 64 : 49)
+  border(ctx, main ? MEDALLION.border : MEDALLION.quietBorder)
   dot(ctx, 0, 0, main ? 4.6 : 3, main ? '#bfa873' : '#b5a06b')
   ctx.restore()
 }

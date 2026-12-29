@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { enterTrackForge } from '../enter-game.mjs'
 import { selectRaceMode } from '../browser/race-choice.mjs'
 import { selectRaceLighting } from '../browser/race-lighting.mjs'
+import { selectRaceWeather } from '../browser/race-weather.mjs'
+import { DEFAULT_WEATHER } from '../../src/domain/race/weather.ts'
 import { captureWebGl } from './webgl.mjs'
 
 const TIMEOUT_MS = 30_000
@@ -130,7 +132,7 @@ async function editorShot(page, output, report) {
   return { file, camera, visibleTilesReady: true }
 }
 
-async function startRace(page, lighting, track) {
+async function startRace(page, options, track) {
   const button = page.locator(`${EDITOR} [data-action="editor-race"]`)
   await button.click()
   const picker = page.getByRole('dialog', { name: 'Choose a track' })
@@ -143,14 +145,15 @@ async function startRace(page, lighting, track) {
   await raceButton.click()
   const setup = page.getByRole('dialog', { name: 'Race setup' })
   await expect(setup).toBeVisible({ timeout: TIMEOUT_MS })
-  await selectRaceLighting(page, lighting)
+  await selectRaceLighting(page, options.lighting)
   await selectRaceMode(page, 'normal')
+  if (options.weather) await selectRaceWeather(setup, options.weather)
   await setup.getByRole('button', { name: 'Start Race', exact: true }).click()
   await expect(page.locator(RACE)).toBeVisible({ timeout: TIMEOUT_MS })
 }
 
 async function raceShot(page, options, track) {
-  await startRace(page, options.lighting, track)
+  await startRace(page, options, track)
   const start = await page.waitForFunction(({ selector, freeze }) => {
     const qa = window.__trackForgeQa
     const race = qa.snapshot().race
@@ -159,12 +162,14 @@ async function raceShot(page, options, track) {
     const { x, y, angle } = race.player
     return {
       phase: race.phase, elapsed: race.elapsed, grid: race.setup.gridPositions, playerStart: { x, y, angle },
-      lighting: race.setup.lighting, mode: race.setup.mode, laps: race.setup.laps, cars: race.vehicleCount,
+      lighting: race.setup.lighting, weather: race.setup.weather,
+      mode: race.setup.mode, laps: race.setup.laps, cars: race.vehicleCount,
     }
   }, { selector: ACTIVE_COUNTDOWN, freeze: !options.measure }, { timeout: TIMEOUT_MS })
-  const { lighting, ...position } = await start.jsonValue()
+  const { lighting, weather, ...position } = await start.jsonValue()
   await start.dispose()
   if (lighting !== options.lighting) throw new Error('Race started with the wrong lighting')
+  if ((weather ?? DEFAULT_WEATHER) !== (options.weather ?? DEFAULT_WEATHER)) throw new Error('Race started with the wrong weather')
   if (position.mode !== 'normal' || position.laps !== 1 || position.cars !== GRID_CAR_COUNT) {
     throw new Error('Expected a one-lap, four-car normal race')
   }
@@ -197,7 +202,8 @@ async function raceStatistics(page) {
 export function scenarioFor(track, trackFingerprint, options) {
   return {
     track, trackFingerprint, lighting: options.lighting, viewport: options.viewport, deviceScaleFactor: 1,
-    graphicsQuality: DEFAULT_QUALITY, seed: SEED, weather: 'clear', pedalMode: 'manual', dynamicZoom: false, comfortCamera: false,
+    graphicsQuality: DEFAULT_QUALITY, seed: SEED, weather: options.weather ?? DEFAULT_WEATHER,
+    pedalMode: 'manual', dynamicZoom: false, comfortCamera: false,
   }
 }
 
