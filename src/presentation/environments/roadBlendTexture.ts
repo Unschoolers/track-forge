@@ -65,9 +65,12 @@ interface Patch {
 
 /** Neighboring tiles often cover the same join. Keep at most 1 MiB of
  * immutable pattern snapshots per active layer, independent of path length. */
-export function roadBlendPainter(repeat: number) {
+export function roadBlendPainter(repeat: number, translucent = false) {
   const strip = repeat * ROAD_TEXTURE_VARIANTS
   const patches: Patch[] = []
+  // Reuse one temporary mask for translucent materials. Adding the weighted
+  // premultiplied inks preserves alpha at both pure ends of the patch.
+  let inverse: ReturnType<typeof createArtCanvas> | undefined
   return (patterns: Record<SurfaceId, CanvasPattern>, blend: RoadSurfaceBlend, distance: number): CanvasPattern => {
     const center = ((distance - blend.offset) % strip + strip) % strip
     const { before, after, radius } = blend
@@ -80,10 +83,26 @@ export function roadBlendPainter(repeat: number) {
     context.fillStyle = '#fff'
     context.fillRect(0, MID + half - 1, SIZE, MID)
     context.drawImage(blendMask(), 0, MID - half, SIZE, height)
+    if (translucent) inverse ??= createArtCanvas(SIZE)
+    if (inverse) {
+      const target = inverse.context
+      target.globalCompositeOperation = 'copy'
+      target.fillStyle = '#fff'
+      target.fillRect(0, 0, SIZE, SIZE)
+      target.globalCompositeOperation = 'destination-out'
+      target.drawImage(canvas, 0, 0)
+      target.globalCompositeOperation = 'source-in'
+      paintStrip(target, patterns[before], center, repeat)
+    }
     context.globalCompositeOperation = 'source-in'
     paintStrip(context, patterns[after], center, repeat)
-    context.globalCompositeOperation = 'destination-over'
-    paintStrip(context, patterns[before], center, repeat)
+    if (inverse) {
+      context.globalCompositeOperation = 'lighter'
+      context.drawImage(inverse.canvas, 0, 0)
+    } else {
+      context.globalCompositeOperation = 'destination-over'
+      paintStrip(context, patterns[before], center, repeat)
+    }
     const pattern = repeatPattern(context, canvas)
     if (patches.length === PATCH_LIMIT) patches.shift()
     patches.push({ center, blend, pattern })

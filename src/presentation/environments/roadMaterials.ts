@@ -17,17 +17,36 @@ interface RoadColors {
  */
 const KIDS_ROOM_ROADS: Readonly<Record<SurfaceId, RoadColors>> = {
   street: {
-    road: '#526d8d', edge: '#d9c29d', stripe: '#ffe5a9',
-    nightRoad: '#2d4361', nightEdge: '#a18e7e', nightStripe: '#f4d4a0',
+    road: '#37383b', edge: '#e3d0a9', stripe: '#fff8ec',
+    nightRoad: '#211f36', nightEdge: '#a59a89', nightStripe: '#e7e1ea',
   },
   dirt: {
-    road: '#bd946c', edge: '#ebc89c', stripe: '#f8e4c2',
-    nightRoad: '#71583f', nightEdge: '#b89b76', nightStripe: '#e4c8a5',
+    road: '#bb8a55', edge: '#a5784f', stripe: '#e8c597',
+    nightRoad: '#6e503c', nightEdge: '#886347', nightStripe: '#c3a389',
   },
   ice: {
-    road: '#66bfd6', edge: '#d7f2fa', stripe: '#f6ffff',
-    nightRoad: '#2d668a', nightEdge: '#85c3d7', nightStripe: '#daeffa',
+    road: '#91ddea', edge: '#7ff0fc', stripe: '#e1fbff',
+    nightRoad: '#356f9e', nightEdge: '#58cbe8', nightStripe: '#bcf1ff',
   },
+}
+
+const KIDS_ROOM_OPACITY = {
+  day: { street: .52, dirt: .76, ice: .33 },
+  night: { street: .58, dirt: .79, ice: .39 },
+} as const
+
+const KIDS_ROOM_DASHES = {
+  street: { width: 3, alpha: .95 },
+  dirt: { width: 2.35, alpha: .62 },
+  ice: { width: 2.55, alpha: .86 },
+} as const
+
+export function kidsRoomRoadOpacity(surface: SurfaceId, night: boolean): number {
+  return KIDS_ROOM_OPACITY[night ? 'night' : 'day'][surface]
+}
+
+export function kidsRoomRoadDash(surface: SurfaceId) {
+  return KIDS_ROOM_DASHES[surface]
 }
 
 const DESERT_ROADS: Readonly<Record<SurfaceId, RoadColors>> = {

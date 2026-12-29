@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import { environmentPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { environmentPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import { environmentContract } from '../../qa/visual/environmentContract'
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 
@@ -10,7 +10,8 @@ it('resolves each paint lane only for environments with their own loaded materia
     image.src = url
     return image
   }
-  await Promise.all([loadGrassPaintMaterials(load), loadCityPaintMaterials(load), loadDesertPaintMaterials(load)])
+  const loaders = [loadGrassPaintMaterials, loadCityPaintMaterials, loadDesertPaintMaterials, loadKidsRoomPaintMaterials]
+  await Promise.all(loaders.map(loadMaterials => loadMaterials(load)))
   const assets = new Set<string>()
   for (const id of Object.keys(SCENERY_KINDS_BY_ENVIRONMENT)) {
     const { materials, environment } = environmentContract(id)

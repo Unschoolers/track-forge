@@ -53,17 +53,17 @@ describe('scenery hit priority', () => {
     expect(findSceneryHit(editor, { x: 80, y: 0 }, 1)).toBeUndefined()
   })
 
-  it('samples a mirrored side and an inverse-rotated canopy in their painted orientations', () => {
-    const bear: SceneryProp = { kind: 'kids-teddy', facing: 'east', variant: 1, x: 0, y: 0 }
+  it('samples a world-rotated toy and canopy using their shared artwork', () => {
+    const bear: SceneryProp = { kind: 'kids-teddy', facing: 'east', rotation: 30, variant: 1, x: 0, y: 0 }
     const tree: Tree = { x: 50, y: 0, rotation: 90, variant: 1 }
-    const side = mask(x => x < 110)
+    const toy = mask((_x, y) => y > 150)
     const canopy = mask((_x, y) => y > 150)
     vi.spyOn(sceneryArt, 'getSceneryBitmap').mockImplementation(frame =>
-      frame === 'kids-teddy-side-1' ? side.bitmap : canopy.bitmap)
+      frame === 'kids-teddy' ? toy.bitmap : canopy.bitmap)
     const editor = createEditorState([], [tree], undefined, undefined, { environmentId: 'kids-room', scenery: [bear] })
 
     expect(findSceneryHit(editor, { x: 10, y: 0 }, 1)?.source).toBe(bear)
-    expect(side.getImageData).toHaveBeenCalledWith(101, 128, 1, 1)
+    expect(toy.getImageData).toHaveBeenCalledWith(141, 151, 1, 1)
     expect(canopy.getImageData).not.toHaveBeenCalled()
 
     expect(findSceneryHit(editor, { x: 4, y: 0 }, 1)?.source).toBe(tree)

@@ -1,4 +1,4 @@
-import type { EnvironmentAppearance } from '@/domain/track/environmentAppearance'
+import { nestedAppearances, type EnvironmentAppearance } from '@/domain/track/environmentAppearance'
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { encodeTrackZones } from '@/domain/track/sceneryZonesCodec'
@@ -167,8 +167,7 @@ export class BrowserTrackRepository implements TrackStore {
       },
       ...(track.texturePaint ? { texturePaint: track.texturePaint.map(chunk => ({ ...chunk })) } : {}),
       ...(track.sceneryZones ? { sceneryZones: track.sceneryZones.map(cell => ({ ...cell })) } : {}),
-      ...(track.cityscapeAppearance ? { cityscapeAppearance: copyAppearance(track.cityscapeAppearance) } : {}),
-      ...(track.desertAppearance ? { desertAppearance: copyAppearance(track.desertAppearance) } : {}),
+      ...nestedAppearances(track, copyAppearance),
       ...(track.start ? { start: { ...track.start } } : {}),
       ...(track.recoveryCheckpoints
         ? { recoveryCheckpoints: [...track.recoveryCheckpoints] }

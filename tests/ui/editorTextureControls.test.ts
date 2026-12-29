@@ -17,11 +17,11 @@ const editorUi = {
 } as const
 
 describe('texture tool', () => {
-  it('is available on Grass, Cityscape and Desert and leaves the existing terrain tool accessible', () => {
+  it('is available in every environment and leaves the existing terrain tool accessible', () => {
     const editor = createEditorState()
     for (const environmentId of ['grass', 'cityscape', 'kids-room', 'desert'] as const) {
       const palette = createEditorToolPalette({ editorUi, editor: { ...editor, environmentId } }, { tool: vi.fn() })
-      expect(Boolean(palette.querySelector('[data-tool="texture"]'))).toBe(environmentId !== 'kids-room')
+      expect(palette.querySelector('[data-tool="texture"]')).not.toBeNull()
       expect(palette.querySelector('[data-tool="terrain"]')).toBeTruthy()
     }
   })

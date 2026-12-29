@@ -102,7 +102,7 @@ describe('painted ground rendering', () => {
     expect(paint).toHaveBeenLastCalledWith(expect.anything(), data[0], expect.any(Number), false, { paint: data, environment: 'cityscape' })
   })
 
-  it('renders all Desert material IDs at the signed tile and restores the other palettes on switch', () => {
+  it('renders a negative tile coordinate in all four palettes and restores Meadow on switch', () => {
     vi.stubGlobal('ImageData', class {
       readonly data: Uint8ClampedArray
       constructor(readonly width: number, readonly height: number) {
@@ -116,6 +116,7 @@ describe('painted ground rendering', () => {
       texturePaint: [tile],
       cityscapeAppearance: { texturePaint: [{ ...tile, data: 'f'.repeat(PAINT_SAMPLES) }] },
       desertAppearance: { texturePaint: [{ ...tile, data: 'Pfv'.repeat(PAINT_SAMPLES).slice(0, PAINT_SAMPLES) }] },
+      kidsRoomAppearance: { texturePaint: [{ ...tile, data: 'v'.repeat(PAINT_SAMPLES) }] },
     }
 
     renderer.render(view, false, 'grass', true, activeTexturePaint(appearance))
@@ -126,11 +127,17 @@ describe('painted ground rendering', () => {
     expect(desert).toMatchObject({ x: -256, y: 0, visible: true })
 
     renderer.render(view, false, 'cityscape', true, activeTexturePaint({ ...appearance, environmentId: 'cityscape' }))
+    const city = requireFixture(sprites().at(-1))
     expect(desert.destroy).toHaveBeenCalledOnce()
+    renderer.render(view, false, 'kids-room', true, activeTexturePaint({ ...appearance, environmentId: 'kids-room' }))
+    const room = requireFixture(sprites().at(-1))
+    expect(city.destroy).toHaveBeenCalledOnce()
+    expect(room).toMatchObject({ x: -256, y: 0, visible: true })
     renderer.render(view, false, 'grass', true, activeTexturePaint(appearance))
+    expect(room.destroy).toHaveBeenCalledOnce()
     expect(material.mock.calls).toEqual([
       [0, true, 'grass'], [0, false, 'desert'], [1, false, 'desert'], [2, false, 'desert'],
-      [1, true, 'cityscape'], [0, true, 'grass'],
+      [1, true, 'cityscape'], [2, true, 'kids-room'], [0, true, 'grass'],
     ])
   })
 
@@ -160,8 +167,10 @@ describe('painted ground rendering', () => {
 
     renderer.render(view, true, 'grass', true, [second, third])
     expect(firstSprite?.destroy).toHaveBeenCalledOnce()
+    expect(textures.has(requireFixture(firstSprite).texture)).toBe(false)
     expect(paint.mock.calls.slice(-2).map(([, tile, , night]) => [tile, night])).toEqual([[second, true], [third, true]])
-    renderer.render(view, true, 'kids-room', true, [second, third])
+    const room = { environmentId: 'kids-room', texturePaint: [second, third] } as const
+    renderer.render(view, true, room.environmentId, true, activeTexturePaint(room))
     expect(secondSprite?.destroy).toHaveBeenCalledOnce()
     expect(thirdSprite?.destroy).toHaveBeenCalledOnce()
     expect([...textures.keys()].some(key => key.startsWith('trackforge-painted-ground-'))).toBe(false)

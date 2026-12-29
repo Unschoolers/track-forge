@@ -5,19 +5,23 @@ import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
-import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
-import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
+import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import { projectSunShadow, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
-import { getSceneryBitmap, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
+import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
+import { sceneryShadowCenter } from './sceneryGroundEffects'
 import { drawZoneArt } from './zoneArt'
-import type { ZoneItem } from './zonePlacement'
+import type { KidsZoneFeature, ZoneItem } from './zoneItem'
 import { zoneDefinition } from './zones'
+import { isKidsZoneFeature } from './zones/layouts'
 
 /** Leave room for the tall tree's cast shadow outside the foliage. */
 export const ZONE_STAMP_SCALE = 1.5
 const ANGLE_STEPS = 16
 const ROTATION_STEP = TAU / ANGLE_STEPS
+const TOY_ANGLE_STEPS = 8
+const TOY_ROTATION_STEP = TAU / TOY_ANGLE_STEPS
 const STAMP = { size: 150, half: 75, subject: 100, center: 50, small: 144, large: 192, canopy: 288 }
 const PREVIEW = { size: 80, offset: -20, width: 120 }
 const HALF = 0.5
@@ -27,6 +31,12 @@ const CACHE_BYTES = 10_485_760 // 10 MiB
 const PIXEL_BYTES = 4
 const stamps = new Map<string, HTMLCanvasElement>()
 let cachedBytes = 0
+
+const BEDROOM_RELIEF = {
+  'kids-sock': .065, 'kids-bricks': .14, 'kids-yarn': .11, 'kids-pillow': .075,
+  'kids-teddy': .16, 'kids-dinosaur': .15, 'kids-blocks': .14,
+}
+const STAMP_ORIGIN = { x: 0, y: 0 }
 
 const ART = {
   shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
@@ -117,6 +127,37 @@ function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: S
   if (dark) coolCanopy(ctx)
 }
 
+function toyAppearance(feature: KidsZoneFeature, variant: SceneryVariant, night: boolean, finish: number) {
+  if (isBedroomZoneFeature(feature)) return {
+    art: bedroomZoneBitmap(feature, variant, night, finish),
+    shadow: projectSunShadow(STAMP_ORIGIN, STAMP.subject * BEDROOM_RELIEF[feature]),
+  }
+
+  const art = getSceneryBitmap(propSpriteKind(feature, variant), night)
+  if (!art) throw new Error('Zone artwork requires the loaded scenery atlas')
+  return { art, shadow: sceneryShadowCenter({ ...STAMP_ORIGIN, kind: feature, size: STAMP.subject }) }
+}
+
+function drawToyCutout(ctx: CanvasRenderingContext2D, art: HTMLCanvasElement, rotation: number): void {
+  ctx.save()
+  ctx.rotate(rotation)
+  ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
+  ctx.restore()
+}
+
+function drawToy(ctx: CanvasRenderingContext2D, feature: KidsZoneFeature, item: Stamp, night: boolean, rotation: number): void {
+  const appearance = toyAppearance(feature, SCENERY_VARIANTS[item.variant] ?? 1, night, item.finish ?? 0)
+  ctx.save()
+  ctx.translate(appearance.shadow.x, appearance.shadow.y)
+  drawToyCutout(ctx, appearance.art, rotation)
+  ctx.restore()
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = night ? 'rgba(2,7,22,.46)' : 'rgba(13,17,49,.42)'
+  ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
+  ctx.globalCompositeOperation = 'source-over'
+  drawToyCutout(ctx, appearance.art, rotation)
+}
+
 function stampPixels(feature: ZoneItem['feature']): number {
   if (feature === 'tree' || feature === 'casino') return STAMP.canopy
   if (feature.endsWith('-block') || isDesertFeature(feature)) return STAMP.large
@@ -125,6 +166,7 @@ function stampPixels(feature: ZoneItem['feature']): number {
 }
 
 export function zoneSpriteRotation(item: Stamp): number {
+  if (isKidsZoneFeature(item.feature)) return 0
   // Hold long cast shadows in world space. Rotate small details in the compositor.
   switch (item.feature) {
     case 'tree': case 'boulder': case 'log':
@@ -139,6 +181,10 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
   const { feature, variant, finish = 0 } = item
+  if (isKidsZoneFeature(feature)) {
+    drawToy(context, feature, item, night, rotation)
+    return canvas
+  }
   switch (feature) {
     case 'tree': case 'shrub': case 'flowers': case 'boulder': case 'log':
       drawBaked(context, feature, item, night, rotation)
@@ -150,13 +196,20 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   return canvas
 }
 
+function toyStampTurn(angle: number): number {
+  const turn = Math.round(angle / TOY_ROTATION_STEP)
+  return (turn % TOY_ANGLE_STEPS + TOY_ANGLE_STEPS) % TOY_ANGLE_STEPS
+}
+
 /** Bound CPU-side canvas storage independently of track footprint and scene texture lifetime. */
 export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTMLCanvasElement {
-  const turn = Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
-  const key = [item.kind, item.feature, item.variant, item.finish ?? 0, night, frame, turn].join(':')
+  const { kind, feature, variant, finish = 0 } = item
+  const toy = isKidsZoneFeature(feature)
+  const turn = toy ? toyStampTurn(item.angle) : Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
+  const key = [toy ? 'kids-room' : kind, feature, variant, finish, night, frame, turn].join(':')
   const cached = stamps.get(key)
   if (cached) return cached
-  return retainStamp(key, paintStamp(item, night, frame, turn * ROTATION_STEP))
+  return retainStamp(key, paintStamp(item, night, frame, turn * (toy ? TOY_ROTATION_STEP : ROTATION_STEP)))
 }
 
 // Cache the narrow overhang separately so neighboring warehouses can share

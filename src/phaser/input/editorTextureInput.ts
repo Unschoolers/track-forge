@@ -169,7 +169,7 @@ export class EditorTextureInput {
     const { environmentId } = this.dependencies.editor()
     const tool = this.dependencies.tool()
     if (tool === 'zone' && supportsSceneryZones(environmentId)) return this.dependencies.zoneBrush?.()
-    if (tool === 'texture' && textureMaterialsForEnvironment(environmentId).length) return this.dependencies.textureBrush?.()
+    if (tool === 'texture' && textureMaterialsForEnvironment(environmentId).length > 0) return this.dependencies.textureBrush?.()
     return undefined
   }
 }

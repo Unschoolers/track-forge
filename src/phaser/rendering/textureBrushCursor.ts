@@ -26,6 +26,12 @@ const ZONE_BRUSH_COLORS = {
   'desert-ghost': 0xd8a881,
   'desert-strip': 0xff77cc,
   'desert-area': 0x99eb6d,
+  'kids-laundry': 0xfcb589,
+  'kids-cozy': 0xf4c48c,
+  'kids-bricks': 0xffd252,
+  'kids-crafts': 0xfc97ac,
+  'kids-toys': 0x8de8b9,
+  'kids-bedtime': 0xc2b7ff,
   erase: 0xffffff,
 }
 const OUTLINE_WIDTH = 3

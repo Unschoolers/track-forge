@@ -74,12 +74,14 @@ export function encodeTrackZones<T extends Track>(track: T): EncodedTrack<T> {
   const meadow = packIfLarge(track.sceneryZones)
   const city = packAppearanceIfLarge(track.cityscapeAppearance)
   const desert = packAppearanceIfLarge(track.desertAppearance)
-  if (!meadow && !city && !desert) return track
+  const room = packAppearanceIfLarge(track.kidsRoomAppearance)
+  if (!meadow && !city && !desert && !room) return track
   return {
     ...track,
     ...(meadow ? { sceneryZones: meadow } : {}),
     ...(city ? { cityscapeAppearance: city } : {}),
     ...(desert ? { desertAppearance: desert } : {}),
+    ...(room ? { kidsRoomAppearance: room } : {}),
   }
 }
 

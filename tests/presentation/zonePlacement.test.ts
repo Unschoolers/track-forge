@@ -426,16 +426,70 @@ it('keeps downtown buildings, park scenery and street festivals identical across
   }
 })
 
-it('never places an unregistered zone, including shared spectators on themes without zones', () => {
+it('rejects zones from other themes while allowing shared spectators', () => {
   const forest = grid('forest', -8, 2, 16, 6)
   const park = grid('city-park', -8, 2, 16, 6)
   const fans = grid('spectators', -8, 2, 16, 6)
   expect(planZones(forest, straight, [], [], 'grass').length).toBeGreaterThan(0)
   expect(planZones(park, straight, [], [], 'cityscape').length).toBeGreaterThan(0)
   expect(planZones(fans, straight, [], [], 'grass').length).toBeGreaterThan(0)
-  for (const [id, cells] of [['grass', park], ['cityscape', forest], ['desert', park], ['kids-room', fans]] as const) {
+  for (const [id, cells] of [['grass', park], ['cityscape', forest], ['desert', park], ['kids-room', forest]] as const) {
     const placement = createZonePlacement(cells, straight, [], [], id)
     expect(placement.all(), id).toHaveLength(0)
     expect(placement.itemsIn({ left: -256, top: 64, right: 256, bottom: 256 }), id).toHaveLength(0)
+  }
+})
+
+it.each([
+  ['kids-laundry', ['kids-sock', 'kids-yarn']],
+  ['kids-cozy', ['kids-pillow', 'kids-teddy', 'kids-yarn']],
+  ['kids-bricks', ['kids-blocks', 'kids-bricks']],
+  ['kids-crafts', ['kids-book', 'kids-crayons']],
+  ['kids-toys', ['kids-blocks', 'kids-dinosaur', 'kids-top']],
+  ['kids-bedtime', ['kids-book', 'kids-pillow', 'kids-teddy']],
+] as const)('places the %s toys on land with stable artwork and footprints', (kind, expected) => {
+  const cells = grid(kind, -18, -19, 36, 38)
+  const items = planZones(cells, straight, [], [], 'kids-room')
+  expect(features(items)).toEqual(expected)
+  expect(planZones(cells.toReversed(), straight, [], [], 'kids-room')).toEqual(items)
+  expect(items.every(item => Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * .85)).toBe(true)
+  expect(items.every(item => item.feature !== 'kids-blocks' || item.variant !== 2)).toBe(true)
+  if (kind === 'kids-crafts') expect(items.some(item => item.feature === 'kids-crayons' && item.variant === 3)).toBe(true)
+})
+
+it('keeps bedroom artwork clear of spilled juice and large manual toys across placement windows', () => {
+  const cells = grid('kids-cozy', -17, -15, 36, 30)
+  const terrain = {
+    cellSize: ZONE_CELL_SIZE,
+    cells: grid('kids-cozy', -5, -3, 10, 6).map(({ x, y }) => ({ column: x, row: y, kind: 'water' as const })),
+  }
+  const geometry = buildTrackGeometry({ points: [], terrain })
+  const dinosaur = { x: 300, y: 0, kind: 'kids-dinosaur', scale: 1.5 }
+  const placement = createZonePlacement(cells, geometry, [], [dinosaur], 'kids-room')
+  const items = placement.all()
+  expect(items.length).toBeLessThan(planZones(cells, geometry, [], [], 'kids-room').length)
+  expect(items.every(item => geometry.path.terrainSurface.materialAt(item) !== 'water')).toBe(true)
+  expect(items.every(item => distance(item, dinosaur) >= 49 * Math.SQRT2 * dinosaur.scale + item.size * .85)).toBe(true)
+  const bounds = { left: -380, right: 340, top: -255, bottom: 200 }
+  expect(placement.itemsIn(bounds)).toEqual(items.filter(({ x, y }) =>
+    x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom))
+})
+
+it('places varied plush species and finishes and turns the toy audience toward the road', () => {
+  const cells = grid('spectators', -22, -8, 44, 16)
+  const items = planZones(cells, straight, [], [], 'kids-room')
+  expect(planZones(cells, empty, [], [], 'kids-room')).toEqual([])
+  expect(features(items)).toEqual(['kids-dinosaur', 'kids-teddy'])
+  expect(items.some(item => item.y > 0)).toBe(true)
+  expect(items.some(item => item.y < 0)).toBe(true)
+  for (const item of items) {
+    expect(Math.abs(item.y)).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + item.size * .85)
+    expect(Math.abs(item.y)).toBeLessThanOrEqual(131)
+    expect(Math.cos(item.angle)).toBeCloseTo(-Math.sign(item.y))
+  }
+  const plush = items.filter(item => item.feature === 'kids-teddy')
+  expect(new Set(plush.map(item => item.variant)).size).toBe(4)
+  for (const variant of [0, 1, 2, 3]) {
+    expect(new Set(plush.filter(item => item.variant === variant).map(item => item.finish)).size).toBeGreaterThan(1)
   }
 })

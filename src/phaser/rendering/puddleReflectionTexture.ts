@@ -22,7 +22,7 @@ function reflectionSources(track: AuthoredScenery, environment: TrackEnvironment
     const definition = art[prop.kind]
     if (!definition) continue
     const kind = sceneryPropSpriteKind(prop)
-    const { rotation, mirrored } = propOrientation(prop, kind)
+    const { rotation, mirrored } = propOrientation(prop)
     result.push({ x: prop.x, y: prop.y, kind, size: definition.radius * 2 * sceneryScale(prop), rotation, mirrored })
   }
   return result

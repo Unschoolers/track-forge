@@ -49,7 +49,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { buildTerrainPresentation, renderTerrainPrimitives } from '@/phaser/rendering/terrainRenderer'
-import { type StaticWorldBatch, chunkRaceTerrain, terrainChunkVisible, terrainVisibilityWindow } from '@/phaser/rendering/raceTerrainChunks'
+import { type StaticWorldBatch, chunkRaceTerrain, collectNearbyBatches, terrainChunkVisible, terrainVisibilityWindow, updateVisibleGraphics } from '@/phaser/rendering/raceTerrainChunks'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -127,6 +127,7 @@ export class RaceScene extends Phaser.Scene {
   private raceEffectLayers = DEFAULT_EFFECT_LAYERS
   private desertParticles = false
   private lampGraphics: StaticWorldBatch[] = []
+  private readonly nearbyLamps: StaticWorldBatch[] = []
   private turnSignGraphics: StaticWorldBatch[] = []
   private bridgeGraphics: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; primitives: number }[] = []
   private staticGraphicsVisibilityBounds: WorldBounds | undefined
@@ -831,24 +832,13 @@ export class RaceScene extends Phaser.Scene {
     this.staticGraphicsVisibilityBounds = window
     this.waterGlints?.updateWindow(window)
     this.zoneRenderer?.updateWindow(window)
-    this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
-    this.updateVisibleGraphics(this.checkpointGraphics, bounds => terrainChunkVisible(bounds, window))
-    for (const { graphics, bounds } of this.lampGraphics) {
-      const visible = terrainChunkVisible(bounds, window)
-      if (graphics.visible !== visible) graphics.setVisible(visible)
-      if (visible) this.lampBatches++
-    }
+    this.bridgeBatches = this.bridgePrimitives = 0
+    updateVisibleGraphics(this.checkpointGraphics, bounds => terrainChunkVisible(bounds, window))
+    collectNearbyBatches(this.lampGraphics, window, this.nearbyLamps)
     for (const { graphics, bounds, primitives } of this.bridgeGraphics) {
       const visible = terrainChunkVisible(bounds, window)
       if (graphics.visible !== visible) graphics.setVisible(visible)
       if (visible) { this.bridgeBatches++; this.bridgePrimitives += primitives }
-    }
-  }
-
-  private updateVisibleGraphics(items: readonly StaticWorldBatch[], visibleInCamera: (bounds: WorldBounds) => boolean): void {
-    for (const { graphics, bounds } of items) {
-      const visible = visibleInCamera(bounds)
-      if (graphics.visible !== visible) graphics.setVisible(visible)
     }
   }
 
@@ -869,24 +859,29 @@ export class RaceScene extends Phaser.Scene {
 
   private renderGroundPresentation(night: boolean, rotation = 0): void {
     const camera = this.cameras.main
-    const track = this.snapshot?.currentTrack
-    if (!track) return
+    const snapshot = this.snapshot
+    if (!snapshot?.currentTrack) return
+    const track = snapshot.currentTrack
+    const pixelRatio = this.renderPixelRatio()
     const view = {
-        centerX: camera.scrollX + camera.width / 2,
-        centerY: camera.scrollY + camera.height / 2,
-        width: camera.width / this.renderPixelRatio(),
-        height: camera.height / this.renderPixelRatio(),
-        zoom: camera.zoom / this.renderPixelRatio(),
-        rotation,
-        minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
-      }
+      centerX: camera.scrollX + camera.width / 2,
+      centerY: camera.scrollY + camera.height / 2,
+      width: camera.width / pixelRatio,
+      height: camera.height / pixelRatio,
+      zoom: camera.zoom / pixelRatio,
+      rotation,
+      minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
+    }
     const environmentId = normalizeTrackEnvironmentId(track.environmentId)
-    this.groundRenderer?.render(view, night, environmentId, this.snapshot?.preferences?.graphicsQuality === 'low', activeTexturePaint(track))
+    this.groundRenderer?.render(view, night, environmentId, snapshot.preferences?.graphicsQuality === 'low', activeTexturePaint(track))
     const viewport = groundViewportBounds(view)
     this.effectViewport = viewport
     // Padded windows cover pending camera movement.
     this.updateTerrainVisibility(viewport)
-    this.updateVisibleGraphics(this.turnSignGraphics, raceBoundsVisibility(view))
+    const inView = raceBoundsVisibility(view)
+    updateVisibleGraphics(this.turnSignGraphics, inView)
+    this.lampBatches = updateVisibleGraphics(this.nearbyLamps, inView)
+    this.zoneRenderer?.cullChunks(inView)
     // Atlas tile and fallback ribbon coverage use the padded window. Static
     // vector markings can be culled more precisely without rebinding artwork.
     if (this.updateRoadRibbonVisibility) {
@@ -978,6 +973,7 @@ export class RaceScene extends Phaser.Scene {
     this.roadVisibilityBounds = undefined
     this.staticGraphicsVisibilityBounds = undefined
     this.lampGraphics = []
+    this.nearbyLamps.length = 0
     this.turnSignGraphics = []
     this.checkpointGraphics = []
     this.bridgeGraphics = []

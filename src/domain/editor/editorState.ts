@@ -28,7 +28,7 @@ import {
 import type { TrackRepair } from '@/domain/track/trackDiagnostics'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import { textureMaterialsForEnvironment, type TexturePaint } from '@/domain/track/texturePaint'
-import { activeSceneryZones, activeTexturePaint, appearanceLayerKey, type EnvironmentAppearance, type NestedAppearanceLayers } from '@/domain/track/environmentAppearance'
+import { activeSceneryZones, activeTexturePaint, appearanceLayerKey, nestedAppearances, type EnvironmentAppearance, type NestedAppearanceLayers } from '@/domain/track/environmentAppearance'
 import { MAX_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
 import { normalizeEditorZones } from '@/domain/track/sceneryZonesCodec'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
@@ -172,13 +172,6 @@ export interface EditorCommandResult {
   readonly rejection: EditorCommandRejection | null
 }
 
-function editorAppearanceLayers({ cityscapeAppearance, desertAppearance }: NestedAppearanceLayers): NestedAppearanceLayers {
-  return {
-    ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
-    ...(desertAppearance ? { desertAppearance } : {}),
-  }
-}
-
 export function createEditorState(
   points: readonly TrackPoint[] = [],
   trees: readonly Tree[] = [],
@@ -199,7 +192,7 @@ export function createEditorState(
     terrain,
     texturePaint: appearance.texturePaint ?? [],
     sceneryZones: appearance.sceneryZones ?? [],
-    ...editorAppearanceLayers(appearance),
+    ...nestedAppearances(appearance),
     history: [],
     future: [],
     gestureStart: null,
@@ -221,7 +214,7 @@ function snapshot(state: EditorState): EditorSnapshot {
     terrain: state.terrain,
     texturePaint: state.texturePaint,
     sceneryZones: state.sceneryZones,
-    ...editorAppearanceLayers(state),
+    ...nestedAppearances(state),
   }
 }
 
@@ -825,8 +818,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
       terrain: EMPTY_TERRAIN,
       texturePaint: [],
       sceneryZones: [],
-      ...(state.cityscapeAppearance ? { cityscapeAppearance: {} } : {}),
-      ...(state.desertAppearance ? { desertAppearance: {} } : {}),
+      ...nestedAppearances(state, () => ({})),
     })
   },
   'finalize-draw'(state, command) {

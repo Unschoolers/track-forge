@@ -173,19 +173,31 @@ describe('editor scenery zone pointer gestures', () => {
     expect(editor().cityscapeAppearance).toBe(cityscapeAppearance)
   })
 
-  it('routes desktop hover to the zone brush and disables authoring in another environment', () => {
-    const { input, dispatch } = fixture()
+  it.each([
+    { environmentId: 'grass', kind: 'forest' }, { environmentId: 'cityscape', kind: 'city-park' },
+    { environmentId: 'desert', kind: 'desert-strip' }, { environmentId: 'kids-room', kind: 'kids-crafts' },
+  ] as const)('routes hover and commits the zone brush in $environmentId', ({ environmentId, kind }) => {
+    const selectedBrush = { ...brush, kind }
+    const { input, editor, dispatch } = fixture(environmentId, {}, selectedBrush)
     const canvas = Object.assign(document.createElement('canvas'), { hasPointerCapture: () => false })
     const move = new PointerEvent('pointermove', { pointerType: 'mouse' })
     expect(routeEditorCanvasPointer(canvas, move, { input, sample: () => dab, canStart: true, canHover: true })).toBe(true)
-    expect(input.texture.cursor()).toEqual({ brush, position: { x: dab.x, y: dab.y } })
+    expect(input.texture.cursor()).toEqual({ brush: selectedBrush, position: { x: dab.x, y: dab.y } })
     expect(dispatch).not.toHaveBeenCalled()
+    input.pointerDown(dab)
+    input.pointerUp(dab)
+    const zones = [{ ...zone, kind }]
+    expect(activeSceneryZones(editor())).toEqual(zones)
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-scenery-zones', zones })
+  })
 
-    const disabled = fixture('kids-room')
-    expect(disabled.input.texture.hover(dab)).toBe(false)
-    disabled.input.pointerDown(dab)
-    disabled.input.pointerUp(dab)
-    expect(disabled.input.sceneryZonesPreview()).toBeUndefined()
-    expect(disabled.dispatch).not.toHaveBeenCalled()
+  it('leaves scenery zones untouched while panning', () => {
+    const { input, dispatch, setTool } = fixture('kids-room', {}, { ...brush, kind: 'kids-crafts' })
+    setTool('pan')
+    expect(input.texture.hover(dab)).toBe(false)
+    input.pointerDown(dab)
+    input.pointerUp(dab)
+    expect(input.sceneryZonesPreview()).toBeUndefined()
+    expect(dispatch).not.toHaveBeenCalled()
   })
 })

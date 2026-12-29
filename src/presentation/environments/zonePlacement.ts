@@ -6,8 +6,9 @@ import { DISTRICT_COUNTS, DISTRICT_FINISHES, freightVariantFitsCrane } from './d
 import type { CitySheetFeature } from './districtSheet'
 import { gridPavement, joinCityPavements } from './streetJoins'
 import { marinaCandidates } from './marinaPlacement'
+import { PLUSH_FINISHES } from './kidsRoom/plushPaint'
 import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
-import { FEATURE_LAYOUTS } from './zones/layouts'
+import { FEATURE_LAYOUTS, isKidsZoneFeature } from './zones/layouts'
 import type { ZoneDefinitions, ZoneRule } from './zones/types'
 import { CITY_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
@@ -37,6 +38,9 @@ const HASH_SEED = 83_492_791
 const DISTRICT_HASH_MIX = 0x45d9f3b
 const DISTRICT_HASH_SHIFT = 16
 const CROWD_ART_RADIUS = 0.44
+// Toy stamps retain their southeast shadow within this radius.
+const TOY_ART_RADIUS = .85
+const TOY_SPECTATOR_ROAD_LIMIT = 131
 const OPEN_WATER_DENSITY = 0.25
 const HALF = 0.5
 const GRID_START = 311
@@ -114,6 +118,11 @@ function lotAppearance(
   return { variant, finish: districtFinish(cell, random()), ...(crane && { crane: true }) }
 }
 
+function candidateVariant(rule: ZoneRule, roll: number): number {
+  const variants = rule.variants
+  return variants ? variants[Math.floor(roll * variants.length)] ?? variants[0] : Math.floor(roll * ATLAS_VARIANTS)
+}
+
 function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined, salt: number, roll: number): void {
   const { feature } = item
   if (isPaintedFeature(feature)) Object.assign(item, lotAppearance(cell, feature, lot, salt))
@@ -121,6 +130,11 @@ function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined
   const variant = desertVariant(feature, roll, lot?.parity)
   const finish = Math.floor(item.phase * DISTRICT_FINISHES)
   Object.assign(item, DESERT_FEATURES[feature].sheet === 'outposts' ? { variant, finish } : { variant })
+}
+
+function candidateSize(rule: ZoneRule, lot: Frontage | undefined, roll: number): number {
+  const scale = !rule.wideFrontage && isNearFrontage(lot) ? NEAR_SCALE : 1
+  return scale * (rule.minSize + roll * (rule.maxSize - rule.minSize))
 }
 
 function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | undefined {
@@ -133,14 +147,14 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
   const { feature } = rule
   const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
   const { x, y } = lot ?? locationInCell(cell, rule, random)
-  const scale = !rule.wideFrontage && isNearFrontage(lot) ? NEAR_SCALE : 1
-  const size = scale * (rule.minSize + random() * (rule.maxSize - rule.minSize))
+  const size = candidateSize(rule, lot, random())
   const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
   const roll = random()
   const phase = random()
   const rank = priority + random() + Number(rule.wideFrontage ?? false)
-  const item = { x, y, kind: cell.kind, feature, size, angle, phase, variant: Math.floor(roll * ATLAS_VARIANTS) }
+  const item = { x, y, kind: cell.kind, feature, size, angle, phase, variant: candidateVariant(rule, roll) }
   applyLotStyle(item, cell, lot, salt, roll)
+  if (feature === 'kids-teddy') Object.assign(item, { finish: Math.floor(random() * PLUSH_FINISHES) })
   return { x, y, item, spacing: size * (rule.spacing ?? spacing), priority: rank, densityRoll }
 }
 
@@ -208,6 +222,20 @@ function roadBend(item: ZoneItem, road: DistanceSample, sample: RoadSample): num
   return clamp((a + b - road.distance - road.distance) / (item.size * HALF), -BEND_LIMIT, BEND_LIMIT)
 }
 
+function isToySpectator(item: ZoneItem): boolean {
+  return item.kind === 'spectators' && isKidsZoneFeature(item.feature)
+}
+
+function artworkRadius({ feature, size }: ZoneItem): number {
+  if (feature === 'crowd') return size * CROWD_ART_RADIUS
+  return size * (isKidsZoneFeature(feature) ? TOY_ART_RADIUS : Math.SQRT1_2)
+}
+
+function audienceRoadLimit(item: ZoneItem): number {
+  if (isToySpectator(item)) return TOY_SPECTATOR_ROAD_LIMIT
+  return item.feature === 'crowd' || item.feature === 'city-festival' ? CROWD_ROAD_LIMIT : Number.POSITIVE_INFINITY
+}
+
 // A back-row address inside a bend may face a different, closer part of the road.
 function curbAccess(item: ZoneItem, road: DistanceSample): number | undefined {
   if (item.feature === 'freight-block') return
@@ -226,7 +254,7 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, sample: Roa
       ...(access !== undefined && { curbAccess: access }),
     } }
   }
-  if (FEATURE_LAYOUTS[item.feature].gridAligned) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
+  if (FEATURE_LAYOUTS[item.feature].gridAligned || isToySpectator(item)) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
   return candidate
 }
 
@@ -236,11 +264,10 @@ function constrainCandidates(geometry: TrackGeometry, obstacles: ReturnType<type
   return (candidate: Candidate): Candidate | undefined => {
     const { item } = candidate
     const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
-    const crowd = item.feature === 'crowd'
-    const radius = item.size * (crowd ? CROWD_ART_RADIUS : Math.SQRT1_2)
+    const radius = artworkRadius(item)
     const road = sampleRoad(item)
     if (road.distance < ZONE_ROAD_CLEARANCE + radius) return undefined
-    if ((crowd || item.feature === 'city-festival') && road.distance > CROWD_ROAD_LIMIT) return undefined
+    if (road.distance > audienceRoadLimit(item)) return undefined
     if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return undefined
     // Low vegetation may coexist below a manually placed canopy; its actual
     // trunk and all solid ground footprints still win over generated features.
@@ -320,10 +347,11 @@ function collectCandidates(
     if (harbor) add(harbor)
     const edge = isZoneEdge(cell, index)
     const rules = zone.select ? zone.select(cell, edge) : zone.rules
+    const paint = zone.densityWeight ? { ...cell, density: cell.density * zone.densityWeight(cell) } : cell
     rules.forEach((rule, ruleIndex) => {
       const lot = rule.gridPeriod && lots ? lots(cell, rule.wideFrontage) : undefined
       if (lot === false) return
-      const sample = makeCandidate(cell, rule, ruleIndex, edge, lot)
+      const sample = makeCandidate(paint, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)
       if (!candidate) return
       const placed = !lot && rule.gridPeriod && rule.feature.endsWith('-block')

@@ -1,7 +1,8 @@
 import type Phaser from 'phaser'
 import { circuitEdgePaintStyle, circuitEdgeStrips, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { roadBlendColor } from '@/presentation/environments/roadBlendColor'
-import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { kidsRoomRoadOpacity, roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { roadSurfaceBlendWeight } from '@/presentation/environments/roadSurfaceBlend'
 import { environmentRoadStrokes } from '@/presentation/environments/environmentRoadStrokes'
 import { terrainRoadShadowAlpha } from '@/phaser/rendering/lighting'
 import { roadGradeLight } from '@/presentation/environments/roadGradeTreatment'
@@ -21,6 +22,11 @@ import {
 // A typical batch covers up to 768 world units at six-unit path sampling.
 const RIBBON_QUADS_PER_CHUNK = 128
 const MAX_RIBBON_CHUNKS = 64
+const MIDPOINT = .5
+const FILL_COLORS = {
+  edge: { day: 'edge', night: 'nightEdge' },
+  road: { day: 'road', night: 'nightRoad' },
+} as const
 
 export type UpdateRoadRibbonVisibility = (view: GroundViewport, paddedViewport?: WorldBounds) => void
 
@@ -41,37 +47,46 @@ function fillQuad(
   graphics.fillTriangle(a.x, a.y, c.x, c.y, d.x, d.y)
 }
 
-function renderRoadRibbonPass(
+function kidsRoomFillOpacity(quad: RoadRibbonQuad, night: boolean): number {
+  const { blend, from, to } = quad
+  if (!blend) return kidsRoomRoadOpacity(quad.surface, night)
+  const before = kidsRoomRoadOpacity(blend.before, night)
+  const after = kidsRoomRoadOpacity(blend.after, night)
+  return before + (after - before) * roadSurfaceBlendWeight(blend, (to.distance - from.distance) * MIDPOINT)
+}
+
+function fillVerge(graphics: Phaser.GameObjects.Graphics, { road: [a, b, c, d], edge: [e, f, g, h] }: RoadRibbonQuad): void {
+  fillQuad(graphics, [e, f, b, a])
+  fillQuad(graphics, [d, c, g, h])
+}
+
+function renderRoadRibbonFill(
   graphics: Phaser.GameObjects.Graphics,
   quads: readonly RoadRibbonQuad[],
-  pass: 'edge' | 'road' | 'detail',
-  { night, environmentId = 'grass', loopLength, paintEdges }: {
-    night: boolean; environmentId?: TrackEnvironmentId | undefined; loopLength?: number | undefined;
-    paintEdges?: RibbonEdgePaint | undefined;
-  },
+  pass: 'edge' | 'road',
+  { night, environmentId }: { night: boolean; environmentId: TrackEnvironmentId },
 ): void {
-  if (pass === 'detail') {
-    renderRibbonDetails(graphics, quads, { night, environmentId, loopLength, paintEdges })
-    return
-  }
-  const colorKey = pass === 'edge'
-    ? (night ? 'nightEdge' : 'edge')
-    : (night ? 'nightRoad' : 'road')
+  const colorKey = FILL_COLORS[pass][night ? 'night' : 'day']
   const colors = {
     street: hex(roadColorsForEnvironment('street', environmentId)[colorKey]),
     dirt: hex(roadColorsForEnvironment('dirt', environmentId)[colorKey]),
     ice: hex(roadColorsForEnvironment('ice', environmentId)[colorKey]),
   }
+  const adaptive = environmentId === 'kids-room'
   let previous: number | undefined
+  let previousAlpha: number | undefined
   for (const quad of quads) {
     const color = quad.blend
       ? roadBlendColor(quad.blend, quad.to.distance - quad.from.distance, environmentId, colorKey)
       : colors[quad.surface]
-    if (color !== previous) {
-      graphics.fillStyle(color, 1)
+    const alpha = adaptive && pass === 'road' ? kidsRoomFillOpacity(quad, night) : 1
+    if (color !== previous || alpha !== previousAlpha) {
+      graphics.fillStyle(color, alpha)
       previous = color
+      previousAlpha = alpha
     }
-    fillQuad(graphics, quad[pass])
+    if (adaptive && pass === 'edge') fillVerge(graphics, quad)
+    else fillQuad(graphics, quad[pass])
   }
   if (pass === 'road') renderRibbonGradeOverlays(graphics, quads, night)
 }
@@ -119,9 +134,9 @@ export function renderRoadRibbon(
   { environmentId = 'grass', wet = false }: { environmentId?: TrackEnvironmentId; wet?: boolean } = {},
 ): void {
   const quads = buildRoadRibbonQuads(path, ribbon)
-  renderRoadRibbonPass(graphics, quads, 'edge', { night, environmentId })
-  renderRoadRibbonPass(graphics, quads, 'road', { night, environmentId })
-  renderRoadRibbonPass(graphics, quads, 'detail', { night, environmentId, loopLength: path.closed ? path.totalLength : undefined, paintEdges: ribbonEdgePainter(path, night, environmentId, wet) })
+  renderRoadRibbonFill(graphics, quads, 'edge', { night, environmentId })
+  renderRoadRibbonFill(graphics, quads, 'road', { night, environmentId })
+  renderRibbonDetails(graphics, quads, { night, environmentId, loopLength: path.closed ? path.totalLength : undefined, paintEdges: ribbonEdgePainter(path, night, environmentId, wet) })
 }
 
 export function validBounds({ left, top, right, bottom }: WorldBounds): boolean {
@@ -170,14 +185,14 @@ export function renderRaceRoadRibbon(
     const batch = quads.slice(index, index + chunkSize)
     const bounds = ribbonChunkBounds(batch)
     const edge = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbonPass(edge, batch, 'edge', { night, environmentId })
+    renderRoadRibbonFill(edge, batch, 'edge', { night, environmentId })
     edgeChunks.push({ batch, bounds: validBounds(bounds) ? bounds : undefined, edge })
   }
   // Phaser keeps insertion order within one depth. Paint every edge before
   // any road strip so intersecting sections look the same as the shared renderer.
   const chunks = edgeChunks.map(({ batch, bounds, edge }) => {
     const road = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbonPass(road, batch, 'road', { night, environmentId })
+    renderRoadRibbonFill(road, batch, 'road', { night, environmentId })
     return { batch, bounds, edge, road }
   })
   // Keep the full painter order consistent with an unchunked ribbon:
@@ -186,7 +201,7 @@ export function renderRaceRoadRibbon(
   const paintEdges = ribbonEdgePainter(path, night, environmentId, wet)
   const materials = chunks.map(({ batch }) => {
     const detail = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    renderRoadRibbonPass(detail, batch, 'detail', { night, environmentId, loopLength: path.closed ? path.totalLength : undefined, paintEdges })
+    renderRibbonDetails(detail, batch, { night, environmentId, loopLength: path.closed ? path.totalLength : undefined, paintEdges })
     return detail
   })
 

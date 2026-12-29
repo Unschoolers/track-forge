@@ -1,5 +1,5 @@
 import { MARINA } from '../marinaLayout'
-import type { ZoneFeature } from '../zoneItem'
+import type { KidsZoneFeature, ZoneFeature } from '../zoneItem'
 import type { ZoneSurface } from '../zonePlacementConstraints'
 
 interface FeatureLayout {
@@ -16,6 +16,23 @@ const FULL_ROTATION_RANGE = Math.PI
 
 // Spacing represents the occupied ground footprint. Canopies and low plants can
 // interleave without putting trunks, roots or rock bases on the same point.
+const TOY_FOOTPRINTS = {
+  'kids-blocks': { spacing: .44, surface: 'land', surfaceReach: .47, rotation: 1.16, priority: 1 },
+  'kids-teddy': { spacing: .49, surface: 'land', surfaceReach: .49, rotation: 1.22, priority: 2 },
+  'kids-crayons': { spacing: .47, surface: 'land', surfaceReach: .51, rotation: FULL_ROTATION_RANGE, priority: 1 },
+  'kids-book': { spacing: .55, surface: 'land', surfaceReach: .53, rotation: FULL_ROTATION_RANGE, priority: 1 },
+  'kids-dinosaur': { spacing: .50, surface: 'land', surfaceReach: .51, rotation: 2.16, priority: 2 },
+  'kids-top': { spacing: .48, surface: 'land', surfaceReach: .46, rotation: FULL_ROTATION_RANGE, priority: 0 },
+  'kids-sock': { spacing: .39, surface: 'land', surfaceReach: .52, rotation: FULL_ROTATION_RANGE, priority: 2 },
+  'kids-bricks': { spacing: .55, surface: 'land', surfaceReach: .51, rotation: FULL_ROTATION_RANGE, priority: 2 },
+  'kids-yarn': { spacing: .36, surface: 'land', surfaceReach: .45, rotation: FULL_ROTATION_RANGE, priority: 0 },
+  'kids-pillow': { spacing: .40, surface: 'land', surfaceReach: .50, rotation: FULL_ROTATION_RANGE, priority: 2 },
+} as const satisfies Record<KidsZoneFeature, FeatureLayout>
+
+export function isKidsZoneFeature(feature: ZoneFeature): feature is KidsZoneFeature {
+  return Object.hasOwn(TOY_FOOTPRINTS, feature)
+}
+
 const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
 // Use the circumscribed circle for the neighbor lookup, then test the
 // rotated square before rejecting a neighboring Desert lot.
@@ -28,6 +45,7 @@ export const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   paddock: { ...DESERT_LOT, priority: 1 },
   mesa: { spacing: .37, surface: 'land', surfaceReach: .47, rotation: FULL_ROTATION_RANGE, priority: 3 },
   palm: { spacing: .29, surface: 'land', surfaceReach: .17, rotation: FULL_ROTATION_RANGE, priority: 2 },
+  ...TOY_FOOTPRINTS,
   pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
   birch: { spacing: .21, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
   outcrop: { spacing: .16, surface: 'land', surfaceReach: .46, rotation: .12, priority: 3 },

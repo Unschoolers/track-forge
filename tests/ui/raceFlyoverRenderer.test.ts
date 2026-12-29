@@ -456,24 +456,26 @@ describe('race flyover renderer', () => {
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
 
-  it('draws the selected overhead shelter once at its authored world angle', () => {
-    const base = createStarterTrack(asTrackId('flyover-directed-city'), 1)
-    const shelter = { kind: 'city-bus-stop', x: 110, y: -100, variant: 4, facing: 'west' } as const
-    const track = {
-      ...base, origin: 'local', environmentId: 'cityscape', routeKind: 'point-to-point', trees: [],
-      points: [0, 3600].map(x => ({ x, y: 0, surface: 'street' as const })), scenery: [shelter],
-    } as const
-    const source = document.createElement('canvas')
-    const atlas = vi.spyOn(sceneryArt, 'getSceneryAtlas').mockImplementation(frame => ({
-      ...sceneryArt.sceneryAtlasCell(frame).atlas, source,
-    }))
-    const render = createRaceFlyoverRenderer(new TrackGeometryService().get(track), track, 'day')
-    const frame = canvas()
-    render(frame.ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
-    expect(atlas).toHaveBeenCalledExactlyOnceWith('city-bus-stop-4', false)
-    expect(frame.methods.get('rotate')).toHaveBeenCalledWith(Math.PI / 2)
-    expect(track.scenery).toEqual([shelter])
-  })
+  it.each([['cityscape', 'city-bus-stop'], ['kids-room', 'kids-dinosaur']] as const)(
+    'draws the selected %s prop once at its authored world angle', (environmentId, kind) => {
+      const base = createStarterTrack(asTrackId('flyover-directed-city'), 1)
+      const prop = { kind, x: 110, y: -100, variant: 4, facing: 'west' } as const
+      const track = {
+        ...base, origin: 'local', environmentId, routeKind: 'point-to-point', trees: [],
+        points: [0, 3600].map(x => ({ x, y: 0, surface: 'street' as const })), scenery: [prop],
+      } as const
+      const source = document.createElement('canvas')
+      const atlas = vi.spyOn(sceneryArt, 'getSceneryAtlas').mockImplementation(frame => ({
+        ...sceneryArt.sceneryAtlasCell(frame).atlas, source,
+      }))
+      const render = createRaceFlyoverRenderer(new TrackGeometryService().get(track), track, 'day')
+      const frame = canvas()
+      render(frame.ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
+      expect(atlas).toHaveBeenCalledExactlyOnceWith(`${kind}-4`, false)
+      expect(frame.methods.get('rotate')).toHaveBeenCalledWith(Math.PI / 2)
+      expect(track.scenery).toEqual([prop])
+    },
+  )
 
   it('draws the daytime roof’s projected footprint before its overhead sprite', () => {
     const base = createStarterTrack(asTrackId('flyover-roof-shadow'), 1)

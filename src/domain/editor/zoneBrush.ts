@@ -18,11 +18,12 @@ export interface ZoneBrush {
 export const DEFAULT_ZONE_BRUSH: ZoneBrush = { kind: 'forest', radius: 112, density: 80, seed: 0 }
 const DEFAULT_CITY_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'city-old-town' }
 const DEFAULT_DESERT_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'desert-canyon' }
+const DEFAULT_ROOM_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'kids-laundry' }
 const ENVIRONMENT_ZONE_BRUSHES: Readonly<Record<TrackEnvironmentId, ZoneBrush>> = {
   grass: DEFAULT_ZONE_BRUSH,
   cityscape: DEFAULT_CITY_ZONE_BRUSH,
   desert: DEFAULT_DESERT_ZONE_BRUSH,
-  'kids-room': DEFAULT_ZONE_BRUSH,
+  'kids-room': DEFAULT_ROOM_ZONE_BRUSH,
 }
 const DEFAULT_ZONE_BRUSHES = Object.values(ENVIRONMENT_ZONE_BRUSHES)
 
