@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { citySidewalks } from './citySidewalk'
 import { CITY_WALK_PADDING } from './streetFrontages'
 import { districtRoadPaint } from './districtRoadPaint'
@@ -381,7 +382,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const { night, environment } = theme
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const { daylight } = art
-  const walks = environment === 'cityscape' ? citySidewalks(zones, geometry.path) : undefined
+  const walks = citySidewalks(roadsideZones(environment, zones), geometry.path)
   const { land, index, shoreline } = roadTileIndex(geometry, quads, mode, Boolean(daylight), Boolean(walks))
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const blendPattern = roadBlendPainter(repeat)

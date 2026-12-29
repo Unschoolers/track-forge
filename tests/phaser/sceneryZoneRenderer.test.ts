@@ -16,7 +16,7 @@ import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zon
 const { canvasContext, createStamp, drawArt } = vi.hoisted(() => ({
   canvasContext: {
     createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
-    stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
+    arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
   createStamp: vi.fn(() => ({})),
   drawArt: vi.fn(),
 }))
@@ -28,7 +28,7 @@ vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: drawArt }))
 vi.mock('@/presentation/environments/zoneStamps', () => ({
   ZONE_STAMP_SCALE: 1.5,
   createZoneStamp: createStamp,
-  zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature.endsWith('-block') ? item.angle : 0,
+  zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature === 'casino' || item.feature.endsWith('-block') ? item.angle : 0,
 }))
 
 const fern: ZoneItem = { x: 128, y: 128, size: 34, kind: 'forest', feature: 'shrub', phase: 0, variant: 0, angle: 0 }
@@ -299,4 +299,27 @@ it('reuses a density selection while panning and recomputes after repaint', () =
   expect(active).toEqual(saved)
   expect(zoneMaskSelection(saved, { x: -1, y: 0 })).toBe(active)
   expect(zoneMaskSelection([left, { ...right, seed: 8 }], { x: -1, y: 0 })).toEqual([left])
+})
+
+it('bakes the whole resort and animates only its lights at night in the same atlas as fans', () => {
+  const casino: ZoneItem = { ...crowd, kind: 'desert-strip', feature: 'casino', size: 96 }
+  const { render, textures, renderer, images } = rendererFixture()
+  render([casino, crowd], true, true)
+  expect(createStamp).toHaveBeenCalledWith(casino, true, 0)
+  expect(createStamp).not.toHaveBeenCalledWith(crowd, true, 0)
+  const count = textures.create.mock.calls.length
+  renderer.update(180)
+  expect(images.some(image => image.setFrame.mock.calls.some(([key]) => key === 'casino:0:1'))).toBe(true)
+  expect(images.some(image => image.setFrame.mock.calls.some(([key]) => key === 'crowd:0:1'))).toBe(true)
+  expect(textures.create).toHaveBeenCalledTimes(count)
+  renderer.destroy()
+})
+
+it.each([[false, true], [true, false]])('keeps a static casino with night=%s and motion=%s', (night, motion) => {
+  const casino: ZoneItem = { ...crowd, kind: 'desert-strip', feature: 'casino', size: 96 }
+  const { render, renderer, images } = rendererFixture()
+  render([casino], night, motion)
+  renderer.update(360)
+  expect(createStamp).toHaveBeenCalledWith(casino, night, 0)
+  expect(images.every(image => image.setFrame.mock.calls.length === 0)).toBe(true)
 })

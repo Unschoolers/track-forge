@@ -1,6 +1,7 @@
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { MARINA } from '../marinaLayout'
+import { DESERT_ZONES } from '../desert/zones'
 import { CITY_ZONES } from '../cityscape/zones'
 import { FEATURE_LAYOUTS } from './layouts'
 import { MEADOW_ZONES } from '../meadow/zones'
@@ -22,7 +23,7 @@ function catalog(definitions: ZoneDefinitions, streets: boolean) {
 export const ZONE_CATALOGS: Readonly<Record<TrackEnvironmentId, ReturnType<typeof catalog> | undefined>> = {
   grass: catalog(MEADOW_ZONES, false),
   cityscape: catalog(CITY_ZONES, true),
-  desert: undefined,
+  desert: catalog(DESERT_ZONES, true),
   'kids-room': undefined,
 }
 

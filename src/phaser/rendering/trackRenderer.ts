@@ -195,7 +195,7 @@ export function renderRaceTrackGeometryBase(
   environmentId: TrackEnvironmentId = 'grass',
   { surface = 'none', track }: {
     readonly surface?: SurfaceWeathering
-    readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance'>
+    readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance' | 'desertAppearance'>
   } = {},
 ): RaceTrackVisibility | undefined {
   const points = track?.points ?? []

@@ -1,3 +1,5 @@
+import { drawDesertArt } from './desert/art'
+import { type DesertFeature, isDesertFeature } from './desert/catalog'
 import type { HabitatFeature } from './meadowHabitat'
 import { drawMarina } from './marinaArt'
 import { drawHabitat } from './meadowHabitatArt'
@@ -7,7 +9,7 @@ import { drawCityDetail } from './zoneArtCity'
 import { drawZoneCrowd } from './zoneArtCrowd'
 import { drawZoneLilies, drawZoneReeds, drawZoneStones } from './zoneArtWetland'
 
-export type ZoneArtFeature = HabitatFeature | 'reeds' | 'lilies' | 'crowd' | 'stones'
+export type ZoneArtFeature = DesertFeature | HabitatFeature | 'reeds' | 'lilies' | 'crowd' | 'stones'
   | DistrictFeature | 'city-bench' | 'city-festival' | 'city-marina'
 
 interface ZoneArtwork {
@@ -27,7 +29,12 @@ export function drawZoneArt(ctx: CanvasRenderingContext2D, { feature, variant, f
     case 'old-town-block': case 'downtown-block': case 'freight-block': drawDistrict(ctx, feature, variant, night, finish); break
     case 'city-marina': drawMarina(ctx, variant, night); break
     case 'city-bench': case 'city-festival': drawCityDetail(ctx, feature, variant, night, finish); break
-    default: drawHabitat(ctx, feature, variant, night)
+    default: drawRegionalArt(ctx, feature, variant, finish, night)
   }
   ctx.restore()
+}
+
+function drawRegionalArt(ctx: CanvasRenderingContext2D, feature: DesertFeature | HabitatFeature, variant: number, finish: number, night: boolean): void {
+  if (isDesertFeature(feature)) drawDesertArt(ctx, feature, variant, finish, night)
+  else drawHabitat(ctx, feature, variant, night)
 }

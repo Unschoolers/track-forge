@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { SceneryView } from '@/presentation/environments/sceneryView'
 import { groundFrame } from '@/presentation/environments/daylightArt'
@@ -711,10 +712,10 @@ function drawWalks(ctx: CanvasRenderingContext2D, walks: ReturnType<typeof prepa
 function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environment: TrackEnvironmentId, night: boolean) {
   const points = track.points
   const path = geometry.path
-  const zones = environment === 'cityscape' ? activeSceneryZones(track) : undefined
+  const zones = roadsideZones(environment, activeSceneryZones(track))
   const theme: FlyoverRoadTheme = {
     environment, night,
-    roadStyles: districtRoadStyles(zones), walks: citySidewalks(zones),
+    roadStyles: districtRoadStyles(environment === 'cityscape' ? zones : undefined), walks: citySidewalks(zones),
     edgeStrips: usesCircuitEdgePaint(environment) ? circuitEdgeStrips(path) : undefined,
     junctionMask: junctionMarkingMask(path),
     splitMouths: circuitEdgePaintMouths(path),

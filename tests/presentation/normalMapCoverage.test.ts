@@ -15,7 +15,8 @@ import * as groundSun from '@/phaser/rendering/groundSunBake'
 import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
-import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { DESERT_SHEETS } from '@/presentation/environments/desert/sheets'
 import { CITY_DETAIL_ATLASES, DISTRICT_ATLASES } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
@@ -110,7 +111,8 @@ const environments: Coverage[] = Object.values(environmentDirectories).flatMap(d
   ]
 })
 
-const brushSets = [['meadow', brushTextures], ['cityscape', cityTextures]] as const
+const desertTextures = { 0: 'sandstone', 1: 'oasis', 2: 'terrazzo' } as const satisfies Record<GrassMaterial, string>
+const brushSets = [['meadow', brushTextures], ['cityscape', cityTextures], ['desert', desertTextures]] as const
 const brush: Coverage[] = brushSets.flatMap(([directory, names]) => GRASS_MATERIALS.map(({ id }) => ({
   diffuse: `environments/${directory}/${names[id]}.webp`, status: 'runtime', reason: 'Shared daytime brush material bake', consumer: 'brush bake', scale: .5,
   diffuseLayout: ([width, height]) => { expect(width).toBe(height); expect(width).toBe(GROUND_ART_SIZE) },
@@ -182,7 +184,12 @@ const woodland: Coverage = {
 const archived: Coverage[] = archivedDirectionSheets.map(id => ({
   diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived directional views',
 }))
-const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland]
+const desert: Coverage[] = Object.values(DESERT_SHEETS).map(sheet => ({
+  diffuse: `environments/scenery/${sheet.id}.webp`, status: 'offline bake', scale: .5, reason: 'Desert zone atlas',
+  diffuseLayout: size => expect(size).toEqual([sheet.columns * sheet.cell, sheet.rows * sheet.cell]),
+}))
+
+const coverage = [...desert, ...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 
 describe('world normal map coverage', () => {
@@ -294,17 +301,21 @@ describe('world normal map coverage', () => {
       }
       expect(loadImage).toHaveBeenCalledTimes(GRASS_MATERIALS.length * 2)
       expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length)
-      await loadCityPaintMaterials(loadImage)
-      for (const { id } of GRASS_MATERIALS) {
-        const stem = cityTextures[id]
-        const daylight = environmentPaintMaterial(id, true, 'cityscape')
-        expect(environmentPaintMaterial(id, true, 'cityscape')).toBe(daylight)
-        const [diffuse, normal] = bake.mock.lastCall ?? []
-        expect(environmentPaintMaterial(id, false, 'cityscape')).toBe(diffuse)
-        expect(diffuse?.dataset.asset).toContain(`/assets/environments/cityscape/${stem}.webp`)
-        expect(normal?.dataset.asset).toContain(`/assets/normal-maps/environments/cityscape/${stem}.png`)
+      for (const [environment, textures, load] of [
+        ['cityscape', cityTextures, loadCityPaintMaterials], ['desert', desertTextures, loadDesertPaintMaterials],
+      ] as const) {
+        await load(loadImage)
+        for (const { id } of GRASS_MATERIALS) {
+          const stem = textures[id]
+          const daylight = environmentPaintMaterial(id, true, environment)
+          expect(environmentPaintMaterial(id, true, environment)).toBe(daylight)
+          const [diffuse, normal] = bake.mock.lastCall ?? []
+          expect(environmentPaintMaterial(id, false, environment)).toBe(diffuse)
+          expect(diffuse?.dataset.asset).toContain(`/assets/environments/${environment}/${stem}.webp`)
+          expect(normal?.dataset.asset).toContain(`/assets/normal-maps/environments/${environment}/${stem}.png`)
+        }
       }
-      expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length * 2)
+      expect(bake).toHaveBeenCalledTimes(GRASS_MATERIALS.length * brushSets.length)
     } finally {
       bake.mockRestore()
     }

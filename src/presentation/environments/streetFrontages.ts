@@ -29,7 +29,8 @@ interface Layout {
   left: Spans
   right: Spans
 }
-type Row = (typeof ROWS)[number]
+const RESORT_ROW = { setback: 182, pitch: 182, phase: .5, parityOffset: 0 } as const
+type Row = (typeof ROWS)[number] | typeof RESORT_ROW
 
 function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): number {
   const key = zoneCellKey(Math.floor(position.x / ZONE_CELL_SIZE), Math.floor(position.y / ZONE_CELL_SIZE))
@@ -74,23 +75,25 @@ function traceRow(path: RoadPath, row: Row, side: number, layout: Layout): void 
 }
 
 const roads = new WeakMap<RoadPath, Layout>()
+const resorts = new WeakMap<RoadPath, Layout>()
 
-function streetLayout(path: RoadPath): Layout {
-  const cached = roads.get(path)
+function streetLayout(path: RoadPath, strip = false): Layout {
+  const cache = strip ? resorts : roads
+  const cached = cache.get(path)
   if (cached) return cached
   const layout: Layout = { lots: new Map(), left: new WeakMap(), right: new WeakMap() }
   const arms = [path, ...path.splits?.map(split => split.path) ?? []]
-  for (const row of ROWS) {
+  for (const row of strip ? [RESORT_ROW] : ROWS) {
     for (const arm of arms) {
       for (const side of SIDES) traceRow(arm, row, side, layout)
     }
   }
-  roads.set(path, layout)
+  cache.set(path, layout)
   return layout
 }
 
-export function streetFrontages(path: RoadPath): ReadonlyMap<string, Frontage> {
-  return streetLayout(path).lots
+export function streetFrontages(path: RoadPath, strip = false): ReadonlyMap<string, Frontage> {
+  return streetLayout(path, strip).lots
 }
 
 export function streetSpan(path: RoadPath, from: Vector2, left: boolean): FrontageSpan | undefined {

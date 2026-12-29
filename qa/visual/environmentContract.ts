@@ -9,7 +9,7 @@ type Layer = 'root' | Extract<keyof Track, `${string}Appearance`> | null
 const LAYERS = {
   grass: 'root',
   cityscape: 'cityscapeAppearance',
-  desert: null,
+  desert: 'desertAppearance',
   'kids-room': null,
 } as const satisfies Record<TrackEnvironmentId, Layer>
 

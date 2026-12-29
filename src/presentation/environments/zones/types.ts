@@ -9,6 +9,7 @@ export interface ZoneRule {
   readonly maxSize: number
   readonly spacing?: number
   readonly gridPeriod?: number
+  readonly wideFrontage?: boolean
 }
 
 export interface ZoneDefinition {

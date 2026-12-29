@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
 import { renderEditorIssues } from '@/phaser/rendering/editorIssues'
@@ -849,7 +850,7 @@ export class EditorScene extends Phaser.Scene {
       scenery: snapshot.editor.scenery,
       recoveryCheckpoints: snapshot.editor.recoveryCheckpoints,
       environmentId: snapshot.editor.environmentId,
-      roadZones: snapshot.editor.environmentId === 'cityscape' ? activeSceneryZones(snapshot.editor) : undefined,
+      roadZones: roadsideZones(snapshot.editor.environmentId, activeSceneryZones(snapshot.editor)),
       start: snapshot.editor.start,
       night: snapshot.currentTrack?.lighting === 'night',
       grid: snapshot.editorUi.grid,

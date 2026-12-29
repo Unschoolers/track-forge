@@ -34,10 +34,25 @@
     "normal": "a80539878da722a2f976e6fb096fd690394b276b4447f68e681edaf4f0ca99a9",
     "source": "a86e57cad44c0a63ef4eb8a5ac3f359452b1735bf696d6bd88c37815705ef15c"
   },
+  "environments/scenery/desert-habitat.webp": {
+    "baked": "1e99f5fd6874f94c0976e5d8ad6dafae0e71d6b87733491e7690ea19b494204c",
+    "normal": "8bf3852a98f9cd0d1bc330a960f87814da37b1fe4ec325b7e8a4b19a91a4c55b",
+    "source": "e3c511d14de13c3193aa618823eb2c114f6f84c8420362f81a123116785dd6c5"
+  },
+  "environments/scenery/desert-outposts.webp": {
+    "baked": "990ffa823c3cc91c40ab4182e0d75b0a9fb2cc67ea51da0cfe0c29277cd377a1",
+    "normal": "271a29600aae4ef25eea0a54ad94b3d9a865fa7b596c2cc72da98f77ae2fa655",
+    "source": "52f984ff88e38b5d632b9c5adf51b6c7fcca4dcb17daf877e94b1a047322bdac"
+  },
+  "environments/scenery/desert-strip.webp": {
+    "baked": "ef01100fb78870b57719e925d8ba58aba4750b82ce07a43bc7662db64ef5637e",
+    "normal": "eab099cd5cfa55518716d8e09d6830cf857a858773ab9af6db6853ba52272922",
+    "source": "55ee32e3a30a44d94b7c68320f5201200c9c5231a3cb0ecf2a7b7cf6acf4ebdb"
+  },
   "environments/scenery/desert.webp": {
-    "baked": "fa66b1bb256f929c32ff8c409ba460c366adcb8e982516cc60ff2f0fdc89896c",
-    "normal": "e8eef4646b2b80730268883d85856a657452821070b2bced9c9a13f7745503b2",
-    "source": "9aa7c426543d10c0302b6ad5ebc54842b140a1cb08141b68dba6ff79de138f39"
+    "baked": "eb9ab8f11bbb6ada90500a1981443c9297a653a650a22cebab49cbf47258477c",
+    "normal": "0930a96328d80ea25f85fde7590358265d3cbbb29fd6c5fc43f6dea23cd5398c",
+    "source": "79bac205c933478abc8100dae3b86d2caf320fee6d862c8c5a2fe9002528835a"
   },
   "environments/scenery/docks.webp": {
     "baked": "ba6cf301db9db1b4ec724712160f52a1e8ec6adb86bd93e2c63881ceb675a04a",

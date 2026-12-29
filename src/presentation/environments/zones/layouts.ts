@@ -17,6 +17,13 @@ const FULL_ROTATION_RANGE = Math.PI
 // interleave without putting trunks, roots or rock bases on the same point.
 const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
 export const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
+  casino: BUILDING,
+  roadhouse: BUILDING,
+  frontier: BUILDING,
+  hangar: BUILDING,
+  paddock: { ...BUILDING, priority: 1 },
+  mesa: { spacing: .37, surface: 'land', surfaceReach: .47, rotation: FULL_ROTATION_RANGE, priority: 3 },
+  palm: { spacing: .29, surface: 'land', surfaceReach: .17, rotation: FULL_ROTATION_RANGE, priority: 2 },
   pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
   birch: { spacing: .21, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
   outcrop: { spacing: .16, surface: 'land', surfaceReach: .46, rotation: .12, priority: 3 },

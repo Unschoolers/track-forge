@@ -108,12 +108,21 @@ describe('scenery zone persistence', () => {
     expect(received?.sceneryZones).toEqual(zones)
   })
 
-  it('saves and transfers compact split courses with both appearance layers intact', async () => {
+  it('saves and transfers compact split courses with all appearance layers intact', async () => {
     const meadowZones = zoneLayer('forest')
     const cityZones = zoneLayer('city-downtown')
-    const track: Track = { ...circuit, sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } }
-    const appearance = { sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } }
-    const compact = { sceneryZones: { version: 1 }, cityscapeAppearance: { sceneryZones: { version: 1 } } }
+    const desertZones = zoneLayer('desert-oasis')
+    const appearance = {
+      sceneryZones: meadowZones,
+      cityscapeAppearance: { sceneryZones: cityZones },
+      desertAppearance: { sceneryZones: desertZones },
+    }
+    const track: Track = { ...circuit, ...appearance }
+    const compact = {
+      sceneryZones: { version: 1 },
+      cityscapeAppearance: { sceneryZones: { version: 1 } },
+      desertAppearance: { sceneryZones: { version: 1 } },
+    }
     const { open, stored } = repository()
     expect(open().save(track)).toBe(true)
     expect(stored()).toMatchObject([compact])

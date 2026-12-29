@@ -1,3 +1,4 @@
+import { DESERT_FEATURES, desertVariant, isDesertFeature } from './desert/catalog'
 import { CURB_ACCESS, type ZoneItem, type ZoneFeature } from './zoneItem'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { DISTRICT_COUNTS, DISTRICT_FINISHES, freightVariantFitsCrane } from './districtCatalog'
@@ -112,6 +113,15 @@ function lotAppearance(
   return { variant, finish: districtFinish(cell, random()), ...(crane && { crane: true }) }
 }
 
+function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined, salt: number, roll: number): void {
+  const { feature } = item
+  if (isPaintedFeature(feature)) Object.assign(item, lotAppearance(cell, feature, lot, salt))
+  if (!isDesertFeature(feature)) return
+  const variant = desertVariant(feature, roll, lot?.parity)
+  const finish = Math.floor(item.phase * DISTRICT_FINISHES)
+  Object.assign(item, DESERT_FEATURES[feature].sheet === 'outposts' ? { variant, finish } : { variant })
+}
+
 function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | undefined {
   if (!lot && !lotAllows(cell, rule)) return undefined
   const salt = Math.imul(cell.x, HASH_X) ^ Math.imul(cell.y, HASH_Y) ^ Math.imul(cell.seed, HASH_SEED)
@@ -122,16 +132,14 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
   const { feature } = rule
   const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
   const { x, y } = lot ?? locationInCell(cell, rule, random)
-  const scale = isNearFrontage(lot) ? NEAR_SCALE : 1
+  const scale = !rule.wideFrontage && isNearFrontage(lot) ? NEAR_SCALE : 1
   const size = scale * (rule.minSize + random() * (rule.maxSize - rule.minSize))
   const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
   const roll = random()
   const phase = random()
-  const rank = priority + random()
+  const rank = priority + random() + Number(rule.wideFrontage ?? false)
   const item = { x, y, kind: cell.kind, feature, size, angle, phase, variant: Math.floor(roll * ATLAS_VARIANTS) }
-  if (isPaintedFeature(feature)) {
-    Object.assign(item, lotAppearance(cell, feature, lot, salt))
-  }
+  applyLotStyle(item, cell, lot, salt, roll)
   return { x, y, item, spacing: size * (rule.spacing ?? spacing), priority: rank, densityRoll }
 }
 
@@ -267,8 +275,8 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
 
 function streetLots(geometry: TrackGeometry) {
   const sampleRoad = zoneRoadLookup(geometry.path)
-  return (cell: ZoneCell): Frontage | undefined | false => {
-    const lot = streetFrontages(geometry.path).get(zoneCellKey(cell.x, cell.y))
+  return (cell: ZoneCell, wide: boolean | undefined): Frontage | undefined | false => {
+    const lot = streetFrontages(geometry.path, wide).get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
@@ -300,12 +308,12 @@ function collectCandidates(
     const edge = isZoneEdge(cell, index)
     const rules = zone.select ? zone.select(cell, edge) : zone.rules
     rules.forEach((rule, ruleIndex) => {
-      const lot = rule.gridPeriod && lots ? lots(cell) : undefined
+      const lot = rule.gridPeriod && lots ? lots(cell, rule.wideFrontage) : undefined
       if (lot === false) return
       const sample = makeCandidate(cell, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)
       if (!candidate) return
-      const placed = !lot && rule.gridPeriod
+      const placed = !lot && rule.gridPeriod && rule.feature.endsWith('-block')
         ? { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) } : candidate
       add(placed)
     })
@@ -323,9 +331,10 @@ function createZonePlanner(
 ) {
   const catalog = ZONE_CATALOGS[environmentId]
   if (!catalog) return () => EMPTY_PLAN
-  const { definitions, streets: city, maxSpacing } = catalog
+  const { definitions, streets, maxSpacing } = catalog
+  const city = environmentId === 'cityscape'
   const index = zoneCellIndex(zones)
-  const lots = city ? streetLots(geometry) : undefined
+  const lots = streets ? streetLots(geometry) : undefined
   const winnerReach = maxSpacing + maxSpacing
   const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
   // A city planting can see a building whose own spacing needs one more ring.

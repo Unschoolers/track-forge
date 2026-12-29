@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { describe, expect, it } from 'vitest'
 import { ZONE_CELL_SIZE, type SceneryZones, type ZoneKind } from '@/domain/track/sceneryZones'
 import { citySidewalks } from '@/presentation/environments/citySidewalk'
@@ -130,5 +131,28 @@ describe('Cityscape curb transitions', () => {
       expect(streetFixture(gate, true)).toBeUndefined()
       expect(streetFixture(gate, false)).toBeUndefined()
     }
+  })
+})
+
+describe('Desert boulevard', () => {
+  it('caches just the Strip and leaves Rally, oasis, other environments and bridges clear', () => {
+    const strip = paint(35, -85, 'desert-strip')
+    const other = [paint(35, 85, 'spectators'), paint(35, 55, 'desert-oasis')]
+    const layer = [strip, ...other]
+    const selected = roadsideZones('desert', layer)
+    expect(selected).toEqual([strip])
+    expect(roadsideZones('desert', layer)).toBe(selected)
+    expect(roadsideZones('desert', selected)).toBe(selected)
+    expect(roadsideZones('desert', other)).toBeUndefined()
+    expect(roadsideZones('grass', other)).toBeUndefined()
+    expect(roadsideZones('cityscape', other)).toBe(other)
+    const walks = requireFixture(citySidewalks(selected))
+    const quad = horizontalQuad(32, 38)
+    const edge = ROAD_GEOMETRY.edgeWidth / 2
+    const night = walks.overview(quad, true)
+    expect(night).toHaveLength(1)
+    expect(night[0]?.points.map(p => p.y)).toEqual([-edge, -edge, -edge - 27, -edge - 27])
+    expect(night[0]?.fill).not.toEqual(walks.overview(quad, false)[0]?.fill)
+    expect(walks.overview({ ...quad, from: { ...quad.from, structure: 'overpass' } }, true)).toEqual([])
   })
 })

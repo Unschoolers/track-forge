@@ -26,7 +26,8 @@ import { MAX_ROAD_CONTROLS, MAX_ROAD_SPLITS } from './roadSplitLimits'
 import { unpackStoredCourse } from './splitStorage'
 import { decodeTexturePaint } from './texturePaintCodec'
 import { decodeSceneryZones } from './sceneryZonesCodec'
-import type { CityscapeAppearance } from './environmentAppearance'
+import type { EnvironmentAppearance } from './environmentAppearance'
+import type { TrackEnvironmentId } from './trackEnvironmentId'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
@@ -429,10 +430,10 @@ function withRoadSceneryAppearance(track: Track, raw: Record<string, unknown> | 
   return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
 }
 
-function decodeCityscapeAppearance(value: unknown): CityscapeAppearance | undefined {
+function decodeEnvironmentAppearance(value: unknown, environment: TrackEnvironmentId): EnvironmentAppearance | undefined {
   const raw = object(value)
   const texturePaint = decodeTexturePaint(raw?.texturePaint)
-  const sceneryZones = decodeSceneryZones(raw?.sceneryZones, 'cityscape')
+  const sceneryZones = decodeSceneryZones(raw?.sceneryZones, environment)
   if (!texturePaint && !sceneryZones) return
   return { ...(texturePaint ? { texturePaint } : {}), ...(sceneryZones ? { sceneryZones } : {}) }
 }
@@ -440,15 +441,15 @@ function decodeCityscapeAppearance(value: unknown): CityscapeAppearance | undefi
 export function withTrackAppearance(track: Track, source: unknown): Track {
   const raw = object(source)
   const styled = withRoadSceneryAppearance(track, raw)
-  const texturePaint = decodeTexturePaint(raw?.texturePaint)
-  const sceneryZones = decodeSceneryZones(raw?.sceneryZones)
-  const cityscapeAppearance = decodeCityscapeAppearance(raw?.cityscapeAppearance)
-  if (!texturePaint && !sceneryZones && !cityscapeAppearance) return styled
+  const meadow = decodeEnvironmentAppearance(raw, 'grass')
+  const cityscapeAppearance = decodeEnvironmentAppearance(raw?.cityscapeAppearance, 'cityscape')
+  const desertAppearance = decodeEnvironmentAppearance(raw?.desertAppearance, 'desert')
+  if (!meadow && !cityscapeAppearance && !desertAppearance) return styled
   return {
     ...styled,
-    ...(texturePaint ? { texturePaint } : {}),
-    ...(sceneryZones ? { sceneryZones } : {}),
+    ...meadow,
     ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
+    ...(desertAppearance ? { desertAppearance } : {}),
   }
 }
 

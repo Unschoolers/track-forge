@@ -1,0 +1,149 @@
+import { TAU } from '@/domain/config'
+import { RESORTS } from './catalog'
+
+type Context = CanvasRenderingContext2D
+const LIGHTS = [
+  { color: '#10eaff', trim: '#ffb534', line: 'M-26 26 C-70 -54 70 -54 26 26 M-22 21 Q0 34 22 21' },
+  { color: '#ff2857', trim: '#ffb223', line: 'M-36 -3 A36 36 0 1 0 36 -3 A36 36 0 1 0 -36 -3 M-23 -3 A23 23 0 1 0 23 -3 A23 23 0 1 0 -23 -3' },
+  { color: '#ffa423', trim: '#00caff', line: 'M-29 -36 H29 V-5 H-29 Z M-14 2 H14 V19 H-14 Z' },
+  { color: '#a54aff', trim: '#ffcc46', line: 'M-33 -36 L33 30 V-36 L-33 30 V-36 H33 M-33 30 H33' },
+  { color: '#00ffe5', trim: '#ff246e', line: 'M-36 -32 H36 V-9 H9 V27 H-9 V-9 H-36 Z' },
+  { color: '#ff4263', trim: '#ffd54b', line: 'M-29 22 C-60 -53 60 -53 29 22 M-13 22 C-41 -28 41 -28 13 22' },
+  { color: '#f533cc', trim: '#ffa92e', line: 'M-35 -14 L-11 -28 L2 -3 L-23 11 Z M3 -4 L16 -29 L37 -16 L23 8 Z' },
+  { color: '#278cff', trim: '#00ffec', line: 'M-33 -3 A33 33 0 1 0 33 -3 A33 33 0 1 0 -33 -3 M-20 -3 A20 20 0 1 0 20 -3 A20 20 0 1 0 -20 -3' },
+] as const
+
+function lighting(variant: number) {
+  const light = LIGHTS[variant]
+  if (!light) throw new Error('Unregistered resort lighting')
+  return light
+}
+
+/** Shared radial light pools are composited only while building an atlas cell. */
+export function glow(ctx: Context, x: number, y: number, radius: number, color: string): void {
+  const light = ctx.createRadialGradient(x, y, 0, x, y, radius)
+  light.addColorStop(0, color)
+  light.addColorStop(.36, `${color}75`)
+  light.addColorStop(1, `${color}00`)
+  ctx.fillStyle = light
+  ctx.fillRect(x - radius, y - radius, radius + radius, radius + radius)
+}
+
+function lightTube(ctx: Context, path: Path2D, color: string): void {
+  ctx.save()
+  ctx.lineJoin = ctx.lineCap = 'round'
+  ctx.strokeStyle = color
+  ctx.shadowColor = color
+  ctx.shadowBlur = 8
+  ctx.lineWidth = 1.7
+  ctx.stroke(path)
+  ctx.lineWidth = .63
+  ctx.strokeStyle = '#fffbe8'
+  ctx.shadowBlur = 3
+  ctx.stroke(path)
+  ctx.restore()
+}
+
+const PLAZA = { half: 49, width: 98, step: 8, edge: 44 }
+export function resortPlaza(ctx: Context, variant: number, night: boolean): void {
+  const { color, trim } = lighting(variant)
+  const { half, width, edge, step } = PLAZA
+  ctx.save()
+  if (night) {
+    for (const x of [-edge, edge]) glow(ctx, x, 35, 28, color)
+    glow(ctx, 0, 44, 29, trim)
+  }
+  ctx.beginPath()
+  ctx.roundRect(-half, -half, width, width, 2)
+  ctx.fillStyle = night ? '#142039' : '#c5ae90'
+  ctx.fill()
+  ctx.clip()
+  ctx.strokeStyle = night ? '#364058' : '#e0c9a4'
+  ctx.lineWidth = .5
+  ctx.beginPath()
+  for (let i = -width; i <= width; i += step) {
+    ctx.moveTo(i - half, -half)
+    ctx.lineTo(i + half, half)
+    ctx.moveTo(i + half, -half)
+    ctx.lineTo(i - half, half)
+  }
+  ctx.stroke()
+  ctx.strokeStyle = night ? trim : '#7c6042'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.roundRect(-edge, -edge, edge + edge, edge + edge, 2)
+  ctx.stroke()
+  if (night) {
+    ctx.globalCompositeOperation = 'screen'
+    glow(ctx, -28, -21, 40, color)
+    glow(ctx, 29, -17, 40, trim)
+    glow(ctx, 0, 33, 41, color)
+  }
+  ctx.restore()
+}
+
+function marquee(ctx: Context, variant: number, night: boolean): void {
+  const { color } = lighting(variant)
+  const title = RESORTS[variant]
+  if (!title) throw new Error('Missing resort name')
+  ctx.save()
+  ctx.fillStyle = '#100f22'
+  ctx.strokeStyle = night ? color : '#daa249'
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  ctx.roundRect(-36, 29, 72, 13, 4)
+  ctx.fill()
+  ctx.stroke()
+  ctx.font = '900 8px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#fff4c2'
+  if (night) {
+    ctx.shadowColor = color
+    ctx.shadowBlur = 4
+  }
+  ctx.fillText(title.toUpperCase(), 0, 36, 66)
+  ctx.restore()
+}
+
+export function resortIllumination(ctx: Context, variant: number, night: boolean): void {
+  if (night) {
+    const { color, line } = lighting(variant)
+    lightTube(ctx, new Path2D(line), color)
+    drawMarqueeBulbs(ctx, variant, 0)
+  }
+  marquee(ctx, variant, night)
+}
+
+const BULBS = { count: 16, start: -37.5, step: 5, y: 45, period: 4 }
+const WHEEL = { variant: 1, slots: 24, radius: 29, center: -3 }
+const FOUNTAIN = { variant: 0, y: 12, jets: 8, radius: 6 }
+function lightDot(ctx: Context, x: number, y: number, color: string): void {
+  glow(ctx, x, y, 4, color)
+  ctx.fillStyle = '#ffffe2'
+  ctx.beginPath()
+  ctx.arc(x, y, 1, 0, TAU)
+  ctx.fill()
+}
+
+/** Transparent chase lights, fountain jets and roulette glints share the fan clock. */
+export function drawMarqueeBulbs(ctx: Context, variant: number, frame: number): void {
+  const { color, trim } = lighting(variant)
+  for (let i = frame; i < BULBS.count; i += BULBS.period) {
+    lightDot(ctx, BULBS.start + i * BULBS.step, BULBS.y, trim)
+    lightDot(ctx, -BULBS.y, BULBS.start + i * BULBS.step, color)
+    lightDot(ctx, BULBS.y, BULBS.start + i * BULBS.step, color)
+  }
+  if (variant === WHEEL.variant) {
+    for (let slot = frame; slot < WHEEL.slots; slot += BULBS.period) {
+      const angle = slot * TAU / WHEEL.slots
+      lightDot(ctx, Math.cos(angle) * WHEEL.radius, WHEEL.center + Math.sin(angle) * WHEEL.radius, trim)
+    }
+  } else if (variant === FOUNTAIN.variant) {
+    for (let jet = 0; jet < FOUNTAIN.jets; jet++) {
+      const angle = (jet + frame / BULBS.period) * TAU / FOUNTAIN.jets
+      const r = FOUNTAIN.radius + Math.sin(frame * TAU / BULBS.period)
+      lightDot(ctx, Math.cos(angle) * r, FOUNTAIN.y + Math.sin(angle) * r, color)
+    }
+  }
+}
