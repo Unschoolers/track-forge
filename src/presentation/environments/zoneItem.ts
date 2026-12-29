@@ -1,3 +1,4 @@
+import type { RoomLandmark } from './kidsRoom/landmarks'
 import type { DesertFeature } from './desert/catalog'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
@@ -45,5 +46,5 @@ export type KidsZoneFeature = (typeof SCENERY_KINDS_BY_ENVIRONMENT)['kids-room']
 
 export type MeadowFieldFeature = 'cow' | 'hay-bale' | 'fruit-tree' | 'cottage' | 'market' | 'farmstead' | 'hedgerow'
 
-export type ZoneFeature = MeadowFieldFeature | KidsZoneFeature | DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
+export type ZoneFeature = RoomLandmark | MeadowFieldFeature | KidsZoneFeature | DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
   | 'city-bench' | 'city-festival' | 'city-marina'

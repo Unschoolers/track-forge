@@ -1,5 +1,5 @@
 import { TextureStroke } from '@/domain/editor/textureBrush'
-import { ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
+import { KIDS_ZONE_KINDS, ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
 import { PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { DESERT_FEATURES, type DesertFeature, RESORTS } from '@/presentation/environments/desert/catalog'
@@ -14,6 +14,7 @@ import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createZoneStamp, ZONE_STAMP_SCALE } from '@/presentation/environments/zoneStamps'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { vehicleSkinBounds, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
+import { KIDS_ROOM_ZONES } from '@/presentation/environments/kidsRoom/zones'
 
 import { environmentContract } from './environmentContract'
 import { environmentRows } from './environmentAtlas'
@@ -63,27 +64,37 @@ function desertSpecimens(feature: DesertFeature, label: string, size: number): Z
 
 const PARK_SAMPLE_SIZE = 50
 const FESTIVAL_SAMPLE_SIZE = 48
+const TOY_SAMPLE = {
+  sock: 98, yarn: 48, teddy: 82, pillow: 90, bricks: 110, blocks: 60, crayons: 52, book: 62,
+  dinosaur: 83, top: 40, fan: 57, dinosaurFan: 54,
+}
 
 // The sample sizes sit inside the production recipes' world-size ranges.
 const FARM_SIZE = { cow: 32, bale: 30, fruit: 60, cottage: 116, shelter: 112, hedge: 28 }
 const ZONE_SAMPLES = {
-  'kids-laundry': { label: 'Laundry pile', specimens: [
-    ...specimens('kids-sock', ['Candy stripe', 'Ocean stripe', 'Fair Isle', 'Starry'], 120),
-    ...specimens('kids-yarn', ['Coral', 'Saffron', 'Teal', 'Lilac'], 48),
+  'kids-laundry': { label: 'Laundry toys', specimens: [
+    ...specimens('kids-sock', ['Candy stripe', 'Ocean stripe', 'Fair Isle', 'Starry'], TOY_SAMPLE.sock),
+    ...specimens('kids-yarn', ['Coral', 'Saffron', 'Teal', 'Lilac'], TOY_SAMPLE.yarn),
   ] },
-  'kids-cozy': { label: 'Cozy corner', specimens: specimens('kids-teddy', ['Bear', 'Rabbit', 'Kitten', 'Puppy'], 82) },
-  'kids-bricks': { label: 'Building blocks', specimens: [
-    ...specimens('kids-bricks', ['Pyramid', 'Fort', 'Spaceship', 'Stack'], 110),
-    ...specimens('kids-blocks', ['Alphabet', 'Shapes'], 60),
+  'kids-cozy': { label: 'Fort toys', specimens: [
+    ...specimens('kids-teddy', ['Bear', 'Rabbit', 'Kitten', 'Puppy'], TOY_SAMPLE.teddy),
+    ...specimens('kids-pillow', ['Stars', 'Gingham', 'Moon', 'Spots'], TOY_SAMPLE.pillow),
   ] },
-  'kids-crafts': { label: 'Arts & crafts', specimens: specimens('kids-crayons', ['Box', 'Fan', 'Bundle'], 52) },
-  'kids-toys': { label: 'Toy box', specimens: [
-    ...specimens('kids-dinosaur', ['Rex', 'Triceratops', 'Stegosaurus', 'Longneck'], 83),
-    ...specimens('kids-top', ['Spinning top'], 40),
+  'kids-bricks': { label: 'Loose bricks', specimens: [
+    ...specimens('kids-bricks', ['Pyramid', 'Fort', 'Spaceship', 'Stack'], TOY_SAMPLE.bricks),
+    ...specimens('kids-blocks', ['Alphabet', 'Shapes', 'Locomotive', 'Animals'], TOY_SAMPLE.blocks),
   ] },
-  'kids-bedtime': { label: 'Bedtime', specimens: [
-    ...specimens('kids-pillow', ['Stars', 'Gingham', 'Moon', 'Spots'], 102),
-    ...specimens('kids-book', ['Rocket', 'Whale', 'Fox', 'Dragon'], 62),
+  'kids-crafts': { label: 'Art supplies', specimens: [
+    ...specimens('kids-crayons', ['Box', 'Fan', 'Bundle', 'Loose colors'], TOY_SAMPLE.crayons),
+    ...specimens('kids-book', ['Rocket', 'Whale', 'Fox', 'Dragon'], TOY_SAMPLE.book),
+  ] },
+  'kids-toys': { label: 'Railway toys', specimens: [
+    ...specimens('kids-dinosaur', ['Rex', 'Triceratops', 'Stegosaurus', 'Longneck'], TOY_SAMPLE.dinosaur),
+    ...specimens('kids-top', ['Red top', 'Blue top', 'Green top', 'Striped top'], TOY_SAMPLE.top),
+  ] },
+  'kids-bedtime': { label: 'Bedtime toys', specimens: [
+    ...specimens('kids-pillow', ['Stars', 'Gingham', 'Moon', 'Spots'], TOY_SAMPLE.pillow),
+    ...specimens('kids-book', ['Rocket', 'Whale', 'Fox', 'Dragon'], TOY_SAMPLE.book),
   ] },
   forest: { label: 'Forest', specimens: [
     ...specimens('birch', ['Silver birch', 'Golden birch', 'Green birch', 'Birch fringe'], FOREST_SAMPLE.birch),
@@ -139,6 +150,18 @@ const ZONE_SAMPLES = {
   'desert-strip': { label: 'Casino Strip', specimens: desertSpecimens('casino', 'Casino', 176) },
   'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', DESERT_SAMPLE.outpost) },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
+
+const ROOM_SAMPLES = { compact: 117, large: 172, stand: 96, variants: 4 }
+
+function roomLandmarkRows(): AtlasRow[] {
+  return KIDS_ZONE_KINDS.map(kind => {
+    const { full: label, thumbnail } = KIDS_ROOM_ZONES[kind]
+    const sizes = kind === 'spectators' ? [ROOM_SAMPLES.stand] : [ROOM_SAMPLES.compact, ROOM_SAMPLES.large]
+    const frames = sizes.flatMap(size => specimens(thumbnail,
+      Array.from({ length: ROOM_SAMPLES.variants }, (_, variant) => `${size} WU · ${variant + 1}`), size))
+    return { label, day: zoneStrips(kind, frames, false), night: zoneStrips(kind, frames, true) }
+  })
+}
 
 const MARINA_SAMPLE = specimens('city-marina', ['Empty berth', 'Tug', 'Lighter and tug', 'Tug and lighter'], MARINA.size)
 const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
@@ -303,7 +326,8 @@ function zoneRows({ zones, environment }: Catalog) {
   }]
   const rows = staticZoneRows(zones)
   if (environment === 'kids-room') {
-    const fans = [...specimens('kids-teddy', ['Bear', 'Rabbit'], 57), ...specimens('kids-dinosaur', ['Rex'], 54)]
+    rows.push(...roomLandmarkRows())
+    const fans = [...specimens('kids-teddy', ['Bear', 'Rabbit'], TOY_SAMPLE.fan), ...specimens('kids-dinosaur', ['Rex'], TOY_SAMPLE.dinosaurFan)]
     rows.push({ label: 'Toy spectators', day: zoneStrips('spectators', fans, false), night: zoneStrips('spectators', fans, true) })
   }
   if (environment === 'cityscape') {

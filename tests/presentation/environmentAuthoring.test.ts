@@ -59,11 +59,11 @@ describe('environment authoring contracts', () => {
     expect(zoneBrushInfo('grass', 'spectators').full).toBe('Spectators')
     expect(zoneBrushInfo('cityscape', 'spectators').full).toBe('Race Festival')
     expect(zoneBrushInfo('desert', 'spectators').full).toBe('Rally Camp')
-    expect(zoneBrushInfo('kids-room', 'spectators').full).toBe('Toy Spectators')
+    expect(zoneBrushInfo('kids-room', 'spectators').full).toBe('Toy Grandstand')
     expect(zoneDefinition('grass', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd'])
     expect(zoneDefinition('desert', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd', 'paddock'])
     expect(zoneDefinition('cityscape', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd', 'city-festival'])
-    expect(zoneDefinition('kids-room', 'spectators').rules.map(rule => rule.feature)).toEqual(['kids-teddy', 'kids-dinosaur'])
+    expect(zoneDefinition('kids-room', 'spectators').rules.map(rule => rule.feature)).toEqual(['toy-stand', 'kids-teddy', 'kids-dinosaur'])
     expect(() => zoneDefinition('grass', 'city-park')).toThrow('grass/city-park')
   })
 

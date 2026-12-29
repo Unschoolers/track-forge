@@ -28,6 +28,7 @@ import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } fro
 import { projectSunShadow, terrainRoadShadowAlpha, type TrackShadowMode } from '@/phaser/rendering/lighting'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
+import { ROOM_PADDING, roomRoadside } from './kidsRoom/roadside'
 import { kidsRoomRoadStrip } from './kidsRoomRoadArt'
 import { roadGradeLight } from './roadGradeTreatment'
 import { BRIDGE_THEMES, bridgePaintCommands, bridgeRimPolygons, paintBridgeCanvas } from './bridgeMaterials'
@@ -35,6 +36,7 @@ import { BRIDGE_PIER_FOOT_RADIUS } from './bridgePrimitives'
 import { elevationLevelForHeight } from './elevationMaterials'
 import { HILL_FIELD_PADDING } from './hillMaterialField'
 import { hillShadowFilter, paintHillBitmap } from './hillBitmapPaint'
+import { usesKidsRoomHillRims } from './kidsRoom/terrainRims'
 import { snowRailCap, paintDaySnowBerms, paintNightSnowBerms } from './daySnowMaterials'
 
 export const BITMAP_TILE_LIMIT = 48
@@ -403,7 +405,7 @@ function paintRoadDetails(context: CanvasRenderingContext2D, items: readonly Roa
   }
 }
 
-function kidsRoomRoadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme): BakeableBitmapTiles {
+function kidsRoomRoadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, zones?: SceneryZones): BakeableBitmapTiles {
   const { night } = theme
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
@@ -414,7 +416,12 @@ function kidsRoomRoadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, t
     dirt: kidsRoomRoadStrip(art.road.dirt, 'dirt', night),
     ice: kidsRoomRoadStrip(art.road.ice, 'ice', night),
   }
-  const index = indexBitmapItems(quads, quad => quad.edge, RACE_ROAD_PADDING)
+  const sides = roomRoadside(zones, night, geometry.path)
+  const land = sides && shoulderLandClip(geometry, ROOM_PADDING)
+  const shore = land && editorWaterIndex(geometry)
+  const index = indexBitmapItems(quads, quad => quad.edge, sides ? ROOM_PADDING : RACE_ROAD_PADDING)
+  const identity = `adaptive-road:${night}:${repeat}`
+  const key = sides ? (id: string) => `${identity}:${JSON.stringify(shore?.get(id))}:${sides.key(index.get(id) ?? [])}` : identity
   return new CachedBitmapTiles(index, (context, items, tile) => {
     const patterns = {
       street: repeatPattern(context, strips.street),
@@ -435,9 +442,10 @@ function kidsRoomRoadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, t
     context.globalCompositeOperation = 'source-atop'
     for (const quad of items) paintRoadGrade(context, quad, night)
     context.restore()
+    sides?.paint(context, items, land)
     paintRoadDetails(context, items, theme, loopLength)
     if (art.daylight) lightSurface(context, art.daylight, tile)
-  }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, `adaptive-road:${night}:${repeat}`)
+  }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, key)
 }
 
 type RoadTileMode = 'editor' | 'overlay' | 'race'
@@ -453,7 +461,7 @@ function roadTileIndex(geometry: TrackGeometry, quads: readonly RoadRibbonQuad[]
 /** Every textured scene shares the road material bakes. */
 function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: RoadTileMode, zones?: SceneryZones): BakeableBitmapTiles {
   const { night, environment } = theme
-  if (environment === 'kids-room') return kidsRoomRoadTiles(geometry, art, theme)
+  if (environment === 'kids-room') return kidsRoomRoadTiles(geometry, art, theme, zones)
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const { daylight } = art
   const walks = citySidewalks(roadsideZones(environment, zones), geometry.path)
@@ -485,10 +493,10 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   }, BITMAP_TILE_LIMIT, MIN_ROAD_ZOOM, tileIdentity)
 }
 
-export function createKidsRoomFlyoverRoadTiles(geometry: TrackGeometry, night: boolean): BakeableBitmapTiles | undefined {
+export function createKidsRoomFlyoverRoadTiles(geometry: TrackGeometry, night: boolean, zones?: SceneryZones): BakeableBitmapTiles | undefined {
   const environment = 'kids-room'
   const art = getEnvironmentBitmapArt(environment, night)
-  return art && kidsRoomRoadTiles(geometry, art, { environment, night })
+  return art && kidsRoomRoadTiles(geometry, art, { environment, night }, zones)
 }
 
 /** Only the deck surface, markings and rails need a bitmap overlay.
@@ -637,15 +645,24 @@ export function splitBankSegment(start: Vector2, end: Vector2): readonly BankSeg
   return Array.from({ length: count }, (_, i) => ({ start: at(i / count), end: at((i + 1) / count) }))
 }
 
-function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface']): void {
+function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface'], roomRims: boolean): void {
   // The second boundary is the foot of the extra slope, not its summit.
   // Project onto both lower terraces and ground. Painting clips or covers
   // the projections to keep them on their intended receiving surfaces.
   const upperContours = surface.visualLevelTwoContours ?? []
+  const lowerHeight = WORLD_ELEVATION.levelHeight
+  const upperHeight = lowerHeight + lowerHeight
+  const level = elevationLevelForHeight(upperHeight)
+  if (roomRims) {
+    for (const contour of upperContours) appendContourBanks(items, contour, 'hill-upper-bank')
+  }
   for (const component of buildTerrainComponents(upperContours, 'hill')) {
+    if (roomRims) {
+      for (const triangle of tileTerrainComponent(component, TILE)) items.push({ kind: 'hill-mask', triangle, level })
+    }
     for (const [kind, height] of [
-      ['hill-upper-shadow', WORLD_ELEVATION.levelHeight],
-      ['hill-upper-ground-shadow', WORLD_ELEVATION.levelHeight * 2],
+      ['hill-upper-shadow', lowerHeight],
+      ['hill-upper-ground-shadow', upperHeight],
     ] as const) {
       const projected = mapTerrainComponent(component, point => projectSunShadow(point, height))
       for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind, triangle })
@@ -653,32 +670,31 @@ function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry
   }
 }
 
-function appendSlopeFacets(items: TerrainBitmapItem[], facets: Extract<TerrainPrimitive, { kind: 'hill-slope' }>['facets'], level: number): void {
+function appendSlopeFacets(items: TerrainBitmapItem[], facets: Extract<TerrainPrimitive, { kind: 'hill-slope' }>['facets'], level: number, includeMask: boolean): void {
   for (const facet of facets) {
     items.push({ kind: 'slope', ...facet, level })
-    if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
+    if (includeMask) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
   }
 }
 
-function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface'], part: 'all' | 'water' | 'hill', regionalCache?: RegionalTerrainMeshCache): void {
+function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface'], part: 'all' | 'water' | 'hill', roomRims: boolean, regionalCache?: RegionalTerrainMeshCache): void {
   const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
     ? []
     : buildTerrainPresentation(surface, 'full', regionalCache)
   for (const primitive of hillPrimitives) {
     if (primitive.kind === 'hill-slope') {
       const level = elevationLevelForHeight(primitive.height)
-      appendSlopeFacets(items, primitive.facets, level)
+      appendSlopeFacets(items, primitive.facets, level, level > 1 && !roomRims)
       continue
     }
-    if (primitive.kind !== 'hill-plateau') continue
+    if (roomRims || primitive.kind !== 'hill-plateau') continue
     const level = elevationLevelForHeight(primitive.height)
     if (level <= 1) continue
     for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
   }
 }
 
-function appendContourBanks(items: TerrainBitmapItem[], contour: TrackGeometry['path']['terrainSurface']['contours'][number]): void {
-  const kind = contour.kind === 'water' ? 'bank' : 'hill-bank'
+function appendContourBanks(items: TerrainBitmapItem[], contour: TrackGeometry['path']['terrainSurface']['contours'][number], kind: 'bank' | 'hill-bank' | 'hill-upper-bank'): void {
   for (let i = 0; i < contour.points.length; i++) {
     const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
     if (!a || !b) continue
@@ -691,7 +707,7 @@ function appendTerrainBanks(items: TerrainBitmapItem[], contours: TrackGeometry[
   for (const contour of contours) {
     if ((contour.kind !== 'water' && contour.kind !== 'hill') || contour.points.length < 3) continue
     if (part !== 'all' && contour.kind !== part) continue
-    appendContourBanks(items, contour)
+    appendContourBanks(items, contour, contour.kind === 'water' ? 'bank' : 'hill-bank')
   }
 }
 
@@ -706,10 +722,11 @@ function appendBaseHillItems(items: TerrainBitmapItem[], contours: TrackGeometry
   }
 }
 
-export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = false, part: 'all' | 'water' | 'hill' = 'all', regionalCache?: RegionalTerrainMeshCache): Map<string, TerrainBitmapItem[]> {
+export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = false, part: 'all' | 'water' | 'hill' = 'all', regionalCache?: RegionalTerrainMeshCache, theme?: Pick<RacePaintTheme, 'environment' | 'snow'>): Map<string, TerrainBitmapItem[]> {
   const surface = geometry.path.terrainSurface
   const items: TerrainBitmapItem[] = []
   const contours = surface.visualContours ?? surface.contours
+  const roomRims = theme !== undefined && usesKidsRoomHillRims(theme)
   appendTerrainBanks(items, contours, part)
   // Tiling the water components avoids indexing a huge triangulated interior
   // as one primitive. Component holes remain empty, including land islands.
@@ -721,10 +738,10 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
   // road-aware slopes; those masks are clipped to the same visual footprint.
   if (part !== 'water') {
     appendBaseHillItems(items, contours, includeShadows)
-    appendUpperHillItems(items, surface)
+    appendUpperHillItems(items, surface, roomRims)
     for (const segment of cliffShoreSegments(surface)) items.push({ kind: 'cliff-shore', segment })
   }
-  appendHillPrimitives(items, surface, part, regionalCache)
+  appendHillPrimitives(items, surface, part, roomRims, regionalCache)
   return indexBitmapItems(items, item => 'segment' in item
     ? [item.segment.start, item.segment.end] : item.triangle, Math.max(WATER_SHALLOW_RADIUS, HILL_FIELD_PADDING) + 2)
 }
@@ -792,8 +809,8 @@ interface TerrainTileOptions {
 function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, {
   part = 'all', limit = BITMAP_TILE_LIMIT, regionalCache, minimumZoom = 0.18, night = false, environment = 'grass',
 }: TerrainTileOptions = {}): BakeableBitmapTiles {
-  const index = part === 'water' ? editorWaterIndex(geometry) : terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache)
   const paint = theme ?? { night, environment, snow: false, wet: false }
+  const index = part === 'water' ? editorWaterIndex(geometry) : terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache, paint)
   return new CachedBitmapTiles(index, (context, items, tile) => {
     paintTerrainBitmap(context, items, art, { tile, ...paint })
   }, limit, minimumZoom, `terrain:${paint.environment}:${paint.night}:${Boolean(paint.snow)}:${Boolean(paint.wet)}`)

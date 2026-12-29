@@ -1,3 +1,4 @@
+import type { ZoneCellIndex } from '@/domain/track/zoneCellIndex'
 import type { RoadDecoration } from '@/domain/track/roadDecoration'
 import type { ZoneCell, ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
@@ -29,7 +30,7 @@ export interface ZoneDefinition<Environment extends TrackEnvironmentId = TrackEn
   /** Position-based multiplier for natural clumps inside a brush stroke. */
   readonly densityWeight?: (cell: ZoneCell) => number
   /** A dynamic habitat selects an ordered subset without allocating per cell. */
-  readonly select?: (cell: ZoneCell, edge: boolean) => readonly ZoneRule[]
+  readonly select?: (cell: ZoneCell, edge: boolean, index: ZoneCellIndex) => readonly ZoneRule[]
 }
 
 export type ZoneDefinitions = Readonly<Partial<Record<ZoneKind, ZoneDefinition>>>

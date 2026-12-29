@@ -727,11 +727,11 @@ function drawWalks(ctx: CanvasRenderingContext2D, walks: ReturnType<typeof prepa
 function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environment: TrackEnvironmentId, night: boolean) {
   const points = track.points
   const path = geometry.path
-  const bitmap = environment === 'kids-room' ? createKidsRoomFlyoverRoadTiles(geometry, night) : undefined
   const zones = roadsideZones(environment, activeSceneryZones(track))
+  const bitmap = environment === 'kids-room' ? createKidsRoomFlyoverRoadTiles(geometry, night, zones) : undefined
   const theme: FlyoverRoadTheme = {
     environment, night,
-    roadStyles: districtRoadStyles(environment === 'cityscape' ? zones : undefined), walks: citySidewalks(zones),
+    roadStyles: districtRoadStyles(environment === 'cityscape' ? zones : undefined), walks: environment === 'kids-room' ? undefined : citySidewalks(zones),
     edgeStrips: usesCircuitEdgePaint(environment) ? circuitEdgeStrips(path) : undefined,
     junctionMask: junctionMarkingMask(path),
     splitMouths: circuitEdgePaintMouths(path),

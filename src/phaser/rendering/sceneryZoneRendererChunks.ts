@@ -1,3 +1,4 @@
+import type { SceneTile, SceneTiles } from '@/presentation/environments/kidsRoom/roomScenes'
 import { drawBlockGround } from '@/presentation/environments/blockGround'
 import { zoneCellKey } from '@/domain/track/sceneryZones'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
@@ -32,6 +33,7 @@ interface MutableBounds {
 }
 
 export interface ZoneChunk {
+  readonly scene?: SceneTile
   readonly bounds: MutableBounds
   readonly items: ZoneItem[]
 }
@@ -72,9 +74,14 @@ function addStampToChunks(plan: ZoneChunkPlan, item: ZoneItem, window: WorldBoun
 }
 
 export function planZoneChunks(
-  items: readonly ZoneItem[], window?: WorldBounds, allowedTiles?: ReadonlyMap<string, number>,
+  items: readonly ZoneItem[], window?: WorldBounds, allowedTiles?: ReadonlyMap<string, number>, scenes?: SceneTiles,
 ): ReadonlyMap<string, ZoneChunk> {
   const plan: ZoneChunkPlan = { chunks: new Map(), allowedTiles }
+  if (scenes) {
+    for (const [key, scene] of scenes(window, allowedTiles)) {
+      plan.chunks.set(key, { bounds: { ...scene.bounds }, scene, items: [] })
+    }
+  }
   for (const item of items) addStampToChunks(plan, item, window)
   return plan.chunks
 }
@@ -177,6 +184,7 @@ export function bakeZoneChunk(chunk: ZoneChunk, bounds: WorldBounds, divisor: nu
   const { canvas, context } = createArtCanvas(zoneChunkPixels(bounds.right - bounds.left, divisor), zoneChunkPixels(bounds.bottom - bounds.top, divisor))
   const scale = 1 / divisor
   context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, ZONE_CHUNK_GUTTER - bounds.top * scale)
+  chunk.scene?.paint(context, night)
   for (const item of chunk.items) drawBlockGround(context, item, night)
   for (const item of chunk.items) {
     drawZoneStamp(context, item, night)

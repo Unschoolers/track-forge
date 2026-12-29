@@ -2,11 +2,10 @@ import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { groundViewportBounds, type GroundViewport } from '@/presentation/environments/groundTexture'
-import type { ZonePlacement } from '@/presentation/environments/zonePlacement'
 import { LEGACY_ZONE_CELLS, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track } from '@/domain/model'
-import { prepareSceneryZones } from '@/presentation/environments/zonePresentation'
+import { prepareSceneryZones, type PreparedSceneryZones } from '@/presentation/environments/zonePresentation'
 import { SceneryZoneRenderer, type ZoneScene } from './sceneryZoneRenderer'
 import { zoneRaceCoverage } from './sceneryZoneRaceCoverage'
 
@@ -31,8 +30,8 @@ function* bakeZones(renderer: SceneryZoneRenderer, { track, geometry, night, ani
   if (!placement) return false
   const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
   const items = yield* placement.steps(coverage?.placementWindow)
-  if (!items.length) return false
-  yield* renderer.prepare(items, night, animate, coverage)
+  if (!items.length && !placement.scenes) return false
+  yield* renderer.prepare(items, night, animate, coverage, placement.scenes)
   return true
 }
 
@@ -103,7 +102,7 @@ export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometr
 export class EditorZoneLayer {
   private rendered: SceneryZones | undefined
   private renderer: SceneryZoneRenderer | undefined
-  private placement: ZonePlacement | undefined
+  private placement: PreparedSceneryZones | undefined
 
   constructor(private readonly scene: Phaser.Scene, private readonly geometry: () => TrackGeometry) {}
 

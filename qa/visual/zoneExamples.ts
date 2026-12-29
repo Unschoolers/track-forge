@@ -17,10 +17,21 @@ interface Example {
 
 const DEFAULT_SEED = 8
 const EXAMPLES: Readonly<Record<ZoneKind, Example>> = {
-  'kids-laundry': { strokes: [{ radius: 108, points: [{ x: -560, y: -45 }, { x: -337, y: 15 }] }], additionalFeatures: ['kids-yarn'] },
+  // Separate rear patches exercise the smaller toys that yield their
+  // roadside lots to the new landmark footprints.
+  'kids-laundry': { strokes: [
+    { radius: 108, points: [{ x: -560, y: -45 }, { x: -337, y: 15 }] },
+    { radius: 120, points: [{ x: -800, y: -800 }] },
+  ], additionalFeatures: ['kids-yarn'] },
   'kids-cozy': { strokes: [{ radius: 124, points: [{ x: -433, y: -448 }, { x: -165, y: -429 }] }] },
-  'kids-bricks': { strokes: [{ radius: 110, points: [{ x: 255, y: -65 }, { x: 384, y: -47 }] }], additionalFeatures: ['kids-blocks'] },
-  'kids-crafts': { strokes: [{ radius: 112, points: [{ x: 22, y: -455 }, { x: 325, y: -428 }] }], additionalFeatures: ['kids-book'] },
+  'kids-bricks': { strokes: [
+    { radius: 110, points: [{ x: 255, y: -65 }, { x: 384, y: -47 }] },
+    { radius: 120, points: [{ x: 64, y: -800 }] },
+  ], additionalFeatures: ['kids-blocks'] },
+  'kids-crafts': { strokes: [
+    { radius: 112, points: [{ x: 22, y: -455 }, { x: 325, y: -428 }] },
+    { radius: 120, points: [{ x: -416, y: -800 }] },
+  ], additionalFeatures: ['kids-book'] },
   'kids-toys': { strokes: [{ radius: 125, points: [{ x: 653, y: -228 }, { x: 684, y: 94 }] }], additionalFeatures: ['kids-top'] },
   'kids-bedtime': { strokes: [{ radius: 98, points: [{ x: -522, y: 315 }, { x: -307, y: 335 }] }] },
   forest: { strokes: [{ radius: 84, points: [{ x: -475, y: -66 }, { x: -340, y: -56 }] }] },
