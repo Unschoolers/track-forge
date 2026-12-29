@@ -66,6 +66,7 @@ Production smoke is separate from these 20 development scenarios.
 
 - Open a seeded track and pinch to zoom without adding or saving road points.
 - Pan with two fingers, regardless of the selected editor tool.
+- In Road mode, start on the canvas and drag across View or Race. The stroke should pause over the control and resume on return. Releasing over the control should keep the last visible endpoint without activating the button. Undo and redo the whole stroke once. A second finger or a cancelled touch should still discard the unfinished stroke.
 - Start a normal arcade race and steer with the left touch while braking with
   the right touch. Releasing all touches clears both controls.
 - Confirm real race time and player motion advance; attach `gameplay-metrics.json`
