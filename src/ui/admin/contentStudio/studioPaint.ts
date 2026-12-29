@@ -1,3 +1,4 @@
+import { isMagentaPaint } from '@/presentation/paintKey'
 import type { CarId } from '@/domain/carId'
 import type { StudioArtwork } from '@/domain/contentStudio/catalog'
 import { isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
@@ -18,7 +19,7 @@ export function extractMagenta(data: Uint8ClampedArray) {
   for (let i = 0; i < data.length; i += 4) {
     const red = data[i] ?? 0, green = data[i + 1] ?? 0, blue = data[i + 2] ?? 0
     const alpha = data[i + 3] ?? 0
-    const keyed = Math.min(red, blue) - green > Math.max(7, Math.abs(red - blue))
+    const keyed = isMagentaPaint(red, green, blue)
     visible += alpha
     if (keyed) painted += alpha
     data[i] = data[i + 1] = data[i + 2] = 255

@@ -27,7 +27,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 function render(variant: number, night: boolean): void {
-  drawZoneArt(createArtCanvas(256).context, 'city-marina', variant, 0, night)
+  drawZoneArt(createArtCanvas(256).context, { feature: 'city-marina', variant }, 0, night)
 }
 
 it.each([

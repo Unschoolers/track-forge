@@ -1,4 +1,4 @@
-import { DISTRICT_ATLAS, lightDistrictWindows } from './districtSheet'
+import { CITY_SHEETS, lightDistrictWindows, type CitySheetFeature } from './districtSheet'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
 import { SCENERY_VARIANTS, type SceneryFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
@@ -168,18 +168,19 @@ function tintSceneryAtlas(image: HTMLImageElement, id: string): HTMLCanvasElemen
   context.fillRect(0, 0, canvas.width, tintHeight)
   if (id === CITY_ATLAS) {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-    lightDistrictWindows(pixels, true)
+    lightDistrictWindows(pixels)
     context.putImageData(pixels, 0, 0, 0, tintHeight, canvas.width, canvas.height - tintHeight)
   }
   return canvas
 }
 
-function loadAtlas(atlas: AtlasDefinition | typeof DISTRICT_ATLAS | typeof WOODLAND_ATLAS): Promise<HTMLImageElement> {
+function loadAtlas(atlas: AtlasDefinition | (typeof CITY_SHEETS)[keyof typeof CITY_SHEETS] | typeof WOODLAND_ATLAS): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => {
-      const width = atlas.columns * SCENERY_SPRITE_SIZE
-      const height = ('rows' in atlas ? atlas.rows : Math.ceil(atlas.kinds.length / atlas.columns)) * SCENERY_SPRITE_SIZE
+      const size = 'cell' in atlas ? atlas.cell : SCENERY_SPRITE_SIZE
+      const width = atlas.columns * size
+      const height = ('rows' in atlas ? atlas.rows : Math.ceil(atlas.kinds.length / atlas.columns)) * size
       if (image.naturalWidth !== width || image.naturalHeight !== height) {
         reject(new Error(`Unexpected scenery atlas dimensions: ${atlas.id}`))
       } else resolve(image)
@@ -193,7 +194,7 @@ function loadAtlas(atlas: AtlasDefinition | typeof DISTRICT_ATLAS | typeof WOODL
  * the small compressed sheets once, but allocate tinted sheets and crops
  * only when a consumer actually uses them. */
 export function loadSceneryBitmapArt(): Promise<void> {
-  loading ??= Promise.all([...SCENERY_ATLASES, DISTRICT_ATLAS, WOODLAND_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
+  loading ??= Promise.all([...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), WOODLAND_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
     .then(entries => { artwork = new Map(entries) })
   return loading
 }
@@ -204,20 +205,11 @@ export function woodlandSheet(): HTMLImageElement {
   return sheet
 }
 
-export function districtSheet(night: boolean): HTMLImageElement | HTMLCanvasElement {
-  const { id } = DISTRICT_ATLAS
-  const day = artwork?.get(id)
-  if (!day) throw new Error('District artwork requires the loaded scenery atlas')
-  if (!night) return day
-  const cached = nightAtlases.get(id)
-  if (cached) return cached
-  const { canvas, context } = createArtCanvas(day.naturalWidth, day.naturalHeight)
-  context.drawImage(day, 0, 0)
-  const image = context.getImageData(0, 0, canvas.width, canvas.height)
-  lightDistrictWindows(image)
-  context.putImageData(image, 0, 0)
-  nightAtlases.set(id, canvas)
-  return canvas
+export function districtSheet(feature: CitySheetFeature): HTMLImageElement {
+  const { id } = CITY_SHEETS[feature]
+  const sheet = artwork?.get(id)
+  if (!sheet) throw new Error('District artwork requires the loaded scenery atlas')
+  return sheet
 }
 
 export interface SceneryAtlasSource {

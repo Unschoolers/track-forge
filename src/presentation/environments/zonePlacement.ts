@@ -1,9 +1,11 @@
 import type { ZoneItem, ZoneFeature } from './zoneItem'
+import { DISTRICT_COUNTS, DISTRICT_FINISHES, freightVariantFitsCrane } from './districtCatalog'
+import type { CitySheetFeature } from './districtSheet'
 import { gridPavement, joinCityPavements } from './streetJoins'
 import { MARINA } from './marinaLayout'
 import { marinaCandidates } from './marinaPlacement'
 import { HABITAT_RULES, meadowHabitat } from './meadowHabitat'
-import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES, STREET_JOIN_REACH } from './streetFrontages'
+import { type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
@@ -47,6 +49,8 @@ const ATLAS_VARIANTS = 4
 const HASH_X = 73_856_093
 const HASH_Y = 19_349_663
 const HASH_SEED = 83_492_791
+const DISTRICT_HASH_MIX = 0x45d9f3b
+const DISTRICT_HASH_SHIFT = 16
 const CROWD_ART_RADIUS = 0.44
 const MAX_CROWD_GROWTH = 1.28
 const OPEN_WATER_DENSITY = 0.25
@@ -55,6 +59,9 @@ const GRID_START = 311
 const DEEP_LOT = 200
 const NEAR_SCALE = .81
 const CITY_ANCHOR_JITTER = 3
+const FINISH_NEIGHBORHOOD_CELLS = 12
+const FRONTAGE_SHAPE_GROUPS = 2
+const BLOCK_PERIOD = 4
 const EMPTY_PLAN: readonly ZoneItem[] = []
 const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
 
@@ -66,17 +73,17 @@ const ZONE_RULES = {
   ],
   spectators: [{ feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 }],
   'city-old-town': [
-    { feature: 'old-town-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: 4 },
+    { feature: 'old-town-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: BLOCK_PERIOD },
     { feature: 'tree', chance: .48, edgeChance: .38, minSize: 56, maxSize: 88 },
     { feature: 'shrub', chance: .24, edgeChance: .31, minSize: 18, maxSize: 30 },
   ],
   'city-downtown': [
-    { feature: 'downtown-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: 4 },
+    { feature: 'downtown-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: BLOCK_PERIOD },
     { feature: 'tree', chance: .38, edgeChance: .29, minSize: 50, maxSize: 76 },
     { feature: 'shrub', chance: .14, edgeChance: .22, minSize: 18, maxSize: 30 },
   ],
   'city-industrial': [
-    { feature: 'freight-block', chance: 1, minSize: 114, maxSize: 120, gridPeriod: 4 },
+    { feature: 'freight-block', chance: 1, minSize: 114, maxSize: 120, gridPeriod: BLOCK_PERIOD },
     { feature: 'shrub', chance: .045, edgeChance: .09, minSize: 18, maxSize: 30 },
   ],
   'city-park': [
@@ -156,8 +163,42 @@ function locationInCell(cell: ZoneCell, rule: ZoneRule, random: () => number): V
   return { x: anchor(cell.x, random(), aligned), y: anchor(cell.y, random(), aligned) }
 }
 
-function craneLot(feature: ZoneFeature, variant: number, scale: number): boolean {
-  return feature === 'freight-block' && variant === 0 && scale === NEAR_SCALE
+function isNearFrontage(lot?: Frontage): boolean {
+  return lot !== undefined && lot.setback < DEEP_LOT
+}
+
+function isPaintedFeature(feature: ZoneFeature): feature is CitySheetFeature {
+  return feature === 'city-bench' || feature === 'city-festival' || Object.hasOwn(DISTRICT_COUNTS, feature)
+}
+
+function districtFinish(cell: ZoneCell, roll: number): number {
+  // Half of the roofs share a neighborhood finish; the other half sample the full palette.
+  if (roll >= HALF) return Math.floor((roll - HALF) / HALF * DISTRICT_FINISHES)
+  const x = Math.floor(cell.x / FINISH_NEIGHBORHOOD_CELLS)
+  const y = Math.floor(cell.y / FINISH_NEIGHBORHOOD_CELLS)
+  const neighborhood = createGroundTileRandom(DISTRICT_FINISHES, Math.imul(x, HASH_X) ^ Math.imul(y, HASH_Y))
+  return Math.floor(neighborhood() * DISTRICT_FINISHES)
+}
+
+function lotAppearance(
+  cell: ZoneCell, feature: CitySheetFeature, lot: Frontage | undefined, salt: number,
+): Pick<ZoneItem, 'variant' | 'finish' | 'crane'> {
+  // Keep artwork independent of position jitter and the density draw.
+  const mixed = Math.imul(salt ^ (salt >>> DISTRICT_HASH_SHIFT), DISTRICT_HASH_MIX)
+  const random = createGroundTileRandom(DISTRICT_FINISHES, mixed)
+  const shape = random()
+  if (feature === 'city-bench' || feature === 'city-festival') {
+    return { variant: Math.floor(shape * ATLAS_VARIANTS), finish: Math.floor(random() * DISTRICT_FINISHES) }
+  }
+  const count = DISTRICT_COUNTS[feature]
+  // Consecutive addresses draw from disjoint halves of the catalog. The cell roll
+  // picks an individual shape, keeping its choice stable as neighboring lots change.
+  const choices = count / FRONTAGE_SHAPE_GROUPS
+  const variant = lot
+    ? Math.floor(shape * choices) * FRONTAGE_SHAPE_GROUPS + lot.parity
+    : Math.floor(shape * count)
+  const crane = feature === 'freight-block' && isNearFrontage(lot) && freightVariantFitsCrane(variant)
+  return { variant, finish: districtFinish(cell, random()), ...(crane && { crane: true }) }
 }
 
 function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | undefined {
@@ -170,21 +211,17 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
   const { feature } = rule
   const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
   const { x, y } = lot ?? locationInCell(cell, rule, random)
-  const scale = lot && lot.setback < DEEP_LOT ? NEAR_SCALE : 1
+  const scale = isNearFrontage(lot) ? NEAR_SCALE : 1
   const size = scale * (rule.minSize + random() * (rule.maxSize - rule.minSize))
   const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
-  const variant = buildingVariant(cell, feature, lot, random())
+  const roll = random()
   const phase = random()
-  const crane = craneLot(feature, variant, scale)
-  return { x, y, item: { x, y, kind: cell.kind, feature, size, angle, variant, phase, ...(crane && { crane: true }) }, spacing: size * (rule.spacing ?? spacing), priority: priority + random(), densityRoll }
-}
-
-function buildingVariant(cell: ZoneCell, feature: ZoneFeature, lot: Frontage | undefined, roll: number): number {
-  const count = feature === 'old-town-block' ? HOUSE_STYLES : ATLAS_VARIANTS
-  if (!lot) return Math.floor(roll * count)
-  // Stagger the back row of depots relative to the gantries along the road.
-  const stagger = feature === 'freight-block' && lot.setback >= DEEP_LOT ? ATLAS_VARIANTS * HALF : 0
-  return (frontageStyle(cell, lot) + stagger) % count
+  const rank = priority + random()
+  const item = { x, y, kind: cell.kind, feature, size, angle, phase, variant: Math.floor(roll * ATLAS_VARIANTS) }
+  if (isPaintedFeature(feature)) {
+    Object.assign(item, lotAppearance(cell, feature, lot, salt))
+  }
+  return { x, y, item, spacing: size * (rule.spacing ?? spacing), priority: rank, densityRoll }
 }
 
 function compareCandidate(a: Candidate, b: Candidate): number {

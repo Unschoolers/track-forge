@@ -117,7 +117,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 48)
+        self.assertEqual(len(sheets), 52)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
@@ -130,7 +130,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_world_scope_contains_only_environment_and_weather_maps(self):
         sheets = maps.world_sheets()
-        self.assertEqual(len(sheets), 43)
+        self.assertEqual(len(sheets), 47)
         self.assertEqual({sheet.source.split("/")[0] for sheet in sheets}, {"environments", "weather"})
         self.assertEqual({sheet.source for sheet in maps.terrain_sheets()}, {
             "environments/cityscape/setts.webp", "environments/terrain/water.webp", "environments/terrain/slopes.webp",
@@ -152,7 +152,9 @@ class NormalMapTests(unittest.TestCase):
 
     def test_scenery_atlases_cover_all_cells_at_half_resolution(self):
         expected_layouts = {
-            "grass": (8, 2), "desert": (8, 2), "cityscape": (8, 2), "districts": (4, 4),
+            "grass": (8, 2), "desert": (8, 2), "cityscape": (8, 2),
+            "old-town": (4, 3), "downtown": (4, 2), "docks": (4, 3),
+            "park": (4, 1), "festival": (4, 1),
             "woodland": (4, 4),
             "kids-room": (8, 3), "shared": (8, 2),
             "house-views": (4, 3), "shelter-views": (4, 3), "tower-views": (4, 3),
@@ -160,17 +162,51 @@ class NormalMapTests(unittest.TestCase):
         }
         sheets = maps.scenery_sheets()
         self.assertEqual({Path(s.source).stem: (s.columns, s.rows) for s in sheets}, expected_layouts)
-        self.assertEqual(sum(s.columns * s.rows for s in sheets), 192)
+        self.assertEqual(sum(s.columns * s.rows for s in sheets), 216)
         for sheet in sheets:
-            self.assertEqual(sheet.source_cell, (256, 256))
-            self.assertEqual(sheet.max_cell, 128)
+            if Path(sheet.source).stem in {"old-town", "downtown", "docks"}:
+                self.assertEqual(sheet.source_cell, (192, 192))
+                self.assertEqual(sheet.max_cell, 96)
+            elif Path(sheet.source).stem in {"park", "festival"}:
+                self.assertEqual(sheet.source_cell, (128, 128))
+                self.assertEqual(sheet.max_cell, 64)
+            else:
+                self.assertEqual(sheet.source_cell, (256, 256))
+                self.assertEqual(sheet.max_cell, 128)
             self.assertFalse(any(sheet.wrap))
 
-    def test_districts_use_city_strength_and_static_detail_relief(self):
-        sheet = next(s for s in maps.scenery_sheets() if s.source.endswith("/districts.webp"))
-        self.assertEqual(sheet.source, "environments/scenery/districts.webp")
-        self.assertEqual(sheet.strengths, (.34,) * 16)
-        self.assertEqual(sheet.relief, "detail")
+    def test_district_sheets_use_city_strength_and_static_detail_relief(self):
+        names = {"old-town", "downtown", "docks", "park", "festival"}
+        sheets = [s for s in maps.scenery_sheets() if Path(s.source).stem in names]
+        self.assertEqual({Path(s.source).stem for s in sheets}, names)
+        for sheet in sheets:
+            self.assertEqual(sheet.strengths, (.34,) * sheet.columns * sheet.rows)
+            self.assertEqual(sheet.relief, "detail")
+            self.assertFalse(any(sheet.wrap))
+            cell_size = 128 if Path(sheet.source).stem in {"park", "festival"} else 192
+            self.assertEqual(sheet.source_cell, (cell_size, cell_size))
+            self.assertEqual(sheet.max_cell, cell_size // 2)
+
+    def test_city_cutouts_preserve_transparent_gutters_and_paint_after_baking(self):
+        root = Path(__file__).resolve().parents[1] / "src" / "assets"
+        for sheet in maps.scenery_sheets():
+            if Path(sheet.source).stem not in {"old-town", "downtown", "docks", "park", "festival"}:
+                continue
+            size, _ = sheet.source_cell
+            for folder in (root, root / "baked"):
+                with Image.open(folder / sheet.source) as image:
+                    self.assertEqual(image.mode, "RGBA")
+                    for index in range(sheet.rows * sheet.columns):
+                        with self.subTest(path=folder / sheet.source, cell=index):
+                            x = (index % sheet.columns) * size
+                            y = (index // sheet.columns) * size
+                            cell = image.crop((x, y, x + size, y + size))
+                            left, top, right, bottom = cell.getchannel("A").getbbox()
+                            self.assertGreaterEqual(min(left, top, size - right, size - bottom), 4)
+                            # Check for a usable patch even after lossy texture compression.
+                            keyed = sum(n for n, (r, g, b, a) in cell.getcolors(size * size)
+                                        if a > 120 and min(r, b) - g > max(7, abs(r - b)))
+                            self.assertGreaterEqual(keyed, 64)
 
     def test_woodland_uses_grass_strength_and_static_detail_relief(self):
         sheet = next(s for s in maps.scenery_sheets() if s.source.endswith("/woodland.webp"))

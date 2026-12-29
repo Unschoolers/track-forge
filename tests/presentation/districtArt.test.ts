@@ -3,19 +3,22 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { drawBlockGround } from '@/presentation/environments/blockGround'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { drawDistrict } from '@/presentation/environments/districtArt'
+import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
 import { districtRoof, lightDistrictWindows } from '@/presentation/environments/districtSheet'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
-import { districtSheet, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
+import { getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
+import { drawCityDetail } from '@/presentation/environments/zoneArtCity'
 
-const { daySheet, nightSheet, draw, masks } = vi.hoisted(() => {
+const { cell, mix, draw, masks } = vi.hoisted(() => {
+  const cell = {}
   const masks: [number, string][][] = []
-  return { daySheet: {}, nightSheet: {}, draw: vi.fn(), masks }
+  return { cell, mix: vi.fn(() => cell), draw: vi.fn(), masks }
 })
+vi.mock('@/presentation/environments/districtPaint', () => ({ mixDistrictCell: mix }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
   ...await original<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
   getSceneryBitmap: vi.fn((frame: string, night: boolean) => ({ frame, night })),
-  districtSheet: (night: boolean) => night ? nightSheet : daySheet,
 }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: () => ({ context: {
@@ -34,19 +37,21 @@ vi.mock('@/presentation/environments/grassPaintMaterials', () => ({ environmentP
 vi.mock('@/presentation/environments/zoneArtMaterials', () => ({ softArtShadow: vi.fn() }))
 
 describe('Cityscape building sheets', () => {
-  it.each([false, true])('samples the correct 16 cells in the night=%s sheet and fits the stamp', night => {
+  it.each([false, true])('samples all 32 local cells and fits the stamp for night=%s', night => {
     const { context } = createArtCanvas(288)
-    draw.mockClear()
-    for (const feature of ['old-town-block', 'downtown-block', 'freight-block'] as const) {
-      const count = feature === 'old-town-block' ? 8 : 4
-      for (let style = 0; style < count; style++) drawDistrict(context, feature, style, night)
+    vi.clearAllMocks()
+    for (const [feature, count] of [['old-town-block', 12], ['downtown-block', 8], ['freight-block', 12]] as const) {
+      const finishes = Array.from({ length: count }, (_, variant) => variant % 6)
+      const first = mix.mock.calls.length
+      for (const [variant, finish] of finishes.entries()) drawDistrict(context, feature, variant, night, finish)
       expect(() => drawDistrict(context, feature, count, night)).toThrow('Unknown district building')
+      expect(mix.mock.calls.slice(first)).toEqual(finishes.map((finish, variant) => [feature, variant, finish, night]))
     }
-    const buildings = draw.mock.calls.filter(([image]) => image === districtSheet(night))
-    expect(buildings).toHaveLength(16)
-    for (const [index, args] of buildings.entries()) {
-      expect(args.slice(0, 5)).toEqual([districtSheet(night), index % 4 * 256, Math.floor(index / 4) * 256, 256, 256])
-      const [, , , , , x, y, width, height] = args
+    const buildings = draw.mock.calls.filter(([image]) => image === cell)
+    expect(buildings).toHaveLength(32)
+    for (const args of buildings) {
+      expect(args).toHaveLength(5)
+      const [, x, y, width, height] = args
       expect(width).toBe(height)
       expect(Math.abs(x + width / 2)).toBeLessThanOrEqual(11)
       expect(y).toBeGreaterThan(-75)
@@ -64,11 +69,23 @@ describe('Cityscape building sheets', () => {
     const calls = vi.mocked(getSceneryBitmap).mock.calls
     expect(calls.length > 0).toBe(planted)
     expect(calls.every(([, dark]) => dark)).toBe(true)
-    expect(draw.mock.calls.at(-1)?.[0]).toBe(districtSheet(true))
+    expect(mix).toHaveBeenCalledExactlyOnceWith(feature, 1, 0, true)
+    expect(draw.mock.calls.at(-1)?.[0]).toBe(cell)
     const first = draw.mock.calls.slice()
     draw.mockClear()
     drawDistrict(context, feature, 1, true)
     expect(draw.mock.calls).toEqual(first)
+  })
+
+  it.each(['city-bench', 'city-festival'] as const)('draws the four baked %s designs by day and night', feature => {
+    const { context } = createArtCanvas(144)
+    vi.clearAllMocks()
+    for (const night of [false, true]) {
+      for (let variant = 0; variant < 4; variant++) drawCityDetail(context, feature, variant, night, 0)
+    }
+    expect(mix.mock.calls).toEqual([false, true].flatMap(night =>
+      Array.from({ length: 4 }, (_, variant) => [feature, variant, 0, night])))
+    expect(draw.mock.calls.filter(([image]) => image === cell)).toHaveLength(8)
   })
 
   it('fades the pavement at all four edges without masking the building', () => {
@@ -111,18 +128,18 @@ describe('Cityscape building sheets', () => {
     expect(terraces).toEqual([0, 4, 5])
   })
 
-  it.each([false, true])('illuminates actual skylights without tinting nearby slate or changing alpha (manual=%s)', manual => {
-    const width = manual ? 2048 : 1024
-    const data = new Uint8ClampedArray(1024 * 1024 * 4)
-    const offset = (x: number, y: number) => ((y + (manual ? 256 : 0)) * width + x) * 4
+  it('illuminates manual building skylights without tinting other rows or changing alpha', () => {
+    const width = 2048
+    const data = new Uint8ClampedArray(width * 512 * 4)
+    const offset = (x: number, y: number) => ((y + 256) * width + x) * 4
     const window = offset(117, 65)
     const tile = offset(117, 110)
     const frame = offset(119, 65)
-    const glass = manual ? offset(1150, 132) : offset(126, 644)
+    const glass = offset(1150, 132)
     for (const index of [window, tile, glass]) data.set([50, 101, 139, 211], index)
     data.set([240, 179, 56, 255], frame)
     data.set([89, 96, 144, 255], 0)
-    lightDistrictWindows({ data, width }, manual)
+    lightDistrictWindows({ data, width })
     expect(data[window]).toBeGreaterThan(230)
     expect(data[window + 3]).toBe(211)
     expect(data[tile]).toBeLessThan(60)
@@ -130,19 +147,49 @@ describe('Cityscape building sheets', () => {
     expect(data[glass + 2]).toBeGreaterThan(180)
     expect(data[glass + 3]).toBe(211)
     expect(data[offset(120, 65) + 3]).toBe(0)
-    if (manual) expect([...data.slice(0, 4)]).toEqual([89, 96, 144, 255])
+    expect([...data.slice(0, 4)]).toEqual([89, 96, 144, 255])
+  })
+
+  it('lights the local skylight and office glass on their 192px district cells', () => {
+    const width = DISTRICT_CELL
+    const data = new Uint8ClampedArray(width * width * 4)
+    const window = localPixel(117, 65)
+    const slate = localPixel(117, 110)
+    const frame = localPixel(119, 65)
+    data.set([50, 101, 139, 211], window)
+    data.set([50, 101, 139, 211], slate)
+    data.set([240, 179, 56, 255], frame)
+    lightDistrictWindows({ data, width }, 'old-town-block', 0)
+    expect(data[window]).toBeGreaterThan(230)
+    expect(data[window + 3]).toBe(211)
+    expect(data[slate]).toBeLessThan(60)
+    expect(data[frame]).toBeLessThan(100)
+    expect(data[localPixel(120, 65) + 3]).toBe(0)
+
+    const glass = localPixel(126, 132)
+    data.fill(0)
+    data.set([50, 101, 139, 211], glass)
+    lightDistrictWindows({ data, width }, 'downtown-block', 0)
+    expect(data[glass + 2]).toBeGreaterThan(180)
+    expect(data[glass + 3]).toBe(211)
   })
 
   it('lights the depot roof strips without lighting painted containers or the truck', () => {
-    const width = 1024
+    const width = DISTRICT_CELL
     const data = new Uint8ClampedArray(width * width * 4)
-    const sample = (cell: number, x: number, y: number) => ((768 + y) * width + cell * 256 + x) * 4
-    const spots = [sample(1, 80, 84), sample(1, 80, 124), sample(1, 80, 165)]
-    const paint = [sample(0, 80, 84), sample(1, 200, 124), sample(1, 80, 145), sample(2, 80, 165)]
-    for (const position of [...spots, ...paint]) data.set([50, 101, 139, 255], position)
-    lightDistrictWindows({ data, width })
+    const spots = [localPixel(80, 84), localPixel(80, 124), localPixel(80, 165)]
+    const paint = [localPixel(200, 124), localPixel(80, 145)]
+    const lightVariant = (variant: number) => {
+      for (const position of [...spots, ...paint]) data.set([50, 101, 139, 255], position)
+      lightDistrictWindows({ data, width }, 'freight-block', variant)
+    }
+    lightVariant(1)
     for (const position of spots) expect(data[position]).toBeGreaterThan(230)
     for (const position of paint) expect(data[position]).toBeLessThan(60)
+    for (const variant of [0, 2]) {
+      lightVariant(variant)
+      for (const position of spots) expect(data[position]).toBeLessThan(60)
+    }
   })
 
   it.each([0, .64, Math.PI, 4.5])('rotates the footprint but keeps the sun direction at %s radians', angle => {
@@ -161,3 +208,8 @@ describe('Cityscape building sheets', () => {
     expect(dx * Math.sin(angle) + dy * Math.cos(angle)).toBeCloseTo(expected.y)
   })
 })
+
+function localPixel(x: number, y: number): number {
+  const scale = DISTRICT_CELL / 256
+  return (Math.round(y * scale) * DISTRICT_CELL + Math.round(x * scale)) * 4
+}

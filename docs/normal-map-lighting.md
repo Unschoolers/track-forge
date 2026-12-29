@@ -1,9 +1,9 @@
 # Normal-map lighting
 
 See [coverage by material](normal-map-coverage.md) for runtime bindings and
-intentional exceptions. The world set has 43 normal maps. Four ground maps,
+intentional exceptions. The world set has 47 normal maps. Four ground maps,
 four wet road maps and six brush materials use runtime lighting. Four legacy
-polish sheets are retained for tooling. The other 25 sheets use offline lighting.
+polish sheets are retained for tooling. The other 29 sheets use offline lighting.
 
 ## Rebuild and verify
 
@@ -24,8 +24,12 @@ axis of shoulder strips. Transparent gutters stay neutral. Micro-relief
 comes from local detail with broad brightness gradients removed. Geometry
 still owns hills and ramps. Water uses a periodic wave field.
 
-The bake writes native-size WebP derivatives and a digest manifest under
-`src/assets/baked`. Always bake from the original artwork. Each cell uses
+Cityscape district maps keep their 192 × 192 source cells and bake at 96 × 96.
+Old Town, Downtown and Docks use the previous city relief strength and process
+each cell independently without wrapping. Park and festival detail sheets use
+128 × 128 source cells and 64 × 64 normals with the same strength and wrapping.
+The bake writes WebP derivatives and
+a digest manifest under `src/assets/baked`. Always bake from the original artwork. Each cell uses
 bounded curvature shading that can be mirrored and rotated with its sprite.
 Water uses the fixed world sun. The scenery rim now runs offline and the
 same relief feeds night tint, skylight illumination and weather. Districts

@@ -2,28 +2,28 @@ import { distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import { tangentAt } from '@/domain/track/pathBuilder'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
-import { ZONE_CELL_SIZE, zoneCellKey, type ZoneCell } from '@/domain/track/sceneryZones'
+import { ZONE_CELL_SIZE, zoneCellKey } from '@/domain/track/sceneryZones'
 
 /** Measure on the offset curve itself. The outside of a bend has room for more façades. */
 const ROWS = [
-  { setback: 125, pitch: 99, phase: .5, styleOffset: 0 },
-  { setback: 240, pitch: 123, phase: .25, styleOffset: 3 },
+  { setback: 125, pitch: 99, phase: .5, parityOffset: 0 },
+  { setback: 240, pitch: 123, phase: .25, parityOffset: 1 },
 ] as const
 // Include sub-unit roundoff in the offset curve but exclude the 128-unit grid.
 export const STREET_JOIN_REACH = Math.max(...ROWS.map(row => row.pitch)) + 1
 const SIDES = [-1, 1]
-export const HOUSE_STYLES = 8
 export interface Frontage extends Vector2 {
   readonly setback: number
-  readonly style: number
+  readonly parity: number
 }
 type Lots = Map<string, Frontage>
 type Row = (typeof ROWS)[number]
 
-function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): void {
+function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): number {
   const key = zoneCellKey(Math.floor(position.x / ZONE_CELL_SIZE), Math.floor(position.y / ZONE_CELL_SIZE))
-  if (lots.has(key)) return
-  lots.set(key, { ...position, setback: row.setback, style: (ordinal + row.styleOffset) % HOUSE_STYLES })
+  if (lots.has(key)) return ordinal
+  lots.set(key, { ...position, setback: row.setback, parity: (ordinal + row.parityOffset) & 1 })
+  return ordinal + 1
 }
 
 function traceRow(path: RoadPath, row: Row, side: number, lots: Lots): void {
@@ -45,7 +45,7 @@ function traceRow(path: RoadPath, row: Row, side: number, lots: Lots): void {
     if (length > row.setback) continue
     while (next <= length) {
       const t = next / length
-      reserve(lots, { x: start.x + t * (point.x - start.x), y: start.y + t * (point.y - start.y) }, row, ordinal++)
+      ordinal = reserve(lots, { x: start.x + t * (point.x - start.x), y: start.y + t * (point.y - start.y) }, row, ordinal)
       next += row.pitch
     }
     next -= length
@@ -66,9 +66,4 @@ export function streetFrontages(path: RoadPath): ReadonlyMap<string, Frontage> {
   }
   roads.set(path, lots)
   return lots
-}
-
-/** A seeded cyclic shift keeps adjacent façades distinct without reshuffling a street on edits. */
-export function frontageStyle(cell: ZoneCell, lot: Frontage): number {
-  return (cell.seed + lot.style) % HOUSE_STYLES
 }

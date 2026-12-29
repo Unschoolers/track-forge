@@ -16,7 +16,7 @@ import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
 import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
-import { DISTRICT_ATLAS } from '@/presentation/environments/districtSheet'
+import { CITY_DETAIL_ATLASES, DISTRICT_ATLASES } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
@@ -164,10 +164,16 @@ function atlasNames() {
   return new Map<string, readonly string[]>([...base, ...directional, ['shared', trees]])
 }
 
-const district: Coverage = {
-  diffuse: 'environments/scenery/districts.webp', status: 'offline bake', scale: .5, reason: 'Cityscape overhead roofs',
-  diffuseLayout: size => expect(size).toEqual([DISTRICT_ATLAS.columns * SCENERY_SPRITE_SIZE, DISTRICT_ATLAS.rows * SCENERY_SPRITE_SIZE]),
-}
+const district: Coverage[] = Object.values(DISTRICT_ATLASES).map(atlas => ({
+  diffuse: `environments/scenery/${atlas.id}.webp`, status: 'offline bake', scale: .5,
+  reason: `Cityscape overhead roofs: ${atlas.id}`,
+  diffuseLayout: size => expect(size).toEqual([atlas.columns * 192, atlas.rows * 192]),
+}))
+const cityDetails: Coverage[] = Object.values(CITY_DETAIL_ATLASES).map(atlas => ({
+  diffuse: `environments/scenery/${atlas.id}.webp`, status: 'offline bake', scale: .5,
+  reason: `Cityscape detail frames: ${atlas.id}`,
+  diffuseLayout: size => expect(size).toEqual([atlas.columns * 128, atlas.rows * 128]),
+}))
 const woodland: Coverage = {
   diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
   diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
@@ -176,7 +182,7 @@ const woodland: Coverage = {
 const archived: Coverage[] = archivedDirectionSheets.map(id => ({
   diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived directional views',
 }))
-const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), district, woodland]
+const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
@@ -202,7 +208,23 @@ describe('world normal map coverage', () => {
   })
 
   it('classifies the actual atlas slots for all props, directional views, and seasonal trees', () => {
-    expect(DISTRICT_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(district.diffuse)
+    expect(DISTRICT_ATLASES).toMatchObject({
+      'old-town-block': { id: 'old-town', columns: 4, rows: 3 },
+      'downtown-block': { id: 'downtown', columns: 4, rows: 2 },
+      'freight-block': { id: 'docks', columns: 4, rows: 3 },
+    })
+    for (const atlas of Object.values(DISTRICT_ATLASES)) {
+      expect(atlas.id).toBe(atlas.url.split('/baked/environments/scenery/')[1]?.split('.webp')[0])
+      expect(atlas.url).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
+    }
+    expect(CITY_DETAIL_ATLASES).toMatchObject({
+      'city-bench': { id: 'park', columns: 4, rows: 1 },
+      'city-festival': { id: 'festival', columns: 4, rows: 1 },
+    })
+    for (const atlas of Object.values(CITY_DETAIL_ATLASES)) {
+      expect(atlas.id).toBe(atlas.url.split('/baked/environments/scenery/')[1]?.split('.webp')[0])
+      expect(atlas.url).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
+    }
     const expected = atlasNames()
     expect(SCENERY_KINDS_BY_ENVIRONMENT).toEqual(expectedProps)
     expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual([
