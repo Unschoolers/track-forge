@@ -1,6 +1,6 @@
 import { verifyDesertMotionCrops } from './desertMotionCrops'
 import { TextureStroke } from '@/domain/editor/textureBrush'
-import { KIDS_ZONE_KINDS, ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
+import { KIDS_ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
 import { PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { DESERT_FEATURES, type DesertFeature, RESORTS } from '@/presentation/environments/desert/catalog'
@@ -71,7 +71,7 @@ const TOY_SAMPLE = {
 }
 
 // The sample sizes sit inside the production recipes' world-size ranges.
-const FARM_SIZE = { cow: 32, bale: 30, fruit: 60, cottage: 116, shelter: 112, hedge: 28 }
+const FARM_SIZE = { cow: 32, bale: 30, fruit: 60, cottage: 116, shelter: 144, hedge: 28 }
 const ZONE_SAMPLES = {
   'kids-laundry': { label: 'Laundry toys', specimens: [
     ...specimens('kids-sock', ['Candy stripe', 'Ocean stripe', 'Fair Isle', 'Starry'], TOY_SAMPLE.sock),
@@ -83,34 +83,29 @@ const ZONE_SAMPLES = {
   ] },
   'kids-bricks': { label: 'Loose bricks', specimens: [
     ...specimens('kids-bricks', ['Pyramid', 'Fort', 'Spaceship', 'Stack'], TOY_SAMPLE.bricks),
-    ...specimens('kids-blocks', ['Alphabet', 'Shapes', 'Locomotive', 'Animals'], TOY_SAMPLE.blocks),
+    ...specimens('kids-blocks', ['Red letter blocks', 'Blue letter blocks', 'Ochre letter blocks', 'Lilac letter blocks'], TOY_SAMPLE.blocks),
   ] },
   'kids-crafts': { label: 'Art supplies', specimens: [
-    ...specimens('kids-crayons', ['Box', 'Fan', 'Bundle', 'Loose colors'], TOY_SAMPLE.crayons),
-    ...specimens('kids-book', ['Rocket', 'Whale', 'Fox', 'Dragon'], TOY_SAMPLE.book),
+    ...specimens('kids-crayons', ['Warm wax', 'Sunny wax', 'Cool wax', 'Mixed wax'], TOY_SAMPLE.crayons),
+    ...specimens('kids-book', ['Coral cover', 'Blue cover', 'Ochre cover', 'Lilac cover'], TOY_SAMPLE.book),
   ] },
   'kids-toys': { label: 'Railway toys', specimens: [
-    ...specimens('kids-dinosaur', ['Rex', 'Triceratops', 'Stegosaurus', 'Longneck'], TOY_SAMPLE.dinosaur),
-    ...specimens('kids-top', ['Red top', 'Blue top', 'Green top', 'Striped top'], TOY_SAMPLE.top),
+    ...specimens('kids-dinosaur', ['Green raptor', 'Ochre ceratopsian', 'Teal stegosaur', 'Violet longneck'], TOY_SAMPLE.dinosaur),
+    ...specimens('kids-top', ['Red top', 'Blue top', 'Ochre top', 'Lilac top'], TOY_SAMPLE.top),
+    ...specimens('kids-blocks', ['Coral number blocks', 'Blue number blocks', 'Ochre number blocks', 'Lilac number blocks'], TOY_SAMPLE.blocks),
   ] },
   'kids-bedtime': { label: 'Bedtime toys', specimens: [
     ...specimens('kids-pillow', ['Stars', 'Gingham', 'Moon', 'Spots'], TOY_SAMPLE.pillow),
-    ...specimens('kids-book', ['Rocket', 'Whale', 'Fox', 'Dragon'], TOY_SAMPLE.book),
+    ...specimens('kids-book', ['Coral cover', 'Blue cover', 'Ochre cover', 'Lilac cover'], TOY_SAMPLE.book),
   ] },
   forest: { label: 'Forest', specimens: [
     ...specimens('birch', ['Silver birch', 'Golden birch', 'Green birch', 'Birch fringe'], FOREST_SAMPLE.birch),
-    { label: 'Spring canopy', feature: 'tree', size: 84, variant: 3 },
-    { label: 'Wildflowers', feature: 'flowers', size: 32, variant: 0 },
-    { label: 'Fallen log', feature: 'log', size: 46, variant: 2 },
   ] },
   'dark-forest': { label: 'Dark forest', specimens: [
     ...specimens('pine', ['Spruce', 'Blue spruce', 'Fir', 'Balsam fir'], FOREST_SAMPLE.pine),
-    { label: 'Mature canopy', feature: 'tree', size: 94, variant: 2 },
-    { label: 'Undergrowth', feature: 'shrub', size: 35, variant: 1 },
   ] },
   rocky: { label: 'Rocky wilderness', specimens: [
     ...specimens('outcrop', ['Slate ledge', 'Granite', 'Folded ridge', 'Boulders'], FOREST_SAMPLE.outcrop),
-    { label: 'Mossy boulder', feature: 'boulder', size: 52, variant: 0 },
     { label: 'Loose stones', feature: 'stones', size: 28, variant: 1 },
   ] },
   wetlands: { label: 'Wetlands', specimens: [
@@ -140,8 +135,6 @@ const ZONE_SAMPLES = {
     'Scrapyard', 'Truck depot', 'Power station', 'Breakbulk yard',
   ]) },
   'city-park': { label: 'Pocket park', specimens: [
-    { label: 'Canopy', feature: 'tree', size: 90, variant: 3 },
-    { label: 'Shrub', feature: 'shrub', size: 34, variant: 3 },
     ...specimens('city-bench', ['Wood bench', 'Flower bed', 'Painted bench', 'Picnic table'], PARK_SAMPLE_SIZE),
   ] },
   'desert-canyon': { label: 'Red Canyon', specimens: desertSpecimens('mesa', 'Mesa', 96) },
@@ -151,6 +144,31 @@ const ZONE_SAMPLES = {
   'desert-strip': { label: 'Casino Strip', specimens: desertSpecimens('casino', 'Casino', 176) },
   'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', DESERT_SAMPLE.outpost) },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
+
+type PlantingSample = readonly [label: string, feature: ZoneItem['feature'], size: number]
+const PLANTING_SAMPLES: Partial<Record<ZoneKind, readonly PlantingSample[]>> = {
+  forest: [['Oak crowns', 'tree', 84], ['Fern fans', 'shrub', 38], ['Woodland flowers', 'flowers', 32], ['Fallen timber', 'log', 46]],
+  'dark-forest': [['Shaded crowns', 'tree', 96], ['Dark undergrowth', 'shrub', 35], ['Bluebells', 'flowers', 26], ['Mossy deadwood', 'log', 46]],
+  rocky: [['Glacial boulders', 'boulder', 52]],
+  'city-old-town': [['Courtyard crowns', 'tree', 65], ['Courtyard shrubs', 'shrub', 28]],
+  'city-downtown': [['Grate trees', 'tree', 71], ['Clipped shrubs', 'shrub', 24]],
+  'city-industrial': [['Rail-siding scrub', 'shrub', 24]],
+  'city-park': [['Park crowns', 'tree', 90], ['Park shrubs', 'shrub', 34], ['Circular beds', 'flowers', 33]],
+  'desert-canyon': [['Canyon sage', 'shrub', 25]],
+  'desert-oasis': [['Oasis ferns', 'shrub', 30], ['Oasis flowers', 'flowers', 32]],
+  'desert-route': [['Roadside scrub', 'shrub', 25]],
+  'desert-ghost': [['Silver sage', 'shrub', 25]],
+}
+
+function plantingRows(kinds: readonly ZoneKind[]): AtlasRow[] {
+  return kinds.flatMap(kind => {
+    const samples = PLANTING_SAMPLES[kind] ?? []
+    return samples.map(([label, feature, size]) => {
+      const frames = specimens(feature, ['I', 'II', 'III', 'IV'], size)
+      return { label, distinct: true, day: zoneStrips(kind, frames, false), night: zoneStrips(kind, frames, true) }
+    })
+  })
+}
 
 const ROOM_SAMPLES = { compact: 117, large: 172, stand: 96, variants: 4 }
 
@@ -325,14 +343,14 @@ function spectatorGroup(): AtlasGroup {
 }
 
 function zoneRows({ zones, environment }: Catalog) {
-  if (environment === 'desert') return [...staticZoneRows(zones).map(row => ({ ...row, distinct: true })), {
+  if (environment === 'desert') return [...staticZoneRows(zones).map(row => ({ ...row, distinct: true })), ...plantingRows(zones), {
     label: 'Rally Camp', distinct: true, day: zoneStrips('spectators', DESERT_PADDOCK_SAMPLE, false), night: zoneStrips('spectators', DESERT_PADDOCK_SAMPLE, true),
   }]
-  const rows = staticZoneRows(zones)
+  const rows = [...staticZoneRows(zones), ...plantingRows(zones)]
   if (environment === 'kids-room') {
     rows.push(...roomLandmarkRows())
-    const fans = [...specimens('kids-teddy', ['Bear', 'Rabbit'], TOY_SAMPLE.fan), ...specimens('kids-dinosaur', ['Rex'], TOY_SAMPLE.dinosaurFan)]
-    rows.push({ label: 'Toy spectators', day: zoneStrips('spectators', fans, false), night: zoneStrips('spectators', fans, true) })
+    const fans = [...specimens('kids-teddy', ['Bear', 'Rabbit'], TOY_SAMPLE.fan), ...specimens('kids-dinosaur', ['Raptor fan', 'Ceratopsian fan', 'Stegosaur fan', 'Longneck fan'], TOY_SAMPLE.dinosaurFan)]
+    rows.push({ label: 'Toy spectators', distinct: true, day: zoneStrips('spectators', fans, false), night: zoneStrips('spectators', fans, true) })
   }
   if (environment === 'cityscape') {
     rows.push({ label: 'Harbor', day: zoneStrips('city-industrial', MARINA_SAMPLE, false), night: zoneStrips('city-industrial', MARINA_SAMPLE, true) })
@@ -353,7 +371,7 @@ export async function loadAtlasCatalog(id?: string): Promise<{ readonly groups: 
   }
   const city = environmentContract('cityscape')
   return { car, groups: [
-    { label: 'Meadow zones', rows: staticZoneRows(ZONE_KINDS) },
+    { label: 'Meadow zones', rows: zoneRows(environmentContract('grass')) },
     { label: 'City materials', city: true, rows: materialRows(city) },
     { label: 'City districts', city: true, rows: zoneRows(city) },
     spectatorGroup(),

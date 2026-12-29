@@ -11,7 +11,7 @@ import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
 import { districtRoof, lightDistrictWindows } from '@/presentation/environments/districtSheet'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
-import { getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
+import { drawZonePlantingAccent } from '@/presentation/environments/zoneArtPlanting'
 import { drawCityDetail } from '@/presentation/environments/zoneArtCity'
 import { planZones } from '@/presentation/environments/zonePlacement'
 
@@ -21,10 +21,7 @@ const { cell, mix, draw, masks } = vi.hoisted(() => {
   return { cell, mix: vi.fn(() => cell), draw: vi.fn(), masks }
 })
 vi.mock('@/presentation/environments/districtPaint', () => ({ mixDistrictCell: mix }))
-vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
-  ...await original<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
-  getSceneryBitmap: vi.fn((frame: string, night: boolean) => ({ frame, night })),
-}))
+vi.mock('@/presentation/environments/zoneArtPlanting', () => ({ drawZonePlantingAccent: vi.fn() }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: () => ({ context: {
     drawImage: draw, scale: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
@@ -71,9 +68,9 @@ describe('Cityscape building sheets', () => {
     vi.clearAllMocks()
     drawDistrict(context, feature, 1, true)
     expect(environmentPaintMaterial).toHaveBeenCalledExactlyOnceWith(tile, false, 'cityscape')
-    const calls = vi.mocked(getSceneryBitmap).mock.calls
+    const calls = vi.mocked(drawZonePlantingAccent).mock.calls
     expect(calls.length > 0).toBe(planted)
-    expect(calls.every(([, dark]) => dark)).toBe(true)
+    expect(calls.every(([, , dark]) => dark)).toBe(true)
     expect(mix).toHaveBeenCalledExactlyOnceWith(feature, 1, 0, true)
     expect(draw.mock.calls.at(-1)?.[0]).toBe(cell)
     const first = draw.mock.calls.slice()

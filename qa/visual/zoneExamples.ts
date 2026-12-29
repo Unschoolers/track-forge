@@ -38,7 +38,10 @@ const EXAMPLES: Readonly<Record<ZoneKind, Example>> = {
   'dark-forest': { strokes: [{ radius: 100, points: [{ x: -452, y: 320 }, { x: -330, y: 342 }] }] },
   rocky: { strokes: [{ radius: 98, points: [{ x: 294, y: -59 }, { x: 357, y: -68 }] }] },
   wetlands: { strokes: [{ radius: 84, points: [{ x: -86, y: -66 }, { x: 166, y: -66 }] }], additionalFeatures: ['reeds'] },
-  pasture: { strokes: [{ radius: 132, seed: 73, points: [{ x: -210, y: -32 }, { x: -173, y: 267 }] }], additionalFeatures: ['hay-bale'] },
+  pasture: { strokes: [
+    { radius: 132, seed: 73, points: [{ x: -210, y: -32 }, { x: -173, y: 267 }] },
+    { radius: 114, seed: 73, points: [{ x: 494, y: 308 }, { x: 575, y: 340 }] },
+  ], additionalFeatures: ['cow', 'hay-bale'] },
   orchard: { strokes: [{ radius: 124, points: [{ x: -476, y: -428 }, { x: -118, y: -383 }] }] },
   'small-town': { strokes: [{ radius: 130, points: [{ x: 32, y: -377 }, { x: 400, y: -375 }] }], additionalFeatures: ['market'] },
   spectators: { strokes: [{ radius: 48, points: [{ x: 213, y: 252 }, { x: 361, y: 248 }] }] },

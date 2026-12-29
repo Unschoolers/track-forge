@@ -12,7 +12,7 @@ const { makeContext, colors, rectangles, planters } = vi.hoisted(() => {
     const noop = () => undefined
     return {
       fillStyle: '',
-      ellipse: vi.fn(), translate: vi.fn(), drawImage: planters,
+      ellipse: vi.fn(), translate: vi.fn(), drawImage: vi.fn(),
       save: noop, restore: noop, beginPath: noop, fill: noop,
       createLinearGradient: () => ({ addColorStop: noop }),
       createRadialGradient: () => ({ addColorStop: (_at: number, color: string) => colors.push(color) }),
@@ -24,10 +24,7 @@ const { makeContext, colors, rectangles, planters } = vi.hoisted(() => {
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({ createArtCanvas: () => ({ context: makeContext() }) }))
 vi.mock('@/presentation/environments/grassPaintMaterials', () => ({ environmentPaintMaterial: () => ({ width: 1024, height: 1024 }) }))
-vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
-  ...await original<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
-  getSceneryBitmap: (frame: string) => frame,
-}))
+vi.mock('@/presentation/environments/zoneArtPlanting', () => ({ drawZonePlantingAccent: planters }))
 vi.mock('@/presentation/environments/zoneArtMaterials', () => ({ softArtShadow: vi.fn() }))
 
 it('varies parked-car occupancy and paint without removing the driveway', () => {
@@ -53,7 +50,7 @@ it('uses stable, varied planting positions across finishes on the same tower', (
   const render = (finish: number) => {
     planters.mockClear()
     drawDistrictLot(context, 'downtown-block', 5, false, finish)
-    return planters.mock.calls.slice(2)
+    return planters.mock.calls.slice()
   }
   const plan = render(2)
   expect(plan.length).toBeGreaterThan(1)

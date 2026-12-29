@@ -1,22 +1,22 @@
 import { isRoomLandmark } from './kidsRoom/landmarks'
 import { isDesertFeature } from './desert/catalog'
-import { plantStreetTree } from './districtLots'
 import { BOOM, drawHarborCrane } from './harborCrane'
 import { CURB_ACCESS } from './zoneItem'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
-import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
-import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
-import { projectSunShadow, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
+import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
-import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, isManualBedroomProp, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
-import { sceneryShadowCenter } from './sceneryGroundEffects'
+import { bedroomZoneBitmap, bedroomZoneCell, type BedroomZoneFeature, isBedroomZoneFeature } from './sceneryBitmapArt'
 import { drawRushBed, meadowLight } from './meadow/planting'
-import { drawZoneArt } from './zoneArt'
-import type { KidsZoneFeature, ZoneFeature, ZoneItem } from './zoneItem'
+import { drawZoneArt, type ZoneArtFeature } from './zoneArt'
+import { drawZonePlanting, type PlantingFeature } from './zoneArtPlanting'
+import { drawZoneBoulder, drawZoneLog } from './zoneArtMeadowDetails'
+import { drawZoneToy } from './kidsRoom/zoneToyArt'
+import type { ZoneFeature, ZoneItem } from './zoneItem'
 import { zoneDefinition } from './zones'
 import { isKidsZoneFeature } from './zones/layouts'
 
@@ -29,7 +29,7 @@ const TOY_ROTATION_STEP = TAU / TOY_ANGLE_STEPS
 const STAMP = { size: 150, half: 75, subject: 100, center: 50, small: 144, large: 192, canopy: 288 }
 const PREVIEW = { size: 80, offset: -20, width: 120 }
 const HALF = 0.5
-const CANOPY_SHADE = { core: 8, edge: 72, falloff: .62, depth: 1.15 }
+const CANOPY_SHADE = { core: 8, edge: 72, falloff: .62 }
 const TINT = { x: 30, y: 42, midpoint: .55, reach: 110 }
 const CACHE_BYTES = 10_485_760 // 10 MiB
 const PIXEL_BYTES = 4
@@ -38,31 +38,17 @@ let cachedBytes = 0
 
 const BEDROOM_RELIEF = {
   'kids-sock': .065, 'kids-bricks': .14, 'kids-yarn': .11, 'kids-pillow': .075,
-  'kids-teddy': .16, 'kids-dinosaur': .15, 'kids-blocks': .14,
+  'kids-teddy': .16,
 }
 const STAMP_ORIGIN = { x: 0, y: 0 }
 
-const ART = {
-  shrub: 'grass-shrub', boulder: 'grass-boulder', log: 'grass-log', flowers: 'grass-wildflowers',
-} as const
-/** The actual source binding, not the zone feature's display name. The authoring
- * audit uses this to catch even renamed features that still draw manual art. */
-export function manualArtworkForZoneFeature(feature: ZoneFeature): SceneryPropKind | 'tree' | undefined {
-  if (feature === 'tree') return feature
-  if (isBakedProp(feature)) return ART[feature]
-  if (!isKidsZoneFeature(feature)) return undefined
-  if (!isBedroomZoneFeature(feature)) return feature
-  return isManualBedroomProp(feature) ? feature : undefined
+type Planting = PlantingFeature | 'boulder' | 'log'
+const PLANTING = new Set<ZoneFeature>(['tree', 'shrub', 'flowers', 'boulder', 'log'] satisfies Planting[])
+
+function isZonePlanting(feature: ZoneFeature): feature is Planting {
+  return PLANTING.has(feature)
 }
 
-function isBakedProp(feature: ZoneFeature): feature is keyof typeof ART {
-  return Object.hasOwn(ART, feature)
-}
-
-const HEIGHT = {
-  tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
-}
-type BakedFeature = keyof typeof HEIGHT
 type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle' | 'finish' | 'rally'>
 
 function drawFoliageShade(ctx: CanvasRenderingContext2D, dark: boolean): void {
@@ -113,49 +99,6 @@ function coolCanopy(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(-reach, -reach, reach + reach, reach + reach)
 }
 
-function hasStreetBed(item: Stamp): boolean {
-  return item.feature === 'tree' && (item.kind === 'city-old-town' || item.kind === 'city-downtown')
-}
-
-/** Project the actual cutout. The normal-lit sheet supplies the leaf and stone relief. */
-function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: Stamp, night: boolean, rotation: number): void {
-  const variant = SCENERY_VARIANTS[item.variant] ?? 1
-  const dark = item.kind === 'dark-forest'
-  const season = !dark && variant === SCENERY_VARIANTS.length ? 'spring' : 'summer'
-  const sprite = feature === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(ART[feature], variant)
-  const art = getSceneryBitmap(sprite, night)
-  if (!art) throw new Error('Zone artwork requires the loaded scenery atlas')
-  const sun = WORLD_LIGHTING.sunShadowDirection
-  const length = HEIGHT[feature] * (dark ? CANOPY_SHADE.depth : 1)
-  ctx.save()
-  ctx.translate(sun.x * length, sun.y * length)
-  ctx.rotate(rotation)
-  ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
-  ctx.restore()
-  ctx.globalCompositeOperation = 'source-in'
-  ctx.fillStyle = night ? 'rgba(2,9,17,.48)' : 'rgba(10,21,11,.4)'
-  ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
-  ctx.globalCompositeOperation = 'destination-over'
-  if (feature === 'tree') drawFoliageShade(ctx, dark)
-  if (feature === 'boulder') drawScree(ctx, variant, night)
-  ctx.globalCompositeOperation = 'source-over'
-  ctx.rotate(rotation)
-  if (hasStreetBed(item)) plantStreetTree(ctx, variant, night)
-  ctx.drawImage(art, -STAMP.center, -STAMP.center, STAMP.subject, STAMP.subject)
-  if (dark) coolCanopy(ctx)
-}
-
-function toyAppearance(feature: KidsZoneFeature, variant: SceneryVariant, night: boolean, finish: number) {
-  if (isBedroomZoneFeature(feature)) return {
-    art: bedroomZoneBitmap(feature, variant, night, finish),
-    shadow: projectSunShadow(STAMP_ORIGIN, STAMP.subject * BEDROOM_RELIEF[feature]),
-  }
-
-  const art = getSceneryBitmap(propSpriteKind(feature, variant), night)
-  if (!art) throw new Error('Zone artwork requires the loaded scenery atlas')
-  return { art, shadow: sceneryShadowCenter({ ...STAMP_ORIGIN, kind: feature, size: STAMP.subject }) }
-}
-
 function drawToyCutout(ctx: CanvasRenderingContext2D, art: HTMLCanvasElement, rotation: number): void {
   ctx.save()
   ctx.rotate(rotation)
@@ -163,17 +106,23 @@ function drawToyCutout(ctx: CanvasRenderingContext2D, art: HTMLCanvasElement, ro
   ctx.restore()
 }
 
-function drawToy(ctx: CanvasRenderingContext2D, feature: KidsZoneFeature, item: Stamp, night: boolean, rotation: number): void {
-  const appearance = toyAppearance(feature, SCENERY_VARIANTS[item.variant] ?? 1, night, item.finish ?? 0)
+export function zoneStampBitmapCells(feature: ZoneFeature) {
+  return isBedroomZoneFeature(feature) ? SCENERY_VARIANTS.map(variant => bedroomZoneCell(feature, variant)) : []
+}
+
+function drawBedroomToy(ctx: CanvasRenderingContext2D, item: Stamp & { readonly feature: BedroomZoneFeature }, night: boolean, rotation: number): void {
+  const { feature, variant, finish = 0 } = item
+  const art = bedroomZoneBitmap(feature, SCENERY_VARIANTS[variant] ?? 1, night, finish)
+  const shadow = projectSunShadow(STAMP_ORIGIN, STAMP.subject * BEDROOM_RELIEF[feature])
   ctx.save()
-  ctx.translate(appearance.shadow.x, appearance.shadow.y)
-  drawToyCutout(ctx, appearance.art, rotation)
+  ctx.translate(shadow.x, shadow.y)
+  drawToyCutout(ctx, art, rotation)
   ctx.restore()
   ctx.globalCompositeOperation = 'source-in'
   ctx.fillStyle = night ? 'rgba(2,7,22,.46)' : 'rgba(13,17,49,.42)'
   ctx.fillRect(-STAMP.half, -STAMP.half, STAMP.size, STAMP.size)
   ctx.globalCompositeOperation = 'source-over'
-  drawToyCutout(ctx, appearance.art, rotation)
+  drawToyCutout(ctx, art, rotation)
 }
 
 const LARGE_STAMPS = new Set<ZoneItem['feature']>(['cottage', 'market', 'farmstead', 'city-marina', 'crowd', 'boulder', 'pine', 'birch', 'outcrop'])
@@ -231,22 +180,27 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   const { canvas, context } = createArtCanvas(pixels)
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
-  const { feature, variant, finish = 0 } = item
-  if (isKidsZoneFeature(feature)) {
-    drawToy(context, feature, item, night, rotation)
-    return canvas
-  }
-  switch (feature) {
-    case 'tree': case 'shrub': case 'flowers': case 'boulder': case 'log':
-      drawBaked(context, feature, item, night, rotation)
-      break
-    default:
-      context.rotate(rotation)
-      if (marshBed(item)) drawRushBed(context, variant, night)
-      drawZoneArt(context, { feature, variant, finish, ...(item.rally && { rally: true }) }, frame, night)
-      if (woodland(feature) || feature === 'outcrop') dressWoodland(context, item, night)
-  }
+  const { feature } = item
+  if (isBedroomZoneFeature(feature)) drawBedroomToy(context, { ...item, feature }, night, rotation)
+  else if (isKidsZoneFeature(feature)) drawZoneToy(context, { ...item, feature }, night, rotation)
+  else if (isZonePlanting(feature)) drawPlanting(context, { ...item, feature }, night, rotation)
+  else paintOtherStamp(context, { ...item, feature }, night, frame, rotation)
   return canvas
+}
+
+function drawPlanting(ctx: CanvasRenderingContext2D, item: Stamp & { readonly feature: Planting }, night: boolean, rotation: number): void {
+  const { feature } = item
+  if (feature === 'log') drawZoneLog(ctx, item, night, rotation)
+  else if (feature === 'boulder') drawZoneBoulder(ctx, item.variant, night, rotation)
+  else drawZonePlanting(ctx, { ...item, feature }, night, rotation)
+}
+
+function paintOtherStamp(ctx: CanvasRenderingContext2D, item: Stamp & { readonly feature: ZoneArtFeature }, night: boolean, frame: number, rotation: number): void {
+  const { feature, variant, finish = 0, rally } = item
+  ctx.rotate(rotation)
+  if (marshBed(item)) drawRushBed(ctx, variant, night)
+  drawZoneArt(ctx, { feature, variant, finish, ...(rally && { rally: true }) }, frame, night)
+  if (woodland(feature) || feature === 'outcrop') dressWoodland(ctx, item, night)
 }
 
 function cachedStamp(key: string): HTMLCanvasElement | undefined {
@@ -267,10 +221,11 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const { kind, feature, variant, finish = 0 } = item
   const toy = isKidsZoneFeature(feature)
   const turn = toy ? toyStampTurn(item.angle) : Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
-  // Only baked foliage and rocks depend on the planting context. Toys keep
-  // their own rotation steps and finishes across every brush that uses them.
+  // Plantings and illustrated toys have a zone palette. The existing bedroom
+  // crops keep their rotation and finish across brushes.
   const habitat = (woodland(feature) && kind === 'dark-forest') || marshBed(item)
-  const planting = item.rally ? 'rally' : Object.hasOwn(HEIGHT, feature) || habitat ? kind : ''
+  const contextual = isZonePlanting(feature) || habitat || (toy && !isBedroomZoneFeature(feature))
+  const planting = item.rally ? 'rally' : contextual ? kind : ''
   const key = [planting, feature, variant, finish, night, frame, turn].join(':')
   const cached = cachedStamp(key)
   if (cached) return cached

@@ -23,6 +23,7 @@ interface Roof extends Box {
 
 interface Farmstead {
   readonly roof: Roof
+  readonly silo: Vector2
   readonly fence: readonly (readonly Vector2[])[]
   readonly gate: readonly [hinge: Vector2, tip: Vector2]
   readonly approach: Vector2
@@ -36,48 +37,52 @@ const QUARTER_TURN = Math.PI * HALF
 const PLANS: readonly [Farmstead, Farmstead, Farmstead, Farmstead] = [
   {
     roof: {
-      x: -38, y: -44, width: 66, height: 48, ridge: 23, paint: '#ae5845', trim: '#804239',
+      x: -38, y: -44, width: 66, height: 48, ridge: 23, paint: '#b74435', trim: '#763b32',
       fixtures: [
         { x: 12, y: 26, width: 12, height: 9, finish: 'tin' },
         { x: 47, y: 9, width: 7, height: 4, finish: 'vent' },
       ],
     },
+    silo: { x: 42, y: -28 },
     fence: [[{ x: -35, y: 5 }, { x: -39, y: 16 }, { x: -39, y: 36 }, { x: -9, y: 36 }], [{ x: 26, y: 3 }, { x: 43, y: 3 }, { x: 43, y: 36 }, { x: 12, y: 36 }]],
     gate: [{ x: -9, y: 36 }, { x: 4, y: 24 }], approach: { x: 2, y: 38 }, lamp: { x: 12, y: 36 },
     trough: { at: { x: 32, y: 18 }, turn: QUARTER_TURN }, hay: { at: { x: -23, y: 22 }, turn: .13 },
   },
   {
     roof: {
-      x: -45, y: -43, width: 62, height: 46, ridge: 18, paint: '#668991', trim: '#48676e',
+      x: -45, y: -43, width: 62, height: 46, ridge: 18, paint: '#45858c', trim: '#315961',
       fixtures: [
         { x: 13, y: 24, width: 9, height: 5, finish: 'vent' },
         { x: 40, y: 25, width: 8, height: 5, finish: 'vent' },
       ],
     },
+    silo: { x: 34, y: -27 },
     fence: [[{ x: -42, y: 4 }, { x: -42, y: 40 }, { x: 3, y: 40 }], [{ x: 15, y: -8 }, { x: 42, y: -8 }, { x: 46, y: 2 }, { x: 46, y: 30 }, { x: 24, y: 40 }]],
     gate: [{ x: 24, y: 40 }, { x: 8, y: 29 }], approach: { x: 14, y: 41 }, lamp: { x: 3, y: 40 },
     trough: { at: { x: 31, y: 6 }, turn: -.06 }, hay: { at: { x: -24, y: 23 }, turn: -.2 },
   },
   {
     roof: {
-      x: -36, y: -44, width: 72, height: 44, ridge: 26, paint: '#87877a', trim: '#5b655a',
+      x: -36, y: -44, width: 72, height: 44, ridge: 26, paint: '#8e6756', trim: '#59463c',
       fixtures: [
         { x: 9, y: 8, width: 13, height: 12, finish: 'tin' },
         { x: 49, y: 29, width: 9, height: 7, finish: 'tin' },
       ],
     },
+    silo: { x: 44, y: -26 },
     fence: [[{ x: -33, y: 0 }, { x: -45, y: 9 }, { x: -45, y: 36 }, { x: -27, y: 42 }], [{ x: 33, y: 0 }, { x: 43, y: 0 }, { x: 43, y: 28 }, { x: 29, y: 42 }, { x: -6, y: 42 }]],
     gate: [{ x: -27, y: 42 }, { x: -22, y: 26 }], approach: { x: -17, y: 42 }, lamp: { x: -6, y: 42 },
     trough: { at: { x: -34, y: 19 }, turn: QUARTER_TURN }, hay: { at: { x: 24, y: 23 }, turn: .22 },
   },
   {
     roof: {
-      x: -24, y: -44, width: 69, height: 48, ridge: 20, paint: '#bd884c', trim: '#8d6035',
+      x: -24, y: -44, width: 69, height: 48, ridge: 20, paint: '#c78940', trim: '#83582f',
       fixtures: [
         { x: 10, y: 27, width: 11, height: 12, finish: 'tin' },
         { x: 50, y: 11, width: 7, height: 5, finish: 'vent' },
       ],
     },
+    silo: { x: -42, y: -28 },
     fence: [[{ x: -21, y: -9 }, { x: -42, y: -9 }, { x: -45, y: 7 }, { x: -45, y: 28 }, { x: -31, y: 40 }, { x: -14, y: 40 }], [{ x: 42, y: 4 }, { x: 43, y: 32 }, { x: 34, y: 40 }, { x: 9, y: 40 }]],
     gate: [{ x: 9, y: 40 }, { x: -2, y: 24 }], approach: { x: -2, y: 40 }, lamp: { x: -14, y: 40 },
     trough: { at: { x: -30, y: 7 }, turn: QUARTER_TURN }, hay: { at: { x: 27, y: 23 }, turn: -.12 },
@@ -92,8 +97,8 @@ const GROUND = {
 }
 
 const FENCE = {
-  rail: '#9a7954', rim: '#cfb288', post: '#7b593b', cap: '#ba976a', endGrain: '#e2be8c', strap: '#4a4b42',
-  beam: 1.55, highlight: .5, pitch: 13, postSize: 3.5, ring: .6, nail: .45, cast: 1.75,
+  rail: '#aa7949', rim: '#e4c69a', post: '#7b593b', cap: '#bf9869', endGrain: '#e7c58b', strap: '#4a4b42',
+  beam: 2.2, highlight: .75, pitch: 13, postSize: 4, ring: .7, nail: .5, cast: 1.75,
 }
 
 const EAVE = {
@@ -109,6 +114,8 @@ const HARDWARE = {
 const TROUGH = { width: 21, depth: 8.4, rim: 1.15, leg: 3.4, curve: 2.55, ripple: .58, tap: 1.45, shade: .73 }
 const HAY = { seed: 0x7302, width: 13, depth: 8, offset: 3.1, fibers: 27, twist: 1.8, tie: .7, shade: .67 }
 const LAMP = { halo: 11, case: 2.4, cap: 1.55, pin: .6 }
+const SILO = { radius: 9.5, seam: 1, lid: 2.65, rise: 8, moonRise: 3, shadow: .45, light: .43 }
+const ENTRY = { width: 23, depth: 5, trim: 1, dirt: 2.5 }
 const PAIR = 2
 
 function fillBox(ctx: Context, box: Box, fill: string | CanvasGradient, radius = 0): void {
@@ -156,6 +163,32 @@ function yard(ctx: Context, plan: Farmstead, random: Random, night: boolean): vo
   fillBox(ctx, slab, night ? '#696a5c8a' : '#ab9f84ab', EAVE.edge)
   ctx.fillStyle = night ? '#323a39a6' : '#574b38a6'
   ctx.fillRect(slab.x, slab.y + slab.height - EAVE.seam, slab.width, EAVE.seam)
+}
+
+function barnEntry(ctx: Context, roof: Roof, night: boolean): void {
+  const { width, depth, trim, dirt } = ENTRY
+  const x = roof.x + (roof.width - width) * HALF
+  const y = roof.y + roof.height - trim
+  fillBox(ctx, { x: x - dirt, y, width: width + dirt + dirt, height: depth + dirt }, flatArtColor('#aa957b', night))
+  fillBox(ctx, { x, y, width, height: depth }, flatArtColor('#dcc4a2', night))
+  fillBox(ctx, { x: x + trim, y, width: width - trim - trim, height: depth - trim }, flatArtColor('#4b2f26', night))
+  fillBox(ctx, { x: x + width * HALF - trim * HALF, y, width: trim, height: depth }, flatArtColor('#a46a47', night))
+}
+
+function grainSilo(ctx: Context, center: Vector2, night: boolean): void {
+  const { radius, seam, lid, rise, moonRise, shadow, light } = SILO
+  const cast = projectSunShadow(center, night ? moonRise : rise)
+  softArtShadow(ctx, { ...cast, rx: radius + seam, ry: radius }, night, shadow)
+  fillArtEllipse(ctx, { ...center, rx: radius, ry: radius }, flatArtColor('#5e5d51', night))
+  const inner = radius - seam
+  const { x, y } = center
+  const sheen = ctx.createRadialGradient(x - inner * light, y - inner * light, 0, x, y, inner)
+  sheen.addColorStop(0, flatArtColor('#ede6ce', night))
+  sheen.addColorStop(light, flatArtColor('#bbb5a1', night))
+  sheen.addColorStop(1, flatArtColor('#888980', night))
+  fillArtEllipse(ctx, { ...center, rx: inner, ry: inner }, sheen)
+  fillArtEllipse(ctx, { ...center, rx: lid, ry: lid }, flatArtColor('#6c6c5d', night))
+  fillArtEllipse(ctx, { x: x - seam, y: y - seam, rx: lid - seam, ry: lid - seam }, flatArtColor('#c7c4af', night))
 }
 
 function roofShadow(ctx: Context, roof: Roof, night: boolean): void {
@@ -364,7 +397,7 @@ function lantern(ctx: Context, { x, y }: Vector2, night: boolean): void {
   if (night) meadowLight(ctx, x, y, LAMP.halo, true)
 }
 
-/** Orthographic pasture shelter, built once into the zone's cached cutout. */
+/** An overhead barn, grain silo and fenced yard in the cached cutout. */
 export function drawFarmstead(ctx: Context, variant: number, night: boolean): void {
   const index = Math.abs(Math.trunc(variant)) % PLANS.length
   const plan = PLANS[index] ?? PLANS[0]
@@ -373,7 +406,9 @@ export function drawFarmstead(ctx: Context, variant: number, night: boolean): vo
   yard(ctx, plan, random, night)
   roofShadow(ctx, plan.roof, night)
   paddock(ctx, plan, night)
+  barnEntry(ctx, plan.roof, night)
   shelter(ctx, plan.roof, random, night)
+  grainSilo(ctx, plan.silo, night)
   waterTrough(ctx, plan.trough, night)
   hayStack(ctx, plan.hay, index, night)
   plant(ctx, 'fern', night, { x: plan.roof.x, y: plan.roof.y, size: 34 })

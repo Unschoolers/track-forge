@@ -1,7 +1,7 @@
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
 import { zoneCellIndex, type ZoneCellIndex } from '@/domain/track/zoneCellIndex'
-import { MAX_ZONE_DENSITY, ZONE_CELL_SIZE, zoneCellKey, type SceneryZones, type ZoneCell } from '@/domain/track/sceneryZones'
+import { MAX_ZONE_DENSITY, ZONE_CELL_SIZE, zoneCellKey, type SceneryZones, type ZoneCell, type ZoneKind } from '@/domain/track/sceneryZones'
 import { createGroundTileRandom, type WorldBounds } from '../groundTexture'
 import { ZONE_CHUNK_SIZE } from '../zoneViewBounds'
 import { createArtCanvas } from '../meadowBitmapArt'
@@ -103,17 +103,25 @@ function clearance({ path }: TrackGeometry) {
   }
 }
 
-function perimeter(index: ZoneCellIndex, { x, y, kind }: ZoneCell, trim: Path2D): number[] {
-  const left = index.kindAt(x - 1, y) !== kind
-  const right = index.kindAt(x + 1, y) !== kind
-  const top = index.kindAt(x, y - 1) !== kind
-  const bottom = index.kindAt(x, y + 1) !== kind
+function sharesRoomEdge(neighbor: ZoneKind | undefined, kind: ZoneKind): boolean {
+  return isRoomKind(neighbor) && neighbor !== kind
+}
+
+function perimeter(index: ZoneCellIndex, { x, y, kind }: ZoneCell, trim: Path2D, join: Path2D): number[] {
+  const left = !isRoomKind(index.kindAt(x - 1, y))
+  const next = index.kindAt(x + 1, y)
+  const right = !isRoomKind(next)
+  const top = !isRoomKind(index.kindAt(x, y - 1))
+  const below = index.kindAt(x, y + 1)
+  const bottom = !isRoomKind(below)
   const x0 = x * ZONE_CELL_SIZE, x1 = x0 + ZONE_CELL_SIZE
   const y0 = y * ZONE_CELL_SIZE, y1 = y0 + ZONE_CELL_SIZE
   if (left) { trim.moveTo(x0, y0); trim.lineTo(x0, y1) }
   if (right) { trim.moveTo(x1, y0); trim.lineTo(x1, y1) }
   if (top) { trim.moveTo(x0, y0); trim.lineTo(x1, y0) }
   if (bottom) { trim.moveTo(x0, y1); trim.lineTo(x1, y1) }
+  if (sharesRoomEdge(next, kind)) { join.moveTo(x1, y0); join.lineTo(x1, y1) }
+  if (sharesRoomEdge(below, kind)) { join.moveTo(x0, y1); join.lineTo(x1, y1) }
   return [left && top, top && right, right && bottom, bottom && left].map(round => round ? CORNER : 0)
 }
 
@@ -148,7 +156,7 @@ function paintArea(ctx: CanvasRenderingContext2D, { kind, opacity, path, trim }:
   ctx.restore()
 }
 
-function roomAreas(index: ZoneCellIndex, bounds: WorldBounds): Area[] {
+function roomAreas(index: ZoneCellIndex, bounds: WorldBounds, join: Path2D): Area[] {
   const areas = new Map<string, Area>()
   for (const cell of index.inBounds(bounds)) {
     const { kind, density, x, y } = cell
@@ -156,10 +164,25 @@ function roomAreas(index: ZoneCellIndex, bounds: WorldBounds): Area[] {
     const opacity = INK.faint + (INK.full - INK.faint) * Math.min(1, density / INK.solidAt)
     const key = kind + opacity
     const area = areas.get(key) ?? { kind, opacity, path: new Path2D(), trim: new Path2D() }
-    area.path.roundRect(x * ZONE_CELL_SIZE, y * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE, perimeter(index, cell, area.trim))
+    area.path.roundRect(x * ZONE_CELL_SIZE, y * ZONE_CELL_SIZE, ZONE_CELL_SIZE, ZONE_CELL_SIZE, perimeter(index, cell, area.trim, join))
     areas.set(key, area)
   }
   return [...areas.values()]
+}
+
+const JOINS = [
+  { width: 13, day: '#79668726', night: '#535a7c24' },
+  { width: 8, day: '#b399ab48', night: '#65587548' },
+  { width: 2, day: '#e4ced287', night: '#b5a0c674' },
+]
+
+function stitchScenes(ctx: CanvasRenderingContext2D, join: Path2D, night: boolean): void {
+  ctx.lineCap = 'round'
+  for (const { width, day, night: dusk } of JOINS) {
+    ctx.lineWidth = width
+    ctx.strokeStyle = night ? dusk : day
+    ctx.stroke(join)
+  }
 }
 
 function expanded(bounds: WorldBounds): WorldBounds {
@@ -183,7 +206,9 @@ export function roomScenes(zones: SceneryZones, geometry: TrackGeometry): SceneT
       bounds, signature,
       paint(ctx, night) {
         ctx.save()
-        for (const area of roomAreas(index, region)) paintArea(ctx, area, night)
+        const join = new Path2D()
+        for (const area of roomAreas(index, region, join)) paintArea(ctx, area, night)
+        stitchScenes(ctx, join, night)
         clear ??= clearance(geometry)
         clear(ctx)
         ctx.restore()
