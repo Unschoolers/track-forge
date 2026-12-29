@@ -87,11 +87,9 @@ describe('scenery transformation controls', () => {
     })
     const pin = root.querySelector<HTMLButtonElement>('.scenery-variant[aria-current="true"]')
     expect(pin?.getAttribute('aria-pressed')).toBe('false')
-    expect(pin?.querySelector(`[data-frame="city-house-east-${variant}"]:not(.scenery-mirrored)`)).not.toBeNull()
-    root.querySelector<HTMLButtonElement>('[data-action="scenery-flip"]')?.click()
-    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
-      type: 'transform-scenery', target, transform: { rotation: 180, scale: 1.2, facing: 'east' },
-    } })
+    const roof = pin?.querySelector<HTMLElement>(`[data-frame="${variant === 1 ? 'city-house' : `city-house-${variant}`}"]`)
+    expect(roof?.style.rotate).toBe('270deg')
+    expect(roof?.classList.contains('scenery-mirrored')).toBe(false)
     pin?.click()
     expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
       type: 'transform-scenery', target, transform: { rotation: 0, scale: 1.2, facing: 'east', variant },
@@ -101,20 +99,72 @@ describe('scenery transformation controls', () => {
     host.destroy()
   })
 
-  it('chooses a world direction independently of appearance and restores camera-facing mode', () => {
+  it('chooses a shelter opening independently of appearance and restores its default direction', () => {
     const base = terrainSnapshot()
     const target = { type: 'prop' as const, index: 0 }
-    const house = { kind: 'city-house', x: 0, y: 0, facing: 'north', rotation: 180, variant: 3 } as const
+    const shelter = { kind: 'city-bus-stop', x: 0, y: 0, facing: 'north', rotation: 180, variant: 3 } as const
+    const { root, port, host } = setup({
+      ...base, editor: createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [shelter] }),
+      editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
+    })
+    expect(root.querySelector('.scenery-variants [aria-current]')).toBeNull()
+    expect(root.querySelector('[aria-pressed="true"] [data-frame="city-bus-stop-3"]')).not.toBeNull()
+    expect(root.querySelector('[data-action="scenery-face-camera"]')).toBeNull()
+    expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
+    for (const direction of ['south', 'west', 'east', 'default']) {
+      root.querySelector<HTMLButtonElement>(`[data-action="scenery-face-${direction}"]`)?.click()
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
+        type: 'transform-scenery', target, transform: { rotation: 180, scale: 1, variant: 3, ...(direction === 'default' ? {} : { facing: direction }) },
+      } })
+    }
+    host.destroy()
+  })
+
+  it('labels the bin direction as Front and uses top-down roof controls', () => {
+    const base = terrainSnapshot()
+    const target = { type: 'prop' as const, index: 0 }
+    const bin = { kind: 'city-trash-bin', x: 0, y: 0, facing: 'east', rotation: 45, variant: 2 } as const
+    const { root, port, host } = setup({
+      ...base,
+      editor: createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [bin] }),
+      editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
+    })
+    expect(root.querySelector('[aria-label="Front direction"]')).not.toBeNull()
+    expect(root.querySelector('[data-action="scenery-face-camera"]')).toBeNull()
+    expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
+    const rotation = root.querySelector<HTMLInputElement>('[data-action="scenery-rotation"]')
+    if (!rotation) throw new Error('Missing bin rotation slider')
+    rotation.value = '90'
+    rotation.dispatchEvent(new Event('change'))
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'editor', command: {
+      type: 'transform-scenery', target, transform: { rotation: 90, scale: 1, variant: 2, facing: 'east' },
+    } })
+    host.destroy()
+  })
+
+  it('rotates a roof in the world and keeps the facing and variant independently editable', () => {
+    const base = terrainSnapshot()
+    const target = { type: 'prop' as const, index: 0 }
+    const house = { kind: 'city-house', x: 0, y: 0, facing: 'north', rotation: 35, variant: 3 } as const
     const { root, port, host } = setup({
       ...base, editor: createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [house] }),
       editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
     })
-    expect(root.querySelector('.scenery-variants [aria-current]')).toBeNull()
-    expect(root.querySelector('[aria-pressed="true"] [data-frame="city-house-rear-3"]')).not.toBeNull()
-    for (const direction of ['south', 'west', 'east', 'camera']) {
+    expect(root.querySelector<HTMLElement>('[aria-pressed="true"] [data-frame="city-house-3"]')?.style.rotate).toBe('215deg')
+    expect(root.querySelector('[data-action="scenery-face-camera"]')).toBeNull()
+    expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
+    const rotation = root.querySelector<HTMLInputElement>('[data-action="scenery-rotation"]')
+    if (!rotation) throw new Error('Missing roof rotation slider')
+    rotation.value = '75'
+    rotation.dispatchEvent(new Event('change'))
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'editor', command: {
+      type: 'transform-scenery', target, transform: { rotation: 75, scale: 1, variant: 3, facing: 'north' },
+    } })
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'preview-scenery-rotation', target, rotation: null })
+    for (const direction of ['south', 'west', 'east', 'default']) {
       root.querySelector<HTMLButtonElement>(`[data-action="scenery-face-${direction}"]`)?.click()
       expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
-        type: 'transform-scenery', target, transform: { rotation: 180, scale: 1, variant: 3, ...(direction === 'camera' ? {} : { facing: direction }) },
+        type: 'transform-scenery', target, transform: { rotation: 35, scale: 1, variant: 3, ...(direction === 'default' ? {} : { facing: direction }) },
       } })
     }
     host.destroy()
@@ -130,13 +180,11 @@ describe('scenery transformation controls', () => {
       }),
       editorUi: { ...base.editorUi, tool: 'tree', sceneryChoice: 'city-bus-stop', sceneryVariant: 4, selectedScenery: target },
     })
-    expect(root.querySelector('[data-action="scenery-rotation"]')).toBeNull()
-    expect(root.querySelector('[data-action="scenery-flip"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(root.querySelector('[aria-pressed="true"] [data-frame="city-house-2"].scenery-mirrored')).not.toBeNull()
+    expect(root.querySelector<HTMLElement>('[aria-pressed="true"] [data-frame="city-house-2"]')?.style.rotate).toBe('170deg')
+    expect(root.querySelector('[aria-label="Default orientation"]')?.getAttribute('aria-pressed')).toBe('true')
     for (const [action, transform] of [
       ['variant-1', { rotation: 170, scale: 1.2, variant: 1 }],
       ['variant-random', { rotation: 170, scale: 1.2 }],
-      ['flip', { rotation: 0, scale: 1.2, variant: 2 }],
       ['transform-reset', { rotation: 0, scale: 1, variant: 2 }],
     ] as const) {
       root.querySelector<HTMLButtonElement>(`[data-action="scenery-${action}"]`)?.click()

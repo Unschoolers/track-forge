@@ -24,17 +24,33 @@ function mask(opaque: (x: number, y: number) => boolean) {
 describe('scenery hit priority', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('prefers the visible neighbor through a directed prop’s transparent margin', () => {
-    const side = mask(x => x >= 104 && x <= 152)
+  it('samples the rotated roof before preferring a neighbor through its transparent margin', () => {
+    const roof = mask((_x, y) => y >= 104 && y <= 152)
     const front = mask(() => true)
     const bitmap = vi.spyOn(sceneryArt, 'getSceneryBitmap').mockImplementation(frame =>
-      frame === 'city-house-side-1' ? side.bitmap : front.bitmap)
+      frame === 'city-house' ? roof.bitmap : front.bitmap)
     const editor = createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [house, building] })
 
     expect(findSceneryHit(editor, { x: 25, y: 0 }, 1)?.source).toBe(building)
-    expect(bitmap).toHaveBeenNthCalledWith(1, 'city-house-side-1', false)
-    expect(side.getImageData).toHaveBeenCalledWith(197, 128, 1, 1)
+    expect(bitmap).toHaveBeenNthCalledWith(1, 'city-house', false)
+    expect(roof.getImageData).toHaveBeenCalledWith(128, 58, 1, 1)
     expect(front.getImageData).toHaveBeenCalledWith(50, 128, 1, 1)
+  })
+
+  it('includes the rotated roof in the editor’s touch bounds', () => {
+    const angled = { ...house, rotation: 45 }
+    const editor = createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [angled] })
+
+    expect(findSceneryHit(editor, { x: 65, y: 0 }, 1)?.source).toBe(angled)
+    expect(findSceneryHit(editor, { x: 85, y: 0 }, 1)).toBeUndefined()
+  })
+
+  it.each(['city-bus-stop', 'city-trash-bin'] as const)('includes rotated %s art in the editor touch bounds', kind => {
+    const prop: SceneryProp = { kind, facing: 'north', rotation: 45, variant: 1, x: 0, y: 0 }
+    const editor = createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [prop] })
+
+    expect(findSceneryHit(editor, { x: 20, y: 20 }, 1)?.source).toBe(prop)
+    expect(findSceneryHit(editor, { x: 80, y: 0 }, 1)).toBeUndefined()
   })
 
   it('samples a mirrored side and an inverse-rotated canopy in their painted orientations', () => {

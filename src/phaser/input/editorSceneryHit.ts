@@ -7,7 +7,9 @@ import { sceneryKindBelongsToEnvironment, type SceneryProp } from '@/domain/trac
 import { getTrackEnvironment } from '@/presentation/environments'
 import type { TrackEnvironmentDefinition } from '@/presentation/environments/types'
 import { getSceneryBitmap, raceTreeSpriteKind, sceneryPropSpriteKind, type ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { canStandUpright, isUprightFrame, propOrientation } from '@/presentation/environments/sceneryOrientation'
+import { canStandUpright, isUprightFrame, propOrientation, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
+
+import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
 
 const SCENERY_TOUCH_MARGIN = 12
 const RADIUS_PER_DIAMETER = 0.5
@@ -49,6 +51,14 @@ function paintedPixel(frame: ScenerySpriteKind, offset: Vector2, size: number, {
   return (pixel?.data[ALPHA_CHANNEL] ?? 0) >= PAINTED_ALPHA
 }
 
+function propHitTransform(prop: SceneryProp) {
+  if (isOverheadCityProp(prop.kind)) {
+    return { scale: sceneryScale(prop), rotation: sceneryFacingRotation(prop.rotation ?? 0, prop.facing) }
+  }
+  const upright = canStandUpright(prop.kind) && isUprightFrame(prop.kind, sceneryPropSpriteKind(prop))
+  return upright ? { scale: sceneryScale(prop) } : prop
+}
+
 function paintedSceneryHit(source: Tree | SceneryProp, world: Vector2, art: TrackEnvironmentDefinition['scenery']): boolean {
   const offset = { x: world.x - source.x, y: world.y - source.y }
   const scale = sceneryScale(source)
@@ -73,9 +83,7 @@ export function findSceneryHit(editor: EditorState, world: Vector2, zoom: number
     if (!sceneryKindBelongsToEnvironment(source.kind, editor.environmentId)) return
     const radius = art[source.kind]?.radius ?? 0
     const distance = Math.hypot(world.x - source.x, world.y - source.y)
-    const upright = canStandUpright(source.kind) && isUprightFrame(source.kind, sceneryPropSpriteKind(source))
-    const transform = upright ? { scale: sceneryScale(source) } : source
-    if (scenerySquareContains(radius, transform, world.x - source.x, world.y - source.y, margin)) {
+    if (scenerySquareContains(radius, propHitTransform(source), world.x - source.x, world.y - source.y, margin)) {
       candidates.push({ type: 'prop', index, source, distance })
       hasDirectedCandidate ||= source.facing !== undefined
     }

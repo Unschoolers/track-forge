@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createPuddleReflectionTexture } from '@/phaser/rendering/puddleReflectionTexture'
 import { raceTreeSpriteKind, sceneryPropSpriteKind, SCENERY_ATLASES, type ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { requireFixture } from '../fixtures/requireFixture'
 
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => {
   const art = await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>()
@@ -11,11 +10,14 @@ vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => 
 })
 
 describe('race scenery reflections', () => {
-  it('mirrors the matching tree and building artwork for every placement', () => {
+  it('reflects matching world-facing roofs and rotated street furniture', () => {
     const geometry = buildTrackGeometry({ routeKind: 'point-to-point', terrain: { cellSize: 32, cells: [] },
       points: [{ x: 0, y: 0, surface: 'street' }, { x: 600, y: 0, surface: 'street' }] })
     const trees = Array.from({ length: 12 }, (_, index) => ({ x: 80 + index * 36, y: 80, rotation: 45 }))
-    const scenery = trees.map(({ x, y }, index) => ({ kind: 'city-building' as const, x, y: -y, rotation: index % 2 === 0 ? 180 : 45 }))
+    const roofs = trees.map(({ x, y }, index) => ({
+      kind: 'city-building' as const, x, y: -y, rotation: index % 2 === 0 ? 180 : 45, facing: 'west' as const,
+    }))
+    const scenery = [...roofs, { kind: 'city-bus-stop' as const, facing: 'east' as const, x: 530, y: -80, rotation: 180 }]
     const treeFrames = trees.map(raceTreeSpriteKind)
     const propFrames = scenery.map(sceneryPropSpriteKind)
     expect(new Set(treeFrames).size).toBe(4)
@@ -34,14 +36,11 @@ describe('race scenery reflections', () => {
     const plan = { origin: { x: 0, y: -50 }, extent: { x: 600, y: 100 }, width: 600, height: 100 }
     expect(createPuddleReflectionTexture(scene, 'reflection', plan, { geometry, track: { trees, scenery }, environment: 'cityscape', night: false, maxSize: 512 })).toBe('reflection')
     expect(drawImage.mock.calls.map(call => call.slice(1, 5))).toEqual(expectedCells)
-    expect(context.rotate.mock.calls).toEqual([...trees.map(() => [Math.PI / 4]), ...scenery.map(() => [0])])
-    expect(context.scale.mock.calls).toEqual(scenery.filter(prop => prop.rotation === 180).map(() => [-1, 1]))
-    const drawOrder = drawImage.mock.invocationCallOrder
-    const rotateOrder = context.rotate.mock.invocationCallOrder
-    for (const [index, mirrorOrder] of context.scale.mock.invocationCallOrder.entries()) {
-      const placement = trees.length + index * 2
-      expect(mirrorOrder).toBeGreaterThan(requireFixture(rotateOrder[placement]))
-      expect(mirrorOrder).toBeLessThan(requireFixture(drawOrder[placement]))
-    }
+    expect(context.rotate.mock.calls).toEqual([
+      ...trees.map(() => [Math.PI / 4]),
+      ...roofs.map(prop => [prop.rotation === 180 ? 3 * Math.PI / 2 : 3 * Math.PI / 4]),
+      [Math.PI / 2],
+    ])
+    expect(context.scale).not.toHaveBeenCalled()
   })
 })

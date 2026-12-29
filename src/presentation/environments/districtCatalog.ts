@@ -1,0 +1,11 @@
+export const DISTRICT_COUNTS = { 'old-town-block': 12, 'downtown-block': 8, 'freight-block': 12 } as const
+export type DistrictFeature = keyof typeof DISTRICT_COUNTS
+export const DISTRICT_FINISHES = 6
+export const DISTRICT_CELL = 192
+export const ORIGINAL_DISTRICT_COUNTS = { 'old-town-block': 8, 'downtown-block': 4, 'freight-block': 4 } as const
+
+const CRANE_LOTS = { 0: true, 7: true, 11: true }
+
+export function freightVariantFitsCrane(variant: number): boolean {
+  return Object.hasOwn(CRANE_LOTS, variant)
+}

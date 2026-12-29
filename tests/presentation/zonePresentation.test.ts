@@ -4,6 +4,7 @@ import { asTrackId } from '@/domain/model'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
+import { DISTRICT_COUNTS } from '@/presentation/environments/districtCatalog'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
 import { createZoneStamp, flyoverPaving, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
@@ -43,8 +44,9 @@ const coverage = {
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
   'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
-  'city-bench': 'analytic', 'city-festival': 'analytic',
+  'city-marina': 'analytic', 'city-bench': 'districts', 'city-festival': 'districts',
 } as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic'>
+const variantCounts: Partial<Record<ZoneItem['feature'], number>> = DISTRICT_COUNTS
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
   const request = { kind, feature, variant, angle: 0 }
@@ -54,7 +56,8 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
   expect(createZoneStamp(request, false, 0)).toBe(day)
   expect(createZoneStamp(request, true, 0)).not.toBe(day)
   if (type === 'analytic' || type === 'districts' || type === 'woodland') {
-    expect(drawZoneArt).toHaveBeenCalledWith(context, feature, variant, 0, true)
+    expect(drawZoneArt).toHaveBeenNthCalledWith(1, context, { feature, variant, finish: 0 }, 0, false)
+    expect(drawZoneArt).toHaveBeenNthCalledWith(2, context, { feature, variant, finish: 0 }, 0, true)
     expect(getSceneryBitmap).not.toHaveBeenCalled()
     return
   }
@@ -69,7 +72,7 @@ describe('zone presentation contracts', () => {
   it('binds every zone variant to audited relief in daylight and at night', () => {
     const features = Object.keys(coverage).filter((feature): feature is ZoneItem['feature'] => feature in coverage)
     for (const feature of features) {
-      const variants = feature === 'old-town-block' ? 8 : 4
+      const variants = variantCounts[feature] ?? 4
       for (let variant = 0; variant < variants; variant++) checkLighting(feature, 'forest', variant)
     }
     checkLighting('tree', 'dark-forest', 3)
@@ -83,7 +86,21 @@ describe('zone presentation contracts', () => {
     expect(createZoneStamp(rear, false, 0)).toBe(front)
     expect(zoneSpriteRotation(rear)).toBe(rear.angle)
     expect(drawZoneArt).toHaveBeenCalledTimes(1)
-    expect(drawZoneArt).toHaveBeenCalledWith(context, block.feature, block.variant, 0, false)
+    expect(drawZoneArt).toHaveBeenCalledWith(context, { feature: block.feature, variant: block.variant, finish: 0 }, 0, false)
+  })
+
+  it('caches each district finish separately and reuses it across headings', () => {
+    const block = { kind: 'city-old-town', feature: 'old-town-block', variant: 3, angle: 0, finish: 2 } as const
+    vi.clearAllMocks()
+    const first = createZoneStamp(block, false, 0)
+    const repainted = { ...block, finish: 4 }
+    const second = createZoneStamp(repainted, false, 0)
+    expect(second).not.toBe(first)
+    expect(createZoneStamp({ ...block, angle: TAU / 2 }, false, 0)).toBe(first)
+    expect(createZoneStamp({ ...repainted, angle: TAU / 4 }, false, 0)).toBe(second)
+    expect(drawZoneArt).toHaveBeenCalledTimes(2)
+    expect(drawZoneArt).toHaveBeenNthCalledWith(1, context, { feature: block.feature, variant: block.variant, finish: block.finish }, 0, false)
+    expect(drawZoneArt).toHaveBeenNthCalledWith(2, context, { feature: block.feature, variant: block.variant, finish: repainted.finish }, 0, false)
   })
 
   it('reuses flyover pavement between frames and changes it with the bend or light', () => {
@@ -96,6 +113,7 @@ describe('zone presentation contracts', () => {
     expect(context.moveTo).not.toHaveBeenCalled()
     expect(flyoverPaving({ ...item, bend: -.2 }, false)).not.toBe(first)
     expect(flyoverPaving(item, true)).not.toBe(first)
+    expect(flyoverPaving({ ...item, variant: item.variant + 1 }, false)).not.toBe(first)
     const frontage = { right: { x: 52, y: 3, nx: -.08, ny: 1 } }
     const joined = flyoverPaving({ ...item, frontage }, false)
     expect(joined).not.toBe(first)

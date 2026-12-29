@@ -205,7 +205,7 @@ it('keeps wetlands static and wraps each spectator variant after four 180 ms pos
   expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 972, height: 486 })
   for (const { variant } of fans) {
     for (const frame of [0, 1, 2, 3]) {
-      expect(drawArt).toHaveBeenCalledWith(canvasContext, 'crowd', variant, frame, false)
+      expect(drawArt).toHaveBeenCalledWith(canvasContext, { feature: 'crowd', variant }, frame, false)
     }
   }
   for (const elapsed of [0, 179, 180, 359, 360, 539, 540, 719, 720]) renderer.update(elapsed)

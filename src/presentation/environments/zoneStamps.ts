@@ -1,4 +1,5 @@
 import { plantStreetTree } from './districtLots'
+import { BOOM, drawHarborCrane } from './harborCrane'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
@@ -36,7 +37,7 @@ const THUMBNAILS = {
 } as const satisfies Record<ZoneKind, ZoneItem['feature']>
 
 type BakedFeature = keyof typeof HEIGHT
-type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle'>
+type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle' | 'finish'>
 
 function drawFoliageShade(ctx: CanvasRenderingContext2D, dark: boolean): void {
   const { core, edge, falloff } = CANOPY_SHADE
@@ -119,8 +120,9 @@ function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: S
 }
 
 function stampPixels(feature: ZoneItem['feature']): number {
-  if (feature === 'tree' || feature.endsWith('-block')) return STAMP.canopy
-  if (feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
+  if (feature === 'tree') return STAMP.canopy
+  if (feature.endsWith('-block')) return STAMP.large
+  if (feature === 'city-marina' || feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
   return STAMP.small
 }
 
@@ -138,14 +140,14 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   const { canvas, context } = createArtCanvas(pixels)
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
-  const { feature, variant } = item
+  const { feature, variant, finish = 0 } = item
   switch (feature) {
     case 'tree': case 'shrub': case 'flowers': case 'boulder': case 'log':
       drawBaked(context, feature, item, night, rotation)
       break
     default:
       context.rotate(rotation)
-      drawZoneArt(context, feature, variant, frame, night)
+      drawZoneArt(context, { feature, variant, finish }, frame, night)
   }
   return canvas
 }
@@ -153,10 +155,32 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
 /** Bound CPU-side canvas storage independently of track footprint and scene texture lifetime. */
 export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTMLCanvasElement {
   const turn = Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
-  const key = [item.kind, item.feature, item.variant, night, frame, turn].join(':')
+  const key = [item.kind, item.feature, item.variant, item.finish ?? 0, night, frame, turn].join(':')
   const cached = stamps.get(key)
   if (cached) return cached
   return retainStamp(key, paintStamp(item, night, frame, turn * ROTATION_STEP))
+}
+
+// Cache the narrow overhang separately so neighboring warehouses can share
+// their lot stamp even when their shadows point in different local directions.
+const GANTRY = { left: 54, top: 36, width: 108, height: 176, density: 2 }
+export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+  const key = `crane:${item.angle}:${night}`
+  const { left, top, width, height, density } = GANTRY
+  let stamp = stamps.get(key)
+  if (!stamp) {
+    const { context, canvas } = createArtCanvas(width * density, height * density)
+    context.scale(density, density)
+    context.translate(left, top)
+    drawHarborCrane(context, item.angle, night)
+    stamp = retainStamp(key, canvas)
+  }
+  ctx.save()
+  ctx.translate(item.x, item.y)
+  ctx.rotate(item.angle)
+  ctx.scale(item.size / BOOM.unit, item.size / BOOM.unit)
+  ctx.drawImage(stamp, -left, -top, width, height)
+  ctx.restore()
 }
 
 const PAVING_PIXELS = 80
@@ -165,7 +189,7 @@ const pavingKeys = new WeakMap<ZoneItem, string>()
 function pavingKey(item: ZoneItem): string {
   const cached = pavingKeys.get(item)
   if (cached) return cached
-  const key = ['ground', item.feature, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
+  const key = ['ground', item.feature, item.variant, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
   pavingKeys.set(item, key)
   return key
 }

@@ -264,11 +264,16 @@ AI, ghosts and lap verification continue to use the original road data.
 
 ### Generated scenery sprites
 
-Eleven locally bundled transparent WebP sheets contain 160 authored 256px cells.
+Seven active prop sheets contain 116 authored 256px cells.
 Five eight-column sheets cover the four appearances of each of 18 prop kinds
-and four tree seasons. Six four-column sheets add 72 elevations. Houses,
-shelters, towers and block toys have independent left and right paintings.
-Bins, teddy bears and dinosaurs share a side profile mirrored eastward. Every
+and four tree seasons. Two four-column sheets add 28 toy elevations. Block toys have independent left and right paintings.
+All four Cityscape props use overhead plans. Shelters show the canopy and boarding edge, bins show the lid and hinge,
+and houses and towers share their weathered roofs with [painted districts](meadow-zones.md).
+The continuous ground texture uses worn flagstones with repair seams, small weeds and drain grates. Industrial streets combine the unmarked road strip
+with worn concrete and a warm tint. Parking markings stay on the ground brush.
+The editor combines the saved cardinal facing with the rotation angle and offers a default orientation. Roofs stay fixed in the world as the camera turns.
+At night the shared presentation plan adds warm entrance light to houses and bus shelters and cool light to commercial buildings.
+Teddy bears and dinosaurs share a side profile mirrored eastward. Every
 cell includes a transparent gutter. Boot validates dimensions before making artwork
 available to the editor, race and flyover. Lossy RGB compression and full
 alpha preserve sharp edges while reducing the packaged atlas size.
@@ -309,18 +314,18 @@ When racing an identical verified Discover publication saved by an older
 client, missing appearance is restored for the race without rewriting its
 read-only library entry.
 
-City props, cacti, rock spires, blocks, teddy bears, dinosaurs, spinning tops and the standing
+Cacti, rock spires, blocks, teddy bears, dinosaurs, spinning tops and the standing
 crayon set stay upright as the camera turns. **Flip** changes their horizontal
 facing, stored as 0° or 180°. Existing rotations from 90° inclusive to 270°
 exclusive display mirrored without rewriting the saved angle. Overhead artwork
-including canopies, books and loose crayons keeps full rotation. Orientation
+including Cityscape props, canopies, books and loose crayons keeps full rotation. Orientation
 uses the resolved frame, including a Random selection during a drag.
 When overlapping touch targets include a directed prop, the editor prefers
 a painted pixel over transparent padding. If neither is painted, the original
 nearest-center order still applies. Single targets keep the full touch margin.
 
-The camera button keeps the original view. Arrows point an entrance, shelter
-opening, toy face or locomotive nose in a map direction. The editor uses north up.
+For props with painted elevations, the camera button keeps the original view. Arrows point a
+toy face or locomotive nose in a map direction. The editor uses north up.
 The race and flyover select the nearest elevation as the camera turns,
 with a five-degree margin on either side of a diagonal to suppress flicker.
 Flip on an asymmetric side mirrors the opposite wall so the chosen direction
@@ -513,7 +518,7 @@ Medium and High draw the full ground tile every 256 world units. Race roads shar
 
 Existing tracks pick up the lighting pass automatically. At artwork load, each environment grades its daytime ground and road materials. Meadow combines cool moss and dry yellow grass on the ground. Water, sand and roads retain their separate finishes. The road shading goes across the strip so it follows bends without a seam at the end of a repeat. Night uses its existing tint over the new road finish. The Medium and High daytime race ground bake warms sun-facing normals and cools shaded ones.
 
-Phaser reuses the source silhouettes of all 160 scenery frames. Each environment and the shared trees get one lazy, softly filtered 40px mask per frame. All eleven sheets together use 1,000 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. Each daylight crown shades the two corners facing away from the sun in world space, accounting for sprite rotation. Snow and night retain uniform corner colors. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. Between changes of elevation, Phaser counter-rotates only the cached upright images and their daylight masks. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. The 88 original cells take 22 MiB of decoded RGBA. The 72 new elevations add 18 MiB, for a total of 40 MiB. Only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
+Phaser reuses the source silhouettes of all 136 scenery frames. Each environment and the shared trees get one lazy, softly filtered 40px mask per frame. All nine sheets together use 850 KiB of raw RGBA pixels, excluding backing canvases and driver overhead. Two pooled quads per visible prop replace its daytime ellipse. Trees retain their existing terrain projection and separate static batch per 512 canopies in WebGL races. The restrained seasonal tint and the stable artwork choice remain independent. Each daylight crown shades the two corners facing away from the sun in world space, accounting for sprite rotation. Snow and night retain uniform corner colors. The selected frame is used for the canopy or prop, its matching shadow, weather and wet reflection. Because every family already has four distinct frames, snowfall now bakes a distinct deposit into each cell instead of replicating whole atlases four times. Night keeps its short shadows. Grounded vehicles reuse the existing soft chassis mask. The flyover remains a simplified Canvas preview. Between changes of elevation, Phaser counter-rotates only the cached upright images and their daylight masks. Night contact shadows and the wet reflection bake remain in world space. Collisions and simulation RNG are unchanged. The 88 original cells take 22 MiB of decoded RGBA. The 48 active elevations add 12 MiB, for a total of 34 MiB. The two archived house and tower elevation sheets stay out of runtime registration. Only used sheets get GPU textures and baked lighting. Canvas crops are capped at 40 cells, and scene shutdown releases registered atlas textures.
 
 No new authored placements, physics, track fields or gameplay lights are required. Revert the presentation changes to roll back. Compare matched daytime races at Medium on a 120 Hz device, including sparse desert and dense city tracks. Inspect frame intervals during camera movement as well as first-load costs.
 

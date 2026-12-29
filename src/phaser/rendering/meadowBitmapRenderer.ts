@@ -1,6 +1,7 @@
 import type { RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import type Phaser from 'phaser'
 import type { TerrainMap } from '@/domain/model'
+import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { BITMAP_TILE_LIMIT, createEditorHillBitmapTiles, createEditorRoadBitmapLayers, createEditorWaterBitmapTiles, terrainZoomBand, type BitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
@@ -516,7 +517,9 @@ export interface MeadowBitmapRenderer {
 
 /** Only the editable scene owns mutable geometry and material lifetimes. */
 export interface EditorMeadowBitmapRenderer extends MeadowBitmapRenderer {
-  update(geometry: TrackGeometry, terrain: TerrainMap, hillInfluence: string, options: { gestureActive: boolean; night: boolean; environment: TrackEnvironmentId }): void
+  update(geometry: TrackGeometry, terrain: TerrainMap, hillInfluence: string, options: {
+    gestureActive: boolean; night: boolean; environment: TrackEnvironmentId; roadZones?: SceneryZones | undefined
+  }): void
   hasRoadLayers(): boolean
 }
 
@@ -537,7 +540,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
   scene.events.once('shutdown', destroy)
   const renderers = (): readonly BitmapTileRenderer[] => [...terrainSources.renderers(), ...roads.renderers()]
   return {
-    update(geometry, terrain, hillInfluence, { gestureActive, night, environment }) {
+    update(geometry, terrain, hillInfluence, { gestureActive, night, environment, roadZones }) {
       if (destroyed) return
       terrainSources.resetTerrainSources(terrain, night, environment)
       if (gestureActive) {
@@ -548,7 +551,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       terrainSources.updateWater(geometry, night, environment)
       terrainSources.updateHill(geometry, hillInfluence, night, environment)
       terrainSources.resumeHill()
-      roads.reconcile(geometry, night, environment)
+      roads.reconcile(geometry, night, environment, roadZones)
     },
     hasRoadLayers: roads.hasRoadLayers,
     render(view, bounds) {
@@ -647,8 +650,10 @@ function createEditorRoadLayers(scene: Phaser.Scene, scheduler: BitmapTileUpload
     roadLayers.clear()
     roadLayersSuspended = false
   }
-  const reconcileRoadLayers = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId): void => {
-    const layers = createEditorRoadBitmapLayers(geometry, night, environment, shadowMode)
+  const reconcileRoadLayers = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, roadZones: SceneryZones | undefined): void => {
+    const layers = environment === 'cityscape' && roadZones?.length
+      ? createEditorRoadBitmapLayers(geometry, night, environment, shadowMode, roadZones)
+      : createEditorRoadBitmapLayers(geometry, night, environment, shadowMode)
     const next = new Map<string, BitmapTileRenderer>()
     const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {
       if (!tiles) return

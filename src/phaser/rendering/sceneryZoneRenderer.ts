@@ -87,7 +87,7 @@ function zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly ZoneI
       const x = index % ATLAS_COLUMNS * ANIMATION_STRIDE
       const y = Math.floor(index / ATLAS_COLUMNS) * ANIMATION_STRIDE
       context.setTransform(ANIMATION_ART_SCALE, 0, 0, ANIMATION_ART_SCALE, x + ANIMATION_SIZE * HALF, y + ANIMATION_SIZE * HALF)
-      drawZoneArt(context, 'crowd', variant, frame, night)
+      drawZoneArt(context, { feature: 'crowd', variant }, frame, night)
       frames.push({ key: crowdFrameKey(variant, frame), x, y })
       index += 1
     }

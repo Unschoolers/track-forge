@@ -1,4 +1,9 @@
 {
+  "environments/cityscape/setts.webp": {
+    "baked": "b0ac9b3f137b63d5c87e7d20682c147405d10fae5bd74cfcfddc6d1188da15ed",
+    "normal": "cec99b458b9c765f3e27ffcfc9ea4690412679fa132008ee7dfad21be7855084",
+    "source": "86a71aed30cfdca3995d42e2cc49c6507729813ffbfa183808db1c8f32627412"
+  },
   "environments/meadow/materials.webp": {
     "baked": "aa9296b70c4aa0448e4d08d58c7ba6b43c2beeffbb23e964f245e4ae962b9a66",
     "normal": "f44a1b0dd88f74b0d6d9fc42efc2d7c66f1b18f8179abc68fbd90f1948a9f18a",
@@ -25,19 +30,29 @@
     "source": "7243c39df08a4715af81e643da104022495e8eab461a05dc9d1dfd74119e4da6"
   },
   "environments/scenery/cityscape.webp": {
-    "baked": "9bd387bc28df493acb3ca08ca4ce95da37a33b9fe4a5f98b97ded5293ea39f27",
-    "normal": "83815d2195c51f7b7b3983ca26c26abea2fe7effc4011f9156b2fe56f641f4d7",
-    "source": "5ff849d0f87a311f9d5c1b8b03abc8df2c2f46d23722c6cb5cc00c663257aa28"
+    "baked": "a85e73f8ce0430a335632c1b0d5921f32f3941b418390894fb2a49a90b8312fb",
+    "normal": "a80539878da722a2f976e6fb096fd690394b276b4447f68e681edaf4f0ca99a9",
+    "source": "a86e57cad44c0a63ef4eb8a5ac3f359452b1735bf696d6bd88c37815705ef15c"
   },
   "environments/scenery/desert.webp": {
     "baked": "fa66b1bb256f929c32ff8c409ba460c366adcb8e982516cc60ff2f0fdc89896c",
     "normal": "e8eef4646b2b80730268883d85856a657452821070b2bced9c9a13f7745503b2",
     "source": "9aa7c426543d10c0302b6ad5ebc54842b140a1cb08141b68dba6ff79de138f39"
   },
-  "environments/scenery/districts.webp": {
-    "baked": "de6ad538641e343a3ee9d6d2fb295e2cc9ff8e1be6a793c5e9b18a6514f1d91c",
-    "normal": "e1464abf54177226f211f982117e5487b053443b2f18fb9bc43fa24aeefc0ece",
-    "source": "ad8a94606141b1acd03ee915ac25e536f823a2f1dd931d76fcc63ab841094458"
+  "environments/scenery/docks.webp": {
+    "baked": "ba6cf301db9db1b4ec724712160f52a1e8ec6adb86bd93e2c63881ceb675a04a",
+    "normal": "2ea4127e01a5b5692cb0e74347e3387c7597c7d6de0740dcdb9dee7d0b920d30",
+    "source": "07a6c51d65280df3d2342c42f990cd4874f3d3432af13b874cd527a109d87cad"
+  },
+  "environments/scenery/downtown.webp": {
+    "baked": "6b6e5ff9b9afa15fd0c8359ced01a33a32dd3688334483ffd510580756bb90e4",
+    "normal": "80601ddc502e6182989321144b20948526eee7747c3e63cd9c807e2f3d624c4a",
+    "source": "baeee0af6ab476efd2d6a099a6d84a1e4f99c73bd9b9d0f181752712d596cf47"
+  },
+  "environments/scenery/festival.webp": {
+    "baked": "5b9ff4808a45ad6e1d42f505c88e3116f983c99304e212b04784270640464fe7",
+    "normal": "6e39c512b09bd71824af71c256259c0cecefabc6571ad3946cc1f570e1fefd8e",
+    "source": "f41e669b41d58f5a0502d62000ec86495c6ae2b2bfa9fbfcbfbab3b7980ccc13"
   },
   "environments/scenery/grass.webp": {
     "baked": "9968be08f7383089d74d3997a20498247510649565cf00fe622f6639b4b7e9db",
@@ -53,6 +68,16 @@
     "baked": "f99e3034acb199052dce622f77eb70ec85f5d3d640faeb8658d42f752b28b31d",
     "normal": "26ceff8b1378d9bf382f89a4474e37aeae4417f0033a4b4c91e124b8ed6b94d8",
     "source": "e313d51d969a2a03fd51639d71cab104f11216e727232e253b18e0761badd42d"
+  },
+  "environments/scenery/old-town.webp": {
+    "baked": "15fbf8d71017999779f57ce4114a443a3fa6b0849dfbd62e9e16de66f3abbdd5",
+    "normal": "646895cb86ced8c647ce0d872fae9f7f9c4057382d1a67525a94b3490528a9e5",
+    "source": "85e6d49ca1b2a838e509814548f012c17e21c4e33fb1d1866f3797576efe9d1b"
+  },
+  "environments/scenery/park.webp": {
+    "baked": "9794605344796edee239748690f5ecc25c47d963b64a6b291d9e6014c27fbb2d",
+    "normal": "b7e42ab00cc6af715d4a5a1a40df5a0736700530268b5469ab7808e49ce37acb",
+    "source": "daafd60d387243fae692d73557ece71f3f59b252e2cc9483865f5cfa73632196"
   },
   "environments/scenery/shared.webp": {
     "baked": "a9429ed95bb03b44ede94dc77779ad866ce2352d2bd4130a68e9c2dd8c415ef3",

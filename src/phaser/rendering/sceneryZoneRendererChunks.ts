@@ -3,7 +3,7 @@ import { zoneCellKey } from '@/domain/track/sceneryZones'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
-import { createZoneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 
 import { ZONE_CHUNK_SIZE as CHUNK_SIZE, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { MAX_RACE_ZONE_TEXTURES, OFF_ROAD_CHUNKS, ROAD_DETAIL_CHUNKS, type ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
@@ -166,6 +166,9 @@ export function bakeZoneChunk(chunk: ZoneChunk, bounds: WorldBounds, divisor: nu
   const scale = 1 / divisor
   context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, ZONE_CHUNK_GUTTER - bounds.top * scale)
   for (const item of chunk.items) drawBlockGround(context, item, night)
-  for (const item of chunk.items) drawZoneStamp(context, item, night)
+  for (const item of chunk.items) {
+    drawZoneStamp(context, item, night)
+    if (item.crane) drawCraneStamp(context, item, night)
+  }
   return canvas
 }

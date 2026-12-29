@@ -1,12 +1,14 @@
+import { TAU } from '@/domain/config'
 import { pavementPoint } from './streetJoins'
-import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
+import { districtRoof, type DistrictFeature } from './districtSheet'
+import { projectSunShadow } from '@/phaser/rendering/lighting'
 import type { ZoneItem } from './zonePlacement'
 
 const HALF = .5
 const PLAN = {
-  'old-town-block': { width: 76, depth: 46, cast: 25, base: '#565f3e', dark: '#263841' },
-  'downtown-block': { width: 61, depth: 54, cast: 42, base: '#7c8487', dark: '#1d2b3a' },
-  'freight-block': { width: 72, depth: 53, cast: 28, base: '#5e6261', dark: '#182432' },
+  'old-town-block': { base: '#565f3e', dark: '#263841' },
+  'downtown-block': { base: '#7c8487', dark: '#1d2b3a' },
+  'freight-block': { base: '#5e6261', dark: '#182432' },
 }
 const LOT = { unit: 100, core: 28, edge: 63, opacity: .88, seam: .75 }
 const WALK = { top: 28, depth: 19, joints: 6, curb: 2, gutter: 3, entrance: 13, overlap: .012 }
@@ -25,7 +27,7 @@ const PLINTH = {
   trim: 2.7, lip: .8, mortar: .65,
 } as const
 const TRACK = { sleeper: 2.3, joints: 9, band: 2.6, near: 34, far: 42 }
-type Mass = (typeof PLAN)[keyof typeof PLAN]
+const SHADOW = { width: .42, depth: .38, freightDepth: .29, inner: .94, outer: 1.03, oval: 9, samples: 7 }
 
 function edgePoint(ctx: CanvasRenderingContext2D, item: ZoneItem, at: number, y: number, start: boolean): void {
   const { x, y: depth } = pavementPoint(item, at, y)
@@ -106,9 +108,11 @@ function serviceRail(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boole
 
 function yard(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): void {
   const { top, apron, length, stripe, curb, spacing, diagonal } = YARD
+  // The rail, stacking yard and truck lane share the same curved lot edges.
+  strip(ctx, item, RAIL.rear, top - RAIL.rear, night ? '#17202d' : '#65635e')
   serviceRail(ctx, item, night)
-  const paint = night ? '#89744e' : '#d3b46d'
-  strip(ctx, item, top, apron, night ? '#192332' : '#515356')
+  const paint = night ? '#8d7347aa' : '#d7b469b8'
+  strip(ctx, item, top, apron, night ? '#192332' : '#525454')
   for (const rut of [TRACK.near, TRACK.far]) strip(ctx, item, rut, TRACK.band, '#10171e54')
   strip(ctx, item, top + apron - curb, curb, night ? '#384150' : '#918b7f')
   strip(ctx, item, top + stripe, stripe, paint)
@@ -145,18 +149,11 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: keyof 
   ctx.globalAlpha = 1
   if (item.feature === 'freight-block') yard(ctx, night, item)
   else footway(ctx, night, item)
-  if (night) spill(ctx, feature)
 }
 
-/** Project the footprint in the same world-space sun direction at every street heading. */
-function castShadow(ctx: CanvasRenderingContext2D, mass: Mass, angle: number, night: boolean): void {
-  const sun = WORLD_LIGHTING.sunShadowDirection
-  const dx = mass.cast * (sun.x * Math.cos(angle) + sun.y * Math.sin(angle))
-  const dy = mass.cast * (sun.y * Math.cos(angle) - sun.x * Math.sin(angle))
-  const x = (dx < 0 ? -1 : 1) * mass.width * HALF
-  const y = (dy < 0 ? -1 : 1) * mass.depth * HALF
-  ctx.fillStyle = night ? 'rgba(1,8,20,.29)' : 'rgba(31,36,51,.28)'
-  ctx.beginPath()
+function rectangle(ctx: CanvasRenderingContext2D, side: number, dx: number, dy: number, depth: number): void {
+  const x = (dx < 0 ? -1 : 1) * side * SHADOW.width
+  const y = (dy < 0 ? -1 : 1) * side * depth
   ctx.moveTo(-x, -y)
   ctx.lineTo(x, -y)
   ctx.lineTo(x + dx, -y + dy)
@@ -164,19 +161,47 @@ function castShadow(ctx: CanvasRenderingContext2D, mass: Mass, angle: number, ni
   ctx.lineTo(-x + dx, y + dy)
   ctx.lineTo(-x, y)
   ctx.closePath()
-  ctx.fill()
+}
+
+function oval(ctx: CanvasRenderingContext2D, side: number, dx: number, dy: number): void {
+  const { samples, width, depth } = SHADOW
+  for (let i = 0; i <= samples; i++) {
+    const x = dx * i / samples
+    const y = dy * i / samples
+    ctx.moveTo(x + side * width, y)
+    ctx.ellipse(x, y, side * width, side * depth, 0, 0, TAU)
+  }
+}
+
+/** Undo the lot rotation only for the sun vector. The roof and its footprint rotate together. */
+function castShadow(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: DistrictFeature, night: boolean): void {
+  const roof = districtRoof(feature, item.variant)
+  const cast = projectSunShadow({ x: 0, y: 0 }, roof.height)
+  const dx = cast.x * Math.cos(item.angle) + cast.y * Math.sin(item.angle)
+  const dy = cast.y * Math.cos(item.angle) - cast.x * Math.sin(item.angle)
+  const shape = roof.cell === SHADOW.oval ? oval : rectangle
+  const depth = feature === 'freight-block' ? SHADOW.freightDepth : SHADOW.depth
+  ctx.save()
+  ctx.translate(roof.x, roof.y)
+  ctx.fillStyle = night ? 'rgba(1,8,20,.16)' : 'rgba(15,24,42,.24)'
+  for (const scale of [SHADOW.inner, 1, SHADOW.outer]) {
+    ctx.beginPath()
+    shape(ctx, roof.side, dx * scale, dy * scale, depth)
+    ctx.fill()
+  }
+  ctx.restore()
 }
 
 /** Draw all pavement and shadows below the entire block, including its planted edges. */
 export function drawBlockGround(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
   const feature = item.feature
   if (feature !== 'old-town-block' && feature !== 'downtown-block' && feature !== 'freight-block') return
-  const mass = PLAN[feature]
   ctx.save()
   ctx.translate(item.x, item.y)
   ctx.rotate(item.angle)
   ctx.scale(item.size / LOT.unit, item.size / LOT.unit)
   pavedLot(ctx, item, feature, night)
-  castShadow(ctx, mass, item.angle, night)
+  castShadow(ctx, item, feature, night)
+  if (night) spill(ctx, feature)
   ctx.restore()
 }

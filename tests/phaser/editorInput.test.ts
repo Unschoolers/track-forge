@@ -291,17 +291,21 @@ describe('EditorInputController', () => {
     expect(editor.history).toHaveLength(0)
   })
 
-  it('uses the upright footprint of a scaled prop even when its legacy rotation is nonzero', () => {
+  it.each([
+    ['desert', 'desert-cactus', 145, 145],
+    ['cityscape', 'city-trash-bin', 150, 100],
+  ] as const)('uses the scaled %s footprint at a 45 degree authored rotation', (environmentId, kind, x, y) => {
     const editor = createEditorState([], [], undefined, undefined, {
-      environmentId: 'cityscape', scenery: [{ kind: 'city-trash-bin', x: 100, y: 100, scale: 1.5, rotation: 45 }],
+      environmentId, scenery: [{ kind, x: 100, y: 100, scale: 1.5, rotation: 45 }],
     })
     const onScenerySelected = vi.fn()
     const dispatch = vi.fn()
     const input = new EditorInputController({
       camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
-      sceneryChoice: () => 'city-trash-bin', editor: () => editor, dispatch, onScenerySelected,
+      sceneryChoice: () => kind, editor: () => editor, dispatch, onScenerySelected,
     })
-    const tap = { id: 1, x: 135, y: 135 }
+    // Only the upright cactus keeps its corner. Only the rotated bin reaches its tip.
+    const tap = { id: 1, x, y }
     input.pointerDown(tap)
     input.pointerUp(tap)
     expect(onScenerySelected).toHaveBeenCalledWith({ type: 'prop', index: 0 })

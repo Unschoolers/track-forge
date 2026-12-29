@@ -48,6 +48,9 @@ function specimens(feature: ZoneItem['feature'], names: readonly string[], size 
   return names.map((label, variant) => ({ label, feature, variant, size }))
 }
 
+const PARK_SAMPLE_SIZE = 50
+const FESTIVAL_SAMPLE_SIZE = 48
+
 // The sample sizes sit inside the production recipes' world-size ranges.
 const ZONE_SAMPLES = {
   forest: { label: 'Forest', specimens: [
@@ -71,21 +74,22 @@ const ZONE_SAMPLES = {
     { label: 'Lily pads', feature: 'lilies', size: 36, variant: 2 },
   ] },
   'city-old-town': { label: 'Old town', specimens: specimens('old-town-block', [
-    'Shopfront', 'Stepped pair', 'Turret', 'Mansard', 'Courtyard', 'Terrace', 'Tile pair', 'Garden house',
+    'Tile roof', 'Mansard', 'Turret', 'Twin gables', 'Courtyard', 'Terrace', 'Cross gable', 'Corner house',
+    'Bay window', 'Attached pair', 'Laundry terrace', 'Twin turrets',
   ]) },
-  'city-downtown': { label: 'Commercial', specimens: specimens('downtown-block', ['Art Deco', 'Glass tower', 'Helipad', 'Courtyard']) },
-  'city-industrial': { label: 'Industrial', specimens: specimens('freight-block', ['Depot', 'Factory', 'Silos', 'Refinery']) },
+  'city-downtown': { label: 'Commercial', specimens: specimens('downtown-block', ['Stepped tower', 'Glass atrium', 'Helipad', 'Solar roof', 'Triangle tower', 'Skybridge', 'Hotel pool', 'Broadcast mast']) },
+  'city-industrial': { label: 'Industrial', specimens: specimens('freight-block', [
+    'Container yard', 'Freight shed', 'Loader yard', 'Tank farm', 'Tug slipway', 'Cold store', 'Silos', 'Cable winch',
+    'Scrapyard', 'Truck depot', 'Power station', 'Breakbulk yard',
+  ]) },
   'city-park': { label: 'Pocket park', specimens: [
     { label: 'Canopy', feature: 'tree', size: 90, variant: 3 },
     { label: 'Shrub', feature: 'shrub', size: 34, variant: 3 },
-    { label: 'Bench', feature: 'city-bench', size: 50, variant: 0 },
+    ...specimens('city-bench', ['Wood bench', 'Flower bed', 'Painted bench', 'Picnic table'], PARK_SAMPLE_SIZE),
   ] },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
-const CITY_FESTIVAL_SAMPLE = [
-  { label: 'Festival flags', feature: 'city-festival', size: 48, variant: 0 },
-  { label: 'Festival flags', feature: 'city-festival', size: 48, variant: 2 },
-] as const satisfies readonly ZoneSpecimen[]
+const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
 const MATERIAL_DAB_RADIUS = 112
 const MATERIAL_PREVIEW_RESOLUTION = 512
 

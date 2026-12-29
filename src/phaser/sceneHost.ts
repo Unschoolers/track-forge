@@ -1,4 +1,4 @@
-import { activeTexturePaint } from '@/domain/track/environmentAppearance'
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import Phaser from 'phaser'
 import type { AppMode, SceneHost } from '@/app/createApplication'
 import { BootScene } from '@/phaser/scenes/BootScene'
@@ -171,12 +171,14 @@ export class PhaserSceneHost implements SceneHost {
 
   prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, surface: SurfaceWeathering = 'none'): () => void {
     const game = this.game
+    const environment = normalizeTrackEnvironmentId(track.environmentId)
     const cancel = this.racePreparation.prepare(
       geometry,
-      normalizeTrackEnvironmentId(track.environmentId),
+      environment,
       lighting === 'night',
       game?.isRunning ? {
         textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
+        roadZones: environment === 'cityscape' ? activeSceneryZones(track) : undefined,
         lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures,
       } : undefined,
       surface,
@@ -195,7 +197,10 @@ export class PhaserSceneHost implements SceneHost {
     })
     report(0)
     await nextPaint()
-    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId), surface)
+    const environment = normalizeTrackEnvironmentId(track.environmentId)
+    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', environment, {
+      surface, roadZones: environment === 'cityscape' ? activeSceneryZones(track) : undefined,
+    })
     let deadline = performance.now() + 8
     for (const progress of work) {
       report(progress)

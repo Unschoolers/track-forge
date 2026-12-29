@@ -849,6 +849,7 @@ export class EditorScene extends Phaser.Scene {
       scenery: snapshot.editor.scenery,
       recoveryCheckpoints: snapshot.editor.recoveryCheckpoints,
       environmentId: snapshot.editor.environmentId,
+      roadZones: snapshot.editor.environmentId === 'cityscape' ? activeSceneryZones(snapshot.editor) : undefined,
       start: snapshot.editor.start,
       night: snapshot.currentTrack?.lighting === 'night',
       grid: snapshot.editorUi.grid,

@@ -1,20 +1,21 @@
-import { SceneryView } from '@/presentation/environments/sceneryView'
+import { isOverheadBuilding, SceneryView, usesDirectionalFrames } from '@/presentation/environments/sceneryView'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
-import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundViewportBounds, GROUND_TILE_SIZE, type GroundViewport } from '@/presentation/environments/groundTexture'
 import { buildSceneryRenderPlan, type SceneryBitmapSprite } from '@/presentation/environments/sceneryPresentation'
 import type { SceneryPrimitive } from '@/presentation/environments/types'
 import { getSceneryAtlas, propSpriteKind, sceneryAtlasCell, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from '@/presentation/environments/sceneryBitmapArt'
-import { registerShadowAtlas, sceneryShadowCenter } from './sceneryShadowAtlas'
+import { registerShadowAtlas } from './sceneryShadowAtlas'
+import { sceneryShadowCenter } from '@/presentation/environments/sceneryGroundEffects'
 import { registerSceneryFrame } from './sceneryAtlasTexture'
 
+const SPRITE_DEPTH_OFFSET = .01
 const CAST_OPACITY = .38
 const CONTACT_OPACITY = .32
 const CONTACT_SCALE = 1.07
 const resolveAtlas: SceneryBitmapResolver = (kind, night) => getSceneryAtlas(kind, night)?.source
-const isBuilding = (kind: SceneryPropKind): boolean => kind === 'city-house' || kind === 'city-building'
 
 interface SceneryPreview { index: number; position: Vector2; rotation?: number }
 
@@ -31,7 +32,7 @@ function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
 function directedSheets(props: readonly SceneryProp[]): Iterable<PropSpriteKind> {
   const frames = new Map<string, PropSpriteKind>()
   for (const { kind, facing } of props) {
-    if (!facing) continue
+    if (!facing || !usesDirectionalFrames(kind)) continue
     for (const frame of [kind, propSpriteKind(kind, 1, 'west')]) {
       const { atlas } = sceneryAtlasCell(frame)
       if (!frames.has(atlas.id)) frames.set(atlas.id, frame)
@@ -73,7 +74,7 @@ export class SceneryRenderer {
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
       left: left * GROUND_TILE_SIZE, top: top * GROUND_TILE_SIZE,
       right: right * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-    }, appearanceFor, includeContactShadows: !silhouettes, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isBuilding : undefined })
+    }, appearanceFor, includeContactShadows: !silhouettes, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isOverheadBuilding : undefined })
     // Invalidate the previous cache as soon as its graphics are about to change.
     this.key = ''
     this.props = undefined
@@ -163,7 +164,7 @@ export class SceneryRenderer {
   private renderSprite(prop: SceneryBitmapSprite, index: number, night: boolean): void {
     const scene = this.graphics.scene
     const { texture, frame } = this.spriteFrame(prop, night)
-    const depth = (this.foreground && isBuilding(prop.kind) ? this.foreground.depth : this.graphics.depth) + 0.01
+    const depth = (this.foreground && isOverheadBuilding(prop.kind) ? this.foreground.depth : this.graphics.depth) + SPRITE_DEPTH_OFFSET
     let sprite = this.sprites[index]
     if (!sprite) {
       sprite = scene.add.image(prop.x, prop.y, texture, frame).setDepth(depth)

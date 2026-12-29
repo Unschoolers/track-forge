@@ -1,4 +1,4 @@
-import { SCENERY_FACINGS } from '@/domain/track/sceneryTransform'
+import { isDirectionalPropKind, SCENERY_FACINGS, type DirectionalPropKind } from '@/domain/track/sceneryTransform'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 
 const QUARTER = Math.PI / 2
@@ -12,8 +12,24 @@ export function isMirroredAngle(angle: number): boolean {
   return angle >= QUARTER_TURN && angle < THREE_QUARTER_TURN
 }
 
+type OverheadBuildingKind = 'city-house' | 'city-building'
+type OverheadCityKind = OverheadBuildingKind | 'city-bus-stop' | 'city-trash-bin'
+export type ElevationPropKind = Exclude<DirectionalPropKind, OverheadCityKind>
+
+export function isOverheadBuilding(kind: SceneryPropKind): kind is OverheadBuildingKind {
+  return kind === 'city-house' || kind === 'city-building'
+}
+
+export function isOverheadCityProp(kind: SceneryPropKind): kind is OverheadCityKind {
+  return isOverheadBuilding(kind) || kind === 'city-bus-stop' || kind === 'city-trash-bin'
+}
+
+export function usesDirectionalFrames(kind: SceneryPropKind): kind is ElevationPropKind {
+  return isDirectionalPropKind(kind) && !isOverheadCityProp(kind)
+}
+
 export function hasDistinctSides(kind: SceneryPropKind): boolean {
-  return kind === 'city-house' || kind === 'city-bus-stop' || kind === 'city-building' || kind === 'kids-blocks'
+  return kind === 'kids-blocks'
 }
 
 /** Positive screen rotation carries a south-facing prop west. Leave five
@@ -40,7 +56,7 @@ export class SceneryView {
   project(props: readonly SceneryProp[], rotation: number): readonly SceneryProp[] {
     if (props !== this.source) {
       this.source = props
-      this.directional = props.some(prop => prop.facing !== undefined)
+      this.directional = props.some(prop => prop.facing !== undefined && usesDirectionalFrames(prop.kind))
       this.turn = undefined
       this.projections.length = 0
       this.projections.push(props)
@@ -57,7 +73,7 @@ export class SceneryView {
 }
 
 function turnedProp(prop: SceneryProp, turn: number): SceneryProp {
-  if (!prop.facing) return prop
+  if (!prop.facing || !usesDirectionalFrames(prop.kind)) return prop
   const facing = SCENERY_FACINGS[(SCENERY_FACINGS.indexOf(prop.facing) + turn) % SCENERY_FACINGS.length]
   return facing ? { ...prop, facing } : prop
 }

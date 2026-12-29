@@ -362,7 +362,7 @@ export class RaceScene extends Phaser.Scene {
   ): boolean {
     this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(
       this, geometry, night, normalizeTrackEnvironmentId(track.environmentId),
-      { surface: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering, points: track.points },
+      { surface: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering, track },
     )
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)

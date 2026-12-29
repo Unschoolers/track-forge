@@ -61,7 +61,8 @@ export class EditorTerrainPresentation {
 			hillInfluence,
 			{ gestureActive: Boolean(snapshot.editor.gestureStart),
 			night,
-			environment: snapshot.editor.environmentId },
+			environment: snapshot.editor.environmentId,
+			roadZones: state.roadZones },
 		)
 		const detail = terrainDetailForView(
 			geometry.path.terrainSurface.authoredCellCount,

@@ -16,7 +16,7 @@ import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
 import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
-import { DISTRICT_ATLAS } from '@/presentation/environments/districtSheet'
+import { CITY_DETAIL_ATLASES, DISTRICT_ATLASES } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
 import { validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
@@ -45,13 +45,11 @@ const expectedProps = {
   'kids-room': ['kids-blocks', 'kids-teddy', 'kids-crayons', 'kids-book', 'kids-dinosaur', 'kids-top'],
 } as const
 const directions = {
-  'house-views': { 'city-house': ['rear', 'side', 'east'] },
-  'shelter-views': { 'city-bus-stop': ['rear', 'side', 'east'] },
-  'tower-views': { 'city-building': ['rear', 'side', 'east'] },
-  'bin-views': { 'city-trash-bin': ['rear', 'side'] },
   'toy-views': { 'kids-teddy': ['rear', 'side'], 'kids-dinosaur': ['rear', 'side'] },
   'block-views': { 'kids-blocks': ['rear', 'side', 'east'] },
 } as const
+const runtimeDirectionalKinds = ['kids-teddy', 'kids-dinosaur', 'kids-blocks'] as const
+const archivedDirectionSheets = ['house-views', 'shelter-views', 'tower-views', 'bin-views'] as const
 
 type Dimensions = readonly [width: number, height: number]
 type State = 'offline bake' | 'runtime' | 'file only' | 'stale layout' | 'missing' | 'intentional exception'
@@ -119,6 +117,7 @@ const brush: Coverage[] = brushSets.flatMap(([directory, names]) => GRASS_MATERI
 })))
 
 const terrain: Coverage[] = [
+  { diffuse: 'environments/cityscape/setts.webp', scale: .5, status: 'offline bake', reason: 'Old Town stone street finish' },
   { diffuse: 'environments/terrain/water.webp', scale: .5, status: 'offline bake', reason: 'Current shared water sheet', diffuseLayout: size => validatePolishAtlas('water', ...size) },
   { diffuse: 'environments/terrain/slopes.webp', scale: .5, status: 'offline bake', reason: 'Slope artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('slope', ...size) },
   { diffuse: 'environments/terrain/summits.webp', scale: .5, status: 'offline bake', reason: 'Summit artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('summit', ...size) },
@@ -165,15 +164,25 @@ function atlasNames() {
   return new Map<string, readonly string[]>([...base, ...directional, ['shared', trees]])
 }
 
-const district: Coverage = {
-  diffuse: 'environments/scenery/districts.webp', status: 'offline bake', scale: .5, reason: 'Cityscape district fronts',
-  diffuseLayout: size => expect(size).toEqual([DISTRICT_ATLAS.columns * SCENERY_SPRITE_SIZE, DISTRICT_ATLAS.rows * SCENERY_SPRITE_SIZE]),
-}
+const district: Coverage[] = Object.values(DISTRICT_ATLASES).map(atlas => ({
+  diffuse: `environments/scenery/${atlas.id}.webp`, status: 'offline bake', scale: .5,
+  reason: `Cityscape overhead roofs: ${atlas.id}`,
+  diffuseLayout: size => expect(size).toEqual([atlas.columns * 192, atlas.rows * 192]),
+}))
+const cityDetails: Coverage[] = Object.values(CITY_DETAIL_ATLASES).map(atlas => ({
+  diffuse: `environments/scenery/${atlas.id}.webp`, status: 'offline bake', scale: .5,
+  reason: `Cityscape detail frames: ${atlas.id}`,
+  diffuseLayout: size => expect(size).toEqual([atlas.columns * 128, atlas.rows * 128]),
+}))
 const woodland: Coverage = {
   diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
   diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
 }
-const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage(), district, woodland]
+// Retain the original direction sheets in the source archive without loading them at runtime.
+const archived: Coverage[] = archivedDirectionSheets.map(id => ({
+  diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived directional views',
+}))
+const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
@@ -199,16 +208,34 @@ describe('world normal map coverage', () => {
   })
 
   it('classifies the actual atlas slots for all props, directional views, and seasonal trees', () => {
-    expect(DISTRICT_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(district.diffuse)
+    expect(DISTRICT_ATLASES).toMatchObject({
+      'old-town-block': { id: 'old-town', columns: 4, rows: 3 },
+      'downtown-block': { id: 'downtown', columns: 4, rows: 2 },
+      'freight-block': { id: 'docks', columns: 4, rows: 3 },
+    })
+    for (const atlas of Object.values(DISTRICT_ATLASES)) {
+      expect(atlas.id).toBe(atlas.url.split('/baked/environments/scenery/')[1]?.split('.webp')[0])
+      expect(atlas.url).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
+    }
+    expect(CITY_DETAIL_ATLASES).toMatchObject({
+      'city-bench': { id: 'park', columns: 4, rows: 1 },
+      'city-festival': { id: 'festival', columns: 4, rows: 1 },
+    })
+    for (const atlas of Object.values(CITY_DETAIL_ATLASES)) {
+      expect(atlas.id).toBe(atlas.url.split('/baked/environments/scenery/')[1]?.split('.webp')[0])
+      expect(atlas.url).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
+    }
     const expected = atlasNames()
     expect(SCENERY_KINDS_BY_ENVIRONMENT).toEqual(expectedProps)
-    expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual(Object.values(directions).flatMap(kinds => Object.keys(kinds)).sort())
+    expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual([
+      'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', ...runtimeDirectionalKinds,
+    ].sort())
     expect(SCENERY_ATLASES.map(atlas => atlas.id).sort()).toEqual([...expected.keys()].sort())
     for (const atlas of SCENERY_ATLASES) {
       expect(atlas.url, atlas.id).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
       expect(atlas.kinds, atlas.id).toEqual(expected.get(atlas.id))
     }
-    for (const kind of DIRECTIONAL_PROP_KINDS) {
+    for (const kind of runtimeDirectionalKinds) {
       for (const facing of SCENERY_FACINGS) {
         for (const variant of SCENERY_VARIANTS) {
           const sprite = propSpriteKind(kind, variant, facing)
@@ -218,6 +245,14 @@ describe('world normal map coverage', () => {
     }
     const trees = TREE_SEASONS.flatMap(season => SCENERY_VARIANTS.map(variant => treeSpriteKind(season, variant)))
     expect([...trees].sort()).toEqual([...(expected.get('shared') ?? [])].sort())
+  })
+
+  it('retains archived city direction sheets as offline diffuse and normal pairs', () => {
+    expect(archived.map(entry => entry.diffuse).sort()).toEqual(archivedDirectionSheets
+      .map(id => `environments/scenery/${id}.webp`).sort())
+    for (const entry of archived) {
+      expect(inspectNormal(entry), entry.diffuse).toEqual({ status: 'offline bake', reason: normalPath(entry.diffuse) })
+    }
   })
 
   it('binds the woodland atlas to its offline normal bake', () => {

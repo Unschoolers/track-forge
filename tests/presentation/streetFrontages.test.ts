@@ -1,10 +1,10 @@
-import { pavementPoint } from '@/presentation/environments/streetJoins'
+import { joinCityPavements, pavementPoint } from '@/presentation/environments/streetJoins'
 import { ZONE_CELL_SIZE } from '@/domain/track/sceneryZones'
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
-import { frontageStyle, streetFrontages } from '@/presentation/environments/streetFrontages'
+import { STREET_JOIN_REACH, streetFrontages } from '@/presentation/environments/streetFrontages'
 import { zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 
 const terrain = { cellSize: 32, cells: [] }
@@ -40,14 +40,6 @@ it('fits two parallel rows around a bend, reserving extra lots along the outer e
   expect(outside.length).toBeGreaterThan(positions.length / 2)
   const sample = zoneRoadLookup(path)
   for (const lot of positions) expect(Math.abs(sample(lot).distance - lot.setback)).toBeLessThan(4)
-})
-
-it('varies neighboring façades predictably and preserves the sequence under a density edit', () => {
-  const cell = { x: 1, y: 2, seed: 11, density: 100, kind: 'city-old-town' } as const
-  const styles = [...streetFrontages(path).values()].map(lot => frontageStyle(cell, lot))
-  expect(new Set(styles).size).toBe(8)
-  expect(styles.slice(1, 8).every((style, i) => style !== styles[i])).toBe(true)
-  expect([...streetFrontages(path).values()].map(lot => frontageStyle({ ...cell, density: 30 }, lot))).toEqual(styles)
 })
 
 it('curves each pavement toward the road on the outside and away on the inside of a turn', () => {
@@ -147,4 +139,72 @@ it('plants space vacated by a rejected block at the edge of the back grid', () =
   expect(all.map(b => b.feature)).toEqual(['tree', 'old-town-block'])
   const bed = { left: 256, right: 288, top: -384, bottom: -352 }
   expect(together.itemsIn(bed)).toEqual([all[0]])
+})
+
+it('meets at the ends of the rail and loading lane around a tight cargo bend without joining the rear row', () => {
+  const base = { kind: 'city-industrial', feature: 'freight-block', size: 94, phase: 0, variant: 1 } as const
+  const a = { ...base, x: 0, y: 0, angle: 0 }
+  const b = { ...base, x: 91, y: 35, angle: 40 * Math.PI / 180 }
+  const rear = { ...base, x: 0, y: -115, angle: 0 }
+  const items = [a, b, rear]
+  const joined = joinCityPavements(items, items.map(item => ({ item })))
+  const first = requireFixture(joined[0])
+  const next = requireFixture(joined[1])
+  for (const depth of [-49, 31, 48]) {
+    const end = worldPoint(first, 1, depth)
+    const start = worldPoint(next, -1, depth)
+    expect(end.x).toBeCloseTo(start.x, 6)
+    expect(end.y).toBeCloseTo(start.y, 6)
+  }
+  expect(joined[2]).toBe(rear)
+})
+
+const STREET_COLUMNS = 256
+const STREET_ROWS = [-8, -4, 3, 7]
+const streetLimit = STREET_COLUMNS * ZONE_CELL_SIZE / 2
+const longStreet = buildTrackGeometry({
+  terrain,
+  routeKind: 'point-to-point',
+  points: [{ x: -streetLimit, y: 0, surface: 'street' }, { x: streetLimit, y: 0, surface: 'street' }],
+})
+
+function frontageCells(kind: 'city-old-town' | 'city-downtown' | 'city-industrial') {
+  return STREET_ROWS.flatMap(y => Array.from({ length: STREET_COLUMNS }, (_, i) => ({
+    x: i - STREET_COLUMNS / 2, y, seed: 37, density: 100, kind,
+  })))
+}
+
+it.each([
+  ['city-old-town', 'old-town-block', 12],
+  ['city-downtown', 'downtown-block', 8],
+  ['city-industrial', 'freight-block', 12],
+] as const)('varies %s across near and far street rows without cycling through the same shapes', (kind, feature, count) => {
+  const cells = frontageCells(kind)
+  const lots = planZones(cells, longStreet, [], [], 'cityscape').filter(item => item.feature === feature)
+  const sortedRow = (line: number) => lots.filter(item => Math.abs(item.y - line) < 1).sort((a, b) => a.x - b.x)
+  const near = sortedRow(125)
+  const far = sortedRow(240)
+  for (const row of [sortedRow(-240), sortedRow(-125), near, far]) {
+    const variants = row.map(item => item.variant)
+    expect(variants.length).toBeGreaterThan(count * 2)
+    expect(new Set(variants).size).toBe(count)
+    expect(row.slice(1).every((item, i) => {
+      const previous = requireFixture(row[i])
+      return item.x - previous.x > STREET_JOIN_REACH || item.variant !== previous.variant
+    })).toBe(true)
+    expect(variants.slice(count)).not.toEqual(variants.slice(0, -count))
+  }
+  expect(near.slice(0, count).map(item => item.variant)).not.toEqual(far.slice(0, count).map(item => item.variant))
+  const repainted = planZones(cells.toReversed(), longStreet, [], [], 'cityscape')
+  expect(repainted.filter(item => item.feature === feature)).toEqual(lots)
+})
+
+it('reserves cranes for a subset of the industrial frontage beside the road', () => {
+  const lots = planZones(frontageCells('city-industrial'), longStreet, [], [], 'cityscape')
+  const near = lots.filter(item => item.feature === 'freight-block' && Math.abs(Math.abs(item.y) - 125) < 1)
+  const cranes = lots.filter(item => item.crane)
+  expect(cranes.every(item => near.includes(item))).toBe(true)
+  expect(new Set(cranes.map(item => item.variant))).toEqual(new Set([0, 7, 11]))
+  expect(cranes.length / near.length).toBeGreaterThan(.15)
+  expect(cranes.length / near.length).toBeLessThan(.35)
 })

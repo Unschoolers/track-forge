@@ -4,6 +4,7 @@ import { distance } from '@/domain/geometry/math'
 import type { TerrainMap, Vector2 } from '@/domain/model'
 import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { DISTRICT_COUNTS, DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -230,34 +231,60 @@ it('keeps open water sparser than equal areas close to the shore', () => {
   expect(openPlants.length).toBeLessThan(shorePlants.length / 2)
 })
 
-it('composes urban districts with eight old-town and four other block variants', () => {
-  const recipes = {
-    'city-old-town': ['old-town-block', 'shrub', 'tree'],
-    'city-downtown': ['downtown-block', 'shrub', 'tree'],
-    'city-industrial': ['freight-block', 'shrub'],
-    'city-park': ['city-bench', 'flowers', 'shrub', 'tree'],
-  } as const
-  for (const [kind, expected] of Object.entries(recipes)) {
-    const cells = grid(kind as keyof typeof recipes, -16, -16, 32, 32)
-    const items = planZones(cells, empty, [], [], 'cityscape')
-    expect(features(items)).toEqual(expected)
-    expect(planZones(cells.toReversed(), empty, [], [], 'cityscape')).toEqual(items)
-    const blockFeature = expected.find(feature => feature.endsWith('-block'))
-    if (blockFeature) {
-      const blockVariants = new Set(items.filter(item => item.feature === blockFeature).map(item => item.variant))
-      expect(blockVariants.size).toBe(kind === 'city-old-town' ? 8 : 4)
-    }
-    // Large architecture can displace a few tiny furnishings. Density measures
-    // occupied visual area rather than claiming each additional feature survives.
-    const sparse = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [], 'cityscape')
-    const area = (plan: readonly ZoneItem[]) => plan.reduce((total, item) => total + item.size ** 2, 0)
-    expect(area(sparse)).toBeLessThan(area(items))
-    const props = items.filter(item => item.feature === 'city-bench' || item.feature.endsWith('-block'))
-    expect(props.every(item => {
-      const { x, y } = cellOf(item)
-      return Math.abs(item.x - (x + .5) * ZONE_CELL_SIZE) < 1.51 && Math.abs(item.y - (y + .5) * ZONE_CELL_SIZE) < 1.51
-    })).toBe(true)
-  }
+function indices(count: number): Set<number> {
+  return new Set(Array.from({ length: count }, (_, i) => i))
+}
+
+it.each([
+  ['city-old-town', 'old-town-block', ['old-town-block', 'shrub', 'tree']],
+  ['city-downtown', 'downtown-block', ['downtown-block', 'shrub', 'tree']],
+  ['city-industrial', 'freight-block', ['freight-block', 'shrub']],
+  ['city-park', undefined, ['city-bench', 'flowers', 'shrub', 'tree']],
+] as const)('composes %s with its full catalog and density-dependent visual coverage', (kind, blockFeature, expected) => {
+  const cells = grid(kind, -16, -16, 32, 32)
+  const items = planZones(cells, empty, [], [], 'cityscape')
+  expect(features(items)).toEqual(expected)
+  expect(planZones(cells.toReversed(), empty, [], [], 'cityscape')).toEqual(items)
+  const feature = blockFeature ?? 'city-bench'
+  const painted = blockFeature ? items.filter(item => item.feature === feature) : collectDetails(cells, feature, empty)
+  const styles = blockFeature ? DISTRICT_COUNTS[blockFeature] : 4
+  expect(new Set(painted.map(item => item.variant))).toEqual(indices(styles))
+  expect(new Set(painted.map(item => item.finish))).toEqual(indices(DISTRICT_FINISHES))
+  expect(items.filter(item => item.feature !== feature).every(item => item.finish === undefined)).toBe(true)
+  // Large architecture can displace a few tiny furnishings. Density measures occupied visual area.
+  const sparse = planZones(cells.map(cell => ({ ...cell, density: 20 })), empty, [], [], 'cityscape')
+  const area = (plan: readonly ZoneItem[]) => plan.reduce((total, item) => total + item.size ** 2, 0)
+  expect(area(sparse)).toBeLessThan(area(items))
+  const props = items.filter(item => item.feature === 'city-bench' || item.feature === blockFeature)
+  expect(props.every(item => {
+    const { x, y } = cellOf(item)
+    return Math.abs(item.x - (x + .5) * ZONE_CELL_SIZE) < 1.51 && Math.abs(item.y - (y + .5) * ZONE_CELL_SIZE) < 1.51
+  })).toBe(true)
+})
+
+it.each([
+  ['city-old-town', 'old-town-block'], ['city-downtown', 'downtown-block'], ['city-industrial', 'freight-block'],
+] as const)('uses the full %s catalog even for scattered low-density back-grid lots', (kind, feature) => {
+  const cells = Array.from({ length: 256 }, (_, i) => ({
+    x: (i % 16 - 8) * 8, y: (Math.floor(i / 16) - 8) * 8, kind, seed: 73, density: 35,
+  }))
+  const blocks = planZones(cells, empty, [], [], 'cityscape').filter(item => item.feature === feature)
+  expect(new Set(blocks.map(item => item.variant))).toEqual(indices(DISTRICT_COUNTS[feature]))
+  expect(new Set(blocks.map(item => item.finish))).toEqual(indices(DISTRICT_FINISHES))
+  expect(planZones(cells.toReversed(), empty, [], [], 'cityscape').filter(item => item.feature === feature)).toEqual(blocks)
+})
+
+it('shares roof finishes more often among close neighbors than across a district', () => {
+  const cells = grid('city-old-town', -24, -24, 48, 48)
+  const blocks = planZones(cells, empty, [], [], 'cityscape').filter(item => item.feature === 'old-town-block')
+  const pairs = blocks.flatMap((a, i) => blocks.slice(i + 1).map(b => ({
+    gap: distance(a, b), sameFinish: a.finish === b.finish,
+  })))
+  const share = (group: typeof pairs) => group.filter(pair => pair.sameFinish).length / group.length
+  const neighborShare = share(pairs.filter(pair => pair.gap < 160))
+  const distantShare = share(pairs.filter(pair => pair.gap > 512))
+  expect(neighborShare).toBeGreaterThan(distantShare + .05)
+  expect(neighborShare).toBeLessThan(.5)
 })
 
 it('aligns street blocks to road frontages and keeps each lot style stable', () => {
@@ -272,10 +299,10 @@ it('aligns street blocks to road frontages and keeps each lot style stable', () 
   }
   const repainted = planZones(cells.toReversed().map(cell => ({ ...cell, density: 60 })), straight, [], [], 'cityscape')
     .filter(item => item.feature === 'old-town-block')
-  const originalStyles = new Map(blocks.map(({ x, y, variant }) => [`${x}:${y}`, variant]))
+  const originalStyles = new Map(blocks.map(({ x, y, variant, finish }) => [`${x}:${y}`, [variant, finish]]))
   const retained = repainted.filter(item => originalStyles.has(`${item.x}:${item.y}`))
   expect(retained.length).toBeGreaterThan(0)
-  expect(retained.every(item => originalStyles.get(`${item.x}:${item.y}`) === item.variant)).toBe(true)
+  expect(retained.map(({ x, y }) => originalStyles.get(`${x}:${y}`))).toEqual(retained.map(({ variant, finish }) => [variant, finish]))
 })
 
 it('clears roads, shorelines and manual city footprints without erasing the underlying authored cells', () => {
@@ -298,10 +325,21 @@ it('clears roads, shorelines and manual city footprints without erasing the unde
   expect(planZones(cells, pond, [], [], 'cityscape')).toEqual(base)
 })
 
+// Trees and spectators have priority, so a painted strip may fit just one detail.
+function collectDetails(cells: ZoneCell[], feature: ZoneItem['feature'], geometry: typeof straight) {
+  return Array.from({ length: 16 }, (_, seed) =>
+    planZones(cells.map(cell => ({ ...cell, seed, density: 42 })), geometry, [], [], 'cityscape')
+      .filter(item => item.feature === feature)).flat()
+}
+
 it('adds only static hospitality accents to road-facing city crowds', () => {
   const cells = grid('spectators', -24, -9, 48, 18)
   const items = planZones(cells, straight, [], [], 'cityscape')
   expect(features(items)).toEqual(['city-festival', 'crowd'])
+  const tents = collectDetails(cells, 'city-festival', straight)
+  expect(new Set(tents.map(item => item.variant))).toEqual(indices(4))
+  expect(new Set(tents.map(item => item.finish))).toEqual(indices(DISTRICT_FINISHES))
+  expect(items.filter(item => item.feature === 'crowd').every(item => item.finish === undefined)).toBe(true)
   expect(items.every(item => Math.abs(item.y) <= CROWD_ROAD_LIMIT)).toBe(true)
   expect(planZones(cells, empty, [], [], 'cityscape')).toEqual([])
   expect(planZones(cells, straight, [], []).every(item => item.feature === 'crowd')).toBe(true)

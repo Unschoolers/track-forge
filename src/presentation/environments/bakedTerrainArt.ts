@@ -10,3 +10,4 @@ export { default as slopes } from '@/assets/baked/environments/terrain/slopes.we
 export { default as summits } from '@/assets/baked/environments/terrain/summits.webp?url&no-inline'
 export { default as bridges } from '@/assets/baked/environments/terrain/bridges.webp?url&no-inline'
 export { default as groundPatches } from '@/assets/baked/environments/terrain/patches.webp?url&no-inline'
+export { default as setts } from '@/assets/baked/environments/cityscape/setts.webp?url&no-inline'

@@ -67,10 +67,10 @@ describe('generated scenery artwork', () => {
     expect(kinds).toHaveLength(18)
     const frames = SCENERY_ATLASES.flatMap(atlas => [...atlas.kinds])
     expect(SCENERY_SPRITE_SIZE).toBe(256)
-    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4])
-    const directional = DIRECTIONAL_PROP_KINDS.flatMap(kind => {
+    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4, 4])
+    const directional = DIRECTIONAL_PROP_KINDS.filter(kind => kind.startsWith('kids-')).flatMap(kind => {
       const views = ['rear', 'side']
-      if (['city-house', 'city-building', 'city-bus-stop', 'kids-blocks'].includes(kind)) views.push('east')
+      if (kind === 'kids-blocks') views.push('east')
       return views.flatMap(view => SCENERY_VARIANTS.map(variant => `${kind}-${view}-${variant}`))
     })
     expect(new Set(frames).size).toBe(frames.length)
@@ -226,7 +226,7 @@ describe('generated scenery artwork', () => {
     expect(plan.sprites[0]).toMatchObject({ x: prop.x, upright: true, rotation: 0, mirrored: true })
   })
 
-  it('warms both house sheets and masks before turning in a cached race window', () => {
+  it('keeps the same world-aligned roof and shadow quads while the race camera turns', () => {
     const atlas = SCENERY_ATLASES.find(item => item.id === 'cityscape')
     if (!atlas) throw new Error('Missing city atlas')
     vi.spyOn(sceneryBitmapArt, 'getSceneryAtlas').mockReturnValue({ ...atlas, source: bitmap })
@@ -239,21 +239,21 @@ describe('generated scenery artwork', () => {
     Object.assign(scene.add, { image })
     const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
     const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
-    const props: readonly SceneryProp[] = [{ kind: 'city-house', x: 0, y: 0, variant: 2, facing: 'south' }]
+    const props: readonly SceneryProp[] = [{ kind: 'city-house', x: 0, y: 0, variant: 2, facing: 'west', rotation: 30 }]
     renderer.render(view, 'cityscape', props, false)
-    expect(register.mock.calls.map(call => call[1])).toEqual(['city-house', 'city-house-side-1', 'city-house-2'])
-    expect(shadows).toHaveBeenCalledTimes(3)
+    expect(register.mock.calls.map(call => call[1])).toEqual(['city-house-2'])
+    expect(shadows).toHaveBeenCalledTimes(1)
     renderer.render({ ...view, rotation: -Math.PI / 2 }, 'cityscape', props, false)
     expect(image).toHaveBeenCalledTimes(3)
-    expect(register).toHaveBeenCalledTimes(4)
+    expect(register).toHaveBeenCalledTimes(1)
     for (const sprite of sprites) {
-      expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe('city-house-east-2')
+      expect(sprite.setTexture.mock.calls.at(-1)?.[1]).toBe('city-house-2')
       expect(sprite.setFlipX).toHaveBeenLastCalledWith(false)
-      expect(sprite.setRotation).toHaveBeenLastCalledWith(Math.PI / 2)
+      expect(sprite.setRotation).toHaveBeenCalledExactlyOnceWith(2 * Math.PI / 3)
     }
   })
 
-  it('prepares each directed atlas once and leaves camera-facing sets cold', () => {
+  it('prepares toy elevations once and skips offscreen Cityscape props', () => {
     const scene = new Phaser.Scene()
     const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
     const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'test', frame }))
@@ -266,7 +266,7 @@ describe('generated scenery artwork', () => {
     ]
     renderer.render(view, 'cityscape', props, true)
     renderer.render({ ...view, rotation: Math.PI }, 'cityscape', props, true)
-    expect(register.mock.calls.map(call => call[1])).toEqual(['city-house', 'city-house-side-1', 'city-bus-stop-side-1'])
+    expect(register).not.toHaveBeenCalled()
     register.mockClear()
     renderer.render(view, 'kids-room', [{ ...distant, kind: 'kids-teddy' }, { ...distant, kind: 'kids-dinosaur' }], true)
     expect(register.mock.calls.map(call => call[1])).toEqual(['kids-teddy', 'kids-teddy-side-1'])
@@ -390,7 +390,8 @@ it('routes only building bodies above ground vehicles, keeping contact shadows a
   expect(split.primitives.length + split.foregroundPrimitives.length).toBe(original.primitives.length)
   expect(original.foregroundPrimitives).toEqual([])
   const bitmapPlan = buildSceneryRenderPlan('cityscape', props, 'night', { bounds, resolveBitmap: () => bitmap, isForeground: isBuilding })
-  expect(bitmapPlan.primitives).toHaveLength(3)
+  expect(bitmapPlan.primitives.filter(shape => shape.color === 0x141a19)).toHaveLength(3)
+  expect(bitmapPlan.primitives).toHaveLength(11)
   expect(bitmapPlan.foregroundPrimitives).toEqual([])
   const sprites = props.map(() => ({ depth: 0, ...pooledImage() }))
   const image = vi.fn()

@@ -24,7 +24,7 @@ describe('woodland stamps', () => {
     for (const [row, feature] of (['pine', 'birch', 'outcrop'] as const).entries()) {
       for (let col = 0; col < WOODLAND_ATLAS.columns; col++) {
         vi.clearAllMocks()
-        drawZoneArt(context, feature, col, 0, night)
+        drawZoneArt(context, { feature, variant: col }, 0, night)
         const body = [sheet, col * size, row * size, size, size]
         expect(draw.mock.calls[0]?.slice(0, 5)).toEqual(body)
         expect(draw.mock.calls.at(-1)?.slice(0, 5)).toEqual(body)
@@ -40,6 +40,6 @@ describe('woodland stamps', () => {
 
   it('rejects a column outside the selected row', () => {
     const { context } = createArtCanvas(192)
-    expect(() => drawZoneArt(context, 'pine', WOODLAND_ATLAS.columns, 0, false)).toThrow('Unknown woodland variant')
+    expect(() => drawZoneArt(context, { feature: 'pine', variant: WOODLAND_ATLAS.columns }, 0, false)).toThrow('Unknown woodland variant')
   })
 })
