@@ -337,8 +337,8 @@ sort, join or aggregate over analytics document fields.
 References: [Cosmos DB indexing policies](https://learn.microsoft.com/en-us/azure/cosmos-db/indexing-policies)
 and [manage indexing policy](https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/how-to-manage-indexing-policy).
 
-`trackForgeProjectEconomyDaily` pulls the players change feed every five minutes,
-up to ten pages of 80 changes per invocation, starting at the beginning of
+`trackForgeProjectEconomyDaily` pulls the players change feed hourly at minute 05 UTC,
+up to ten pages per invocation (40 changes requested per page), starting at the beginning of
 retained history. This includes unrelated player changes in the read cost.
 Monitor timer failures and lag during backfill. Invalid receipts stop that
 page for investigation. The immutable ledger is required. Editing a receipt
@@ -360,11 +360,21 @@ Purchases and conversions are separate, imports are excluded. Sum counts
 before computing multi-day percentages. Daily buckets cannot resolve partial
 days at cup boundaries or reconstruct historical guild membership.
 
+The current Shop Stock sweep runs hourly at minute 20 UTC, retaining its
+five-page budget (128 requested profiles per page), pending cursor and last
+complete snapshot. An hourly tick is not a guarantee of a complete sweep;
+backlog or a large player population can make reports older. The owner
+analytics dashboard flags hourly economy, activity, stock and Cup reports
+as delayed after 75 minutes. Monitor `caughtUpAt`, the stock snapshot window
+and timer failures; restore a shorter cadence if lag builds persistently.
+No change to authoritative receipts, underlying player writes or checkpoints.
+
 ### ActivityDaily projection
 
-The separate five-minute timer `trackForgeProjectActivityDaily` uses the same
+The separate hourly timer `trackForgeProjectActivityDaily` (minute 10 UTC) uses the same
 players feed and analytics store with its own `activity-daily-v2` partition
-and atomic checkpoint. Each projection incurs its own feed reads. No new
+and atomic checkpoint, with up to ten pages requested at 80 changes per page.
+Each projection incurs its own feed reads. No new
 container, player request or client update is required. The economy checkpoint
 and storage format are unchanged.
 
