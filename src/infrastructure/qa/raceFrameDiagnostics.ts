@@ -1,4 +1,5 @@
 import type { BitmapWorkSample } from '@/phaser/rendering/meadowBitmapRenderer'
+import { RaceUpdateTiming, SKIPPED_UPDATE_COLUMNS } from './raceUpdateTiming'
 
 const MAX_FRAME_SAMPLES = 36_000
 const PRESENTATION_COLUMNS = [
@@ -20,9 +21,8 @@ export class RaceFrameDiagnostics {
   private updateStart = 0
   private simulationStart = 0
   private simulationMs = 0
-  private updateMs = 0
+  private readonly timing = new RaceUpdateTiming(MAX_FRAME_SAMPLES)
   private renderStart = 0
-  private ready = false
   private count = 0
   private dropped = 0
   private readonly frames: number[][] = []
@@ -70,6 +70,7 @@ export class RaceFrameDiagnostics {
       this.count = 0
       this.dropped = 0
       this.frames.length = 0
+      this.timing.reset()
       this.bitmapWork.length = 0
       this.droppedBitmapWork = 0
       this.presentationValid.fill(0)
@@ -85,31 +86,31 @@ export class RaceFrameDiagnostics {
   endRace(): void {
     this.running = false
     this.previous = 0
-    this.ready = false
+    this.timing.closeInterval()
   }
 
   beginSimulation(): void { this.simulationStart = this.now() }
   endSimulation(): void { this.simulationMs = this.now() - this.simulationStart }
-  endUpdate(): void { this.updateMs = this.now() - this.updateStart; this.ready = true }
-  beginRender(): void { if (this.ready) this.renderStart = this.now() }
+  endUpdate(): void { this.timing.complete(this.now() - this.updateStart, this.simulationMs) }
+  beginRender(): void { if (this.timing.ready) this.renderStart = this.now() }
 
   afterRender(time: number, tick: number, running: boolean): void {
-    if (!this.ready) return
-    this.ready = false
+    if (!this.timing.closeInterval()) return
     this.running = running
     if (!running) { this.previous = 0; return }
     if (this.previous > 0 && time > this.previous) {
       this.count++
       if (this.frames.length < MAX_FRAME_SAMPLES) {
         const index = this.frames.length
-        this.frames.push([tick, time - this.previous, this.updateMs, this.simulationMs, this.now() - this.renderStart])
+        this.frames.push([tick, time - this.previous, this.timing.updateMs, this.timing.simulationMs, this.now() - this.renderStart])
+        this.timing.recordSkipped(index)
         if (this.presentation && this.presentation.length === PRESENTATION_COLUMNS.length - 5) {
           const offset = index * PRESENTATION_COLUMNS.length
           this.presentationFrames[offset] = time
           this.presentationFrames[offset + 1] = this.updateStart
           this.presentationFrames[offset + 2] = this.groundEnd - this.groundStart
           this.presentationFrames[offset + 3] = this.vehicleEnd - this.groundEnd
-          this.presentationFrames[offset + 4] = this.updateStart + this.updateMs - this.vehicleEnd
+          this.presentationFrames[offset + 4] = this.updateStart + this.timing.updateMs - this.vehicleEnd
           this.presentationFrames.set(this.presentation, offset + 5)
           this.presentationValid[index] = 1
         }
@@ -139,7 +140,8 @@ export class RaceFrameDiagnostics {
       maxSimulationMs = Math.max(maxSimulationMs, row[3] ?? 0)
       maxRenderMs = Math.max(maxRenderMs, row[4] ?? 0)
     }
-    return { recordedFrames: this.frames.length, totalIntervalMs, maxIntervalMs, maxUpdateMs, maxSimulationMs, maxRenderMs }
+    return { recordedFrames: this.frames.length, totalIntervalMs, maxIntervalMs, maxUpdateMs, maxSimulationMs, maxRenderMs,
+      ...this.timing.summary(this.frames.length) }
   }
 
   report(runId: number | undefined, sampleLimit = MAX_FRAME_SAMPLES) {
@@ -160,6 +162,8 @@ export class RaceFrameDiagnostics {
       droppedFrames: this.dropped,
       // Keep an exported report stable even if a rematch resets the recorder.
       frames: indices.map(index => this.frames[index]),
+      skippedUpdateColumns: SKIPPED_UPDATE_COLUMNS,
+      skippedUpdates: indices.map(index => this.timing.skippedAt(index)),
       bitmapWork: this.bitmapWork.filter((_, index) => index % bitmapStride === 0),
       droppedBitmapWork: this.droppedBitmapWork,
       presentationColumns: PRESENTATION_COLUMNS,

@@ -11,7 +11,7 @@ function createBenchmark() {
   return {
     benchmark,
     showCountdown(visible: boolean) { countdownVisible = visible },
-    frame(time: number, phase: RacePhase, { paused = false, simulationMs = 1, renderMs = 3 } = {}) {
+    frame(time: number, phase: RacePhase, { paused = false, simulationMs = 1, renderMs = 3, draw = true } = {}) {
       now = time
       const active = benchmark.beginUpdate()
       active?.beginSimulation()
@@ -19,6 +19,7 @@ function createBenchmark() {
       active?.endSimulation()
       now += 2
       active?.endUpdate()
+      if (!draw) return
       benchmark.beginRender()
       now += renderMs
       benchmark.afterRender(time, {
@@ -31,6 +32,54 @@ function createBenchmark() {
 }
 
 describe('race performance baseline', () => {
+  it('pairs all intervening simulation updates with the next submission without changing rendered CPU', () => {
+    const { benchmark, frame } = createBenchmark()
+    benchmark.markStart()
+    frame(100, 'countdown')
+    frame(3_684, 'running', { draw: false, simulationMs: 15 })
+    frame(3_700, 'running')
+    for (let i = 1; i <= 100; i++) {
+      const time = 3_700 + i * 50
+      if (i % 2) {
+        frame(time - 32, 'running', { draw: false, simulationMs: 1 })
+        frame(time - 16, 'running', { draw: false, simulationMs: 3 })
+      }
+      frame(time, 'running', { simulationMs: i % 2 ? 1 : 9 })
+    }
+    expect(benchmark.report()).toMatchObject({
+      status: 'complete', sampleCount: 100,
+      frameIntervalMs: { p50: 50, p95: 50, p99: 50 },
+      cpuFrameMs: { p50: 6, p95: 14, p99: 14, mean: 10 },
+      cpuIntervalMs: { p50: 14, p95: 14, p99: 14, mean: 14 },
+      skippedUpdateCount: 100, skippedUpdateMs: 400, skippedSimulationMs: 200,
+    })
+  })
+
+  it('drops unsubmitted work on interruption and clears totals for the next run', () => {
+    const { benchmark, frame } = createBenchmark()
+    benchmark.markStart()
+    frame(200, 'countdown')
+    frame(3_700, 'running')
+    frame(3_716, 'running', { draw: false })
+    frame(3_732, 'running')
+    frame(3_748, 'running', { draw: false })
+    frame(3_764, 'running', { paused: true })
+    expect(benchmark.report()).toMatchObject({
+      status: 'interrupted', sampleCount: 1, cpuIntervalMs: { mean: 9 },
+      skippedUpdateCount: 1, skippedUpdateMs: 3, skippedSimulationMs: 1,
+    })
+    benchmark.markStart()
+    frame(4_000, 'countdown')
+    frame(7_500, 'running')
+    frame(7_516, 'running')
+    frame(7_532, 'running', { draw: false })
+    benchmark.interrupt()
+    expect(benchmark.report()).toMatchObject({
+      sampleCount: 1, cpuIntervalMs: { mean: 6 },
+      skippedUpdateCount: 0, skippedUpdateMs: 0, skippedSimulationMs: 0,
+    })
+  })
+
   it('measures countdown entry and percentiles from rendered running frames', () => {
     const { benchmark, frame, showCountdown } = createBenchmark()
     expect(benchmark.beginUpdate()).toBeUndefined()

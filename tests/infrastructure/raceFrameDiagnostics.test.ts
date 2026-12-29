@@ -2,6 +2,53 @@ import { describe, expect, it } from 'vitest'
 import { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 
 describe('race frame diagnostics', () => {
+  it('aligns skipped CPU with submitted frames across sampling, pause and race changes', () => {
+    let now = 100
+    let run = 1
+    const recorder = new RaceFrameDiagnostics(() => now)
+    const update = (simulationMs: number) => {
+      recorder.beginUpdate(run)
+      now += 1
+      recorder.beginSimulation()
+      now += simulationMs
+      recorder.endSimulation()
+      recorder.endUpdate()
+    }
+    const draw = (time: number, tick: number, running = true) => {
+      update(2)
+      recorder.beginRender()
+      now += 4
+      recorder.afterRender(time, tick, running)
+    }
+    update(20)
+    draw(100, 1)
+    update(2)
+    update(3)
+    draw(150, 4)
+    update(7)
+    draw(183, 6)
+    update(20)
+    draw(216, 6, false)
+    draw(500, 7)
+    draw(516, 8)
+    const archived = recorder.report(1, 2)
+    expect(archived).toMatchObject({
+      sampleStride: 2, frameCount: 3,
+      frames: [[4, 50, 3, 2, 4], [8, 16, 3, 2, 4]],
+      skippedUpdateColumns: ['count', 'updateMs', 'simulationMs'],
+      skippedUpdates: [[2, 7, 5], null],
+      frameSummary: { skippedUpdateCount: 3, skippedUpdateMs: 15, skippedSimulationMs: 12 },
+    })
+    expect(recorder.report(1)?.skippedUpdates).toEqual([[2, 7, 5], [1, 8, 7], null])
+    update(20)
+    recorder.endRace()
+    run = 2
+    draw(600, 1)
+    draw(616, 2)
+    expect(recorder.report(2)?.skippedUpdates).toEqual([null])
+    expect(archived?.skippedUpdates).toEqual([[2, 7, 5], null])
+  })
+
   it('aligns camera and layer workload with the frame sample and bounds long tasks to the run', () => {
     let now = 100
     const recorder = new RaceFrameDiagnostics(() => now)

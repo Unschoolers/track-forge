@@ -7,6 +7,7 @@ import type {
   RaceSessionSnapshot,
 } from '@/application/race/raceSession'
 import { RaceSession } from '@/application/race/raceSession'
+import { raceLoadProgress } from '@/presentation/raceLoadProgress'
 import type { RaceStep } from '@/domain/race/raceEngine'
 import type { RaceControlsPort } from '@/application/ports/input'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -395,6 +396,24 @@ describe('race UI flow', () => {
     finish()
     session.advance(1 / 60, controls.snapshot())
     assertRejected()
+  })
+
+  it('shows preparation only for the loading HUD and restores the first real cue', () => {
+    const { root, updateRace, raceSession, hud } = setupHud()
+    const progress = raceLoadProgress(raceSession)
+    progress.report(0.42)
+    updateRace(raceSnapshot({ phase: 'countdown', countdown: 3.7 }))
+    const signal = requiredElement(root, '.race-countdown')
+    const value = requiredElement(root, '[data-race-countdown]')
+    expect(signal.dataset.signal).toBe('loading')
+    expect(signal.textContent).toBe('42%')
+    expect(value.textContent).toBe('')
+    progress.report(undefined)
+    expect(signal.dataset.signal).toBe('red')
+    expect(value.textContent).toBe('3')
+    hud.destroy()
+    progress.report(0.9)
+    expect(signal.dataset.signal).toBe('red')
   })
 
   it('patches live telemetry without replacing the race screen', () => {

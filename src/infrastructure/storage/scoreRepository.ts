@@ -99,6 +99,16 @@ export class BrowserScoreRepository implements ScoreStore {
     return bestScores(decodedScores(this.read()?.[trackId]))
   }
 
+  forTracks(trackIds: readonly TrackId[]): ReadonlyMap<TrackId, readonly ScoreEntry[]> {
+    const scores = new Map<TrackId, readonly ScoreEntry[]>()
+    if (!trackIds.length) return scores
+    // Scope the parsed bank to this read so concurrent writes or recovery are visible next time.
+    const records = this.read()
+    if (!records) return scores
+    for (const id of trackIds) scores.set(id, bestScores(decodedScores(records[id])))
+    return scores
+  }
+
   /** Sync must not checkpoint a failed read as an empty list of scores. */
   forSync(trackId: TrackId): readonly ScoreEntry[] {
     const all = this.read()

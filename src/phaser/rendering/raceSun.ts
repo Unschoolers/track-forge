@@ -86,10 +86,30 @@ export class RaceSun {
     this.loadedKeys.add(key)
   }
 
-  start(points: readonly Vector2[]): void {
-    for (const key of this.loadedKeys) {
-      if (!this.scene.textures.exists(key)) throw new Error(`Missing race sun normal map: ${key}`)
+  private missingNormal(): string | undefined {
+    for (const key of this.loadedKeys) if (!this.scene.textures.exists(key)) return key
+    return undefined
+  }
+
+  /** Race preload can lose connectivity after title readiness. Keep the
+   * diffuse renderer for this run and retry the maps on the next preload. */
+  startIfReady(points: readonly Vector2[]): RaceSun | undefined {
+    const missing = this.missingNormal()
+    if (missing) {
+      console.warn(`Missing race sun normal map: ${missing}. Using diffuse lighting for this race.`)
+      return undefined
     }
+    this.enableLighting(points)
+    return this
+  }
+
+  start(points: readonly Vector2[]): void {
+    const missing = this.missingNormal()
+    if (missing) throw new Error(`Missing race sun normal map: ${missing}`)
+    this.enableLighting(points)
+  }
+
+  private enableLighting(points: readonly Vector2[]): void {
     const sun = raceSunPlacement(points, this.config.angle)
     const channel = Math.round(this.config.ambient * 255)
     this.scene.lights.enable().setAmbientColor(channel * 0x010101)
@@ -130,7 +150,7 @@ export class RaceSun {
   destroy(): void {
     this.scene.lights.disable()
     for (const key of this.litKeys) this.scene.textures.remove(key)
-    for (const key of this.loadedKeys) this.scene.textures.remove(key)
+    for (const key of this.loadedKeys) if (this.scene.textures.exists(key)) this.scene.textures.remove(key)
     this.litKeys.clear()
     this.loadedKeys.clear()
   }

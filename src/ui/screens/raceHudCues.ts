@@ -26,6 +26,8 @@ export function createRaceHudCountdown(state: AppSnapshot) {
   const countdownValue = element('span', 'countdown-value')
   countdownValue.dataset.raceCountdown = ''
   countdownValue.setAttribute('aria-live', 'polite')
+  // Keep percentage updates out of the live race-cue announcements.
+  const loading = element('span', 'countdown-value')
   const cupTrack = state.currentTrack
   const roundIntro = cupTrack && state.cup ? element('div', 'cup-round-intro') : null
   if (roundIntro && cupTrack && state.cup) {
@@ -37,13 +39,18 @@ export function createRaceHudCountdown(state: AppSnapshot) {
     if (focus) roundIntro.append(element('span', undefined, focus))
     countdown.append(roundIntro)
   }
-  countdown.append(countdownLights, countdownValue)
-  const renderCountdown = (snapshot: RaceSessionSnapshot): void => {
+  countdown.append(countdownLights, loading, countdownValue)
+  const renderCountdown = (snapshot: RaceSessionSnapshot, progress?: number): void => {
     const { telemetry } = snapshot
-    const countdownText = snapshot.setup?.editorTestDrive ? '' : countdownLabel(telemetry)
+    const pending = progress !== undefined
+    setHiddenIfChanged(loading, !pending)
+    setHiddenIfChanged(countdownValue, pending)
+    setTextIfChanged(loading, pending ? `${Math.floor(progress * 100)}%` : '')
+    const countdownText = pending || snapshot.setup?.editorTestDrive ? '' : countdownLabel(telemetry)
     if (countdownValue.textContent !== countdownText) countdownValue.textContent = countdownText
-    setAttributeIfChanged(countdown, 'data-signal', countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : '')
-    countdown.classList.toggle('visible', countdownText !== '')
+    const signal = countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : ''
+    setAttributeIfChanged(countdown, 'data-signal', pending ? 'loading' : signal)
+    countdown.classList.toggle('visible', pending || countdownText !== '')
     if (roundIntro) setHiddenIfChanged(roundIntro, telemetry.phase !== 'countdown' || snapshot.setup?.cupTraining === true)
   }
   return { element: countdown, update: renderCountdown }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
+import { crc32 } from '@/domain/contentStudio/raster'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
@@ -192,6 +193,17 @@ describe('Meadow bitmap geometry', () => {
 })
 
 describe('road bitmap variations', () => {
+  // Checksums from the original three-pass painter, including alpha and
+  // asymmetric pixels. The odd-size case catches incorrect wrap rounding.
+  it.each([[8, 1882844583], [17, 3567921388], [256, 2085295121]])('writes the existing %ipx strip directly into ImageData', (size, checksum) => {
+    const input = Uint8ClampedArray.from({ length: size * size * 4 }, (_, i) => ((i * 37) ^ (i >> 5) ^ (i >> 11)) & 255)
+    const output = new Uint8ClampedArray(input.length * ROAD_TEXTURE_VARIANTS)
+    const result = buildRoadTextureStrip(input, size, output)
+    expect(result === output).toBe(true)
+    expect(crc32(new Uint8Array(output.buffer), 0, output.length)).toBe(checksum)
+    expect(() => buildRoadTextureStrip(input, size, output.subarray(1))).toThrow(/destination/)
+  })
+
   it('bakes three distinct deterministic swatches with blended boundaries, including wraparound', () => {
     const size = 24
     const input = new Uint8ClampedArray(size * size * 4)

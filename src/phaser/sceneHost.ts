@@ -1,6 +1,3 @@
-import { raceZonePreview } from './rendering/zoneSceneLayer'
-import { roadsideZones } from '@/presentation/environments/roadsideZones'
-import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import Phaser from 'phaser'
 import type { AppMode, SceneHost } from '@/app/createApplication'
 import { BootScene } from '@/phaser/scenes/BootScene'
@@ -13,14 +10,14 @@ import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnost
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
-import { DEFAULT_FRAME_RATE_LIMIT, type GraphicsQuality } from '@/application/ports/storage'
+import { DEFAULT_FRAME_RATE_LIMIT, type GraphicsQuality, type Preferences } from '@/application/ports/storage'
 import type { LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { SurfaceWeathering } from '@/domain/race/weather'
-import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
-import { RacePresentationPreparation } from '@/phaser/rendering/racePresentationPreparation'
+import { runRaceLoad } from './rendering/raceLoad'
+import { prepareStartupAtlas, raceGroundPreparation, RacePresentationPreparation } from '@/phaser/rendering/racePresentationPreparation'
 import { FrameLimitedGame } from './frameLimitedGame'
 import { editorGraphicsPixelRatio, graphicsPixelRatio, backingSize } from '@/phaser/rendering/graphicsQuality'
 
@@ -36,6 +33,7 @@ export class PhaserSceneHost implements SceneHost {
   private raceTrackId: string | undefined
   private raceRunId: number | undefined
   private raceLighting: string | undefined
+  private pausedPreferences: Preferences | undefined
   private readonly racePreparation = new RacePresentationPreparation()
   private renderPixelRatio = 1
   private resizeObserver: ResizeObserver | undefined
@@ -81,11 +79,18 @@ export class PhaserSceneHost implements SceneHost {
   }
 
   private configureRaceRendering(mode: AppMode, newScene: boolean): void {
-    const preferences = this.controller.snapshot().preferences
+    const { paused, preferences } = this.controller.snapshot()
+    // Nearby's pause menu leaves the race live. Results can also cover a
+    // running session while opponents finish. Require an actual local pause.
+    const session = mode === 'race' && paused ? this.raceSession.snapshot() : undefined
+    const localPause = session?.state?.paused && session.setup?.mode !== 'nearby'
+    if (localPause && this.pausedPreferences !== preferences) this.requestRedraw()
+    this.pausedPreferences = localPause ? preferences : undefined
     this.game?.configureRaceRendering(
       mode === 'race' ? preferences?.frameRateLimit ?? DEFAULT_FRAME_RATE_LIMIT : undefined,
       mode === 'race' && preferences?.showFps === true,
       newScene,
+      mode === 'home' ? 'BootScene' : localPause ? 'RaceScene' : undefined,
     )
   }
 
@@ -113,6 +118,10 @@ export class PhaserSceneHost implements SceneHost {
       width: initial.width,
       height: initial.height,
       backgroundColor: '#2d7344',
+      callbacks: { postBoot: game => {
+        game.renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.requestRedraw)
+        game.canvas.addEventListener('contextrestored', this.requestRedraw)
+      } },
       scene: [
         new BootScene(),
         editor,
@@ -160,6 +169,8 @@ export class PhaserSceneHost implements SceneHost {
     }
   }
 
+  private readonly requestRedraw = (): void => { this.game?.requestRedraw() }
+
   private readonly resizeCanvas = (): void => {
     const game = this.game
     if (!game?.isRunning) return
@@ -169,6 +180,7 @@ export class PhaserSceneHost implements SceneHost {
     const size = backingSize(width, height, this.renderPixelRatio)
     if (game.scale.width !== size.width || game.scale.height !== size.height) {
       game.scale.resize(size.width, size.height)
+      game.requestRedraw()
     }
   }
 
@@ -189,18 +201,11 @@ export class PhaserSceneHost implements SceneHost {
     const environment = normalizeTrackEnvironmentId(track.environmentId)
     const lowQuality = this.controller.snapshot().preferences?.graphicsQuality === 'low'
     const night = lighting === 'night'
-    const zones = activeSceneryZones(track)
     const cancel = this.racePreparation.prepare(
       geometry,
       environment,
       night,
-      game?.isRunning ? {
-        textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
-        roadZones: roadsideZones(environment, zones), lowQuality, atlasTextures: game.textures,
-        zonePreview: zones.length ? raceZonePreview(game.scene.getScene('RaceScene'), {
-          track, geometry, night, animate: !lowQuality && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-        }) : undefined,
-      } : undefined,
+      game?.isRunning ? raceGroundPreparation(game, track, geometry, night, lowQuality) : undefined,
       surface,
     )
     // UI and scene subscribers can observe the same launch in either order.
@@ -212,27 +217,12 @@ export class PhaserSceneHost implements SceneHost {
   async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, surface: SurfaceWeathering = 'none'): Promise<void> {
     const game = this.game
     if (!game?.isRunning) throw new Error('Phaser must be ready before race atlas preparation')
-    const nextPaint = () => new Promise<void>(resolve => {
-      window.requestAnimationFrame(() => { window.setTimeout(resolve, 0) })
-    })
-    report(0)
-    await nextPaint()
-    const environment = normalizeTrackEnvironmentId(track.environmentId)
-    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', environment, {
-      surface, roadZones: roadsideZones(environment, activeSceneryZones(track)),
-    })
-    let deadline = performance.now() + 8
-    for (const progress of work) {
-      report(progress)
-      if (performance.now() >= deadline) {
-        await nextPaint()
-        deadline = performance.now() + 8
-      }
-    }
-    report(1)
+    const work = prepareStartupAtlas(game.textures, track, this.geometry.get(track), lighting === 'night', surface)
+    await runRaceLoad(work, report)
   }
 
   setRacePreparationForeground(foreground: boolean): void {
+    if (foreground) this.requestRedraw()
     this.racePreparation.setForeground(foreground)
   }
 
@@ -255,6 +245,8 @@ export class PhaserSceneHost implements SceneHost {
     this.resizeObserver?.disconnect()
     this.resizeObserver = undefined
     window.removeEventListener('resize', this.resizeCanvas)
+    this.game?.canvas?.removeEventListener('contextrestored', this.requestRedraw)
+    this.game?.renderer?.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.requestRedraw)
     this.game?.destroy(true)
     this.game = undefined
   }

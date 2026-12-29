@@ -535,6 +535,22 @@ it('retains a painted Kids’ Room tile without landmarks through the race previ
   }
 })
 
+it('resumes a partial preview through the launch loader without rebuilding any uploaded pages', () => {
+  const { scene, track, geometry, textures, preview } = stripFixture()
+  const work = preview.prepare()
+  while (!work.next().done && !textures.create.mock.calls.length) { /* stop after one page */ }
+  work.return()
+  expect(textures.create).toHaveBeenCalled()
+  const launch = raceZonePreview(scene, { track: structuredClone(track), geometry, night: true, animate: true })
+  Array.from(launch.prepare())
+  const uploads = textures.create.mock.calls.length
+  const renderer = raceZones(scene, track, geometry, true, true)
+  expect(textures.remove).not.toHaveBeenCalled()
+  expect(textures.create).toHaveBeenCalledTimes(uploads)
+  renderer?.destroy()
+  expect(textures.remove).toHaveBeenCalledTimes(uploads)
+})
+
 it('keeps every prepared Strip texture when Start reads a separate copy of the same circuit', () => {
   const { scene, track, geometry, textures, preview } = stripFixture()
   for (const _step of preview.prepare()) { /* Finish before the second track read. */ }

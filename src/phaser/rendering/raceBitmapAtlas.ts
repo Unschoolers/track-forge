@@ -1,4 +1,5 @@
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
+import { usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type Phaser from 'phaser'
 import { sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
@@ -314,12 +315,22 @@ function sameRoadZoneCells(first: SceneryZones | undefined, second: SceneryZones
   })
 }
 
+// At night rain changes baked pixels only on hills and painted circuit
+// edges. Wet ground, road reflections and bridge tint are separate layers.
+function sameBakedSurface(job: AtlasJob, surface: SurfaceWeathering): boolean {
+  if (job.surface === surface) return true
+  if (!job.night || job.surface === 'snow' || surface === 'snow' || usesCircuitEdgePaint(job.environment)) return false
+  const terrain = job.geometry.path.terrainSurface
+  return !terrain.contours.some(contour => contour.kind === 'hill') &&
+    !terrain.visualContours?.some(contour => contour.kind === 'hill') && !terrain.visualLevelTwoContours?.length
+}
+
 function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, appearance: RaceAtlasAppearance): AtlasJob {
   const surface = appearance.surface ?? 'none'
   const roadZones = roadsideZones(environment, appearance.roadZones)
   const current = atlasJobs.get(textures)
   if (current && current.geometry === geometry && current.night === night && current.environment === environment &&
-      current.surface === surface && sameRoadZoneCells(current.roadZones, roadZones)) {
+      sameBakedSurface(current, surface) && sameRoadZoneCells(current.roadZones, roadZones)) {
     // A separate read of the saved circuit can clone the same painted roadside.
     current.roadZones = roadZones
     return current
@@ -371,7 +382,7 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   const job = atlasJob(scene.textures, geometry, night, environment, appearance)
   for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, appearance)) { /* finish pending work */ }
   if (!job.available) return undefined
-  const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, job.surface === 'wet'))
+  const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, appearance.surface === 'wet'))
   const bridgeLayer = layers[4]
   if (!bridgeLayer) throw new Error('Missing race atlas bridge layer.')
   for (const frame of job.frames) {

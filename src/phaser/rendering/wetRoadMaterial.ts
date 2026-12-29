@@ -187,7 +187,10 @@ export class WetRoadMaterial {
     { quality, night, wetness, track }: { quality: GraphicsQuality; night: boolean; wetness: number; track?: (Pick<Track, 'trees' | 'scenery'>) | undefined }) {
     this.night = night
     this.wetness = wetness
-    const useShader = quality !== 'low' && scene.game.renderer.type === Phaser.WEBGL
+    const normal = normalKey(environment)
+    const wantsShader = quality !== 'low' && scene.game.renderer.type === Phaser.WEBGL
+    const useShader = wantsShader && scene.textures.exists(normal)
+    if (wantsShader && !useShader) console.warn(`Missing bundled wet road normal map: ${environment}. Using the static wet finish for this race.`)
     this.config = QUALITY[useShader ? quality : 'low']
     this.lights = Array.from({ length: this.config.vehicles }, noLight)
     const mask = createWetMask(scene, geometry, { size: this.config.maskSize, night, fallback: useShader ? undefined : environment })
@@ -201,8 +204,6 @@ export class WetRoadMaterial {
         .setDepth(depth).setAlpha(.30 * wetness)
       return
     }
-    const normal = normalKey(environment)
-    if (!scene.textures.exists(normal)) throw new Error(`Missing bundled wet road normal map: ${environment}`)
     this.reflectionKey = track ? createPuddleReflectionTexture(scene, `${key}-reflection`, plan, { geometry, track, environment, night, maxSize: this.config.reflectionSize }) : undefined
     this.lampReflectionKey = night ? createWetLampReflectionTexture(scene, `${key}-lamps`, plan, buildLampLights(buildLampPosts(geometry)), this.config.reflectionSize) : undefined
     const textures = [key, normal]

@@ -6,8 +6,32 @@ import { FRAME_RATE_LIMITS } from '@/application/ports/storage'
 import { FramePacer } from '@/phaser/rendering/framePacer'
 import type { VehicleShadow } from '@/phaser/rendering/vehicleRenderer'
 
-vi.mock('phaser', () => ({ default: { Scene: class {}, Core: { Events: { POST_RENDER: 'postrender' } } } }))
+vi.mock('phaser', () => ({ default: { Scene: class {}, WEBGL: 2, Loader: { File: class {} }, Core: { Events: { POST_RENDER: 'postrender' } } } }))
 import { RaceScene } from '@/phaser/scenes/RaceScene'
+import { asTrackId } from '@/domain/model'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+
+it.each([
+  ['normal', false, 1], ['nearby', false, 0], ['normal', true, 0],
+] as const)('only queues a local race load for mode %s, editor=%s', (mode, editorTestDrive, jobs) => {
+  const currentTrack = createStarterTrack(asTrackId('preload'), 0)
+  const controller = { snapshot: () => ({ currentTrack, preferences: { graphicsQuality: 'medium' } }) }
+  const setup = { mode, editorTestDrive, lighting: 'day' }
+  const session = { snapshot: () => ({ setup }) }
+  const scene = new RaceScene(controller as never, session as never, {} as never, { geometry: { get: () => ({}) } as never })
+  const callbacks: (() => void)[] = []
+  const load = { addFile: vi.fn(), image: vi.fn() }
+  const textures = { exists: () => true, remove: vi.fn() }
+  Object.assign(scene, {
+    game: { textures, scale: { width: 320, height: 640 }, renderer: { type: 2 } },
+    textures, load, lights: { disable: vi.fn() },
+    events: { once: (event: string, callback: () => void) => { if (event === 'shutdown') callbacks.push(callback) }, off: vi.fn() },
+  })
+  scene.preload()
+  expect(load.addFile).toHaveBeenCalledTimes(jobs)
+  for (const callback of callbacks) callback()
+  expect(textures.remove).toHaveBeenCalledWith('race-sun-normal-ground')
+})
 
 const vehicleShadows = {
   draw(_shadow: VehicleShadow, _raised: boolean): void {},

@@ -48,6 +48,49 @@ const bridgeTrack: Track = {
 }
 
 describe('race presentation preparation', () => {
+  it('keeps preview tasks behind input and aborts pending work when leaving setup', () => {
+    const postTask = vi.fn(async (_task: () => void, _options: { priority: string; signal: AbortSignal }) => {})
+    vi.stubGlobal('scheduler', { postTask })
+    const preparation = new RacePresentationPreparation()
+    try {
+      const cancel = preparation.prepare(buildTrackGeometry(flatTrack), 'grass', false)
+      const options = postTask.mock.calls[0]?.[1]
+      expect(options?.priority).toBe('background')
+      expect(options?.signal.aborted).toBe(false)
+      cancel()
+      expect(options?.signal.aborted).toBe(true)
+    } finally {
+      preparation.cancel()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('uses available idle time and cancels pending flyover work on Start', () => {
+    const pending: IdleRequestCallback[] = []
+    const cancel = vi.fn()
+    vi.stubGlobal('requestIdleCallback', (task: IdleRequestCallback) => pending.push(task))
+    vi.stubGlobal('cancelIdleCallback', cancel)
+    const preparation = new RacePresentationPreparation(undefined, () => 0)
+    try {
+      const geometry = buildTrackGeometry(flatTrack)
+      const steps = vi.fn()
+      const zonePreview = { *prepare() { steps(); yield }, cancel: vi.fn() }
+      const ground = { textures: { exists: () => true, addCanvas: () => null }, width: 640, height: 320, zonePreview }
+      preparation.prepare(geometry, 'grass', true, ground, 'snow')
+      expect(pending).toHaveLength(1)
+      preparation.handoff()
+      expect(cancel).toHaveBeenCalledWith(1)
+      pending[0]?.({ didTimeout: false, timeRemaining: () => 10 })
+      expect(steps).not.toHaveBeenCalled()
+      preparation.prepare(geometry, 'grass', true, ground, 'snow')
+      pending[1]?.({ didTimeout: false, timeRemaining: () => 10 })
+      expect(steps).toHaveBeenCalledOnce()
+    } finally {
+      preparation.cancel()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each([
     { track: flatTrack, hasBridge: false },
     { track: bridgeTrack, hasBridge: true },

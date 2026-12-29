@@ -1,5 +1,6 @@
 import type { RaceSetup } from '@/application/race/raceSession'
 import type { RacePhase } from '@/domain/race/raceState'
+import { RaceUpdateTiming } from './raceUpdateTiming'
 
 const SAMPLE_DURATION_MS = 5_000
 const MAX_SAMPLES = 2_048
@@ -29,6 +30,13 @@ function percentiles(samples: Float64Array, count: number): { p50: number; p95: 
   return { p50: rank(0.50), p95: rank(0.95), p99: rank(0.99) }
 }
 
+function cpuStats(samples: Float64Array) {
+  return samples.length ? {
+    ...percentiles(samples, samples.length),
+    mean: samples.reduce((total, ms) => total + ms, 0) / samples.length,
+  } : null
+}
+
 export class RacePerformance {
   private readonly frameIntervals = new Float64Array(MAX_SAMPLES)
   private readonly raceUpdates = new Float64Array(MAX_SAMPLES)
@@ -42,11 +50,10 @@ export class RacePerformance {
   private sampleDurationMs = 0
   private firstFrameTime = 0
   private previousFrameTime = 0
-  private updateReady = false
+  private readonly timing = new RaceUpdateTiming(MAX_SAMPLES)
   private updateStartedAt = 0
   private simulationStartedAt = 0
   private renderStartedAt = 0
-  private raceUpdateMs = 0
   private simulationMs = 0
 
   constructor(
@@ -64,14 +71,14 @@ export class RacePerformance {
     this.startToCountdownMs = null
     this.sampleCount = 0
     this.sampleDurationMs = 0
-    this.updateReady = false
+    this.timing.reset()
     this.status = 'waiting-for-countdown'
   }
 
   interrupt(): void {
     if (!this.active) return
     this.status = 'interrupted'
-    this.updateReady = false
+    this.timing.closeInterval()
   }
 
   beginUpdate(): this | undefined {
@@ -89,21 +96,19 @@ export class RacePerformance {
   }
 
   endUpdate(): void {
-    this.raceUpdateMs = this.now() - this.updateStartedAt
-    this.updateReady = true
+    this.timing.complete(this.now() - this.updateStartedAt, this.simulationMs)
   }
 
   beginRender(): void {
-    if (this.updateReady) this.renderStartedAt = this.now()
+    if (this.timing.ready) this.renderStartedAt = this.now()
   }
 
   afterRender(frameTime: number, race: RenderedRace): void {
     if (!this.active) return
-    if (!this.updateReady) {
+    if (!this.timing.closeInterval()) {
       if (this.status !== 'waiting-for-countdown') this.interrupt()
       return
     }
-    this.updateReady = false
     const renderedAt = this.now()
     const { track, setup, state } = race
     if (!track || !setup || !state || state.paused || state.phase === 'finished') {
@@ -141,8 +146,9 @@ export class RacePerformance {
     this.previousFrameTime = frameTime
     this.sampleDurationMs = frameTime - this.firstFrameTime
     this.frameIntervals[this.sampleCount] = intervalMs
-    this.raceUpdates[this.sampleCount] = this.raceUpdateMs
-    this.simulations[this.sampleCount] = this.simulationMs
+    this.timing.recordSkipped(this.sampleCount)
+    this.raceUpdates[this.sampleCount] = this.timing.updateMs
+    this.simulations[this.sampleCount] = this.timing.simulationMs
     this.renderSubmissions[this.sampleCount] = renderedAt - this.renderStartedAt
     this.sampleCount += 1
     if (this.sampleDurationMs >= SAMPLE_DURATION_MS || this.sampleCount >= MAX_SAMPLES) {
@@ -155,12 +161,11 @@ export class RacePerformance {
     // Sum each paired sample before ranking: percentiles of two stages
     // cannot be added when their worst frames do not coincide.
     const cpuFrames = this.raceUpdates.subarray(0, count).map((update, i) => update + (this.renderSubmissions[i] ?? 0))
-    const cpuFrameMs = count ? {
-      ...percentiles(cpuFrames, count),
-      mean: cpuFrames.reduce((total, ms) => total + ms, 0) / count,
-    } : null
+    const cpuIntervals = cpuFrames.map((ms, i) => ms + this.timing.skippedMs(i))
     return {
-      cpuFrameMs,
+      cpuFrameMs: cpuStats(cpuFrames),
+      cpuIntervalMs: cpuStats(cpuIntervals),
+      ...this.timing.summary(count),
       status: this.status,
       race: this.race && { ...this.race, setup: { ...this.race.setup } },
       startToCountdownMs: this.startToCountdownMs,

@@ -1,4 +1,5 @@
 import { filterStaticWorldTexture } from './staticWorldFiltering'
+import { registerCanvasFrame } from './canvasFrame'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { paintWetGround } from '@/presentation/environments/wetGroundArt'
 import { groundFrame } from '@/presentation/environments/daylightArt'
@@ -19,16 +20,21 @@ import { discardGroundPreview, preparePaintedGround, takePaintedGround, type Pai
 import { GroundPaintRenderer } from './groundPaintRenderer'
 
 export type GroundTextureManager = Pick<Phaser.Textures.TextureManager, 'exists' | 'addCanvas'>
+export type GroundAtlasTextures = GroundTextureManager & RaceAtlasTextureManager
 
 function baseTextureKey(environmentId: TrackEnvironmentId, night: boolean): string {
   return `trackforge-${environmentId}-hd-base-${night ? 'night' : 'day'}`
 }
 
-function ensureBase(textures: GroundTextureManager, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
+function ensureBase(textures: GroundTextureManager | GroundAtlasTextures, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
   const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
   const key = baseTextureKey(environmentId, night)
   if (base && !textures.exists(key)) {
-    const texture = textures.addCanvas(key, base)
+    // The immutable HD base never serves pixel queries. Keep the legacy
+    // registration path for lightweight managers without frame creation.
+    const texture = 'create' in textures
+      ? registerCanvasFrame(textures, key, base).texture
+      : textures.addCanvas(key, base)
     if (night) filterStaticWorldTexture(texture)
   }
   return Boolean(base)
@@ -49,7 +55,6 @@ export function ensureGroundTexture(
   return key
 }
 
-export type GroundAtlasTextures = GroundTextureManager & RaceAtlasTextureManager
 // The single race scene keeps its current sheet. A flyover or rematch can
 // retain one idle sheet without accumulating every environment and lighting.
 const idleSheets = new WeakMap<GroundAtlasTextures, string>()
@@ -85,7 +90,8 @@ export function* prepareGroundAtlas(textures: GroundAtlasTextures, environment: 
 function registerGroundSheet(textures: GroundAtlasTextures, key: string, canvas: HTMLCanvasElement): void {
   // Race creation can complete a sheet while a flyover is still preparing it.
   if (textures.exists(key)) return
-  const texture = textures.addCanvas(key, canvas)
+  // Phaser's sheet parser creates the base frame and numbered variants.
+  const texture = textures.create(key, canvas)
   if (!texture) throw new Error('Cannot register ground texture sheet')
   try {
     registerRaceAtlasFrames(textures, texture, VARIANT_SIZE, GROUND_TILE_VARIANTS)

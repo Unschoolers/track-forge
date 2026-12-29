@@ -1,4 +1,13 @@
 import { discardGroundPreview } from './paintedGroundAtlas'
+import type Phaser from 'phaser'
+import type { Track } from '@/domain/model'
+import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
+import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
+import { prepareEnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
+import type { RaceLoadWork } from './raceLoad'
+import { schedulePreviewSlice } from './racePreparationTasks'
+import { raceZonePreview } from './zoneSceneLayer'
 import type { TexturePaint } from '@/domain/track/texturePaint'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { SceneryZones } from '@/domain/track/sceneryZones'
@@ -23,6 +32,31 @@ interface GroundPreparation {
   readonly zonePreview?: { prepare(): Generator<void>; cancel(): void } | undefined
   readonly roadZones?: SceneryZones | undefined
   readonly atlasTextures?: GroundAtlasTextures
+}
+
+export function raceGroundPreparation(game: Phaser.Game, track: Track, geometry: TrackGeometry, night: boolean, lowQuality: boolean): GroundPreparation {
+  const zones = activeSceneryZones(track)
+  return {
+    textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
+    roadZones: roadsideZones(normalizeTrackEnvironmentId(track.environmentId), zones), lowQuality, atlasTextures: game.textures,
+    zonePreview: zones.length ? raceZonePreview(game.scene.getScene('RaceScene'), {
+      track, geometry, night, animate: !lowQuality && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    }) : undefined,
+  }
+}
+
+export function releaseGroundPreparation(ground?: GroundPreparation): void {
+  ground?.zonePreview?.cancel()
+  if (ground?.atlasTextures) discardGroundPreview(ground.atlasTextures)
+}
+
+export function* prepareStartupAtlas(textures: GroundAtlasTextures, track: Track, geometry: TrackGeometry,
+  night: boolean, surface: SurfaceWeathering): RaceLoadWork {
+  const environment = normalizeTrackEnvironmentId(track.environmentId)
+  for (const _step of prepareEnvironmentBitmapArt(environment, night, surface)) yield 0
+  yield* prepareRaceAtlas(textures, geometry, night, environment, {
+    surface, roadZones: roadsideZones(environment, activeSceneryZones(track)),
+  })
 }
 
 function* prepareGroundPresentation(
@@ -54,7 +88,7 @@ function* prepareGroundPresentation(
   }
 }
 
-function* prepareRacePresentation(
+function* prepareSceneMaterials(
   geometry: TrackGeometry,
   environmentId: TrackEnvironmentId,
   night: boolean,
@@ -66,34 +100,37 @@ function* prepareRacePresentation(
   yield* prepareBridgePresentation(geometry)
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
-  if (ground?.atlasTextures) {
-    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, { surface, roadZones: ground.roadZones })) {
-      void progress
-      yield
-    }
-  }
 }
 
-// The timer runs after the browser has had a chance to paint the flyover.
-function scheduleAfterFrame(task: () => void): () => void {
-  let timer: number | undefined
-  const frame = window.requestAnimationFrame(() => {
-    timer = window.setTimeout(task, 0)
-  })
-  return () => {
-    window.cancelAnimationFrame(frame)
-    if (timer !== undefined) window.clearTimeout(timer)
+export function* prepareRacePresentation(
+  geometry: TrackGeometry,
+  ground: GroundPreparation | undefined,
+  { environmentId, night, surface, stage }: {
+    environmentId: TrackEnvironmentId
+    night: boolean
+    surface: SurfaceWeathering
+    stage: 'preview' | 'launch'
+  },
+): RaceLoadWork {
+  for (const _step of prepareEnvironmentBitmapArt(environmentId, night, surface)) yield 0
+  // Give the flyover's spare time to resumable pages first. On Start
+  // finish the other layers before reporting the exact atlas percentage.
+  const materials = prepareSceneMaterials(geometry, environmentId, night, ground, surface)
+  if (stage === 'launch') for (const _step of materials) yield 0
+  if (ground?.atlasTextures) {
+    yield* prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, { surface, roadZones: ground.roadZones })
   }
+  if (stage === 'preview') for (const _step of materials) yield 1
 }
 
 export class RacePresentationPreparation {
-  private work: Generator<void, void, void> | undefined
+  private work: RaceLoadWork | undefined
   private cancelSlice: (() => void) | undefined
   private foreground = true
   private releasePreview: (() => void) | undefined
 
   constructor(
-    private readonly schedule = scheduleAfterFrame,
+    private readonly schedule = schedulePreviewSlice,
     private readonly now = () => performance.now(),
     private readonly reportFailure: (error: unknown) => void =
       error => console.error('Race presentation prewarm failed; normal rendering will continue.', error),
@@ -107,11 +144,8 @@ export class RacePresentationPreparation {
     surface: SurfaceWeathering = 'none',
   ): () => void {
     this.cancel()
-    const work = prepareRacePresentation(geometry, environmentId, night, ground, surface)
-    const release = () => {
-      ground?.zonePreview?.cancel()
-      if (ground?.atlasTextures) discardGroundPreview(ground.atlasTextures)
-    }
+    const work = prepareRacePresentation(geometry, ground, { environmentId, night, surface, stage: 'preview' })
+    const release = () => releaseGroundPreparation(ground)
     this.releasePreview = release
     this.work = work
     this.scheduleSlice()

@@ -1,5 +1,7 @@
 import { activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
+import { queueRaceLoad } from '@/phaser/rendering/raceLoad'
+import { prepareRacePresentation, raceGroundPreparation, releaseGroundPreparation } from '@/phaser/rendering/racePresentationPreparation'
 import { hideCoveredRacePresentation } from '@/phaser/rendering/raceResultsPresentation'
 import { VehicleShadowRenderer } from '@/phaser/rendering/vehicleShadowRenderer'
 import { VehicleLightRenderer } from '@/phaser/rendering/vehicleLightRenderer'
@@ -179,13 +181,30 @@ export class RaceScene extends Phaser.Scene {
     preloadTopperAtlas(this)
     const snapshot = this.controller.snapshot()
     const track = snapshot.currentTrack
-    if (track) preloadWetRoadNormal(this, normalizeTrackEnvironmentId(track.environmentId), this.raceSession.snapshot().setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
-    const config = raceSunConfig(window.location.search,
-      this.raceSession.snapshot().setup?.lighting === 'night',
-      snapshot.preferences.graphicsQuality === 'low')
-    if (!track || !config || this.game.renderer.type !== Phaser.WEBGL) return
-    this.raceSun = new RaceSun(this, normalizeTrackEnvironmentId(track.environmentId), config)
-    this.raceSun.preload()
+    if (!track) return
+    const { setup } = this.raceSession.snapshot()
+    const night = setup?.lighting === 'night'
+    const lowQuality = snapshot.preferences.graphicsQuality === 'low'
+    const environment = normalizeTrackEnvironmentId(track.environmentId)
+    preloadWetRoadNormal(this, environment, setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
+    // Nearby arms a shared clock. Only a local launch can wait for more slices.
+    if (setup && setup.mode !== 'nearby' && !setup.editorTestDrive) {
+      const geometry = this.geometry.get(track)
+      const ground = raceGroundPreparation(this.game, track, geometry, night, lowQuality)
+      const surface = weatherDefinition(setup.weather).surfaceWeathering
+      const work = prepareRacePresentation(geometry, ground, { environmentId: environment, night, surface, stage: 'launch' })
+      queueRaceLoad(this, this.raceSession, work, () => releaseGroundPreparation(ground))
+    }
+    const config = raceSunConfig(window.location.search, night, lowQuality)
+    if (!config || this.game.renderer.type !== Phaser.WEBGL) return
+    const sun = new RaceSun(this, environment, config)
+    this.raceSun = sun
+    // Shutdown can interrupt preload before create binds the race inputs.
+    this.events.once('shutdown', () => {
+      sun.destroy()
+      this.raceSun = undefined
+    })
+    sun.preload()
   }
 
   create(): void {
@@ -232,7 +251,7 @@ export class RaceScene extends Phaser.Scene {
   private createGroundLayers(geometry: TrackGeometry, night: boolean, palette: ReturnType<typeof getTrackEnvironment>['day']): void {
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
-    this.raceSun?.start(geometry.path.points)
+    this.raceSun = this.raceSun?.startIfReady(geometry.path.points)
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
     this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, surface, this.textures)
     this.renderGroundPresentation(night)
@@ -970,8 +989,6 @@ export class RaceScene extends Phaser.Scene {
     this.waterGlints = undefined
     this.raceWeather?.destroy()
     this.raceWeather = undefined
-    this.raceSun?.destroy()
-    this.raceSun = undefined
     this.updateRoadRibbonVisibility = undefined
     this.raceCamera = undefined
     this.isCoveredByBridgeDeck = undefined
