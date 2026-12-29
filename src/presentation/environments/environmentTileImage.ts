@@ -1,3 +1,4 @@
+import { paintNightSky } from './kidsRoom/nightSky'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, GROUND_TILE_VARIANTS } from './groundTexture'
 import { GRASS_TILE_PADDING, getGrassTileImage } from './grassTileImage'
@@ -21,6 +22,7 @@ export function getEnvironmentTileImage(environmentId: TrackEnvironmentId, varia
   if (!context) throw new Error('Canvas 2D is unavailable for ground tile rendering')
   if (bitmap) {
     paintBitmapGround(context, bitmap, boundedVariant, GROUND_TILE_PADDING, overlayOnly)
+    if (environmentId === 'kids-room' && night) paintNightSky(context, boundedVariant, GROUND_TILE_PADDING)
     images.set(key, canvas)
     return canvas
   }

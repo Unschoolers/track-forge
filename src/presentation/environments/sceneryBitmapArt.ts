@@ -1,20 +1,20 @@
 import { CITY_SHEETS, lightDistrictWindows, type CitySheetFeature } from './districtSheet'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
-import { SCENERY_VARIANTS, type SceneryFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
 import woodlandUrl from '@/assets/baked/environments/scenery/woodland.webp?url&no-inline'
 import grassUrl from '@/assets/baked/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/baked/environments/scenery/desert.webp?url&no-inline'
 import cityUrl from '@/assets/baked/environments/scenery/cityscape.webp?url&no-inline'
-import toysUrl from '@/assets/baked/environments/scenery/toy-views.webp?url&no-inline'
-import blocksUrl from '@/assets/baked/environments/scenery/block-views.webp?url&no-inline'
 import kidsUrl from '@/assets/baked/environments/scenery/kids-room.webp?url&no-inline'
+import bedroomUrl from '@/assets/baked/environments/scenery/bedroom.webp?url&no-inline'
+import plushUrl from '@/assets/baked/environments/scenery/plush.webp?url&no-inline'
 import sharedUrl from '@/assets/baked/environments/scenery/shared.webp?url&no-inline'
-import { hasDistinctSides, isMirroredAngle, usesDirectionalFrames, type ElevationPropKind } from './sceneryView'
 import { createArtCanvas } from './meadowBitmapArt'
 import { createGroundTileRandom } from './groundTexture'
 import { NIGHT_LIGHTING } from '../nightLighting'
+import { paintPlushPixels } from './kidsRoom/plushPaint'
 
 const TREE_CANOPIES = {
   summer: ['tree', 'tree-summer-2', 'tree-summer-3', 'tree-summer-4'],
@@ -30,39 +30,11 @@ const SCENERY_BITMAP_CACHE_LIMIT = 40
 
 export type TreeSpriteKind = (typeof TREE_CANOPIES)[TreeSeason][number]
 type ExtraPropVariant = Exclude<SceneryVariant, 1>
-type DirectionalSprite = `${ElevationPropKind}-${'rear' | 'side' | 'east'}-${SceneryVariant}`
-export type PropSpriteKind = DirectionalSprite | SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
+export type PropSpriteKind = SceneryPropKind | `${SceneryPropKind}-${ExtraPropVariant}`
 export type ScenerySpriteKind = PropSpriteKind | TreeSpriteKind
 
-// The original train is painted in profile. Keep that view for camera
-// mode, but make a direction arrow point along the locomotive's nose.
-const TRAIN_FRAMES = {
-  west: 'kids-blocks-3', north: 'kids-blocks-side-3', east: 'kids-blocks-rear-3', south: 'kids-blocks-east-3',
-} as const satisfies Record<SceneryFacing, PropSpriteKind>
-
-function paintedSide(kind: SceneryPropKind, facing: SceneryFacing, rotation: number): SceneryFacing {
-  if (facing === 'north' || facing === 'south') return facing
-  if (!hasDistinctSides(kind)) return 'west'
-  // The renderer mirrors the opposite wall to preserve the opening direction.
-  if (isMirroredAngle(rotation)) return facing === 'east' ? 'west' : 'east'
-  return facing
-}
-
-export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant, facing?: SceneryFacing, rotation = 0): PropSpriteKind {
-  if (facing && usesDirectionalFrames(kind)) {
-    const side = paintedSide(kind, facing, rotation)
-    if (kind === 'kids-blocks' && variant === 3) return TRAIN_FRAMES[side]
-    if (side === 'north') return `${kind}-rear-${variant}`
-    if (side === 'east') return `${kind}-east-${variant}`
-    if (side === 'west') return `${kind}-side-${variant}`
-  }
+export function propSpriteKind(kind: SceneryPropKind, variant: SceneryVariant): PropSpriteKind {
   return variant === 1 ? kind : `${kind}-${variant}`
-}
-
-function directionalFrames(kind: ElevationPropKind): PropSpriteKind[] {
-  const rows: ('rear' | 'side' | 'east')[] = ['rear', 'side']
-  if (hasDistinctSides(kind)) rows.push('east')
-  return rows.flatMap(row => SCENERY_VARIANTS.map((variant): PropSpriteKind => `${kind}-${row}-${variant}`))
 }
 
 export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKind[] {
@@ -71,6 +43,16 @@ export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKi
 export type SceneryBitmapResolver = (kind: ScenerySpriteKind, night: boolean) => HTMLCanvasElement | HTMLImageElement | undefined
 export const SCENERY_SPRITE_SIZE = 256
 export const WOODLAND_ATLAS = { id: 'woodland', url: woodlandUrl, columns: 4, rows: 4 } as const
+export const BEDROOM_ATLAS = { id: 'bedroom', url: bedroomUrl, columns: 4, rows: 4 } as const
+export const PLUSH_ATLAS = { id: 'plush', url: plushUrl, columns: 4, rows: 1 } as const
+const BEDROOM_FEATURES = [
+  'kids-sock', 'kids-bricks', 'kids-yarn', 'kids-pillow',
+] as const
+export type BedroomZoneFeature = (typeof BEDROOM_FEATURES)[number] | 'kids-teddy' | 'kids-blocks' | 'kids-dinosaur'
+
+export function isBedroomZoneFeature(feature: string): feature is BedroomZoneFeature {
+  return feature === 'kids-teddy' || feature === 'kids-blocks' || feature === 'kids-dinosaur' || BEDROOM_FEATURES.some(kind => kind === feature)
+}
 
 interface AtlasDefinition {
   readonly id: string
@@ -87,8 +69,6 @@ export const SCENERY_ATLASES = [
   { id: 'cityscape', url: cityUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.cityscape.flatMap(propSpriteVariants) },
   { id: 'kids-room', url: kidsUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT['kids-room'].flatMap(propSpriteVariants) },
   { id: 'shared', url: sharedUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: Object.values(TREE_CANOPIES).flat() },
-  { id: 'toy-views', url: toysUrl, columns: SCENERY_VARIANTS.length, kinds: [...directionalFrames('kids-teddy'), ...directionalFrames('kids-dinosaur')] },
-  { id: 'block-views', url: blocksUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('kids-blocks') },
 ] as const satisfies readonly AtlasDefinition[]
 
 interface AtlasCell {
@@ -149,7 +129,7 @@ export function raceTreeSpriteKind(tree: Pick<Tree, 'x' | 'y' | 'season' | 'vari
 }
 
 export function sceneryPropSpriteKind(prop: SceneryProp): PropSpriteKind {
-  return propSpriteKind(prop.kind, resolvedSceneryVariant(prop), prop.facing, prop.rotation)
+  return propSpriteKind(prop.kind, resolvedSceneryVariant(prop))
 }
 
 let artwork: ReadonlyMap<string, HTMLImageElement> | undefined
@@ -158,13 +138,14 @@ const nightAtlases = new Map<string, HTMLCanvasElement>()
 const bitmaps = new Map<string, HTMLCanvasElement>()
 
 const CITY_ATLAS = 'cityscape'
+const SCENERY_NIGHT_TINT = 'rgba(8,24,39,0.54)'
 
 function tintSceneryAtlas(image: HTMLImageElement, id: string): HTMLCanvasElement {
   const { canvas, context } = createArtCanvas(image.naturalWidth, image.naturalHeight)
   const tintHeight = id === CITY_ATLAS ? SCENERY_SPRITE_SIZE : canvas.height
   context.drawImage(image, 0, 0)
   context.globalCompositeOperation = 'source-atop'
-  context.fillStyle = id === CITY_ATLAS ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
+  context.fillStyle = id === CITY_ATLAS ? NIGHT_LIGHTING.cityscape.structureTint : SCENERY_NIGHT_TINT
   context.fillRect(0, 0, canvas.width, tintHeight)
   if (id === CITY_ATLAS) {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
@@ -174,7 +155,7 @@ function tintSceneryAtlas(image: HTMLImageElement, id: string): HTMLCanvasElemen
   return canvas
 }
 
-function loadAtlas(atlas: AtlasDefinition | (typeof CITY_SHEETS)[keyof typeof CITY_SHEETS] | typeof WOODLAND_ATLAS): Promise<HTMLImageElement> {
+function loadAtlas(atlas: AtlasDefinition | (typeof CITY_SHEETS)[keyof typeof CITY_SHEETS] | typeof WOODLAND_ATLAS | typeof BEDROOM_ATLAS | typeof PLUSH_ATLAS): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => {
@@ -194,7 +175,7 @@ function loadAtlas(atlas: AtlasDefinition | (typeof CITY_SHEETS)[keyof typeof CI
  * the small compressed sheets once, but allocate tinted sheets and crops
  * only when a consumer actually uses them. */
 export function loadSceneryBitmapArt(): Promise<void> {
-  loading ??= Promise.all([...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), WOODLAND_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
+  loading ??= Promise.all([...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), WOODLAND_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
     .then(entries => { artwork = new Map(entries) })
   return loading
 }
@@ -202,6 +183,12 @@ export function loadSceneryBitmapArt(): Promise<void> {
 export function woodlandSheet(): HTMLImageElement {
   const sheet = artwork?.get(WOODLAND_ATLAS.id)
   if (!sheet) throw new Error('Woodland artwork requires the loaded scenery atlas')
+  return sheet
+}
+
+export function bedroomSheet(): HTMLImageElement {
+  const sheet = artwork?.get(BEDROOM_ATLAS.id)
+  if (!sheet) throw new Error('Bedroom artwork requires the loaded scenery atlas')
   return sheet
 }
 
@@ -219,19 +206,22 @@ export interface SceneryAtlasSource {
   readonly kinds: readonly ScenerySpriteKind[]
 }
 
+function sceneryAtlasImage(image: HTMLImageElement, id: string, night: boolean): HTMLImageElement | HTMLCanvasElement {
+  if (!night) return image
+  let tinted = nightAtlases.get(id)
+  if (!tinted) {
+    tinted = tintSceneryAtlas(image, id)
+    nightAtlases.set(id, tinted)
+  }
+  return tinted
+}
+
 export function getSceneryAtlas(kind: ScenerySpriteKind, night: boolean): SceneryAtlasSource | undefined {
   if (!artwork) return undefined
-  const cell = sceneryAtlasCell(kind)
-  const image = artwork.get(cell.atlas.id)
+  const { atlas } = sceneryAtlasCell(kind)
+  const image = artwork.get(atlas.id)
   if (!image) throw new Error(`Missing scenery artwork for ${kind}`)
-  const { atlas } = cell
-  if (!night) return { ...atlas, source: image }
-  let tinted = nightAtlases.get(atlas.id)
-  if (!tinted) {
-    tinted = tintSceneryAtlas(image, atlas.id)
-    nightAtlases.set(atlas.id, tinted)
-  }
-  return { ...atlas, source: tinted }
+  return { ...atlas, source: sceneryAtlasImage(image, atlas.id, night) }
 }
 
 /** Canopies and ambiguous editor taps use lazily cached cells.
@@ -244,9 +234,53 @@ export function getSceneryBitmap(kind: ScenerySpriteKind, night: boolean): HTMLC
   const cell = cells.get(kind)
   const atlas = getSceneryAtlas(kind, night)
   if (!cell || !atlas) throw new Error(`Missing scenery frame ${kind}`)
+  return retainBitmap(key, atlas.source, cell.x, cell.y)
+}
+
+/** The bedroom sheet supplies the overhead versions used by zone brushes. */
+export function bedroomZoneBitmap(feature: BedroomZoneFeature, variant: SceneryVariant, night: boolean, finish = 0): HTMLCanvasElement {
+  if (feature === 'kids-teddy') return plushZoneBitmap(variant, finish, night)
+  if (feature === 'kids-blocks' || feature === 'kids-dinosaur') {
+    const bitmap = getSceneryBitmap(propSpriteKind(feature, variant), night)
+    if (!bitmap) throw new Error('Zone artwork requires the loaded scenery atlas')
+    return bitmap
+  }
+  const key = `${BEDROOM_ATLAS.id}:${feature}:${variant}:${night}`
+  const existing = bitmaps.get(key)
+  if (existing) return existing
+  const size = SCENERY_SPRITE_SIZE
+  const row = BEDROOM_FEATURES.indexOf(feature)
+  return retainBitmap(key, bedroomSheet(), (variant - 1) * size, row * size, night ? tintSceneryCell : undefined)
+}
+
+function plushZoneBitmap(variant: SceneryVariant, finish: number, night: boolean): HTMLCanvasElement {
+  const key = `${PLUSH_ATLAS.id}:${variant}:${finish}:${night}`
+  const existing = bitmaps.get(key)
+  if (existing) return existing
+  const image = artwork?.get(PLUSH_ATLAS.id)
+  if (!image) throw new Error('Plush artwork requires the loaded scenery atlas')
+  const size = SCENERY_SPRITE_SIZE
+  return retainBitmap(key, image, (variant - 1) * size, 0, context => {
+    const pixels = context.getImageData(0, 0, size, size)
+    paintPlushPixels(pixels.data, finish)
+    context.putImageData(pixels, 0, 0)
+    if (night) tintSceneryCell(context)
+  })
+}
+
+function tintSceneryCell(context: CanvasRenderingContext2D): void {
+  context.globalCompositeOperation = 'source-atop'
+  context.fillStyle = SCENERY_NIGHT_TINT
+  context.fillRect(0, 0, SCENERY_SPRITE_SIZE, SCENERY_SPRITE_SIZE)
+}
+
+function retainBitmap(
+  key: string, image: CanvasImageSource, x: number, y: number, prepare?: (context: CanvasRenderingContext2D) => void,
+): HTMLCanvasElement {
   const size = SCENERY_SPRITE_SIZE
   const { canvas, context } = createArtCanvas(size)
-  context.drawImage(atlas.source, cell.x, cell.y, size, size, 0, 0, size, size)
+  context.drawImage(image, x, y, size, size, 0, 0, size, size)
+  prepare?.(context)
   // Bound the cache for canopy crops and overlapping editor taps.
   if (bitmaps.size >= SCENERY_BITMAP_CACHE_LIMIT) {
     const oldest = bitmaps.keys().next().value

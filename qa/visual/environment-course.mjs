@@ -45,7 +45,7 @@ function mesaCells() {
 function sourceCourse(environment, propKinds) {
   const source = JSON.parse(lakesideExport())
   const { track } = source
-  for (const field of ['texturePaint', 'sceneryZones', 'cityscapeAppearance']) delete track[field]
+  for (const field of ['texturePaint', 'sceneryZones', 'cityscapeAppearance', 'kidsRoomAppearance']) delete track[field]
   track.id = `qa-environment-${environment}`
   track.name = `Lakeside · ${environment}`
   track.environmentId = environment

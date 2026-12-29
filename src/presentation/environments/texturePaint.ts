@@ -1,3 +1,5 @@
+import { paintNightSky } from './kidsRoom/nightSky'
+import { groundTileVariant, GROUND_TILE_SIZE } from './groundTexture'
 import { drawCityParking } from './cityParkingWear'
 import type { GrassMaterial, TextureChunk, TexturePaint } from '@/domain/track/texturePaint'
 import { environmentPaintMaterial } from './grassPaintMaterials'
@@ -71,9 +73,32 @@ export function paintMaskBounds(pixels: Uint8ClampedArray, size: number) {
   return { x, y, width: end(right + 1) - x, height: end(bottom + 1) - y }
 }
 
+let scratch: { mask: CanvasRenderingContext2D; layer: CanvasRenderingContext2D } | undefined
+
+function lightPaintAtNight(ctx: CanvasRenderingContext2D, chunk: TextureChunk, size: number, environment: TrackEnvironmentId) {
+  ctx.globalCompositeOperation = 'multiply'
+  ctx.fillStyle = '#526696'
+  ctx.fillRect(0, 0, size, size)
+  if (environment !== 'kids-room') return
+  ctx.save()
+  ctx.scale(size / GROUND_TILE_SIZE, size / GROUND_TILE_SIZE)
+  paintNightSky(ctx, groundTileVariant(chunk.x, chunk.y))
+  ctx.restore()
+}
+
+function drawMaterial(
+  layer: CanvasRenderingContext2D, chunk: TextureChunk, id: GrassMaterial, size: number, environment: TrackEnvironmentId, night: boolean,
+): void {
+  const material = environmentPaintMaterial(id, !night, environment)
+  // Opaque City images cover the entire clip. Avoid an extra clear for each layer.
+  layer.globalCompositeOperation = environment === 'cityscape' ? 'source-over' : 'copy'
+  if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
+  else layer.drawImage(material, 0, 0, size, size)
+  if (night) lightPaintAtNight(layer, chunk, size, environment)
+}
+
 // Start on the caller's cleared tile. Each subsequent contribution needs
 // its own mask before we add its premultiplied color to the accumulated tile.
-let scratch: { mask: CanvasRenderingContext2D; layer: CanvasRenderingContext2D } | undefined
 export function paintTextureChunk(
   ctx: CanvasRenderingContext2D, chunk: TextureChunk, size: number, night = false, options: { paint?: TexturePaint; environment?: TrackEnvironmentId } = {},
 ) {
@@ -88,22 +113,13 @@ export function paintTextureChunk(
     const region = paintMaskBounds(image.data, size)
     if (!region) continue
     const { x, y, width, height } = region
-    const material = environmentPaintMaterial(id, !night, environment)
     mask.putImageData(image, 0, 0)
     const layer = first ? ctx : mix
     layer.save()
     layer.beginPath()
     layer.rect(x, y, width, height)
     layer.clip()
-    // Opaque City images cover the entire clip. Avoid an extra clear for each layer.
-    layer.globalCompositeOperation = environment === 'cityscape' ? 'source-over' : 'copy'
-    if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
-    else layer.drawImage(material, 0, 0, size, size)
-    if (night) {
-      layer.globalCompositeOperation = 'multiply'
-      layer.fillStyle = '#526696'
-      layer.fillRect(0, 0, size, size)
-    }
+    drawMaterial(layer, chunk, id, size, environment, night)
     layer.globalCompositeOperation = 'destination-in'
     const pad = size * MASK_PADDING / MASK_GRID
     layer.drawImage(mask.canvas, -pad, -pad, size + BORDER_SIDES * pad, size + BORDER_SIDES * pad)

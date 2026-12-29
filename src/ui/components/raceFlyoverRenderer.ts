@@ -1,12 +1,11 @@
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
-import { SceneryView } from '@/presentation/environments/sceneryView'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import { VINTAGE_SKIN_ID, matchesVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
-import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { kidsRoomRoadDash, roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { districtRoadColor, districtRoadStyles } from '@/presentation/environments/districtRoad'
 import { circuitEdgePaintColor, circuitEdgePaintMouths, circuitEdgeStrips, isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
@@ -18,6 +17,7 @@ import { boundsVisible } from '@/phaser/rendering/roadRibbonRenderer'
 import { bridgePaintCommands, paintBridgeCanvas } from '@/presentation/environments/bridgeMaterials'
 import { buildRoadDecorations, roadDecorationReplacesStripe, type DecorationMark } from '@/presentation/roadDecorations'
 import { getMeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
+import { createKidsRoomFlyoverRoadTiles } from '@/presentation/environments/meadowBitmapTiles'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
 import { getVehicleBodyBitmap, vehicleSkinBounds } from '@/presentation/vehicleBitmapArt'
 import { paintVehicleNeon, VEHICLE_NEON_TEXTURE_SIZE, vehicleNeonAlpha, vehicleNeonSize } from '@/presentation/vehicleNeon'
@@ -323,16 +323,13 @@ function createFlyoverTerrainPainter(path: TrackGeometry['path'], track: Track, 
   return drawTerrain
 }
 
-// Draw props from the shared sheets. A single city can expose more
-// directional paintings than the bounded canopy crop cache can retain.
+// Draw directly from the shared sheets to avoid churning the canopy crop cache.
 const flyoverAtlas: SceneryBitmapResolver = (frame, night) => getSceneryAtlas(frame, night)?.source
 
 function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironmentId, lighting: LightingMode) {
   const night = lighting === 'night'
   const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
   const props = track.scenery ?? []
-  const sceneryView = new SceneryView()
-  let visibleProps = props
   let sceneryWindow = ''
   let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { bounds: { left: 0, top: 0, right: 0, bottom: 0 } })
   const treeStride = Math.max(1, Math.ceil(track.trees.length / 350))
@@ -347,11 +344,9 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
     const top = Math.floor((player.y - radius) / GROUND_TILE_SIZE)
     const bottom = Math.ceil((player.y + radius) / GROUND_TILE_SIZE)
     const window = `${left}:${top}:${right}:${bottom}`
-    const projected = sceneryView.project(props, rotation)
-    if (window !== sceneryWindow || visibleProps !== projected) {
-      visibleProps = projected
+    if (window !== sceneryWindow) {
       sceneryWindow = window
-      scenery = buildSceneryRenderPlan(environmentId, projected, lighting, { bounds: {
+      scenery = buildSceneryRenderPlan(environmentId, props, lighting, { bounds: {
         left: left * GROUND_TILE_SIZE, right: right * GROUND_TILE_SIZE,
         top: top * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
       }, resolveBitmap: flyoverAtlas, includeContactShadows: false, includeRoofShadows: true })
@@ -585,14 +580,25 @@ function prepareFlyoverEdgePaint(
 function prepareFlyoverCenterPaint(sections: readonly FlyoverRoadSection[], path: RoadPath, theme: FlyoverRoadTheme) {
   return sections.flatMap(section => {
     const point = path.points[section.sample] ?? section.a
+    const style = theme.environment === 'kids-room' ? kidsRoomRoadDash(point.surface) : undefined
+    const width = style?.width ?? FLYOVER_CENTER_PAINT_WIDTH
     if (theme.edgeStrips && isGroundLevelAsphalt(point)) return []
     if (flyoverSectionTouchesMouth(section, path, theme.splitMouths)) return []
-    if (theme.junctionMask(section.a, section.b, FLYOVER_CENTER_PAINT_WIDTH)) return []
+    if (theme.junctionMask(section.a, section.b, width)) return []
     return [{
-      section,
+      section, width, alpha: style?.alpha ?? 1,
       color: roadColorsForEnvironment(point.surface, theme.environment)[theme.night ? 'nightStripe' : 'stripe'],
     }]
   })
+}
+
+function drawFlyoverRoadBase(ctx: CanvasRenderingContext2D, fills: readonly FlyoverRoadFill[], visible: (x: number, y: number) => boolean): void {
+  for (const pass of ['edge', 'road'] as const) {
+    ctx.lineWidth = pass === 'edge' ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
+    for (const fill of fills) {
+      if (isRoadSectionVisible(fill.section, visible)) drawFlyoverRoadFill(ctx, fill, pass)
+    }
+  }
 }
 
 function prepareFlyoverRoad(
@@ -680,6 +686,7 @@ function drawFlyoverEdgePaint(
 function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environment: TrackEnvironmentId, night: boolean) {
   const points = track.points
   const path = geometry.path
+  const bitmap = environment === 'kids-room' ? createKidsRoomFlyoverRoadTiles(geometry, night) : undefined
   const theme: FlyoverRoadTheme = {
     environment, night,
     roadStyles: environment === 'cityscape' ? districtRoadStyles(activeSceneryZones(track)) : undefined,
@@ -707,22 +714,24 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
   return (ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean, view: GroundViewport): void => {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    for (const pass of ['edge', 'road'] as const) {
-      ctx.lineWidth = pass === 'edge' ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
-      for (const fill of fills) {
-        if (isRoadSectionVisible(fill.section, visible)) drawFlyoverRoadFill(ctx, fill, pass)
-      }
+    const tiles = bitmap?.visible(view)
+    if (bitmap && tiles?.length) {
+      for (const tile of tiles) ctx.drawImage(bitmap.image(tile), tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
+    } else {
+      drawFlyoverRoadBase(ctx, fills, visible)
+      drawFlyoverEdgePaint(ctx, edges, visible, night)
     }
-    drawFlyoverEdgePaint(ctx, edges, visible, night)
     // Road markings and warm pools make the direction and night scene readable at small sizes.
     ctx.setLineDash([20, 26])
-    ctx.lineWidth = FLYOVER_CENTER_PAINT_WIDTH
-    for (const { section, color } of stripes) {
+    for (const { section, color, width, alpha } of stripes) {
       if (!isRoadSectionVisible(section, visible)) continue
+      ctx.lineWidth = width
+      ctx.globalAlpha = alpha
       ctx.strokeStyle = color
       ctx.lineDashOffset = -section.a.distance
       ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
     }
+    ctx.globalAlpha = 1
     ctx.setLineDash([])
     drawDecorations(ctx, view)
   }

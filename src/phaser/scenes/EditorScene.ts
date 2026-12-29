@@ -142,6 +142,7 @@ export class EditorScene extends Phaser.Scene {
   private terrainPreviewImpacts: readonly TerrainPreviewImpact[] = []
   private roadRaster: EditorWorldRaster | undefined
   private bitmapRoadRaster: EditorWorldRaster | undefined
+  private adaptiveRoadVisible = false
   private bitmapMarkingRaster: EditorWorldRaster | undefined
   private rasterizeWorld = false
   private unsubscribe: Unsubscribe | undefined
@@ -306,8 +307,8 @@ export class EditorScene extends Phaser.Scene {
     if (this.currentSnapshot && !this.currentRenderState?.roadDrag) this.zones.render(this.currentSnapshot, view)
     this.renderRoadDragPreview()
     this.terrainPresentation?.renderRaster(this.editorCamera, width, height, this.rasterizeWorld)
-    this.renderRoadRasters(width, height)
     this.terrainPresentation?.renderBitmap(view)
+    this.renderRoadRasters(width, height)
     this.renderGroundPresentation()
     this.renderSceneryPresentation(this.sceneryRotationRenderPending)
     if (!this.previewRenderPending) return
@@ -316,15 +317,21 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private renderRoadRasters(width: number, height: number): void {
-    if (this.terrainPresentation?.hasRoadLayers()) {
-      this.roadRaster?.render(this.editorCamera, width, height, false)
-      this.bitmapRoadRaster?.render(this.editorCamera, width, height, this.rasterizeWorld)
-      this.bitmapMarkingRaster?.render(this.editorCamera, width, height, this.rasterizeWorld)
-    } else {
-      this.bitmapRoadRaster?.render(this.editorCamera, width, height, false)
-      this.bitmapMarkingRaster?.render(this.editorCamera, width, height, false)
-      this.roadRaster?.render(this.editorCamera, width, height, this.rasterizeWorld && !this.currentRenderState?.roadDrag)
-    }
+    const adaptive = this.terrainPresentation?.hasReadyRoadWindow(this.currentSnapshot?.editor.environmentId) === true
+    if (!adaptive && this.adaptiveRoadVisible) this.trackGraphics?.setVisible(true)
+    this.renderSceneRoadRasters(width, height, adaptive)
+    if (adaptive && this.trackGraphics?.visible) this.trackGraphics.setVisible(false)
+    this.adaptiveRoadVisible = adaptive
+  }
+
+  private renderSceneRoadRasters(width: number, height: number, adaptive: boolean): void {
+    const { editorCamera, rasterizeWorld } = this
+    const bitmap = this.terrainPresentation?.hasRoadLayers() === true
+    const rasterizeBitmaps = bitmap && rasterizeWorld
+    if (bitmap) this.roadRaster?.render(editorCamera, width, height, false)
+    this.bitmapRoadRaster?.render(editorCamera, width, height, rasterizeBitmaps && !adaptive)
+    this.bitmapMarkingRaster?.render(editorCamera, width, height, rasterizeBitmaps)
+    if (!bitmap) this.roadRaster?.render(editorCamera, width, height, rasterizeWorld && !this.currentRenderState?.roadDrag)
   }
 
   private readonly onPointerEvent = (event: PointerEvent): void => {
@@ -978,6 +985,7 @@ export class EditorScene extends Phaser.Scene {
     this.terrainPreviewImpacts = []
     this.roadRaster = undefined
     this.bitmapRoadRaster = undefined
+    this.adaptiveRoadVisible = false
     this.bitmapMarkingRaster = undefined
     this.terrainPresentation?.destroy()
     this.terrainPresentation = undefined

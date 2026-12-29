@@ -12,7 +12,7 @@ type AppearanceExpansion =
   | { readonly ok: true; readonly texturePaint: TexturePaint; readonly sceneryZones: SceneryZones }
   | { readonly ok: false; readonly rejection: EditorCommandRejection }
 
-/** Both Meadow and hidden Cityscape layers expand using the same road pivot. */
+/** All active and hidden cosmetic layers expand using the same road pivot. */
 export function planAppearanceExpansion(
   texturePaint: TexturePaint, sceneryZones: SceneryZones, center: Vector2 | undefined,
 ): AppearanceExpansion {

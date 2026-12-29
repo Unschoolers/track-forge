@@ -42,7 +42,7 @@ describe('organic bitmap ground detail', () => {
     expect(new Set(themes.map(theme => JSON.stringify(groundDetailPatches(theme, 0)))).size).toBe(themes.length)
   })
 
-  it('reserves Kids’ Room stars for a future brush without painting them automatically', () => {
+  it('keeps woven decals out of the carpet below the separate night sky', () => {
     const context = { save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), drawImage: vi.fn() }
     const image = { width: 256, height: 256 } as HTMLCanvasElement
     for (let variant = 0; variant < GROUND_TILE_VARIANTS; variant++) {

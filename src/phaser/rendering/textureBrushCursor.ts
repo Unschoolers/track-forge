@@ -20,6 +20,12 @@ const ZONE_BRUSH_COLORS = {
   'city-downtown': 0x84badd,
   'city-industrial': 0xe3bc67,
   'city-park': 0x88c87e,
+  'kids-laundry': 0xfcb589,
+  'kids-cozy': 0xf4c48c,
+  'kids-bricks': 0xffd252,
+  'kids-crafts': 0xfc97ac,
+  'kids-toys': 0x8de8b9,
+  'kids-bedtime': 0xc2b7ff,
   erase: 0xffffff,
 }
 const OUTLINE_WIDTH = 3

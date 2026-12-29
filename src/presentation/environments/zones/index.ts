@@ -4,6 +4,7 @@ import { MARINA } from '../marinaLayout'
 import { CITY_ZONES } from '../cityscape/zones'
 import { FEATURE_LAYOUTS } from './layouts'
 import { MEADOW_ZONES } from '../meadow/zones'
+import { KIDS_ROOM_ZONES } from '../kidsRoom/zones'
 import type { ZoneDefinition, ZoneDefinitions } from './types'
 
 export const MAX_CROWD_GROWTH = 1.28
@@ -23,7 +24,7 @@ export const ZONE_CATALOGS: Readonly<Record<TrackEnvironmentId, ReturnType<typeo
   grass: catalog(MEADOW_ZONES, false),
   cityscape: catalog(CITY_ZONES, true),
   desert: undefined,
-  'kids-room': undefined,
+  'kids-room': catalog(KIDS_ROOM_ZONES, false),
 }
 
 export const MAX_ZONE_ITEM_SIZE = Math.max(...Object.values(ZONE_CATALOGS).map(entry => entry?.maxSize ?? 0))

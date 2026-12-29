@@ -3,7 +3,8 @@ import type { TrackEnvironmentId } from './trackEnvironmentId.js'
 /** An optional cosmetic layer stored in world-aligned, 32-unit cells. */
 export const ZONE_KINDS = ['forest', 'dark-forest', 'rocky', 'wetlands', 'spectators'] as const
 export const CITY_ZONE_KINDS = ['city-old-town', 'city-downtown', 'city-industrial', 'city-park', 'spectators'] as const
-export type ZoneKind = (typeof ZONE_KINDS | typeof CITY_ZONE_KINDS)[number]
+export const KIDS_ZONE_KINDS = ['kids-laundry', 'kids-cozy', 'kids-bricks', 'kids-crafts', 'kids-toys', 'kids-bedtime', 'spectators'] as const
+export type ZoneKind = (typeof ZONE_KINDS | typeof CITY_ZONE_KINDS | typeof KIDS_ZONE_KINDS)[number]
 const NO_ZONE_KINDS: readonly ZoneKind[] = []
 export const ZONE_CELL_SIZE = 32
 /** Preserve legacy file bytes up to the original authoring limit. */
@@ -30,6 +31,7 @@ export type SceneryZones = readonly ZoneCell[]
 export function zoneKindsForEnvironment(environmentId: TrackEnvironmentId | undefined): readonly ZoneKind[] {
   if (environmentId === 'grass') return ZONE_KINDS
   if (environmentId === 'cityscape') return CITY_ZONE_KINDS
+  if (environmentId === 'kids-room') return KIDS_ZONE_KINDS
   return NO_ZONE_KINDS
 }
 
@@ -38,7 +40,8 @@ export function supportsSceneryZones(environmentId: TrackEnvironmentId | undefin
 }
 
 export function isZoneKind(kind: unknown): kind is ZoneKind {
-  return ZONE_KINDS.some(allowed => allowed === kind) || CITY_ZONE_KINDS.some(allowed => allowed === kind)
+  return ZONE_KINDS.some(allowed => allowed === kind) || CITY_ZONE_KINDS.some(allowed => allowed === kind) ||
+    KIDS_ZONE_KINDS.some(allowed => allowed === kind)
 }
 
 export function isZoneCellIndex(index: unknown): index is number {

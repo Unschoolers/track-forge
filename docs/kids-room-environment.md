@@ -1,31 +1,48 @@
-# Kids' Room environment
+# Kids’ Room
 
-## Contract
+A Kids’ Room circuit starts on royal-blue carpet. Use **Textures** to lay hardwood, wool or quilt. Erasing paint reveals the carpet. At night the ground glows with scattered stars, dashed constellations and small crescent moons. The same seeded pattern continues through soft paint boundaries.
 
-Kids' Room is a visual environment ID, not a new road or terrain physics mode.
+## Build a lap
 
-- **Ground:** royal-blue carpet with deterministic, pre-baked woven yarn loops, shaded pile and cross-weave. The editor, race and flyover use the same ground tiles, blue palette and existing maximum tile budgets.
-- **Scenery:** six placeable toys (alphabet blocks, teddy bear, crayons, picture book, dinosaur, spinning top) using the existing scenery codec, selection, collision and culling pipelines.
-- **Hills:** raised blue carpet folds with deeper navy slope shading using the existing slope and plateau mesh. Their authored height and road grade remain unchanged.
-- **Water:** orange spilled juice with amber highlights, a wet edge and the existing water hazard/recovery rules. Saved terrain cells still use the normal water terrain kind; no schema migration.
-- **Road skins:** street has stitched toy-road-mat seams; dirt shows cardboard fibers and panel seams; ice has directional shiny molded-plastic reflections. Decorative marks anchor to world path distance, not the camera or culling chunks, and use the same pure stroke generator for Phaser and flyover. Only color/marking materials change; speed, grip and AI still read the original physics.
+1. Paint hardwood around the grid. Brush Laundry Pile outside the first bend and leave some carpet exposed.
+2. Use wool through the middle section. Place Cozy Corner in a wide pocket and Arts & Crafts around the entrance to the climb.
+3. Raise a broad strip with the existing terrain tools. Level one has ruled paper with layered page edges and crayon doodles. Level two has a walnut tabletop. Give Building Blocks space on the summit.
+4. Return on a quilt past Bedtime and put Toy Spectators alongside a straight. Select a connected zone to tune its density or use the shuffle control when painting another patch.
 
-The editor, race and flyover must present the same palette and the same deterministic toy silhouettes. Existing grass, city and desert styles are unchanged.
+Elevation follows the terrain the builder draws. Painting a texture or a zone never creates a hill. The editor overview and flyover simplify terrain while the race uses the full page and tabletop materials.
 
-## Compatibility and rollback
+| Road surface | Grip cue over the room material |
+| --- | --- |
+| Street | Cream stitched binding, dark tape and white dashes |
+| Dirt | Rough torn kraft edges and tan dashes |
+| Ice | Glossy film and twin cyan rails |
 
-Environment normalization accepts kids-room and continues to return grass for unknown or absent IDs. The standard track import/export codec preserves the new theme and toy prop kinds with no version bump. Older installations that cannot recognize this environment fall back to their known default until updated; avoid editing a Kids' Room track in an old client.
+Bridge decks retain their opaque surfaces. All three surface IDs, grip, elevation and collision rules are unchanged.
 
-The implementation is additive. Reverting the feature restores previous styling without touching track geometry or racing records.
+## Scenery
+
+| Brush | Generated decorations |
+| --- | --- |
+| Laundry Pile | Oversized knitted socks and yarn balls |
+| Cozy Corner | Plush animals, pillows and yarn |
+| Building Blocks | Studded brick builds and wooden blocks |
+| Arts & Crafts | Crayons and picture books |
+| Toy Box | Dinosaurs, spinning tops and wooden blocks |
+| Bedtime | Pillows, books and plush animals |
+| Toy Spectators | Plush animals and dinosaurs facing the road |
+
+The existing six manual prop IDs still represent obstacles. Their overhead frames rotate with the world. The plush slot uses a bear, rabbit, kitten and puppy. Zone plush use the same silhouettes with six keyed finishes. Only the shaded mask in the source image is magenta. Four brick builds use regular stud spacing and aligned top faces.
+
+Zone items are decorative. Placement respects the road, water and hand-placed obstacles. Only brush cells are saved. Socks, yarn, pillows and studded brick builds are exclusive to zones. Keep these out of the manual obstacle catalog and replay verifier.
+
+## Persistence and cost
+
+The optional `kidsRoomAppearance` contains `texturePaint` and `sceneryZones`. Slot 0 is hardwood, 1 wool and 2 quilt. The existing chunk and signed row codecs apply. Meadow retains the root fields and Cityscape retains `cityscapeAppearance`. Changing themes hides inactive layers. Clearing or exporting empty layers omits them. There is no automatic painting or migration. Preserve the original before editing a decorated track with a client that predates this field.
+
+Ground and paint use the same world-aligned night tile variant. Stars are drawn during tile creation. Plush recoloring occurs when caching a sprite. Road strips and hill swatches are prepared outside the frame loop. The manual, bedroom and plush atlases use the normal-map and paint checks in [environment authoring](environment-authoring.md).
 
 ## Verification
 
-Run the focused Kids' Room component tests, then the JavaScript gates:
+Run `node qa/visual/district-review.mjs --environment kids-room --measure` for a disposable course with every brush, both light settings and race samples. Use `node qa/visual/paint-review.mjs` to audit the shipped art. Review touch targets and roadway contrast at driving zoom. Verify the replay bundle against the base revision before shipping.
 
-- npm test -- tests/phaser/kidsRoomEnvironment.test.ts
-- npm test
-- npm run typecheck
-- npm run lint
-- npm run build
-
-Visually compare editor, flyover and race at day/night, on both an empty carpet and a representative track with every toy, hills, juice, bridges and all three road surfaces. Check imported/exported tracks, 256-prop limit, scenery hitboxes, lane/checkpoint visibility, narrow mobile viewport, and large-track FPS before release.
+The domain regression tests cover layer isolation, empty omission, expansion and packing. Application tests cover local storage, import, sharing, challenge projection and undo. Placement tests compare full and windowed planning, clearance, orientation and stable variants.

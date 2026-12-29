@@ -20,6 +20,16 @@ function fixture(environmentId: TrackEnvironmentId = 'grass') {
 }
 
 describe('editor texture pointer gestures', () => {
+  it('commits a touch stroke to the Kids’ Room layer and leaves Meadow alone', () => {
+    const { input, editor, dispatch } = fixture('kids-room')
+    input.pointerDown({ id: 1, x: 40, y: 40 })
+    input.pointerUp({ id: 1, x: 150, y: 40 })
+    expect(editor().kidsRoomAppearance?.texturePaint?.length).toBeGreaterThan(0)
+    expect(editor().texturePaint).toEqual([])
+    dispatch({ type: 'undo' })
+    expect(editor().kidsRoomAppearance).toBeUndefined()
+  })
+
   it('previews a drag and commits its release endpoint in one undo step', () => {
     const { input, editor, dispatch } = fixture()
     input.pointerDown({ id: 1, x: 0, y: 0 })

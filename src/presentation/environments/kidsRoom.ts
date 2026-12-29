@@ -33,8 +33,8 @@ function appendCarpetWeave(shapes: SceneryPrimitive[], hash: TileHash, dark: num
 
 /**
  * A tiny racing world laid out on a bedroom carpet. Props are built from the
- * same bounded vector primitives as existing environments, so race, editor and
- * flyover all render identical silhouettes without additional assets.
+ * bounded vector primitives for quick previews. The editor and race use
+ * the shared overhead toy sheets.
  */
 export const KIDS_ROOM_ENVIRONMENT: TrackEnvironmentDefinition = {
   label: "Kids' Room",
@@ -42,9 +42,9 @@ export const KIDS_ROOM_ENVIRONMENT: TrackEnvironmentDefinition = {
     editorGround: '#2651b1',
     raceGround: '#2651b1',
     flyoverGround: '#2651b1',
-    hillSlope: 0xa82f76,
-    hillPlateau: 0xdd579b,
-    flyoverHill: '#dd579b',
+    hillSlope: 0xbb936e,
+    hillPlateau: 0xe8dcc4,
+    flyoverHill: '#e8dcc4',
     shorelineLand: 0x355d99,
     waterFill: 0x168bc4,
     waterRipple: 0xa6e5fa,
@@ -55,9 +55,9 @@ export const KIDS_ROOM_ENVIRONMENT: TrackEnvironmentDefinition = {
     editorGround: '#122858',
     raceGround: '#122858',
     flyoverGround: '#122858',
-    hillSlope: 0x592b55,
-    hillPlateau: 0x87487c,
-    flyoverHill: '#87487c',
+    hillSlope: 0x504240,
+    hillPlateau: 0x787780,
+    flyoverHill: '#787780',
     shorelineLand: 0x203750,
     waterFill: 0x245c83,
     waterRipple: 0x82bdd6,
@@ -77,7 +77,7 @@ export const KIDS_ROOM_ENVIRONMENT: TrackEnvironmentDefinition = {
       rectangle(8, -16, 5, 12, night ? 0x467089 : 0x3884a8),
       rectangle(10, 12, 10, 4, night ? 0x86743c : 0xa97e31),
     ]),
-    'kids-teddy': art('Teddy bear', 48, (night) => [
+    'kids-teddy': art('Plush pals', 48, (night) => [
       ellipse(6, 11, 43, { radiusY: 30, color: 0x201b23, alpha: 0.27 }),
       ellipse(-27, -20, 14, { radiusY: 14, color: night ? 0x785a55 : 0xb67b58 }),
       ellipse(26, -20, 14, { radiusY: 14, color: night ? 0x785a55 : 0xb67b58 }),

@@ -206,7 +206,7 @@ const shortLabels: Partial<Record<EditorSceneryChoice, string>> = {
   'grass-wildflowers': 'Flowers', 'grass-boulder': 'Rock', 'grass-log': 'Log',
   'city-trash-bin': 'Bin', 'city-building': 'Tower',
   'desert-rock-cluster': 'Rocks', 'desert-rock-spire': 'Spire',
-  'kids-blocks': 'Blocks', 'kids-teddy': 'Bear', 'kids-book': 'Book',
+  'kids-blocks': 'Blocks', 'kids-teddy': 'Plush', 'kids-book': 'Book',
   'kids-dinosaur': 'Dino', 'kids-top': 'Top',
 }
 

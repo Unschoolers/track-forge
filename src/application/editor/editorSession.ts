@@ -1,7 +1,7 @@
 import { mapPersistence, type Persistence, type TrackStore } from '@/application/ports/storage'
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
 import type { Track, TrackId, Vector2 } from '@/domain/model'
-import { nonEmptyCityscapeAppearance } from '@/domain/track/environmentAppearance'
+import { nonEmptyEnvironmentAppearance } from '@/domain/track/environmentAppearance'
 import { trackFileContent } from '@/domain/track/trackFile'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { decodeTrack, MAX_TRACK_EXPORT_CHARS } from '@/domain/track/trackCodec'
@@ -13,7 +13,7 @@ type EditorEdit =
 
 type EditableContent = Pick<EditorState,
   'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
-  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits' | 'texturePaint' | 'sceneryZones' | 'cityscapeAppearance'>
+  'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits' | 'texturePaint' | 'sceneryZones' | 'cityscapeAppearance' | 'kidsRoomAppearance'>
 
 // Undo and redo restore full snapshots. Ignore only cosmetic paint, including
 // on those paths, without relying on which editor command produced the points.
@@ -51,7 +51,7 @@ function raceGeometryChanged(previous: EditableContent, editor: EditableContent)
 
 function cosmeticPaintChanged(previous: EditableContent, editor: EditableContent): boolean {
   return editor.texturePaint !== previous.texturePaint || editor.sceneryZones !== previous.sceneryZones ||
-    editor.cityscapeAppearance !== previous.cityscapeAppearance
+    editor.cityscapeAppearance !== previous.cityscapeAppearance || editor.kidsRoomAppearance !== previous.kidsRoomAppearance
 }
 
 function editorContentChanges(previous: EditableContent, editor: EditableContent) {
@@ -72,7 +72,9 @@ function projectEditableTrack(
   if (editor.texturePaint.length === 0) delete base.texturePaint
   if (editor.sceneryZones.length === 0) delete base.sceneryZones
   delete base.cityscapeAppearance
-  const cityscapeAppearance = nonEmptyCityscapeAppearance(editor.cityscapeAppearance)
+  delete base.kidsRoomAppearance
+  const cityscapeAppearance = nonEmptyEnvironmentAppearance(editor.cityscapeAppearance)
+  const kidsRoomAppearance = nonEmptyEnvironmentAppearance(editor.kidsRoomAppearance)
   return {
     ...base,
     ...(editor.splits.length > 0 ? { splits: editor.splits } : {}),
@@ -83,6 +85,7 @@ function projectEditableTrack(
     ...(editor.texturePaint.length > 0 ? { texturePaint: editor.texturePaint } : {}),
     ...(editor.sceneryZones.length > 0 ? { sceneryZones: editor.sceneryZones } : {}),
     ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
+    ...(kidsRoomAppearance ? { kidsRoomAppearance } : {}),
     routeKind: editor.routeKind,
     recoveryCheckpoints: editor.recoveryCheckpoints,
     autoCheckpoints: editor.autoCheckpoints,
@@ -95,7 +98,8 @@ function projectEditableTrack(
 
 function hasLargeLayer(track: Track): boolean {
   return (track.sceneryZones?.length ?? 0) > LEGACY_ZONE_CELLS ||
-    (track.cityscapeAppearance?.sceneryZones?.length ?? 0) > LEGACY_ZONE_CELLS
+    (track.cityscapeAppearance?.sceneryZones?.length ?? 0) > LEGACY_ZONE_CELLS ||
+    (track.kidsRoomAppearance?.sceneryZones?.length ?? 0) > LEGACY_ZONE_CELLS
 }
 
 // Only check completed paint/expand commands. Pointer moves never serialize a draft.
@@ -183,6 +187,7 @@ export class EditorSession {
         texturePaint: normalized.texturePaint,
         sceneryZones: normalized.sceneryZones,
         cityscapeAppearance: normalized.cityscapeAppearance,
+        kidsRoomAppearance: normalized.kidsRoomAppearance,
         routeKind: normalized.routeKind,
         recoveryCheckpoints: normalized.recoveryCheckpoints ?? [],
         autoCheckpoints: normalized.autoCheckpoints ?? false,

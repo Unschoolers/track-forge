@@ -10,7 +10,7 @@ const LAYERS = {
   grass: 'root',
   cityscape: 'cityscapeAppearance',
   desert: null,
-  'kids-room': null,
+  'kids-room': 'kidsRoomAppearance',
 } as const satisfies Record<TrackEnvironmentId, Layer>
 
 export function environmentContract(id: string) {

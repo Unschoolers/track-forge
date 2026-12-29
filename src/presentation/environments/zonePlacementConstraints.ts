@@ -9,6 +9,7 @@ import { isSceneryPosition, SCENERY_KINDS_BY_ENVIRONMENT, type TrackEnvironmentI
 import { zoneCellKey } from '@/domain/track/sceneryZones'
 import { GRASS_SCENERY } from './grass'
 import { CITYSCAPE_ENVIRONMENT } from './cityscape'
+import { KIDS_ROOM_ENVIRONMENT } from './kidsRoom'
 
 const ROAD_BUCKET_SIZE = 192
 const POINT_BUCKET_SIZE = 64
@@ -106,7 +107,10 @@ interface AuthoredObstacle extends Vector2 {
 const TREE_ROOT_RATIO = .13
 const MAX_PROP_RADIUS = GRASS_SCENERY['grass-log'].radius
 const MAX_CITY_PROP_RADIUS = Math.max(...Object.values(CITYSCAPE_ENVIRONMENT.scenery).map(art => art.radius))
-const MAX_OBSTACLE_RADIUS = Math.max(TREE_SIZE * SQRT_HALF, MAX_PROP_RADIUS * Math.SQRT2, MAX_CITY_PROP_RADIUS * Math.SQRT2) * MAX_SCENERY_SCALE
+const MAX_KIDS_PROP_RADIUS = Math.max(...Object.values(KIDS_ROOM_ENVIRONMENT.scenery).map(art => art.radius))
+const MAX_OBSTACLE_RADIUS = Math.max(
+  TREE_SIZE * SQRT_HALF, MAX_PROP_RADIUS * Math.SQRT2, MAX_CITY_PROP_RADIUS * Math.SQRT2, MAX_KIDS_PROP_RADIUS * Math.SQRT2,
+) * MAX_SCENERY_SCALE
 
 function obstacleScale(point: Vector2): number {
   if (!('scale' in point) || typeof point.scale !== 'number' || !Number.isFinite(point.scale)) return 1
@@ -114,11 +118,16 @@ function obstacleScale(point: Vector2): number {
 }
 
 function propRadius(point: Vector2, environmentId: TrackEnvironmentId): number {
-  if (environmentId === 'cityscape' && 'kind' in point) {
+  if (!('kind' in point)) return MAX_PROP_RADIUS
+  if (environmentId === 'cityscape') {
     const kind = SCENERY_KINDS_BY_ENVIRONMENT.cityscape.find(name => name === point.kind)
     if (kind) return CITYSCAPE_ENVIRONMENT.scenery[kind]?.radius ?? MAX_CITY_PROP_RADIUS
   }
-  const kind = 'kind' in point ? SCENERY_KINDS_BY_ENVIRONMENT.grass.find(name => name === point.kind) : undefined
+  if (environmentId === 'kids-room') {
+    const kind = SCENERY_KINDS_BY_ENVIRONMENT['kids-room'].find(name => name === point.kind)
+    if (kind) return KIDS_ROOM_ENVIRONMENT.scenery[kind]?.radius ?? MAX_KIDS_PROP_RADIUS
+  }
+  const kind = SCENERY_KINDS_BY_ENVIRONMENT.grass.find(name => name === point.kind)
   return kind ? GRASS_SCENERY[kind].radius : MAX_PROP_RADIUS
 }
 

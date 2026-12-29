@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { environmentCourse } from './environment-course.mjs'
 
-const APPEARANCE_FIELDS = ['texturePaint', 'sceneryZones', 'cityscapeAppearance']
+const APPEARANCE_FIELDS = ['texturePaint', 'sceneryZones', 'cityscapeAppearance', 'kidsRoomAppearance']
 let server
 let catalogs
 
@@ -54,10 +54,13 @@ function assertBrushCoverage(environment, { recipe, summary }, track) {
   assert.ok(summary.textureSeamRows > 0)
   assert.ok(summary.textureMixedSeamRows > 0)
   assert.deepEqual(new Set(Object.keys(summary.placementsByKind)), new Set(kinds))
-  assert.ok(summary.placementsByFeature.crowd > 0)
+  if (environment === 'kids-room') {
+    assert.equal(summary.placementsByFeature.crowd, undefined)
+    assert.ok(summary.placementsByFeature['kids-teddy'] > 0)
+  } else assert.ok(summary.placementsByFeature.crowd > 0)
 }
 
-for (const environment of ['grass', 'cityscape']) {
+for (const environment of ['grass', 'cityscape', 'kids-room']) {
   test(`${environment} fixture uses every authored brush and produces matching signed placement windows`, async () => {
     const fixture = await environmentCourse(server, environment)
     const imported = assertCourse(environment, fixture)
@@ -69,6 +72,14 @@ for (const environment of ['grass', 'cityscape']) {
       assert.ok(!Object.hasOwn(fixture.candidate.track, 'cityscapeAppearance'))
       assert.ok(fixture.summary.placementsByFeature.reeds > 0)
       assert.ok(fixture.summary.placementsByFeature.lilies > 0)
+    } else if (environment === 'kids-room') {
+      assert.ok(Object.hasOwn(fixture.candidate.track, 'kidsRoomAppearance'))
+      assert.ok(!Object.hasOwn(fixture.candidate.track, 'cityscapeAppearance'))
+      assert.ok(!Object.hasOwn(fixture.candidate.track, 'texturePaint'))
+      for (const kind of ['kids-sock', 'kids-bricks', 'kids-pillow', 'kids-yarn']) {
+        assert.ok(fixture.summary.placementsByFeature[kind] > 0)
+        assert.equal(fixture.summary.propsByKind[kind], undefined)
+      }
     } else {
       assert.ok(!Object.hasOwn(fixture.candidate.track, 'texturePaint'))
       assert.ok(!Object.hasOwn(fixture.candidate.track, 'sceneryZones'))
@@ -79,7 +90,7 @@ for (const environment of ['grass', 'cityscape']) {
   })
 }
 
-for (const environment of ['desert', 'kids-room']) {
+for (const environment of ['desert']) {
   test(`${environment} fixture has all registered props and no brush layers`, async () => {
     const fixture = await environmentCourse(server, environment)
     assertCourse(environment, fixture)

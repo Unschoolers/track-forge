@@ -13,12 +13,17 @@ export const CITY_TEXTURE_MATERIALS = [
   { id: 0, label: 'Concrete' }, { id: 1, label: 'Old stone' }, { id: 2, label: 'Weathered asphalt' },
 ] as const
 
+export const KIDS_TEXTURE_MATERIALS = [
+  { id: 0, label: 'Hardwood' }, { id: 1, label: 'Wool' }, { id: 2, label: 'Quilt' },
+] as const
+
 type TextureMaterialChoice = { readonly id: GrassMaterial; readonly label: string }
 const NO_TEXTURE_MATERIALS: readonly TextureMaterialChoice[] = []
 
 export function textureMaterialsForEnvironment(environmentId: TrackEnvironmentId | undefined): readonly TextureMaterialChoice[] {
   if (environmentId === 'grass') return GRASS_MATERIALS
   if (environmentId === 'cityscape') return CITY_TEXTURE_MATERIALS
+  if (environmentId === 'kids-room') return KIDS_TEXTURE_MATERIALS
   return NO_TEXTURE_MATERIALS
 }
 

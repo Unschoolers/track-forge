@@ -19,15 +19,15 @@
     "normal": "c05d99e905019579d64655e5b64e90b8a9486701c12ea900bdbde7efc974a604",
     "source": "f0e16fd9803b46eda33753c32b7be2b57a5b7eb768c210a761c3758bfc0369aa"
   },
+  "environments/scenery/bedroom.webp": {
+    "baked": "efa22f9e0fd9b0cc1af79e2e6df8e962a128f55dd25a65ed0b99d722f04199cb",
+    "normal": "85caa564f7ed98e2c433dd008c30fe551213f5d17b581e172878f686a8966d1d",
+    "source": "04256257ac0a03968e5febbc7de0b689d7c0e4e7b982e71b4d5482c8da8af055"
+  },
   "environments/scenery/bin-views.webp": {
     "baked": "e1dee9a77a95c1a4cb058e27510ce97fd82bfe896336330c4d13c5af89a309c1",
     "normal": "2d5655cb4e06a4d8df9e279ea03532b4948a2046719671f9c78825511558a044",
     "source": "00e51f95d3dccd2ec28e6be72792cc78562150010e22e927911f99532f3651c3"
-  },
-  "environments/scenery/block-views.webp": {
-    "baked": "a032d6729d7fa7ad55b097086982df9449f77e942ce65898116a1d43bc8ab903",
-    "normal": "ec61938adc097b0e27739f8e45b2ea1cbdce8430c4f54859c517fae35305e425",
-    "source": "7243c39df08a4715af81e643da104022495e8eab461a05dc9d1dfd74119e4da6"
   },
   "environments/scenery/cityscape.webp": {
     "baked": "a85e73f8ce0430a335632c1b0d5921f32f3941b418390894fb2a49a90b8312fb",
@@ -65,9 +65,9 @@
     "source": "7dd27d89381a8db5cba527146eae3253aaa012ca8135eaccd44dd21d0a67751c"
   },
   "environments/scenery/kids-room.webp": {
-    "baked": "f99e3034acb199052dce622f77eb70ec85f5d3d640faeb8658d42f752b28b31d",
-    "normal": "26ceff8b1378d9bf382f89a4474e37aeae4417f0033a4b4c91e124b8ed6b94d8",
-    "source": "e313d51d969a2a03fd51639d71cab104f11216e727232e253b18e0761badd42d"
+    "baked": "45ec634b0cba2cd26f32379504d0bd9cd30716c47f72fb9cd40b60a3f400090e",
+    "normal": "286c4b2e2eca4473f6cf2946140a0fe88d96b16b6287949746118e2092f5f1d0",
+    "source": "b1d890d5f4a7eb6b046a112130571cf754e5f734fcdd3be609d7bb2ee3a32f5e"
   },
   "environments/scenery/old-town.webp": {
     "baked": "15fbf8d71017999779f57ce4114a443a3fa6b0849dfbd62e9e16de66f3abbdd5",
@@ -78,6 +78,11 @@
     "baked": "9794605344796edee239748690f5ecc25c47d963b64a6b291d9e6014c27fbb2d",
     "normal": "b7e42ab00cc6af715d4a5a1a40df5a0736700530268b5469ab7808e49ce37acb",
     "source": "daafd60d387243fae692d73557ece71f3f59b252e2cc9483865f5cfa73632196"
+  },
+  "environments/scenery/plush.webp": {
+    "baked": "3b1a41caac10d343e5e766e50dcdca313f89ba1cc4c48ccd8219472193d72b4b",
+    "normal": "2b55cf84c12babd10e0a63d23fdbc32f1942ae99ec6f81015a6c3a7709efde77",
+    "source": "bb8dbd654fe068a4577e37196bb7db243a6b11a8eecafbe6b5ffcc03ef176683"
   },
   "environments/scenery/shared.webp": {
     "baked": "a9429ed95bb03b44ede94dc77779ad866ce2352d2bd4130a68e9c2dd8c415ef3",
@@ -93,11 +98,6 @@
     "baked": "67dc5a0fa2d71a0d945d2ce7d7fdb9acf04fb47591f6419ede3cc905a89c1572",
     "normal": "2d813398f08026720be99eeacb4a28c7c7ca76acd0a8ddac42e135010c4baaaa",
     "source": "aadcebf0295e12ecb43ffd09c63ca5c978a5a3e9d3b2ece8125e75e4fb83f214"
-  },
-  "environments/scenery/toy-views.webp": {
-    "baked": "2ce588e96005041d2789203796929f4c8d56332ca917f16039cccda0121c14a6",
-    "normal": "583ce16ea7e3066cabab3047e2c602b9bb38246d02024513dc5c2746e7dab06a",
-    "source": "fc47ba41b5563ef9e519984d89d12893d9a80ea0da9f5524a3dee7e8ac152f78"
   },
   "environments/scenery/woodland.webp": {
     "baked": "3082307b8498f02c91289cfaf268eaf9033b2e8d83cd9bb3516d3e15b15bb810",

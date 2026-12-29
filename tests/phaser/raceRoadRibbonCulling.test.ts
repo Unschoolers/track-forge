@@ -178,11 +178,12 @@ describe('race road ribbon culling', () => {
     'keeps %s centre marking policy aligned in the editor, vector fallback and race atlas', environment => {
       const geometry = lineGeometry(200)
       const stripe = Number.parseInt(roadColorsForEnvironment('street', environment).stripe.slice(1), 16)
+      const dashWidth = environment === 'kids-room' ? 3 : 2.2
       const expected = environment !== 'grass' && environment !== 'desert'
       const { color: edgeColor, alpha: edgeAlpha } = circuitEdgePaintStyle(false)
       const hasCentre = (graphics: readonly RecordingGraphics[]) =>
         graphics.some(object => object.paints.some(([kind, width, color]) =>
-          kind === 'stroke' && width === 2.2 && color === stripe))
+          kind === 'stroke' && width === dashWidth && color === stripe))
       const hasEdge = (graphics: readonly RecordingGraphics[]) =>
         graphics.some(object => object.paints.some(([kind, color, alpha]) =>
           kind === 'triangle' && color === edgeColor && alpha === edgeAlpha))

@@ -1,7 +1,7 @@
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import Phaser from 'phaser'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
-import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
+import { kidsRoomRoadDash, roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { buildRoadDecorations, type DecorationMark, roadDecorationReplacesStripe } from '@/presentation/roadDecorations'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -195,7 +195,7 @@ export function renderRaceTrackGeometryBase(
   environmentId: TrackEnvironmentId = 'grass',
   { surface = 'none', track }: {
     readonly surface?: SurfaceWeathering
-    readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance'>
+    readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance' | 'kidsRoomAppearance'>
   } = {},
 ): RaceTrackVisibility | undefined {
   const points = track?.points ?? []
@@ -248,7 +248,7 @@ export function renderRaceTrackGeometryBase(
 function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   points: readonly TrackPoint[], { night, environmentId, circuitPaint }: { night: boolean; environmentId: TrackEnvironmentId; circuitPaint: boolean }): void {
   const { addBatch, batchSize } = markings
-  const stripes = buildRoadStripes(geometry.path, points, circuitPaint)
+  const stripes = buildRoadStripes(geometry.path, points, environmentId, circuitPaint)
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {
     const batch = stripes.slice(i, i + stripeBatchSize)
@@ -302,7 +302,7 @@ function renderTrackGeometryMarkings(
 ): void {
   const { path } = geometry
   renderCurbs(graphics, path, night, environmentId)
-  for (const { previous, current } of buildRoadStripes(path, points, usesCircuitEdgePaint(environmentId))) {
+  for (const { previous, current } of buildRoadStripes(path, points, environmentId, usesCircuitEdgePaint(environmentId))) {
     renderStripe(graphics, previous, current, night, environmentId)
   }
   paintRoadDecorations(graphics, buildRoadDecorations(geometry, points, night))
@@ -335,14 +335,14 @@ function paintDecorationPolygon(graphics: Phaser.GameObjects.Graphics, { points,
   graphics.fillPath()
 }
 
-function buildRoadStripes(path: RoadPath, points: readonly TrackPoint[], circuitPaint: boolean) {
-  const stripes = sectionStripes(path, points)
-  for (const arm of path.splits ?? []) stripes.push(...sectionStripes(arm.path, [], true))
+function buildRoadStripes(path: RoadPath, points: readonly TrackPoint[], environmentId: TrackEnvironmentId, circuitPaint: boolean) {
+  const stripes = sectionStripes(path, points, environmentId)
+  for (const arm of path.splits ?? []) stripes.push(...sectionStripes(arm.path, [], environmentId, true))
   return circuitPaint ? stripes.filter(({ previous }) => !isGroundLevelAsphalt(previous)) : stripes
 }
 
 const JUNCTION_CLEARANCE = 20
-function sectionStripes(path: RoadPath, points: readonly TrackPoint[], branch = false) {
+function sectionStripes(path: RoadPath, points: readonly TrackPoint[], environmentId: TrackEnvironmentId, branch = false) {
   const count = path.closed ? path.points.length : path.points.length - 1
   const blocked = junctionMarkingMask(path)
   const stripes = []
@@ -352,20 +352,22 @@ function sectionStripes(path: RoadPath, points: readonly TrackPoint[], branch = 
     const previous = path.points[index]
     const current = path.points[(index + 1) % path.points.length]
     if (previous && current && !roadDecorationReplacesStripe(previous, points) &&
-        !blocked(previous, current, stripeWidth(previous))) {
+        !blocked(previous, current, stripeStyle(previous, environmentId).width)) {
       stripes.push({ previous, current })
     }
   }
   return stripes
 }
 
-function stripeWidth(point: RoadPath['points'][number]): number {
-  return point.surface === 'street' ? 2.2 : 1.5
+function stripeStyle({ surface }: RoadPath['points'][number], environmentId: TrackEnvironmentId) {
+  if (environmentId === 'kids-room') return kidsRoomRoadDash(surface)
+  return surface === 'street' ? { width: 2.2, alpha: .78 } : { width: 1.5, alpha: .45 }
 }
 
 function renderStripe(graphics: Phaser.GameObjects.Graphics, previous: RoadPath['points'][number], current: RoadPath['points'][number], night: boolean, environmentId: TrackEnvironmentId): void {
   const spec = roadColorsForEnvironment(previous.surface, environmentId)
-  graphics.lineStyle(stripeWidth(previous), color(night ? spec.nightStripe : spec.stripe), previous.surface === 'street' ? 0.78 : 0.45)
+  const { width, alpha } = stripeStyle(previous, environmentId)
+  graphics.lineStyle(width, color(night ? spec.nightStripe : spec.stripe), alpha)
   graphics.beginPath()
   graphics.moveTo(previous.x, previous.y)
   graphics.lineTo(current.x, current.y)

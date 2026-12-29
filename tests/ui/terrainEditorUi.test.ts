@@ -142,33 +142,35 @@ describe('scenery transformation controls', () => {
     host.destroy()
   })
 
-  it('rotates a roof in the world and keeps the facing and variant independently editable', () => {
-    const base = terrainSnapshot()
-    const target = { type: 'prop' as const, index: 0 }
-    const house = { kind: 'city-house', x: 0, y: 0, facing: 'north', rotation: 35, variant: 3 } as const
-    const { root, port, host } = setup({
-      ...base, editor: createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [house] }),
-      editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
-    })
-    expect(root.querySelector<HTMLElement>('[aria-pressed="true"] [data-frame="city-house-3"]')?.style.rotate).toBe('215deg')
-    expect(root.querySelector('[data-action="scenery-face-camera"]')).toBeNull()
-    expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
-    const rotation = root.querySelector<HTMLInputElement>('[data-action="scenery-rotation"]')
-    if (!rotation) throw new Error('Missing roof rotation slider')
-    rotation.value = '75'
-    rotation.dispatchEvent(new Event('change'))
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'editor', command: {
-      type: 'transform-scenery', target, transform: { rotation: 75, scale: 1, variant: 3, facing: 'north' },
-    } })
-    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'preview-scenery-rotation', target, rotation: null })
-    for (const direction of ['south', 'west', 'east', 'default']) {
-      root.querySelector<HTMLButtonElement>(`[data-action="scenery-face-${direction}"]`)?.click()
-      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
-        type: 'transform-scenery', target, transform: { rotation: 35, scale: 1, variant: 3, ...(direction === 'default' ? {} : { facing: direction }) },
+  it.each([['cityscape', 'city-house'], ['kids-room', 'kids-teddy']] as const)(
+    'rotates a %s prop in the world and keeps the facing and variant independently editable', (environmentId, kind) => {
+      const base = terrainSnapshot()
+      const target = { type: 'prop' as const, index: 0 }
+      const prop = { kind, x: 0, y: 0, facing: 'north', rotation: 35, variant: 3 } as const
+      const { root, port, host } = setup({
+        ...base, editor: createEditorState([], [], undefined, undefined, { environmentId, scenery: [prop] }),
+        editorUi: { ...base.editorUi, tool: 'tree', selectedScenery: target },
+      })
+      expect(root.querySelector<HTMLElement>(`[aria-pressed="true"] [data-frame="${kind}-3"]`)?.style.rotate).toBe('215deg')
+      expect(root.querySelector('[data-action="scenery-face-camera"]')).toBeNull()
+      expect(root.querySelector('[data-action="scenery-flip"]')).toBeNull()
+      const rotation = root.querySelector<HTMLInputElement>('[data-action="scenery-rotation"]')
+      if (!rotation) throw new Error('Missing prop rotation slider')
+      rotation.value = '75'
+      rotation.dispatchEvent(new Event('change'))
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'editor', command: {
+        type: 'transform-scenery', target, transform: { rotation: 75, scale: 1, variant: 3, facing: 'north' },
       } })
-    }
-    host.destroy()
-  })
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'preview-scenery-rotation', target, rotation: null })
+      for (const direction of ['south', 'west', 'east', 'default']) {
+        root.querySelector<HTMLButtonElement>(`[data-action="scenery-face-${direction}"]`)?.click()
+        expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'editor', command: {
+          type: 'transform-scenery', target, transform: { rotation: 35, scale: 1, variant: 3, ...(direction === 'default' ? {} : { facing: direction }) },
+        } })
+      }
+      host.destroy()
+    },
+  )
 
   it('edits the selected house independently of the brush and keeps unrelated settings', () => {
     const base = terrainSnapshot()

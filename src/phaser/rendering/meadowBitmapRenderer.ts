@@ -461,8 +461,12 @@ export class BitmapTileRenderer {
     this.images.clear()
   }
 
+  hasReadyWindow(): boolean {
+    return !this.suspended && this.current.size > 0 && this.visibleResident === this.current.size
+  }
+
   private syncWindowVisibility(): void {
-    const ready = this.current.size > 0 && this.visibleResident === this.current.size
+    const ready = this.hasReadyWindow()
     for (const [key, item] of this.images) {
       const visible = ready && this.current.has(key)
       if (item.image.visible !== visible) item.image.setVisible(visible)
@@ -521,6 +525,7 @@ export interface EditorMeadowBitmapRenderer extends MeadowBitmapRenderer {
     gestureActive: boolean; night: boolean; environment: TrackEnvironmentId; roadZones?: SceneryZones | undefined
   }): void
   hasRoadLayers(): boolean
+  hasReadyRoadWindow(): boolean
 }
 
 /** Scene-lifetime owner. Water is independent of road geometry; hills are not. */
@@ -554,6 +559,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       roads.reconcile(geometry, night, environment, roadZones)
     },
     hasRoadLayers: roads.hasRoadLayers,
+    hasReadyRoadWindow: roads.hasReadyRoadWindow,
     render(view, bounds) {
       for (const renderer of renderers()) renderer.render(view, bounds)
     },
@@ -682,6 +688,7 @@ function createEditorRoadLayers(scene: Phaser.Scene, scheduler: BitmapTileUpload
       roadLayersSuspended = roadLayers.size > 0
     },
     hasRoadLayers: () => roadLayers.size > 0 && !roadLayersSuspended,
+    hasReadyRoadWindow: () => roadLayers.get('road')?.hasReadyWindow() ?? false,
     renderers: () => roadLayers.values(),
   }
 }

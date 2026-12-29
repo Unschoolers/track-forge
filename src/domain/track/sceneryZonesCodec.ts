@@ -1,5 +1,5 @@
 import type { Track } from '../model.js'
-import type { CityscapeAppearance } from './environmentAppearance.js'
+import type { EnvironmentAppearance } from './environmentAppearance.js'
 import {
   compareZoneCells, isZoneCellIndex, isZoneDensity, isZoneKind, isZoneSeed, LEGACY_ZONE_CELLS, MAX_ZONE_CELLS,
   sameZoneStyle, zoneCellKey, zoneKindsForEnvironment, type SceneryZones, type ZoneCell, type ZoneKind,
@@ -10,10 +10,11 @@ const ROW_VERSION = 1
 const ROW_FIELDS = 6
 type ZoneRun = [y: number, x: number, length: number, kind: ZoneKind, density: number, seed: number]
 type PackedZones = { readonly version: typeof ROW_VERSION; readonly rows: readonly ZoneRun[] }
-type StoredAppearance = Omit<CityscapeAppearance, 'sceneryZones'> & { readonly sceneryZones?: SceneryZones | PackedZones }
+type StoredAppearance = Omit<EnvironmentAppearance, 'sceneryZones'> & { readonly sceneryZones?: SceneryZones | PackedZones }
 
-export type EncodedTrack<T extends Track = Track> = Omit<T, 'cityscapeAppearance' | 'sceneryZones'> & StoredAppearance & {
+export type EncodedTrack<T extends Track = Track> = Omit<T, 'cityscapeAppearance' | 'kidsRoomAppearance' | 'sceneryZones'> & StoredAppearance & {
   readonly cityscapeAppearance?: StoredAppearance
+  readonly kidsRoomAppearance?: StoredAppearance
 }
 
 function hasZoneFields(value: object): value is Record<keyof ZoneCell, unknown> {
@@ -69,11 +70,13 @@ function packIfLarge(zones: SceneryZones | undefined): PackedZones | undefined {
 export function encodeTrackZones<T extends Track>(track: T): EncodedTrack<T> {
   const meadow = packIfLarge(track.sceneryZones)
   const city = packIfLarge(track.cityscapeAppearance?.sceneryZones)
-  if (!meadow && !city) return track
+  const room = packIfLarge(track.kidsRoomAppearance?.sceneryZones)
+  if (!meadow && !city && !room) return track
   return {
     ...track,
     ...(meadow ? { sceneryZones: meadow } : {}),
     ...(city ? { cityscapeAppearance: { ...track.cityscapeAppearance, sceneryZones: city } } : {}),
+    ...(room ? { kidsRoomAppearance: { ...track.kidsRoomAppearance, sceneryZones: room } } : {}),
   }
 }
 

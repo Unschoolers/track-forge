@@ -51,12 +51,13 @@ describe('environment authoring contracts', () => {
     }
   })
 
-  it('separates two meanings of the same zone ID without leaking either to unregistered themes', () => {
+  it('separates three meanings of the same zone ID without leaking any to unregistered themes', () => {
     expect(zoneBrushInfo('grass', 'spectators').full).toBe('Spectators')
     expect(zoneBrushInfo('cityscape', 'spectators').full).toBe('Race Festival')
     expect(zoneDefinition('grass', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd'])
     expect(zoneDefinition('cityscape', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd', 'city-festival'])
-    expect(() => zoneDefinition('kids-room', 'spectators')).toThrow('kids-room/spectators')
+    expect(zoneDefinition('kids-room', 'spectators').rules.map(rule => rule.feature)).toEqual(['kids-teddy', 'kids-dinosaur'])
+    expect(() => zoneDefinition('desert', 'spectators')).toThrow('desert/spectators')
     expect(() => zoneDefinition('grass', 'city-park')).toThrow('grass/city-park')
   })
 
@@ -65,6 +66,7 @@ describe('environment authoring contracts', () => {
       texturePaint: meadowPaint,
       sceneryZones: [meadowCell],
       cityscapeAppearance: { texturePaint: cityPaint, sceneryZones: [cityCell] },
+      kidsRoomAppearance: { texturePaint: [...meadowPaint], sceneryZones: [{ ...cityCell, kind: 'kids-cozy' as const }] },
     }
     for (const contract of contracts) {
       const state = createEditorState([], [], undefined, undefined, source)

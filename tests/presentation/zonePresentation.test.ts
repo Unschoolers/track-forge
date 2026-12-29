@@ -8,12 +8,12 @@ import { DISTRICT_COUNTS } from '@/presentation/environments/districtCatalog'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
 import { createZoneStamp, flyoverPaving, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
-import { getSceneryBitmap, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
+import { bedroomZoneBitmap, getSceneryBitmap, sceneryAtlasCell } from '@/presentation/environments/sceneryBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { requireFixture } from '../fixtures/requireFixture'
 
-const { context, art } = vi.hoisted(() => {
+const { context, art, bedroomArt } = vi.hoisted(() => {
   const gradient = { addColorStop: vi.fn() }
   const context = {
     translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
@@ -21,7 +21,7 @@ const { context, art } = vi.hoisted(() => {
     beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     createRadialGradient: () => gradient, createLinearGradient: () => gradient,
   }
-  return { context, art: vi.fn(() => ({})) }
+  return { context, art: vi.fn(() => ({})), bedroomArt: vi.fn(() => ({})) }
 })
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
@@ -29,7 +29,7 @@ vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
 }))
 vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: vi.fn() }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
-  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art,
+  ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), getSceneryBitmap: art, bedroomZoneBitmap: bedroomArt,
 }))
 
 const track = createStarterTrack(asTrackId('zone-review'), 1)
@@ -45,7 +45,10 @@ const coverage = {
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
   'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
   'city-marina': 'analytic', 'city-bench': 'districts', 'city-festival': 'districts',
-} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic'>
+  'kids-sock': 'bedroom', 'kids-bricks': 'bedroom', 'kids-pillow': 'bedroom', 'kids-yarn': 'bedroom',
+  'kids-teddy': 'bedroom', 'kids-blocks': 'bedroom', 'kids-dinosaur': 'bedroom',
+  'kids-crayons': 'kids-room', 'kids-book': 'kids-room', 'kids-top': 'kids-room',
+} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic' | 'bedroom' | 'kids-room'>
 const variantCounts: Partial<Record<ZoneItem['feature'], number>> = DISTRICT_COUNTS
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
@@ -59,6 +62,13 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
     expect(drawZoneArt).toHaveBeenNthCalledWith(1, context, { feature, variant, finish: 0 }, 0, false)
     expect(drawZoneArt).toHaveBeenNthCalledWith(2, context, { feature, variant, finish: 0 }, 0, true)
     expect(getSceneryBitmap).not.toHaveBeenCalled()
+    return
+  }
+  if (type === 'bedroom') {
+    expect(bedroomZoneBitmap).toHaveBeenNthCalledWith(1, feature, variant + 1, false, 0)
+    expect(bedroomZoneBitmap).toHaveBeenNthCalledWith(2, feature, variant + 1, true, 0)
+    expect(getSceneryBitmap).not.toHaveBeenCalled()
+    expect(drawZoneArt).not.toHaveBeenCalled()
     return
   }
   expect(getSceneryBitmap).toHaveBeenCalledTimes(2)
@@ -141,6 +151,23 @@ describe('zone presentation contracts', () => {
     expect(createZoneStamp(facing, false, 1)).toBe(frame)
     expect(createZoneStamp(facing, false, 2)).not.toBe(frame)
     expect(zoneSpriteRotation(facing)).toBe(facing.angle)
+  })
+
+  it('reuses the toy cutout and its world-space shadow across brushes, turns and finishes', () => {
+    const item = { feature: 'kids-teddy', kind: 'kids-cozy', variant: 1, finish: 2, angle: 0 } as const
+    vi.clearAllMocks()
+    const straight = createZoneStamp(item, false, 0)
+    const straightShadow = context.translate.mock.calls.at(-1)
+    expect(bedroomZoneBitmap).toHaveBeenCalledWith(item.feature, 2, false, 2)
+    const turned = { ...item, angle: TAU / 4 }
+    vi.clearAllMocks()
+    expect(createZoneStamp(turned, false, 0)).not.toBe(straight)
+    expect(context.translate.mock.calls.at(-1)).toEqual(straightShadow)
+    expect(context.rotate).toHaveBeenCalledWith(turned.angle)
+    expect(zoneSpriteRotation(turned)).toBe(0)
+    expect(createZoneStamp({ ...item, kind: 'kids-bedtime' }, false, 0)).toBe(straight)
+    expect(createZoneStamp({ ...item, finish: 3 }, false, 0)).not.toBe(straight)
+    expect(bedroomZoneBitmap).toHaveBeenCalledWith(item.feature, 2, false, 3)
   })
 
   it('skips old tracks and dormant environments without allocating flyover artwork', () => {

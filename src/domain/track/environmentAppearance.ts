@@ -4,24 +4,26 @@ import type { TrackEnvironmentId } from './trackEnvironmentId.js'
 
 /** Cosmetic layers use the same grid and encoding, but their brush IDs belong
  * to their own environment. The top-level legacy fields remain Meadow-only. */
-export interface CityscapeAppearance {
+export interface EnvironmentAppearance {
   readonly texturePaint?: TexturePaint
   readonly sceneryZones?: SceneryZones
 }
 
-interface AppearanceSource extends CityscapeAppearance {
+interface AppearanceSource extends EnvironmentAppearance {
   readonly environmentId?: TrackEnvironmentId
-  readonly cityscapeAppearance?: CityscapeAppearance
+  readonly cityscapeAppearance?: EnvironmentAppearance
+  readonly kidsRoomAppearance?: EnvironmentAppearance
 }
 
 const EMPTY_TEXTURE: TexturePaint = []
 const EMPTY_ZONES: SceneryZones = []
 
-function visibleAppearance(source: AppearanceSource): CityscapeAppearance | undefined {
+function visibleAppearance(source: AppearanceSource): EnvironmentAppearance | undefined {
   switch (source.environmentId) {
     case undefined:
     case 'grass': return source
     case 'cityscape': return source.cityscapeAppearance
+    case 'kids-room': return source.kidsRoomAppearance
     default: return undefined
   }
 }
@@ -36,7 +38,7 @@ export function activeSceneryZones(source: AppearanceSource): SceneryZones {
 }
 
 /** A track export omits a layer when both cosmetic grids are empty. */
-export function nonEmptyCityscapeAppearance(appearance: CityscapeAppearance | undefined): CityscapeAppearance | undefined {
+export function nonEmptyEnvironmentAppearance(appearance: EnvironmentAppearance | undefined): EnvironmentAppearance | undefined {
   if (!appearance) return
   const { texturePaint, sceneryZones } = appearance
   if (!texturePaint?.length && !sceneryZones?.length) return

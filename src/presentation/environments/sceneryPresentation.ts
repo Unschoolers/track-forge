@@ -38,7 +38,7 @@ function translate(shape: SceneryPrimitive, prop: SceneryProp, { rotation, mirro
 export function buildSceneryPresentation(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], lighting: LightingMode, bounds: WorldBounds): readonly SceneryPrimitive[] {
   const result: SceneryPrimitive[] = []
   for (const { prop, art } of visibleScenery(environmentId, props, bounds)) {
-    const orientation = propOrientation(prop, sceneryPropSpriteKind(prop))
+    const orientation = propOrientation(prop)
     for (const shape of art[lighting]) result.push(translate(shape, prop, orientation))
   }
   return result
@@ -79,7 +79,7 @@ export function buildSceneryRenderPlan(
     const frame = appearanceFor(prop)
     const image = resolveBitmap(frame, lighting === 'night')
     const shapes = art[lighting]
-    const orientation = propOrientation(prop, frame)
+    const orientation = propOrientation(prop)
     const radius = art.radius * sceneryScale(prop)
     appendGroundEffects?.(primitives, prop, radius, orientation.rotation)
     // Existing art definitions place the soft contact shadow first.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { WORLD_ELEVATION } from '@/domain/config'
 import { createElevationMaterials, elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial, type ElevationMaterials } from '@/presentation/environments/elevationMaterials'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART } from '@/presentation/environments/bitmapTerrainPalette'
-import { hillMaterialsForEnvironment } from '@/presentation/environments/hillMaterialProfiles'
+import { hillMaterialsForEnvironment, kidsRoomHillMaterials } from '@/presentation/environments/hillMaterialProfiles'
 
 const raised: ElevationMaterial<string> = {
   plateau: 'dark grass',
@@ -63,10 +63,10 @@ describe('elevation material selection', () => {
   })
 
   it('bakes a distinct summit treatment per theme in both lighting conditions', () => {
-    const palettes = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART, 'kids-room': KIDS_ROOM_TERRAIN_ART }
+    const palettes = { grass: MEADOW_TERRAIN_ART, desert: DESERT_TERRAIN_ART, cityscape: CITY_TERRAIN_ART }
     const swatches = { ground: 'land', face: 'strata', summit: 'upper cap' }
     for (const night of [false, true]) {
-      for (const environment of ['grass', 'desert', 'cityscape', 'kids-room'] as const) {
+      for (const environment of ['grass', 'desert', 'cityscape'] as const) {
         const { raised } = palettes[environment][night ? 'night' : 'day']
         const hills = hillMaterialsForEnvironment(environment, swatches, raised, night)
         const levels = createElevationMaterials(swatches.ground, ...hills)
@@ -84,5 +84,21 @@ describe('elevation material selection', () => {
         expect(lower.slope).toBe(swatches.face)
       }
     }
+  })
+
+  it.each(['day', 'night'] as const)('uses distinct notebook pages and walnut rim textures in %s lighting', lighting => {
+    const swatches = { paper: 'ruled ivory paper', pages: 'paper edge', walnut: 'rotated walnut', rim: 'dark walnut rim' }
+    const { raised } = KIDS_ROOM_TERRAIN_ART[lighting]
+    const materials = createElevationMaterials('carpet', ...kidsRoomHillMaterials(swatches, raised, lighting === 'night'))
+    const notebook = elevationMaterialForLevel(materials, 1)
+    const tabletop = elevationMaterialForLevel(materials, 2)
+    expect(notebook).toMatchObject({ plateau: swatches.paper, slope: swatches.pages })
+    expect(notebook.shading).toBe(raised)
+    expect(notebook.strata?.bands).toEqual([4, 9, 14, 19])
+    expect(tabletop).toMatchObject({ plateau: swatches.walnut, slope: swatches.rim })
+    expect(tabletop.shading).toEqual({
+      ...raised, plateauGlaze: lighting === 'night' ? 'rgba(202,182,142,0.13)' : 'rgba(255,243,211,0.07)',
+    })
+    expect(tabletop.strata?.color).not.toEqual(notebook.strata?.color)
   })
 })

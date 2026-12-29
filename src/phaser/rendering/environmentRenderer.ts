@@ -1,3 +1,4 @@
+import { textureMaterialsForEnvironment } from '@/domain/track/texturePaint'
 import { filterStaticWorldTexture } from './staticWorldFiltering'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { paintWetGround } from '@/presentation/environments/wetGroundArt'
@@ -126,7 +127,7 @@ export function* prepareRaceGround(textures: GroundAtlasTextures, environment: T
 }
 
 function supportsGroundPaint(environment: TrackEnvironmentId): boolean {
-  return environment === 'grass' || environment === 'cityscape'
+  return textureMaterialsForEnvironment(environment).length > 0
 }
 
 function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean, lowQuality: boolean, wet: boolean) {

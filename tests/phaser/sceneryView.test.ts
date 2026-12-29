@@ -1,98 +1,32 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
-import type { SceneryProp } from '@/domain/track/trackEnvironment'
-import { DIRECTIONAL_PROP_KINDS, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp } from '@/domain/track/trackEnvironment'
+import { isDirectionalPropKind, SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { propOrientation } from '@/presentation/environments/sceneryOrientation'
-import { SceneryView } from '@/presentation/environments/sceneryView'
 import { buildSceneryRenderPlan } from '@/presentation/environments/sceneryPresentation'
 
 const shelter: SceneryProp = { kind: 'city-bus-stop', x: 25, y: -30, facing: 'south', variant: 1, scale: 1.1 }
-const toy: SceneryProp = { ...shelter, kind: 'kids-blocks' }
 const legacy: SceneryProp = { kind: 'city-bus-stop', x: 0, y: 0, rotation: 180, variant: 3 }
 const degrees = (angle: number) => angle * Math.PI / 180
 
-describe('directional scenery views', () => {
-  it.each([1, -1])('holds the current direction around a diagonal when turning with sign %i', sign => {
-    const view = new SceneryView()
-    const props = [toy]
-    const start = view.project(props, 0)
-    expect(view.project(props, degrees(48 * sign))).toBe(start)
-
-    const turned = view.project(props, degrees(51 * sign))
-    expect(turned[0]?.facing).toBe(sign > 0 ? 'west' : 'east')
-    expect(view.project(props, degrees(41 * sign))).toBe(turned)
-    expect(view.project(props, degrees(39 * sign))).toBe(start)
-  })
-
-  it('projects elevation facings clockwise and preserves world-facing roofs', () => {
-    const view = new SceneryView()
-    const westToy: SceneryProp = { ...toy, facing: 'west', x: 50, variant: 4 }
-    const tower: SceneryProp = { kind: 'city-building', x: -25, y: 30, facing: 'west' }
-    const props = [toy, westToy, legacy, tower]
-
-    expect(view.project(props, 0)).toBe(props)
-
-    const clockwise = view.project(props, Math.PI / 2)
-    expect(clockwise[0]).toEqual({ ...toy, facing: 'west' })
-    expect(clockwise[1]).toEqual({ ...westToy, facing: 'north' })
-    expect(clockwise[2]).toBe(legacy)
-    expect(clockwise[3]).toBe(tower)
-    expect(view.project(props, degrees(450))).toBe(clockwise)
-
-    const counterclockwise = view.project(props, -Math.PI / 2)
-    expect(counterclockwise[0]).toEqual({ ...toy, facing: 'east' })
-    expect(counterclockwise[1]).toEqual({ ...westToy, facing: 'south' })
-    expect(counterclockwise[3]).toBe(tower)
-    expect(view.project(props, Math.PI / 2)).toBe(clockwise)
-    expect(props[0]?.facing).toBe('south')
-    expect(props[1]?.facing).toBe('west')
-  })
-
-  it.each(DIRECTIONAL_PROP_KINDS.filter(kind => kind.startsWith('kids-')))('keeps %s upright with the selected look through a full orbit', kind => {
-    const view = new SceneryView()
-    const distinct = kind === 'kids-blocks'
+describe('world-aligned scenery views', () => {
+  it.each(SCENERY_KINDS_BY_ENVIRONMENT['kids-room'])('uses a fixed atlas frame and authored angle for %s', kind => {
     for (const variant of SCENERY_VARIANTS) {
-      const props = [{ ...shelter, kind, variant }]
-      const frames = kind === 'kids-blocks' && variant === 3
-        ? ['kids-blocks-east-3', 'kids-blocks-3', 'kids-blocks-side-3', 'kids-blocks-rear-3']
-        : [variant === 1 ? kind : `${kind}-${variant}`, `${kind}-side-${variant}`, `${kind}-rear-${variant}`,
-        `${kind}-${distinct ? 'east' : 'side'}-${variant}`]
-      for (const [turn, frame] of frames.entries()) {
-        const prop = view.project(props, turn * Math.PI / 2)[0]
-        if (!prop) throw new Error('Missing projected prop')
-        const actual = sceneryPropSpriteKind(prop)
-        expect(actual).toBe(frame)
-        expect(propOrientation(prop, actual)).toEqual({ upright: true, rotation: 0, mirrored: !distinct && turn === 3 })
+      const prop: SceneryProp = { kind, x: 0, y: 0, variant, rotation: 35 }
+      const frame = variant === 1 ? kind : `${kind}-${variant}`
+      expect(sceneryPropSpriteKind(prop)).toBe(frame)
+      expect(propOrientation(prop)).toEqual({ upright: false, mirrored: false, rotation: degrees(35) })
+      if (isDirectionalPropKind(kind)) {
+        const facing = { ...prop, facing: 'north' as const }
+        expect(sceneryPropSpriteKind(facing)).toBe(frame)
+        expect(propOrientation(facing)).toEqual({ upright: false, mirrored: false, rotation: degrees(215) })
       }
     }
   })
 
-  it('keeps blocks facing west when flipped', () => {
-    const kind = 'kids-blocks'
-    const prop = { ...shelter, kind, facing: 'west', rotation: 180 } as const
-    const frame = sceneryPropSpriteKind(prop)
-    expect(frame).toBe(`${kind}-east-1`)
-    expect(propOrientation(prop, frame)).toMatchObject({ upright: true, mirrored: true })
-  })
-
-  it('takes a changed collection at the same heading and passes a legacy collection through', () => {
-    const view = new SceneryView()
-    const legacyProps = [legacy]
-    const heading = Math.PI / 2
-    expect(view.project(legacyProps, heading)).toBe(legacyProps)
-
-    const first = view.project([toy], heading)
-    const updated = view.project([{ ...toy, variant: 2 }], heading)
-
-    expect(first[0]).toMatchObject({ facing: 'west', variant: 1 })
-    expect(updated[0]).toMatchObject({ facing: 'west', variant: 2 })
-    expect(view.project(legacyProps, -heading)).toBe(legacyProps)
-  })
-
   it.each(['day', 'night'] as const)('uses world-aligned Cityscape prop frames in the %s render plan', lighting => {
-    const view = new SceneryView()
     const props: readonly SceneryProp[] = [
       { kind: 'city-house', x: 25, y: -30, facing: 'west', variant: 4, rotation: 25 },
       { kind: 'city-building', x: 65, y: 0, facing: 'east', variant: 2, rotation: 135 },
@@ -105,32 +39,26 @@ describe('directional scenery views', () => {
     const resolveBitmap = vi.fn((_frame: string, _night: boolean) => bitmap)
     const bounds = { left: -150, top: -150, right: 150, bottom: 150 }
 
-    for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-      resolveBitmap.mockClear()
-      expect(view.project(props, heading)).toBe(props)
-      expect(view.hasDirections).toBe(false)
-      const plan = buildSceneryRenderPlan('cityscape', props, lighting, { bounds, resolveBitmap })
-      expect(plan.sprites).toMatchObject([
-        { frame: 'city-house-4', upright: false, mirrored: false, rotation: degrees(115) },
-        { frame: 'city-building-2', upright: false, mirrored: false, rotation: degrees(45) },
-        { frame: 'city-house-3', upright: false, mirrored: false, rotation: degrees(180) },
-        { frame: 'city-bus-stop', upright: false, mirrored: false, rotation: degrees(195) },
-        { frame: 'city-trash-bin-2', upright: false, mirrored: false, rotation: 0 },
-        { frame: 'city-bus-stop-3', upright: false, mirrored: false, rotation: degrees(180) },
-      ])
-      expect(resolveBitmap.mock.calls).toEqual([
-        ['city-house-4', lighting === 'night'],
-        ['city-building-2', lighting === 'night'],
-        ['city-house-3', lighting === 'night'],
-        ['city-bus-stop', lighting === 'night'],
-        ['city-trash-bin-2', lighting === 'night'],
-        ['city-bus-stop-3', lighting === 'night'],
-      ])
-    }
+    const plan = buildSceneryRenderPlan('cityscape', props, lighting, { bounds, resolveBitmap })
+    expect(plan.sprites).toMatchObject([
+      { frame: 'city-house-4', upright: false, mirrored: false, rotation: degrees(115) },
+      { frame: 'city-building-2', upright: false, mirrored: false, rotation: degrees(45) },
+      { frame: 'city-house-3', upright: false, mirrored: false, rotation: degrees(180) },
+      { frame: 'city-bus-stop', upright: false, mirrored: false, rotation: degrees(195) },
+      { frame: 'city-trash-bin-2', upright: false, mirrored: false, rotation: 0 },
+      { frame: 'city-bus-stop-3', upright: false, mirrored: false, rotation: degrees(180) },
+    ])
+    expect(resolveBitmap.mock.calls).toEqual([
+      ['city-house-4', lighting === 'night'],
+      ['city-building-2', lighting === 'night'],
+      ['city-house-3', lighting === 'night'],
+      ['city-bus-stop', lighting === 'night'],
+      ['city-trash-bin-2', lighting === 'night'],
+      ['city-bus-stop-3', lighting === 'night'],
+    ])
   })
 
   it('puts graded night light at the world-facing entrances for roofs and shelters', () => {
-    const view = new SceneryView()
     const props: readonly SceneryProp[] = [
       { kind: 'city-house', variant: 1, x: -85, y: -15, facing: 'south' },
       { kind: 'city-building', variant: 1, x: 0, y: -15, facing: 'south', rotation: 180 },
@@ -140,9 +68,7 @@ describe('directional scenery views', () => {
     const bitmap = document.createElement('canvas')
     const bounds = { left: -250, top: -250, right: 250, bottom: 250 }
     const options = { bounds, resolveBitmap: () => bitmap, includeContactShadows: false }
-    const ground = (heading: number) => buildSceneryRenderPlan('cityscape', view.project(props, heading), 'night', options).primitives
-    const lights = ground(0)
-    expect(ground(Math.PI / 2)).toEqual(lights)
+    const lights = buildSceneryRenderPlan('cityscape', props, 'night', options).primitives
     expect(lights).toHaveLength(12)
     const fixtures = [
       { center: { x: -85, y: 14.9 }, color: 0xffa758, angle: 0 },

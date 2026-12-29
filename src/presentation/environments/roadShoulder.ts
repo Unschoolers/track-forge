@@ -53,7 +53,8 @@ function offset(quad: RoadRibbonQuad, i: 0 | 1 | typeof RIGHT_END | typeof RIGHT
 // Extend base and material fills into the preceding sample. Otherwise two
 // antialiased, touching edges leave a thread of the layer below every 6 units.
 const MAX_JOIN_FRACTION = .5
-export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road'],
+const TRANSLUCENT_JOIN_COVERAGE = 2
+function traceRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]: RoadRibbonQuad['road'],
   join?: RoadRibbonQuad, coverage = 1): void {
   const overlap = join && join.from.distance > 0 && coverage > 0
     ? Math.min(MAX_JOIN_FRACTION, coverage / Math.max(coverage, join.to.distance - join.from.distance)) : 0
@@ -65,7 +66,23 @@ export function fillRoadPolygon(context: CanvasRenderingContext2D, [a, b, c, d]:
   context.lineTo(c.x, c.y)
   context.lineTo(d.x - dx, d.y - dy)
   context.closePath()
+}
+
+export function fillRoadPolygon(context: CanvasRenderingContext2D, polygon: RoadRibbonQuad['road'], join?: RoadRibbonQuad, coverage = 1): void {
+  traceRoadPolygon(context, polygon, join, coverage)
   context.fill()
+}
+
+/** Erase the covered fractions and add the new premultiplied colors. The
+ * complementary coverage weights keep antialiased joins evenly translucent. */
+export function replaceRoadPolygon(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, origin: Vector2, size: number): void {
+  context.save()
+  traceRoadPolygon(context, quad.edge, quad, TRANSLUCENT_JOIN_COVERAGE)
+  context.clip()
+  context.clearRect(origin.x, origin.y, size, size)
+  context.globalCompositeOperation = 'lighter'
+  context.fillRect(origin.x, origin.y, size, size)
+  context.restore()
 }
 
 function paintPair(context: CanvasRenderingContext2D, quad: RoadRibbonQuad, pattern: CanvasPattern, repeat: number, scale: number): void {

@@ -1,9 +1,9 @@
-import { SCENERY_VARIANTS, type DirectionalPropKind, type SceneryFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
+import { isDirectionalPropKind, SCENERY_VARIANTS, type DirectionalPropKind, type SceneryFacing, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { Tree } from '@/domain/model'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import { propSpriteKind, resolvedSceneryVariant, sceneryThumbnail, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { isUprightFrame, mirroredProp, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
+import { propOrientation, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
 import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
 import { button, element } from '@/ui/dom'
 import { editorIcon, editorIconButton } from './editorIcons'
@@ -28,14 +28,18 @@ export function sceneryAppearance(item: Tree | SceneryProp): Appearance {
 function thumbnail({ kind, season, rotation = 0, facing }: Appearance, variant: SceneryVariant, showRotation = false) {
   const art = element('span', 'scenery-thumbnail')
   art.setAttribute('aria-hidden', 'true')
-  const frame = kind === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(kind, variant, facing, rotation)
+  const frame = kind === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(kind, variant)
   art.dataset.frame = frame
-  if (kind !== 'tree' && isOverheadCityProp(kind)) {
-    const angle = sceneryFacingRotation(rotation, facing)
-    if (angle) art.style.rotate = `${angle}deg`
-  } else if (kind !== 'tree' && isUprightFrame(kind, frame)) {
-    if (mirroredProp(kind, rotation, facing)) art.classList.add('scenery-mirrored')
-  } else if (showRotation) art.style.rotate = `${rotation}deg`
+  if (kind === 'tree') {
+    if (showRotation) art.style.rotate = `${rotation}deg`
+  } else {
+    const orientation = propOrientation({ kind, rotation, facing })
+    if (orientation.mirrored) art.classList.add('scenery-mirrored')
+    if (!orientation.upright && (showRotation || isDirectionalPropKind(kind))) {
+      const angle = sceneryFacingRotation(rotation, facing)
+      if (angle) art.style.rotate = `${angle}deg`
+    }
+  }
   Object.assign(art.style, sceneryThumbnail(frame))
   return art
 }
@@ -78,11 +82,7 @@ export function sceneryFacing(kind: DirectionalPropKind, facing: SceneryFacing |
   group.setAttribute('role', 'group')
   const { label, title } = directionLabels(kind)
   group.setAttribute('aria-label', title)
-  const roof = isOverheadCityProp(kind)
-  const defaultFacing = editorIconButton(
-    roof ? 'reset' : 'camera', roof ? 'scenery-face-default' : 'scenery-face-camera',
-    roof ? 'Default orientation' : 'Always face the camera', () => choose(), 'editor-segmented-button',
-  )
+  const defaultFacing = editorIconButton('reset', 'scenery-face-default', 'Default orientation', () => choose(), 'editor-segmented-button')
   defaultFacing.setAttribute('aria-pressed', String(!facing))
   group.append(element('span', 'label', label), defaultFacing)
   for (const direction of ['west', 'north', 'south', 'east'] as const) {

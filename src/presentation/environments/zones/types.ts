@@ -9,6 +9,7 @@ export interface ZoneRule {
   readonly maxSize: number
   readonly spacing?: number
   readonly gridPeriod?: number
+  readonly variants?: readonly [number, ...number[]]
 }
 
 export interface ZoneDefinition {
@@ -19,6 +20,8 @@ export interface ZoneDefinition {
   readonly thumbnailVariant?: number
   /** All possible rules for sizing the placement window. Rule order also seeds static placements. */
   readonly rules: readonly ZoneRule[]
+  /** Position-based multiplier for natural clumps inside a brush stroke. */
+  readonly densityWeight?: (cell: ZoneCell) => number
   /** A dynamic habitat selects an ordered subset without allocating per cell. */
   readonly select?: (cell: ZoneCell, edge: boolean) => readonly ZoneRule[]
 }
