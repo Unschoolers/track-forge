@@ -22,6 +22,16 @@ const BERTHS = [
 ] as const
 const LAMPS = [{ x: -4.5, y: -18 }, { x: 4.5, y: 12 }, { x: -10, y: 37 }, { x: 10, y: 37 }]
 const LAMP = { post: 2.5, bulb: .9, glow: 6 }
+const HEAD_SIGNALS = [
+  { x: -11.7, direction: -1, glass: '#74444a', lit: '#ec586e', core: '#ffe2cf', water: '238,80,104' },
+  { x: 11.7, direction: 1, glass: '#3f6f68', lit: '#62c8b7', core: '#d1fff0', water: '94,216,194' },
+] as const
+const SIGNAL = { y: 39.4, post: 1.26, lens: .77, core: .32 }
+const SIGNAL_SPILL = [
+  { x: .2, y: 42.1, width: 3.3, height: .62, alpha: .35 },
+  { x: -.55, y: 44, width: 2.2, height: .55, alpha: .26 },
+  { x: .75, y: 46.7, width: 1.3, height: .46, alpha: .17 },
+] as const
 const GLINT = { count: 5, width: 5, thickness: .7, seed: 0xb914, sideReach: 5, sideSpread: 5, gap: 2, center: 2, opacity: .25, fade: .035 }
 const TIES = [
   { x: -16, y: -14, deck: -6, lead: -18 }, { x: -16, y: 26, deck: -6, lead: 31 },
@@ -249,14 +259,36 @@ function paintLamps(ctx: CanvasRenderingContext2D, night: boolean): void {
   }
 }
 
+function paintSignalSpill(ctx: CanvasRenderingContext2D): void {
+  // Keep the three broken lines on the water side of the outer deck edge.
+  for (const signal of HEAD_SIGNALS) {
+    for (const ripple of SIGNAL_SPILL) {
+      const left = signal.x + signal.direction * ripple.x - ripple.width * HALF
+      ctx.fillStyle = `rgba(${signal.water},${ripple.alpha})`
+      ctx.fillRect(left, ripple.y, ripple.width, ripple.height)
+    }
+  }
+}
+
+function paintHeadSignals(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const { y, post, lens, core } = SIGNAL
+  for (const { x, glass, lit, core: color } of HEAD_SIGNALS) {
+    fillArtEllipse(ctx, { x, y, rx: post, ry: post }, night ? '#2a313a' : '#575353')
+    fillArtEllipse(ctx, { x, y, rx: lens, ry: lens }, night ? lit : glass)
+    if (night) fillArtEllipse(ctx, { x, y, rx: core, ry: core }, color)
+  }
+}
+
 /** A single water-facing stamp for the dock and its berthed boats. */
 export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const berths = BERTHS[variant] ?? BERTHS[0]
   paintWaterLight(ctx, variant, night)
+  if (night) paintSignalSpill(ctx)
   paintDock(ctx, variant, night)
   if (berths[0] || berths[1]) paintWorkingPier(ctx, night)
   paintMoorings(ctx, night)
   const accent = ACCENTS[variant] ?? ACCENTS[0]
   for (const [index, boat] of MARINA.hulls.entries()) paintBoat(ctx, boat, berths[index] ?? null, accent, night)
   paintLamps(ctx, night)
+  paintHeadSignals(ctx, night)
 }

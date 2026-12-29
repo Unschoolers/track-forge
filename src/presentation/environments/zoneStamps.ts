@@ -189,7 +189,7 @@ const pavingKeys = new WeakMap<ZoneItem, string>()
 function pavingKey(item: ZoneItem): string {
   const cached = pavingKeys.get(item)
   if (cached) return cached
-  const key = ['ground', item.feature, item.variant, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
+  const key = ['ground', item.feature, item.variant, item.finish ?? 0, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
   pavingKeys.set(item, key)
   return key
 }

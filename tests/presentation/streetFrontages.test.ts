@@ -78,6 +78,8 @@ it('shares both edges of a curved walk at every joined address, including uneven
     }))
     const far = worldPoint(lot, 1, 50)
     const end = worldPoint(next, -1, 50)
+    expect(lot.frontage?.rightNeighbor).toBe(next.feature)
+    expect(next.frontage?.leftNeighbor).toBe(lot.feature)
     expect(far.x).toBeCloseTo(end.x, 6)
     expect(far.y).toBeCloseTo(end.y, 6)
   }
@@ -105,6 +107,8 @@ it('opens both sides of an erased address while keeping the next joins intact', 
   const right = requireFixture(remaining[3]?.frontage)
   expect(left.right).toBeUndefined()
   expect(right.left).toBeUndefined()
+  expect(left.rightNeighbor).toBeUndefined()
+  expect(right.leftNeighbor).toBeUndefined()
   expect(left.left).toEqual(requireFixture(baseline[2]?.frontage?.left))
   expect(right.right).toEqual(requireFixture(baseline[4]?.frontage?.right))
   expect(remaining.slice(4)).toEqual(baseline.slice(5))
@@ -116,6 +120,8 @@ it('aligns the service rail and loading lane across the jittered back grid', () 
   const lots = planZones(cells, empty, [], [], 'cityscape').filter(b => b.feature === 'freight-block').sort((a, b) => a.x - b.x)
   const left = requireFixture(lots[0])
   const right = requireFixture(lots[1])
+  expect(left.frontage?.rightNeighbor).toBe('freight-block')
+  expect(right.frontage?.leftNeighbor).toBe('freight-block')
   for (const depth of [-49, 31, 48]) {
     const end = worldPoint(left, 1, depth)
     const start = worldPoint(right, -1, depth)
@@ -123,6 +129,33 @@ it('aligns the service rail and loading lane across the jittered back grid', () 
     expect(end.y).toBeCloseTo(start.y, 6)
     expect(worldPoint(left, 0, depth).y).toBeCloseTo(end.y, 6)
   }
+})
+
+it('joins just the surviving grid neighbors in the same row, including outside the window', () => {
+  const home = { kind: 'city-old-town', y: -12, seed: 11, density: 100 } as const
+  const cells = [
+    { ...home, x: -4 },
+    { ...home, x: 0, kind: 'city-industrial' as const },
+    { ...home, x: 4, kind: 'city-downtown' as const },
+    { ...home, x: 0, y: -8 },
+  ]
+  const empty = buildTrackGeometry({ points: [], terrain })
+  const placement = createZonePlacement(cells, empty, [], [], 'cityscape')
+  const gridRow = (items: readonly ZoneItem[]) => items.filter(item =>
+    item.frontage?.grid && Math.floor(item.y / ZONE_CELL_SIZE) === home.y).sort((a, b) => a.x - b.x)
+  const before = placement.all()
+  const [left, middle, right] = gridRow(before)
+  expect(left?.frontage).toMatchObject({ rightNeighbor: 'freight-block' })
+  expect(middle?.frontage).toMatchObject({ leftNeighbor: 'old-town-block', rightNeighbor: 'downtown-block' })
+  expect(right?.frontage).toMatchObject({ leftNeighbor: 'freight-block' })
+  const center = requireFixture(middle)
+  const bounds = { left: center.x - 1, top: center.y - 1, right: center.x + 1, bottom: center.y + 1 }
+  expect(placement.itemsIn(bounds)).toEqual([center])
+
+  const erased = planZones(cells.filter(cell => cell.kind !== 'city-industrial'), empty, [], [], 'cityscape')
+  const survivors = gridRow(erased)
+  expect(survivors.map(item => item.frontage?.grid)).toEqual([left?.frontage?.grid, right?.frontage?.grid])
+  expect(erased.every(item => !item.frontage?.leftNeighbor && !item.frontage?.rightNeighbor)).toBe(true)
 })
 
 it('plants space vacated by a rejected block at the edge of the back grid', () => {
@@ -150,6 +183,8 @@ it('meets at the ends of the rail and loading lane around a tight cargo bend wit
   const joined = joinCityPavements(items, items.map(item => ({ item })))
   const first = requireFixture(joined[0])
   const next = requireFixture(joined[1])
+  expect(first.frontage?.rightNeighbor).toBe('freight-block')
+  expect(next.frontage?.leftNeighbor).toBe('freight-block')
   for (const depth of [-49, 31, 48]) {
     const end = worldPoint(first, 1, depth)
     const start = worldPoint(next, -1, depth)
@@ -157,6 +192,40 @@ it('meets at the ends of the rail and loading lane around a tight cargo bend wit
     expect(end.y).toBeCloseTo(start.y, 6)
   }
   expect(joined[2]).toBe(rear)
+})
+
+it('joins mixed frontage ends at the same depths on a bend with unequal lot sizes', () => {
+  const home = { kind: 'city-old-town', feature: 'old-town-block', size: 98, phase: 0, variant: 1, x: 0, y: 0, angle: 0 } as const
+  const yard = { ...home, kind: 'city-industrial', feature: 'freight-block', size: 91, x: 93, y: 26, angle: .35 } as const
+  const items = [home, yard]
+  const joined = joinCityPavements(items, items.map(item => ({ item })))
+  const first = requireFixture(joined[0])
+  const next = requireFixture(joined[1])
+  expect(first.frontage?.rightNeighbor).toBe('freight-block')
+  expect(next.frontage?.leftNeighbor).toBe('old-town-block')
+  for (const depth of [28, 31, 48, 50]) {
+    const end = worldPoint(first, 1, depth)
+    const start = worldPoint(next, -1, depth)
+    expect(end.x).toBeCloseTo(start.x, 6)
+    expect(end.y).toBeCloseTo(start.y, 6)
+  }
+
+  const tight = [home, { ...yard, x: 91, y: 35, angle: 40 * Math.PI / 180 }]
+  expect(joinCityPavements(tight, tight.map(item => ({ item })))).toEqual(tight)
+})
+
+it('uses only reciprocal frontage ends when two lots can meet the same side', () => {
+  const yard = { kind: 'city-industrial', feature: 'freight-block', size: 96, phase: 0, variant: 1, x: 0, y: 0, angle: 0 } as const
+  const depot = { ...yard, x: 112, y: 49, angle: .2 }
+  const shop = { ...yard, kind: 'city-old-town', feature: 'old-town-block', x: 116, y: -41.5, angle: -.2 } as const
+  const items = [yard, shop, depot]
+  const winners = items.map(item => ({ item }))
+  expect(joinCityPavements([yard, shop], winners.slice(0, 2))[0]?.frontage?.rightNeighbor).toBe('old-town-block')
+  const joined = joinCityPavements(items, winners)
+  expect(joined[0]?.frontage?.rightNeighbor).toBe('freight-block')
+  expect(joined[1]).toBe(shop)
+  expect(joined[2]?.frontage?.leftNeighbor).toBe('freight-block')
+  expect(joinCityPavements(items, winners.toReversed())).toEqual(joined)
 })
 
 const STREET_COLUMNS = 256

@@ -1,5 +1,5 @@
 import { isMagentaPaint } from '../paintKey'
-import { DISTRICT_CELL } from './districtCatalog'
+import { DISTRICT_CELL, houseLightsOn } from './districtCatalog'
 import { CITY_SHEETS, type CitySheetFeature, lightDistrictWindows } from './districtSheet'
 import { districtSheet } from './sceneryBitmapArt'
 
@@ -93,7 +93,7 @@ export function mixDistrictCell(feature: CitySheetFeature, variant: number, fini
   ctx.drawImage(districtSheet(feature), left, top, size, size, 0, 0, size, size)
   const image = ctx.getImageData(0, 0, size, size)
   paintDistrictPixels(image.data, feature, variant, finish)
-  if (night) lightDistrictWindows(image, feature, variant)
+  if (night) lightDistrictWindows(image, feature, variant, feature !== 'old-town-block' || houseLightsOn(variant, finish))
   ctx.putImageData(image, 0, 0)
   return ctx.canvas
 }

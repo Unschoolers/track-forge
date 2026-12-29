@@ -9,9 +9,11 @@ export interface StreetSection extends Vector2 {
 }
 
 interface StreetJoins {
-  readonly grid?: Vector2 & { readonly span: number }
+  readonly grid?: Vector2 & { readonly span: number; readonly period: number }
   readonly left?: StreetSection
   readonly right?: StreetSection
+  readonly leftNeighbor?: DistrictFeature
+  readonly rightNeighbor?: DistrictFeature
 }
 
 export interface ZoneItem extends Vector2 {

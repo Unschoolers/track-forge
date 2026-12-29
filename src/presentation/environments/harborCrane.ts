@@ -33,6 +33,8 @@ const CABIN = {
   panes: { x: 10.3, y: 29.8, width: 8.4, depth: 3.4 },
   sill: { x: 10.3, y: 32.6, width: 8.4, depth: .6 },
   mullion: { x: 14.1, y: 29.8, width: .75, depth: 3.4 },
+  serviceMount: { x: 10.4, y: 27, width: 8.2, depth: 1.65 },
+  serviceStrip: { x: 11, y: 27.45, width: 7, depth: .7 },
 }
 const TROLLEY = {
   frame: { x: -5.2, y: 67, width: 10.4, depth: 5.6 },
@@ -42,7 +44,14 @@ const TROLLEY = {
   east: { x: 3.15, y: 67.65, width: 1.65, depth: 4 },
   hook: { x: -1.1, y: 74.9, width: 2.2, depth: 1.4 },
 }
-const BEACON = { y: 21.9, core: .8, aura: 5.2, lens: .85 }
+const BEACON = { y: 21.9, lens: .85, core: .55, radius: 3.4, color: '#ff412a68', fade: '#ff412a00' }
+const NOSE_INSET = .6
+const NAVIGATION = {
+  y: BOOM_TIP.y - NOSE_INSET, core: .38, radius: 2.5, color: '#ff385854', fade: '#ff385800',
+  mount: { x: -1.2, y: -1, width: 2.4, depth: 1.95 },
+  lens: { x: -.72, y: -.65, width: 1.44, depth: 1.3 },
+  pin: { x: -.27, y: -.24, width: .54, depth: .48 },
+}
 
 const DAY = {
   rim: '#27383b', steel: '#5a747a', edge: '#98a7a1',
@@ -58,8 +67,8 @@ type Palette = Record<keyof typeof DAY, string>
 
 function fillPart(ctx: CanvasRenderingContext2D, { x, y, width, depth }: {
   readonly x: number; readonly y: number; readonly width: number; readonly depth: number
-}, offsetX = 0): void {
-  ctx.fillRect(x + offsetX, y, width, depth)
+}, offsetX = 0, offsetY = 0): void {
+  ctx.fillRect(x + offsetX, y + offsetY, width, depth)
 }
 
 function traceBraces(ctx: CanvasRenderingContext2D): void {
@@ -194,19 +203,34 @@ function drawTrolley(ctx: CanvasRenderingContext2D, palette: Palette): void {
   fillPart(ctx, TROLLEY.hook)
 }
 
+function drawBeaconHalo(ctx: CanvasRenderingContext2D, x: number, { y, core, radius, color, fade }: {
+  readonly y: number; readonly core: number; readonly radius: number; readonly color: string; readonly fade: string
+}): void {
+  const glow = ctx.createRadialGradient(x, y, core, x, y, radius)
+  glow.addColorStop(0, color)
+  glow.addColorStop(1, fade)
+  ctx.fillStyle = glow
+  ctx.fillRect(x - radius, y - radius, radius + radius, radius + radius)
+}
+
 function drawBeacons(ctx: CanvasRenderingContext2D, palette: Palette, night: boolean): void {
-  const { y, core, aura, lens } = BEACON
-  if (night) {
-    for (const x of LEGS) {
-      const glow = ctx.createRadialGradient(x, y, core, x, y, aura)
-      glow.addColorStop(0, '#ff412aa8')
-      glow.addColorStop(1, '#ff412a00')
-      ctx.fillStyle = glow
-      ctx.fillRect(x - aura, y - aura, aura + aura, aura + aura)
-    }
-  }
+  const { y, lens } = BEACON
+  if (night) for (const x of LEGS) drawBeaconHalo(ctx, x, BEACON)
   ctx.fillStyle = palette.beacon
   for (const x of LEGS) ctx.fillRect(x - lens, y - lens, lens + lens, lens + lens)
+}
+
+function drawNightSignals(ctx: CanvasRenderingContext2D): void {
+  drawBeaconHalo(ctx, 0, NAVIGATION)
+  ctx.fillStyle = NIGHT.rim
+  fillPart(ctx, NAVIGATION.mount, 0, NAVIGATION.y)
+  fillPart(ctx, CABIN.serviceMount)
+  ctx.fillStyle = '#e94759'
+  fillPart(ctx, NAVIGATION.lens, 0, NAVIGATION.y)
+  ctx.fillStyle = '#fff0d3'
+  fillPart(ctx, NAVIGATION.pin, 0, NAVIGATION.y)
+  ctx.fillStyle = '#7cd2c5'
+  fillPart(ctx, CABIN.serviceStrip)
 }
 
 /** Lot-local plan view. The caller supplies the baked lot's world heading. */
@@ -219,5 +243,6 @@ export function drawHarborCrane(ctx: CanvasRenderingContext2D, angle: number, ni
   drawBoom(ctx, palette)
   drawTrolley(ctx, palette)
   drawBeacons(ctx, palette, night)
+  if (night) drawNightSignals(ctx)
   ctx.restore()
 }

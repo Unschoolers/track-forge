@@ -192,6 +192,78 @@ describe('Cityscape building sheets', () => {
     }
   })
 
+  it('reserves the oval cast shadow for the glass atrium in the local atlas', () => {
+    const { context } = createArtCanvas(288)
+    const item = { kind: 'city-downtown', feature: 'downtown-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 1 } as const
+    drawBlockGround(context, item, false)
+    expect(context.ellipse).toHaveBeenCalled()
+    vi.clearAllMocks()
+    drawBlockGround(context, { ...item, kind: 'city-industrial', feature: 'freight-block', variant: 9 }, false)
+    drawBlockGround(context, { ...item, kind: 'city-old-town', feature: 'old-town-block', variant: 9 }, false)
+    expect(context.ellipse).not.toHaveBeenCalled()
+  })
+
+  it('keeps the dark house window, entry and lantern off together', () => {
+    const { context } = createArtCanvas(288)
+    const home = { kind: 'city-old-town', feature: 'old-town-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 1, finish: 4 } as const
+    const colors: string[] = []
+    vi.mocked(context.createRadialGradient).mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    drawBlockGround(context, home, true)
+    drawDistrict(context, home.feature, home.variant, true, home.finish)
+    expect(colors).not.toContain('#ffb259cc')
+    expect(colors).not.toContain('#ffac4cbc')
+    const data = new Uint8ClampedArray(DISTRICT_CELL * DISTRICT_CELL * 4)
+    const window = localPixel(78, 109)
+    data.set([50, 101, 139, 211], window)
+    const lit = data.slice()
+    lightDistrictWindows({ data, width: DISTRICT_CELL }, home.feature, home.variant, false)
+    lightDistrictWindows({ data: lit, width: DISTRICT_CELL }, home.feature, home.variant)
+    expect(lit[window]).toBeGreaterThan(230)
+    expect(data[window]).toBeLessThan(60)
+    expect(data[window + 3]).toBe(211)
+  })
+
+  it('bakes complementary tower neon with matching street spill and leaves the helipad clear', () => {
+    const { context } = createArtCanvas(288)
+    const item = { kind: 'city-downtown', feature: 'downtown-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 4 } as const
+    let colors: string[] = []
+    vi.mocked(context.stroke).mockImplementation(() => { colors.push(String(context.strokeStyle)) })
+    vi.mocked(context.createRadialGradient).mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    for (const finish of [0, 1]) {
+      const tint = finish ? '#0aeaff' : '#ff1879'
+      colors = []
+      drawDistrict(context, item.feature, item.variant, false, finish)
+      drawBlockGround(context, { ...item, finish }, false)
+      expect(colors.every(color => !color.startsWith(tint))).toBe(true)
+      drawDistrict(context, item.feature, item.variant, true, finish)
+      expect(colors).toContain(`${tint}d9`)
+      drawBlockGround(context, { ...item, finish }, true)
+      expect(colors).toContain(`${tint}dc`)
+    }
+    colors = []
+    drawDistrict(context, item.feature, 2, true, 0)
+    expect(colors).not.toContain('#fffaff')
+  })
+
+  it('puts gate lights at open and mixed industrial ends only, with a crossing at the shared edge', () => {
+    const { context } = createArtCanvas(288)
+    const item = { kind: 'city-industrial', feature: 'freight-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 0 } as const
+    const colors: string[] = []
+    vi.mocked(context.stroke).mockImplementation(() => { colors.push(String(context.strokeStyle)) })
+    vi.mocked(context.createRadialGradient).mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    drawBlockGround(context, item, false)
+    expect(colors).not.toContain('#ff3446c9')
+    const frontage = { leftNeighbor: 'freight-block', rightNeighbor: 'old-town-block' } as const
+    drawBlockGround(context, { ...item, frontage }, true)
+    expect(colors).not.toContain('#ff3446c9')
+    expect(colors).toContain('#24f5bdc9')
+    expect(colors).toContain('#8974559e')
+    colors.length = 0
+    drawBlockGround(context, item, true)
+    expect(colors).toContain('#ff3446c9')
+    expect(colors).not.toContain('#8974559e')
+  })
+
   it.each([0, .64, Math.PI, 4.5])('rotates the footprint but keeps the sun direction at %s radians', angle => {
     const { context } = createArtCanvas(288)
     const item = { feature: 'downtown-block', kind: 'city-downtown', angle, size: 100, x: 0, y: 0, phase: 0, variant: 2 } as const

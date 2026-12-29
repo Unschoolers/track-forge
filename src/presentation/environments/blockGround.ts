@@ -1,3 +1,6 @@
+import { houseLightsOn } from './districtCatalog'
+import { drawStreetConnections } from './streetConnections'
+import { districtAccent } from './districtNeon'
 import { TAU } from '@/domain/config'
 import { pavementPoint } from './streetJoins'
 import { districtRoof, type DistrictFeature } from './districtSheet'
@@ -27,7 +30,7 @@ const PLINTH = {
   trim: 2.7, lip: .8, mortar: .65,
 } as const
 const TRACK = { sleeper: 2.3, joints: 9, band: 2.6, near: 34, far: 42 }
-const SHADOW = { width: .42, depth: .38, freightDepth: .29, inner: .94, outer: 1.03, oval: 9, samples: 7 }
+const SHADOW = { width: .42, depth: .38, freightDepth: .29, inner: .94, outer: 1.03, oval: 1, samples: 7 }
 
 function edgePoint(ctx: CanvasRenderingContext2D, item: ZoneItem, at: number, y: number, start: boolean): void {
   const { x, y: depth } = pavementPoint(item, at, y)
@@ -37,7 +40,7 @@ function edgePoint(ctx: CanvasRenderingContext2D, item: ZoneItem, at: number, y:
 
 // Extend each shared end by less than a texel at race zoom so separate
 // antialiased fills do not let the base pavement show through.
-function strip(ctx: CanvasRenderingContext2D, item: ZoneItem, top: number, height: number, color: string): void {
+function strip(ctx: CanvasRenderingContext2D, item: ZoneItem, top: number, height: number, color: string | CanvasGradient): void {
   const { joints, overlap } = WALK
   const step = (1 + overlap) / joints
   ctx.beginPath()
@@ -126,14 +129,41 @@ function yard(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): vo
   ctx.stroke()
 }
 
-function spill(ctx: CanvasRenderingContext2D, feature: keyof typeof PLAN): void {
+function spill(ctx: CanvasRenderingContext2D, feature: DistrictFeature, item: ZoneItem): void {
+  if (feature === 'old-town-block' && !houseLightsOn(item.variant, item.finish ?? 0)) return
   const { radius, center } = PORCH
   const [warm, fade] = PORCH[feature]
+  const color = districtAccent(feature, item.variant, item.finish ?? 0)
   const gradient = ctx.createRadialGradient(0, center, 0, 0, center, radius)
-  gradient.addColorStop(0, warm)
-  gradient.addColorStop(1, fade)
+  gradient.addColorStop(0, color ? `${color}dc` : warm)
+  gradient.addColorStop(1, color ? `${color}00` : fade)
   ctx.fillStyle = gradient
   ctx.fillRect(-radius, center - radius, radius + radius, radius + radius)
+}
+
+const COURT = { gardens: ['#414f2e', '#19282c'], plazas: ['#757d80', '#172636'], back: -49, garden: -33, curb: -41, lip: 1.5, fade: .26, side: 49 } as const
+
+// A single bed under adjoining properties. Open ends feather into the
+// authored ground. The weathered lot texture is composited over this.
+function sharedCourt(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+  const left = item.frontage?.leftNeighbor === item.feature
+  const right = item.frontage?.rightNeighbor === item.feature
+  if (!left && !right) return
+  const { back, garden, curb, lip, fade, side } = COURT
+  const town = item.feature === 'old-town-block'
+  const tint = (town ? COURT.gardens : COURT.plazas)[night ? 1 : 0]
+  const bed = ctx.createLinearGradient(-side, 0, side, 0)
+  bed.addColorStop(0, tint + (left ? 'bf' : '00'))
+  bed.addColorStop(fade, `${tint}ce`)
+  bed.addColorStop(1 - fade, `${tint}ce`)
+  bed.addColorStop(1, tint + (right ? 'bf' : '00'))
+  strip(ctx, item, back, WALK.top - back, bed)
+  if (town) {
+    strip(ctx, item, garden, WALK.top - garden, night ? '#30202745' : '#9d674059')
+  } else {
+    strip(ctx, item, curb, lip, night ? '#7291a380' : '#ced3cd9c')
+    strip(ctx, item, curb + lip, lip, '#16253161')
+  }
 }
 
 function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: keyof typeof PLAN, night: boolean): void {
@@ -148,7 +178,11 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: keyof 
   ctx.fillRect(-edge, -edge, edge + edge, edge + edge)
   ctx.globalAlpha = 1
   if (item.feature === 'freight-block') yard(ctx, night, item)
-  else footway(ctx, night, item)
+  else {
+    sharedCourt(ctx, item, night)
+    footway(ctx, night, item)
+  }
+  drawStreetConnections(ctx, item, night)
 }
 
 function rectangle(ctx: CanvasRenderingContext2D, side: number, dx: number, dy: number, depth: number): void {
@@ -179,7 +213,7 @@ function castShadow(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: Dist
   const cast = projectSunShadow({ x: 0, y: 0 }, roof.height)
   const dx = cast.x * Math.cos(item.angle) + cast.y * Math.sin(item.angle)
   const dy = cast.y * Math.cos(item.angle) - cast.x * Math.sin(item.angle)
-  const shape = roof.cell === SHADOW.oval ? oval : rectangle
+  const shape = feature === 'downtown-block' && roof.cell === SHADOW.oval ? oval : rectangle
   const depth = feature === 'freight-block' ? SHADOW.freightDepth : SHADOW.depth
   ctx.save()
   ctx.translate(roof.x, roof.y)
@@ -202,6 +236,6 @@ export function drawBlockGround(ctx: CanvasRenderingContext2D, item: ZoneItem, n
   ctx.scale(item.size / LOT.unit, item.size / LOT.unit)
   pavedLot(ctx, item, feature, night)
   castShadow(ctx, item, feature, night)
-  if (night) spill(ctx, feature)
+  if (night) spill(ctx, feature, item)
   ctx.restore()
 }

@@ -29,7 +29,7 @@ export const CITY_SHEETS = { ...DISTRICT_ATLASES, ...CITY_DETAIL_ATLASES }
 export type CitySheetFeature = keyof typeof CITY_SHEETS
 
 const HOME = { single: 8, pitched: 9, turret: 11, loft: 12 }
-const OFFICE = { stepped: 20, atrium: 23, helipad: 22, garden: 17 }
+const OFFICE = { stepped: 27, atrium: 31, helipad: 29, garden: 21 }
 const WORKS = { containers: 6, depot: 11, loader: 5, tanks: 12 }
 export const DISTRICT_LOTS = {
   'old-town-block': { size: 74, entrance: 28, heights: [HOME.pitched, HOME.loft, HOME.turret, HOME.single, HOME.pitched, HOME.single, HOME.loft, HOME.single, HOME.pitched, HOME.loft, HOME.single, HOME.turret] },
@@ -128,14 +128,15 @@ function propGlass(width: number, pixels: number): Uint8Array {
   return mask
 }
 
-function glassMask(width: number, length: number, variant: number, feature?: CitySheetFeature): Uint8Array | undefined {
+function glassMask(width: number, length: number, variant: number, feature?: CitySheetFeature, illuminated = true): Uint8Array | undefined {
+  if (!illuminated) return
   if (!feature) return propGlass(width, length / STRIDE)
   const cell = GLASS_CELLS[feature][variant]
   return cell ? cellGlass(width, cell) : undefined
 }
 
-export function lightDistrictWindows({ data: pixels, width }: Pick<ImageData, 'data' | 'width'>, feature?: CitySheetFeature, variant = 0): void {
-  const mask = glassMask(width, pixels.length, variant, feature)
+export function lightDistrictWindows({ data: pixels, width }: Pick<ImageData, 'data' | 'width'>, feature?: CitySheetFeature, variant = 0, illuminated?: boolean): void {
+  const mask = glassMask(width, pixels.length, variant, feature, illuminated)
   const start = feature ? 0 : CELL * width * STRIDE
   for (let offset = start; offset < pixels.length; offset += STRIDE) {
     if (!pixels[offset + ALPHA]) continue
