@@ -6,7 +6,6 @@ const MAX_POINTS_PER_STROKE = 1024
 const MAX_ZONE_RADIUS = 256
 const MAX_WORLD_COORDINATE = 10_000_000
 const APPEARANCE_FIELDS = ['texturePaint', 'sceneryZones']
-const APPEARANCE_KEY = new Map([['grass', null], ['cityscape', 'cityscapeAppearance']])
 
 function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -46,14 +45,8 @@ function zoneBrush(stroke, kinds, runtime) {
   return { kind: stroke.kind, radius: stroke.radius, density: stroke.density, seed: stroke.seed }
 }
 
-function appearanceKey(environment) {
-  if (!APPEARANCE_KEY.has(environment)) throw new Error(`No painted appearance support for ${environment}`)
-  return APPEARANCE_KEY.get(environment)
-}
-
-function layerPath(environment, rawTrack) {
-  const key = appearanceKey(environment)
-  if (!key) return rawTrack
+function layerPath(key, rawTrack) {
+  if (key === 'root') return rawTrack
   const layer = rawTrack[key]
   if (layer === undefined) return {}
   if (!object(layer)) throw new Error(`Invalid ${key}`)
@@ -84,23 +77,17 @@ function verifyLayer(rawLayer, decodedLayer, label) {
   }
 }
 
-function verifyAppearance(before, decodedTrack, environment) {
-  const decoded = layerPath(environment, decodedTrack)
+function verifyAppearance(before, decodedTrack, key) {
+  const decoded = layerPath(key, decodedTrack)
   for (const field of APPEARANCE_FIELDS) verifyLayer(before[field], decoded[field], field)
 }
 
-function sourceAppearance(track, environment, runtime) {
-  const layer = layerPath(environment, track)
+function sourceAppearance(track, { environment, layer: key }, runtime) {
+  const layer = layerPath(key, track)
   if (!object(layer.sceneryZones)) return layer
   const sceneryZones = runtime.decodeSceneryZones(layer.sceneryZones, environment)
   if (!sceneryZones) throw new Error('The game import did not preserve sceneryZones')
   return { ...layer, sceneryZones }
-}
-
-function encodeZones(zones, environment, runtime) {
-  const layer = { sceneryZones: zones }
-  if (environment === 'cityscape') return runtime.encodeTrackZones({ cityscapeAppearance: layer }).cityscapeAppearance.sceneryZones
-  return runtime.encodeTrackZones(layer).sceneryZones
 }
 
 function writeLayer(target, key, value) {
@@ -108,13 +95,15 @@ function writeLayer(target, key, value) {
   else delete target[key]
 }
 
-function withAppearance(track, environment, paint, zones) {
+function withAppearance(track, key, paint, zones, runtime) {
   const next = { ...track }
-  const key = appearanceKey(environment)
-  const layer = key ? { ...layerPath(environment, track) } : next
+  const layer = key === 'root' ? next : { ...layerPath(key, track) }
+  // Pack only this layer, preserving inactive export fields verbatim.
+  const raw = { sceneryZones: zones }
+  const encoded = runtime.encodeTrackZones(key === 'root' ? raw : { [key]: raw })
   writeLayer(layer, 'texturePaint', paint)
-  writeLayer(layer, 'sceneryZones', zones)
-  if (key) {
+  writeLayer(layer, 'sceneryZones', layerPath(key, encoded).sceneryZones)
+  if (key !== 'root') {
     if (Object.keys(layer).length) next[key] = layer
     else delete next[key]
   }
@@ -139,9 +128,9 @@ async function localCourse(content, runtime) {
   return { format: runtime.TRACK_EXPORT_FORMAT, formatVersion: runtime.trackExportFormatVersion(track), track }
 }
 
-function describeStrokes(recipe, runtime) {
-  const kinds = runtime.kindsForEnvironment(recipe.environment)
-  const materials = runtime.materialsForEnvironment(recipe.environment)
+function describeStrokes(recipe, runtime, contract) {
+  const kinds = [...contract.zones, 'erase']
+  const materials = [...contract.materials.map(item => item.id), runtime.eraseTexture]
   const paint = requireStrokes(recipe.paint, 'paint').map(stroke => {
     const { points } = validatePath(stroke, runtime.maxTextureRadius, 'paint stroke')
     return { points, brush: paintBrush(stroke, materials) }
@@ -166,14 +155,17 @@ export async function prepareReviewCourse(content, recipe, runtime) {
   const decoded = decodeLegacy(source, runtime)
   const environment = decoded.environmentId
   if (environment !== recipe.environment) throw new Error(`Recipe environment does not match ${environment}`)
-  verifyAppearance(sourceAppearance(source.track, environment, runtime), decoded, environment)
-  const strokes = describeStrokes(recipe, runtime)
-  const { texturePaint = [], sceneryZones = [] } = layerPath(environment, decoded)
+  const contract = runtime.environmentContract(environment)
+  const key = contract.layer
+  if (!key) throw new Error(`No painted appearance support for ${environment}`)
+  verifyAppearance(sourceAppearance(source.track, contract, runtime), decoded, key)
+  const strokes = describeStrokes(recipe, runtime, contract)
+  const { texturePaint = [], sceneryZones = [] } = layerPath(key, decoded)
   const paint = applyStrokes(texturePaint, strokes.paint, runtime.TextureStroke, action => action.preview())
   const zones = applyStrokes(sceneryZones, strokes.zones, runtime.ZoneStroke, action => action.materialize())
   if (isDeepStrictEqual(texturePaint, paint) && isDeepStrictEqual(sceneryZones, zones)) throw new Error('Recipe did not change the course appearance')
-  const candidate = { ...source, track: withAppearance(source.track, environment, paint, encodeZones(zones, environment, runtime)) }
-  verifyAppearance({ texturePaint: paint, sceneryZones: zones }, decodeLegacy(candidate, runtime), environment)
+  const candidate = { ...source, track: withAppearance(source.track, key, paint, zones, runtime) }
+  verifyAppearance({ texturePaint: paint, sceneryZones: zones }, decodeLegacy(candidate, runtime), key)
   return { source, candidate, summary: {
     environment, textureChunks: paint.length, zoneCells: zones.length,
     zonesByKind: countBy(zones, 'kind'),
@@ -181,7 +173,7 @@ export async function prepareReviewCourse(content, recipe, runtime) {
 }
 
 export async function loadReviewRuntime(server) {
-  const [texture, zone, imports, codec, catalog, kinds, zoneCodec] = await Promise.all([
+  const [texture, zone, imports, codec, catalog, kinds, zoneCodec, contract] = await Promise.all([
     server.ssrLoadModule('/src/domain/editor/textureBrush.ts'),
     server.ssrLoadModule('/src/domain/editor/zoneBrush.ts'),
     server.ssrLoadModule('/src/application/library/trackImport.ts'),
@@ -189,15 +181,16 @@ export async function loadReviewRuntime(server) {
     server.ssrLoadModule('/src/domain/track/texturePaint.ts'),
     server.ssrLoadModule('/src/domain/track/sceneryZones.ts'),
     server.ssrLoadModule('/src/domain/track/sceneryZonesCodec.ts'),
+    server.ssrLoadModule('/qa/visual/environmentContract.ts'),
   ])
   return {
+    environmentContract: contract.environmentContract,
     TextureStroke: texture.TextureStroke, ZoneStroke: zone.ZoneStroke,
     parseSharedTrackImport: imports.parseSharedTrackImport, parseTrackImport: imports.parseTrackImport,
     TRACK_EXPORT_FORMAT: codec.TRACK_EXPORT_FORMAT, trackExportFormatVersion: codec.trackExportFormatVersion,
     encodeTrackZones: zoneCodec.encodeTrackZones, decodeSceneryZones: zoneCodec.decodeSceneryZones,
     maxTextureRadius: Math.max(...catalog.TEXTURE_SIZES.map(size => size.radius)),
-    materialsForEnvironment: environment => [...catalog.textureMaterialsForEnvironment(environment).map(item => item.id), catalog.ERASE_TEXTURE],
-    kindsForEnvironment: environment => [...kinds.zoneKindsForEnvironment(environment), 'erase'],
+    eraseTexture: catalog.ERASE_TEXTURE,
     isZoneDensity: kinds.isZoneDensity, isZoneSeed: kinds.isZoneSeed,
   }
 }

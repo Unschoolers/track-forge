@@ -145,3 +145,29 @@ test('review CLI requires source and recipe and rejects contradictory options', 
   assert.ok(options.recipeOnly)
   assert.deepEqual(options.viewport, { width: 390, height: 844 })
 })
+
+test('accepts a generated environment without mixing it with a private course or recipe', () => {
+  const args = ['--environment', 'desert', '--recipe-only']
+  const options = parseReviewOptions(args)
+  assert.equal(options.environment, 'desert')
+  assert.equal(options.track, undefined)
+  assert.equal(options.recipe, undefined)
+  for (const option of ['--track', '--recipe']) {
+    assert.throws(() => parseReviewOptions([...args, option, 'private']), /cannot be combined/)
+  }
+  assert.throws(() => parseReviewOptions(['--environment', '  ']), /required/)
+})
+
+test('a working editor cannot hide a frozen night race or a missing image', () => {
+  const captures = ['day', 'night'].map(mode => ({
+    subject: 'source', mode,
+    report: {
+      scenario: { trackFingerprint: 'same', lighting: mode },
+      captures: { editor: {}, race: {} }, errors: [],
+    },
+    images: { editor: { sha256: mode }, race: { sha256: 'frozen' } },
+  }))
+  assert.throws(() => checkReviewCaptures(captures, { source: 'same' }), /Identical day\/night.*race/)
+  delete captures[1].images.race
+  assert.throws(() => checkReviewCaptures(captures, { source: 'same' }), /Missing.*race/)
+})

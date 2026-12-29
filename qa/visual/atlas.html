@@ -12,7 +12,7 @@
         color: #edf0f5;
       }
       body { margin: 0; padding: 42px 48px 52px; }
-      main { max-width: 1400px; margin: auto; }
+      main { max-width: 1760px; margin: auto; }
       h1, h2, h3, p, figure { margin: 0; }
       h1 { font-size: 34px; font-weight: 650; letter-spacing: -.035em; }
       main > header { margin-bottom: 30px; }
@@ -25,11 +25,11 @@
       h3 { font-size: 13px; font-weight: 620; color: #cbd3de; }
       .asset-row { padding: 10px 0; border-top: 1px solid #2a303a; }
       .asset-row h3 { padding-top: 6px; }
-      .lighting { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+      .lighting { display: grid; grid-template-columns: repeat(auto-fit, minmax(174px, 1fr)); gap: 5px; }
       figure { display: grid; justify-items: center; align-items: center; align-content: end; gap: 3px; }
       canvas { display: block; border-radius: 5px; }
-      .game-scale { background: #354939; }
-      .night .game-scale { background: #172b25; }
+      .game-scale { background: var(--day, #354939); }
+      .night .game-scale { background: var(--night, #172b25); }
       .city .game-scale { background: #858982; }
       .city .night .game-scale { background: #252b31; }
       .closeup { background: #212730; margin-top: 3px; }

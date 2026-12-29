@@ -1,3 +1,5 @@
+import { getTrackEnvironment } from '@/presentation/environments'
+import { environmentContract } from './environmentContract'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { loadAtlasCatalog, type AtlasGroup, type AtlasRow, type AtlasStrip, type Frame } from './atlasCatalog'
 
@@ -7,6 +9,7 @@ const GAME = { width: 128, height: 104, crowdCenter: .38, carTop: .79 }
 const STATIC_GAME_MIN_HEIGHT = 142
 const MIDPOINT = .5
 const ALPHA = 3
+const OPAQUE_ALPHA = 255
 const SOLID_ALPHA = 192
 const RGBA = 4
 const HASH_SEED = 2_166_136_261
@@ -29,6 +32,7 @@ interface Bounds {
 interface FrameMetrics {
   readonly bounds: Bounds
   readonly visiblePixels: number
+  readonly opaquePixels: number
   readonly solidWorldArea: number
   readonly edgeInset: number
   readonly pixelHash: string
@@ -52,6 +56,7 @@ function inspect({ canvas, worldWidth, worldHeight }: Frame): FrameMetrics {
   const bounds = { left: width, top: height, right: 0, bottom: 0 }
   let visiblePixels = 0
   let solidPixels = 0
+  let opaquePixels = 0
   let hash = HASH_SEED
   for (const [i, pixel] of pixels.entries()) {
     hash = Math.imul(hash ^ pixel, HASH_PRIME)
@@ -59,11 +64,12 @@ function inspect({ canvas, worldWidth, worldHeight }: Frame): FrameMetrics {
     if (alpha === 0) continue
     includePixel(bounds, i % width, Math.floor(i / width))
     visiblePixels += 1
+    if (alpha === OPAQUE_ALPHA) opaquePixels += 1
     if (alpha >= SOLID_ALPHA) solidPixels += 1
   }
   const edgeInset = Math.min(bounds.left, bounds.top, width - bounds.right, height - bounds.bottom)
   return {
-    bounds, visiblePixels, solidWorldArea: solidPixels * (worldWidth / width) * (worldHeight / height),
+    bounds, visiblePixels, opaquePixels, solidWorldArea: solidPixels * (worldWidth / width) * (worldHeight / height),
     edgeInset, pixelHash: (hash >>> 0).toString(HASH_RADIX).padStart(HASH_DIGITS, '0'),
     source: { width, height }, world: { width: worldWidth, height: worldHeight },
   }
@@ -112,7 +118,7 @@ function renderStrip(host: HTMLElement, strip: AtlasStrip, car: Frame) {
     host.append(cell)
     return metrics
   })
-  return { label: strip.label, repeats: strip.repeats, minimumSolidWorldArea: strip.minimumSolidWorldArea, frames }
+  return { label: strip.label, opaque: strip.opaque, repeats: strip.repeats, minimumSolidWorldArea: strip.minimumSolidWorldArea, frames }
 }
 
 function renderLighting(host: HTMLElement, row: AtlasRow, mode: Mode, car: Frame) {
@@ -131,7 +137,7 @@ function renderGroup(host: HTMLElement, group: AtlasGroup, car: Frame) {
     rowElement.append(node('h3', '', row.label))
     element.append(rowElement)
     const lighting = MODES.map(mode => ({ mode, strips: renderLighting(rowElement, row, mode, car) }))
-    return { label: row.label, lighting }
+    return { label: row.label, distinct: row.distinct, lighting }
   })
   host.append(element)
   return { label: group.label, rows }
@@ -146,12 +152,23 @@ async function renderAtlas(report: HTMLElement): Promise<void> {
   const host = document.querySelector('main')
   if (!host) throw new Error('Missing atlas sheet element')
   const started = performance.now()
-  const { groups, car } = await loadAtlasCatalog()
+  const environment = new URL(location.href).searchParams.get('environment') ?? undefined
+  if (environment !== undefined) {
+    const contract = environmentContract(environment)
+    const theme = getTrackEnvironment(contract.environment)
+    host.style.setProperty('--day', theme.day.raceGround)
+    host.style.setProperty('--night', theme.night.raceGround)
+    const heading = host.querySelector('h1')
+    if (heading) heading.textContent = `Wheeligans · ${theme.label}`
+    const caption = host.querySelector('p')
+    if (caption) caption.textContent = `World scale above each detail. ${contract.props.length} prop types · ${contract.materials.length} paint materials · ${contract.zones.length} zones`
+  }
+  const { groups, car } = await loadAtlasCatalog(environment)
   const prepared = performance.now()
   const sections = groups.map(group => renderGroup(host, group, car))
   const carMetrics = inspect(car)
   publish(report, 'ready', {
-    schemaVersion: 1,
+    schemaVersion: 1, environment,
     metrics: { prepareMs: Math.round(prepared - started), renderMs: Math.round(performance.now() - prepared) },
     scaleReference: carMetrics,
     sections,
