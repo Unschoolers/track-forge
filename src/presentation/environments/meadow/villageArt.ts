@@ -4,7 +4,6 @@ import { mixDistrictCell } from '../districtPaint'
 import { createGroundTileRandom } from '../groundTexture'
 import { propSpriteKind, treeSpriteKind } from '../sceneryBitmapArt'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
-
 import { meadowLight, plant } from './planting'
 
 type Context = CanvasRenderingContext2D
@@ -20,12 +19,17 @@ const ROOFS = [
   { cell: 3, tree: 'autumn', beds: false }, { cell: 1, tree: 'summer', beds: true },
 ] as const
 const BEDS = { width: 11, start: -20, depth: 47, inset: 2, pitch: 8, size: 10, highlight: 1 }
-const HOME = { x: -44, y: -52, width: 88, door: 32, gate: 49, approach: 73, halfPath: 6, side: 45, fade: .85 }
+export const COTTAGE_ROOF_WIDTH = 88
+const HOME = { x: -COTTAGE_ROOF_WIDTH * HALF, y: -52, width: COTTAGE_ROOF_WIDTH, door: 32, gate: 49, approach: 73, halfPath: 6, side: 45, fade: .85 }
 const LOT = { x: 0, y: 0, rx: 69, ry: 70, shade: .49 }
 const EAVES = { x: 4, y: -2, rx: 54, ry: 54, shade: .96 }
 const GARDEN = { seed: 0x7a7d, rear: -39, end: 28, gap: 16, spread: 6, size: 18, tree: 42, corner: 38 }
 const RAIL = { start: 10, post: 3.3, pitch: 11, length: 34, width: 2, lamp: 3.8, glow: 2.4, halo: 11 }
 const SIDES = [-1, 1]
+const TIMBER = {
+  day: { shadow: '#47342585', rail: '#f6e6bd', post: '#76543a', cap: '#fff6d6', lantern: '#b58e5d' },
+  night: { shadow: '#121b26', rail: '#839291', post: '#263033', cap: '#bcc2b0', lantern: '#ffdc81' },
+}
 
 export function drawFruitTree(ctx: Context, variant: number, night: boolean): void {
   const random = createGroundTileRandom(variant, CROP.seed)
@@ -50,22 +54,23 @@ export function drawFruitTree(ctx: Context, variant: number, night: boolean): vo
 
 function gate(ctx: Context, night: boolean): void {
   const { start, pitch, length, width, post, lamp, glow } = RAIL
+  const timber = night ? TIMBER.night : TIMBER.day
   for (const sign of SIDES) {
     ctx.save()
     ctx.scale(sign, 1)
-    ctx.fillStyle = night ? '#121b26' : '#47342585'
+    ctx.fillStyle = timber.shadow
     ctx.fillRect(start, HOME.gate + width, length, width)
-    ctx.fillStyle = night ? '#839291' : '#f6e6bd'
+    ctx.fillStyle = timber.rail
     ctx.fillRect(start, HOME.gate, length, width)
     for (let x = start; x < start + length; x += pitch) {
-      ctx.fillStyle = night ? '#263033' : '#76543a'
+      ctx.fillStyle = timber.post
       ctx.fillRect(x - post * HALF, HOME.gate - 1, post, post)
-      ctx.fillStyle = night ? '#bcc2b0' : '#fff6d6'
+      ctx.fillStyle = timber.cap
       ctx.fillRect(x - 1, HOME.gate - 1, width, width)
     }
     const light = { x: start, y: HOME.gate }
     fillArtEllipse(ctx, { ...light, rx: lamp, ry: lamp }, '#382b20')
-    fillArtEllipse(ctx, { ...light, rx: glow, ry: glow }, night ? '#ffdc81' : '#b58e5d')
+    fillArtEllipse(ctx, { ...light, rx: glow, ry: glow }, timber.lantern)
     if (night) meadowLight(ctx, start, HOME.gate, RAIL.halo, true)
     ctx.restore()
   }

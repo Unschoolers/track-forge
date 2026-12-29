@@ -277,7 +277,7 @@ function constrainCandidates(geometry: TrackGeometry, obstacles: ReturnType<type
     const { item } = candidate
     const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
     const radius = artworkRadius(item)
-    const road = sampleRoad(item)
+    const road = sampleRoad(item, item.feature === 'cottage' ? GRID_START : undefined)
     if (road.distance < ZONE_ROAD_CLEARANCE + radius) return undefined
     if (road.distance > audienceRoadLimit(item)) return undefined
     if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return undefined
@@ -327,12 +327,13 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
 
 function streetLots(geometry: TrackGeometry) {
   const sampleRoad = zoneRoadLookup(geometry.path)
-  return (cell: ZoneCell, wide: boolean | undefined): Frontage | undefined | false => {
-    const lot = streetFrontages(geometry.path, wide).get(zoneCellKey(cell.x, cell.y))
+  return (cell: ZoneCell, rule: ZoneRule): Frontage | undefined | false => {
+    const lot = streetFrontages(geometry.path, rule.wideFrontage).get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
+    if (!lotAllows(cell, rule)) return false
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
-    return sampleRoad(center).distance >= GRID_START ? undefined : false
+    return sampleRoad(center, rule.feature === 'cottage' ? GRID_START : undefined).distance >= GRID_START ? undefined : false
   }
 }
 
@@ -368,7 +369,7 @@ function* collectCandidates(
     const rules = zone.select ? zone.select(cell, edge) : zone.rules
     const paint = zone.densityWeight ? { ...cell, density: cell.density * zone.densityWeight(cell) } : cell
     rules.forEach((rule, ruleIndex) => {
-      const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule.wideFrontage) : undefined
+      const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule) : undefined
       if (lot === false) return
       const sample = makeCandidate(paint, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)

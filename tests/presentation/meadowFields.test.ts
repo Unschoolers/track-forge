@@ -4,6 +4,9 @@ import { MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_HALF_SIZE, ZO
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createZonePlacement, planZones } from '@/presentation/environments/zonePlacement'
 import { ZONE_ROAD_CLEARANCE } from '@/presentation/environments/zonePlacementConstraints'
+import { COTTAGE_ROOF_WIDTH } from '@/presentation/environments/meadow/villageArt'
+import { STOCK_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
+import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const dry: TerrainMap = { cellSize: ZONE_CELL_SIZE, cells: [] }
@@ -24,6 +27,25 @@ describe('Meadow field brushes', () => {
   it('places both cattle and hay bales in a pasture', () => {
     const items = planZones(paint('pasture', -12, -12, 24, 24), open, [], [])
     expect(new Set(items.map(({ feature }) => feature))).toEqual(new Set(['cow', 'hay-bale']))
+  })
+
+  it('keeps both rows of roofs close to two pickup lengths and cattle smaller than a stock car', () => {
+    const pickup = STOCK_VEHICLE_ART.yellow.length * VEHICLE_VISUAL_SCALE
+    const road = buildTrackGeometry({
+      points: [{ x: -800, y: 0, surface: 'street' }, { x: 800, y: 0, surface: 'street' }],
+      routeKind: 'point-to-point', terrain: dry,
+    })
+    const town = planZones(paint('small-town', -15, -9, 30, 18), road, [], []).filter(item => item.feature === 'cottage')
+    expect(new Set(town.map(item => Math.round(item.y)))).toEqual(new Set([-240, -125, 125, 240]))
+    for (const house of town) {
+      expect(Math.cos(house.angle)).toBeCloseTo(-Math.sign(house.y))
+      const lengths = house.size * COTTAGE_ROOF_WIDTH / (100 * pickup)
+      expect(lengths).toBeGreaterThan(1.85)
+      expect(lengths).toBeLessThan(2.05)
+    }
+    const cows = planZones(paint('pasture', -9, -9, 18, 18), open, [], []).filter(item => item.feature === 'cow')
+    expect(cows.length).toBeGreaterThan(0)
+    expect(cows.every(cow => cow.size < STOCK_VEHICLE_ART.blue.length * VEHICLE_VISUAL_SCALE)).toBe(true)
   })
 
   it.each([['open land', open], ['a diagonal road', diagonal]] as const)(
