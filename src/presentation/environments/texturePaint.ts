@@ -1,13 +1,15 @@
 import { paintNightSky } from './kidsRoom/nightSky'
 import { groundTileVariant, GROUND_TILE_SIZE } from './groundTexture'
 import { drawCityParking } from './cityParkingWear'
-import type { GrassMaterial, TextureChunk, TexturePaint } from '@/domain/track/texturePaint'
+import { type GrassMaterial, PAINT_TILE_SIZE, type TextureChunk, type TexturePaint } from '@/domain/track/texturePaint'
 import { environmentPaintMaterial } from './grassPaintMaterials'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { coverage, MASK_GRID, MASK_PADDING } from './texturePaintMasks'
+import { paintMeadowBrush, type PaintRegion } from './meadow/brushFinish'
 
 const CITY_ASPHALT = 2
 const SWATCH = { width: 96, height: 26, sampleWidth: 384 }
+const SWATCH_ORIGIN = { x: 0, y: 0 }
 const BORDER_SIDES = 2
 const MASK_SIDE = MASK_GRID + BORDER_SIDES * MASK_PADDING
 // Keep Phaser's standalone editor textures non-power-of-two to clamp at
@@ -43,7 +45,12 @@ export function textureSwatch(material: GrassMaterial, environment: TrackEnviron
   ctx.canvas.height = SWATCH.height
   ctx.canvas.setAttribute('aria-hidden', 'true')
   const height = SWATCH.sampleWidth * SWATCH.height / SWATCH.width
-  ctx.drawImage(environmentPaintMaterial(material, false, environment), 0, 0, SWATCH.sampleWidth, height, 0, 0, SWATCH.width, SWATCH.height)
+  const diffuse = environmentPaintMaterial(material, false, environment)
+  if (environment === 'grass') {
+    const scale = SWATCH.width * diffuse.width / (SWATCH.sampleWidth * PAINT_TILE_SIZE)
+    const region = { ...SWATCH_ORIGIN, width: SWATCH.width, height: SWATCH.height }
+    paintMeadowBrush(ctx, diffuse, material, SWATCH_ORIGIN, { scale, region })
+  } else ctx.drawImage(diffuse, 0, 0, SWATCH.sampleWidth, height, 0, 0, SWATCH.width, SWATCH.height)
   return ctx.canvas
 }
 
@@ -87,13 +94,15 @@ function lightPaintAtNight(ctx: CanvasRenderingContext2D, chunk: TextureChunk, s
 }
 
 function drawMaterial(
-  layer: CanvasRenderingContext2D, chunk: TextureChunk, id: GrassMaterial, environment: TrackEnvironmentId, night: boolean,
+  layer: CanvasRenderingContext2D, chunk: TextureChunk, id: GrassMaterial, region: PaintRegion,
+  { environment, night }: { environment: TrackEnvironmentId; night: boolean },
 ): void {
   const size = layer.canvas.width
   const material = environmentPaintMaterial(id, !night, environment)
   // Opaque City images cover the entire clip. Avoid an extra clear for each layer.
   layer.globalCompositeOperation = environment === 'cityscape' ? 'source-over' : 'copy'
-  if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
+  if (environment === 'grass') paintMeadowBrush(layer, material, id, chunk, { scale: size / PAINT_TILE_SIZE, region, night })
+  else if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
   else layer.drawImage(material, 0, 0, size, size)
   if (night) lightPaintAtNight(layer, chunk, size, environment)
 }
@@ -120,7 +129,7 @@ export function paintTextureChunk(
     layer.beginPath()
     layer.rect(x, y, width, height)
     layer.clip()
-    drawMaterial(layer, chunk, id, environment, night)
+    drawMaterial(layer, chunk, id, region, { environment, night })
     layer.globalCompositeOperation = 'destination-in'
     const pad = size * MASK_PADDING / MASK_GRID
     layer.drawImage(mask.canvas, -pad, -pad, size + BORDER_SIDES * pad, size + BORDER_SIDES * pad)

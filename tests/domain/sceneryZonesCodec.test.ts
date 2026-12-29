@@ -11,6 +11,27 @@ function row(y: number, x: number, length: number) {
 const edge = ZONE_WORLD_LIMIT / ZONE_CELL_SIZE
 
 describe('compact scenery rows', () => {
+  it('round-trips the three Meadow field brushes and confines them to Meadow', () => {
+    const brushes = ['pasture', 'orchard', 'small-town'] as const
+    const fields = brushes.flatMap((kind, index) => [0, 1].map(offset => ({
+      x: -5 + offset, y: 7 + index, kind, density: 70 + index, seed: 238 + index,
+    })))
+    const small = encodeTrackZones({ ...splitStage(), sceneryZones: fields }).sceneryZones
+    expect(small).toBe(fields)
+    expect(decodeSceneryZones(small, 'grass')).toEqual(fields)
+
+    const combined = [...zoneLayer('spectators', LEGACY_ZONE_CELLS), ...fields]
+    const packed = encodeTrackZones({ ...splitStage(), sceneryZones: combined }).sceneryZones
+    if (!packed || !('rows' in packed)) throw new Error('Expected compact Meadow rows')
+    expect(packed.rows.slice(-brushes.length)).toEqual(brushes.map((kind, index) =>
+      [7 + index, -5, 2, kind, 70 + index, 238 + index]))
+    expect(decodeSceneryZones(packed, 'grass')).toEqual(combined)
+    for (const environment of ['cityscape', 'desert', 'kids-room'] as const) {
+      expect(decodeSceneryZones(small, environment)).toBeUndefined()
+      expect(decodeSceneryZones(packed, environment)).toBeUndefined()
+    }
+  })
+
   it.each([
     ['cityscapeAppearance', 'city-park', 'cityscape'], ['desertAppearance', 'desert-strip', 'desert'],
   ] as const)('keeps legacy arrays untouched and packs large %s layers independently', (key, kind, environmentId) => {

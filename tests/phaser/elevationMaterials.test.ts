@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WORLD_ELEVATION } from '@/domain/config'
-import { createElevationMaterials, elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces, type ElevationMaterial, type ElevationMaterials } from '@/presentation/environments/elevationMaterials'
+import { createElevationMaterials, elevationLevelForHeight, elevationMaterialForLevel, elevationMaterialForWeather, groupElevationFaces, type ElevationMaterial, type ElevationMaterials } from '@/presentation/environments/elevationMaterials'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART } from '@/presentation/environments/bitmapTerrainPalette'
 import { hillMaterialsForEnvironment, kidsRoomHillMaterials } from '@/presentation/environments/hillMaterialProfiles'
 
@@ -86,6 +86,26 @@ describe('elevation material selection', () => {
     }
   })
 
+  it.each(['day', 'night'] as const)('exposes slate and stronger ridge lighting above the Meadow pasture in clear %s', lighting => {
+    const swatches = { ground: 'grass', face: 'mossy slate', summit: 'alpine grass' }
+    const { raised } = MEADOW_TERRAIN_ART[lighting]
+    const [lower, upper] = hillMaterialsForEnvironment('grass', swatches, raised, lighting === 'night')
+    const pasture = elevationMaterialForWeather(lower, { snow: false, wet: false })
+    const summit = elevationMaterialForWeather(upper, { snow: false, wet: false })
+    expect(pasture).toMatchObject({ plateau: swatches.ground, slope: swatches.face, relief: 'natural' })
+    expect(pasture.slopeTint).toBeDefined()
+    expect(summit).toMatchObject({ plateau: swatches.summit, slope: swatches.face, relief: 'natural' })
+    expect(summit.slopeTint).toBeDefined()
+    expect(summit.slopeTint).not.toBe(pasture.slopeTint)
+    expect(summit.strata?.bands).toHaveLength(3)
+    expect(summit.shading.slopeLightStrength).toBeGreaterThan(pasture.shading.slopeLightStrength)
+    expect(summit.shading.slopeShadowStrength).toBeGreaterThan(pasture.shading.slopeShadowStrength)
+    for (const material of [lower, upper]) {
+      expect(elevationMaterialForWeather(material, { snow: true, wet: false })).toBe(material)
+      expect(elevationMaterialForWeather(material, { snow: false, wet: true })).toBe(material)
+    }
+  })
+
   it.each(['day', 'night'] as const)('uses distinct notebook pages and walnut rim textures in %s lighting', lighting => {
     const swatches = { paper: 'ruled ivory paper', pages: 'paper edge', walnut: 'rotated walnut', rim: 'dark walnut rim' }
     const { raised } = KIDS_ROOM_TERRAIN_ART[lighting]
@@ -100,5 +120,6 @@ describe('elevation material selection', () => {
       ...raised, plateauGlaze: lighting === 'night' ? 'rgba(202,182,142,0.13)' : 'rgba(255,243,211,0.07)',
     })
     expect(tabletop.strata?.color).not.toEqual(notebook.strata?.color)
+    expect(elevationMaterialForWeather(tabletop, { snow: false, wet: false })).toBe(tabletop)
   })
 })

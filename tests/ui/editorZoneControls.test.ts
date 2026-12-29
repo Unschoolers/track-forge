@@ -55,9 +55,13 @@ describe('environment zone controls', () => {
     expect(dock.dataset.layout).toBe('three-row')
     expect(dock.querySelectorAll('canvas')).toHaveLength(ZONE_KINDS.length)
     const kinds = [...dock.querySelectorAll('.zone-kinds button')]
-    const names = ['Forest', 'Dark Forest', 'Rocky Wilderness', 'Wetlands', 'Spectators', 'Erase zones']
+    const names = ['Forest', 'Dark Forest', 'Rocky Wilderness', 'Wetlands', 'Pasture', 'Orchard', 'Small Town', 'Spectators', 'Erase zones']
     expect(kinds.map(kind => kind.getAttribute('aria-label'))).toEqual(names)
     expect(kinds.map(kind => kind.getAttribute('title'))).toEqual(names)
+    for (const kind of ['pasture', 'orchard', 'small-town']) {
+      click(`zone-kind-${kind}`)
+      expect(zone).toHaveBeenLastCalledWith({ ...DEFAULT_ZONE_BRUSH, kind })
+    }
     click('zone-kind-wetlands')
     expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, kind: 'wetlands' })
     click('zone-radius-256')

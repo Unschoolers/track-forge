@@ -64,6 +64,7 @@ const PARK_SAMPLE_SIZE = 50
 const FESTIVAL_SAMPLE_SIZE = 48
 
 // The sample sizes sit inside the production recipes' world-size ranges.
+const FARM_SIZE = { cow: 32, bale: 30, fruit: 60, cottage: 116 }
 const ZONE_SAMPLES = {
   'kids-laundry': { label: 'Laundry pile', specimens: [
     ...specimens('kids-sock', ['Candy stripe', 'Ocean stripe', 'Fair Isle', 'Starry'], 120),
@@ -103,6 +104,12 @@ const ZONE_SAMPLES = {
     { label: 'Reeds', feature: 'reeds', size: 44, variant: 1 },
     { label: 'Lily pads', feature: 'lilies', size: 36, variant: 2 },
   ] },
+  pasture: { label: 'Pasture', specimens: [
+    ...specimens('cow', ['Holstein', 'Chestnut', 'Caramel', 'Piebald'], FARM_SIZE.cow),
+    ...specimens('hay-bale', ['Hay roll', 'Straw', 'Bales', 'Harvest'], FARM_SIZE.bale),
+  ] },
+  orchard: { label: 'Orchard', specimens: specimens('fruit-tree', ['Apple', 'Pear', 'Cherry', 'Blossom'], FARM_SIZE.fruit) },
+  'small-town': { label: 'Small Town', specimens: specimens('cottage', ['Tile', 'Gable', 'Farmhouse', 'Dormers'], FARM_SIZE.cottage) },
   'city-old-town': { label: 'Old town', specimens: specimens('old-town-block', [
     'Tile roof', 'Mansard', 'Turret', 'Twin gables', 'Courtyard', 'Terrace', 'Cross gable', 'Corner house',
     'Bay window', 'Attached pair', 'Laundry terrace', 'Twin turrets',

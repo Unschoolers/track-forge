@@ -14,6 +14,12 @@ Changing environments hides Grass paint and switching back reveals it.
 Snow covers the layer. Day, night and wet races use the same authored mask.
 Surface grip, hazards, elevation, AI, checkpoints and timing stay unchanged.
 
+Meadow adds small cream and blue wildflowers to the straw in Dry grass, fine
+clods and fallen leaves to Soil, and angular stone chips to Gravel. The
+material phase, color and detail positions follow world coordinates across
+tile boundaries, including negative coordinates. The renderer bakes these
+details before applying the existing mask. No new material IDs are stored.
+
 ## Extension contracts
 
 - The wire format lives in `src/domain/track/texturePaint.ts`. Optional

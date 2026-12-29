@@ -42,6 +42,7 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 // Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
 const coverage = {
   casino: 'desert', frontier: 'desert', hangar: 'desert', roadhouse: 'desert', paddock: 'desert', mesa: 'desert', palm: 'desert',
+  cow: 'analytic', 'hay-bale': 'analytic', 'fruit-tree': 'analytic', cottage: 'districts',
   pine: 'woodland', birch: 'woodland', outcrop: 'woodland',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
@@ -107,6 +108,14 @@ describe('zone presentation contracts', () => {
     const strip = createZoneStamp({ ...casino, kind: 'desert-strip' }, true, 0)
     expect(createZoneStamp({ ...casino, kind: 'desert-route' }, true, 0)).toBe(strip)
     expect(drawZoneArt).toHaveBeenCalledExactlyOnceWith(context, { feature: casino.feature, variant: casino.variant, finish: 0 }, 0, true)
+  })
+
+  it.each(['pine', 'birch'] as const)('separates the moonlit %s canopy from regular woodland', feature => {
+    const item = { feature, variant: 1, angle: 0 } as const
+    const forest = createZoneStamp({ ...item, kind: 'forest' }, true, 0)
+    const dark = createZoneStamp({ ...item, kind: 'dark-forest' }, true, 0)
+    expect(forest).not.toBe(dark)
+    expect(createZoneStamp({ ...item, kind: 'dark-forest' }, true, 0)).toBe(dark)
   })
 
   it('keeps tree kind and street context in the baked stamp identity', () => {

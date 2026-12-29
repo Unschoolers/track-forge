@@ -145,7 +145,7 @@ describe('Desert boulevard', () => {
     expect(roadsideZones('desert', selected)).toBe(selected)
     expect(roadsideZones('desert', other)).toBeUndefined()
     expect(roadsideZones('grass', other)).toBeUndefined()
-    expect(roadsideZones('cityscape', other)).toBe(other)
+    expect(roadsideZones('cityscape', other)).toEqual(other.filter(cell => cell.kind === 'spectators'))
     const walks = requireFixture(citySidewalks(selected))
     const quad = horizontalQuad(32, 38)
     const edge = ROAD_GEOMETRY.edgeWidth / 2
@@ -154,5 +154,44 @@ describe('Desert boulevard', () => {
     expect(night[0]?.points.map(p => p.y)).toEqual([-edge, -edge, -edge - 27, -edge - 27])
     expect(night[0]?.fill).not.toEqual(walks.overview(quad, false)[0]?.fill)
     expect(walks.overview({ ...quad, from: { ...quad.from, structure: 'overpass' } }, true)).toEqual([])
+  })
+})
+
+describe('Meadow roadside verges', () => {
+  const kinds = ['pasture', 'orchard', 'small-town'] as const
+
+  it('selects only Meadow verge brushes on grass and preserves valid Cityscape layers', () => {
+    const fields = kinds.map((kind, index) => paint(35 + index * ZONE_CELL_SIZE, -85, kind))
+    const city = [paint(35, 85, 'city-park')]
+    const mixed = [...fields, ...city, paint(35, 85, 'forest')]
+    const selected = roadsideZones('grass', mixed)
+    expect(selected).toEqual(fields)
+    expect(roadsideZones('grass', mixed)).toBe(selected)
+    expect(roadsideZones('grass', selected)).toBe(selected)
+    expect(roadsideZones('grass', [paint(35, 85, 'spectators')])).toBeUndefined()
+    expect(roadsideZones('cityscape', city)).toBe(city)
+    expect(roadsideZones('cityscape', mixed)).toEqual(city)
+    for (const environment of ['cityscape', 'desert', 'kids-room'] as const) {
+      expect(roadsideZones(environment, fields)).toBeUndefined()
+    }
+  })
+
+  it.each(kinds)('places the %s verge on its painted side and clears bridge transitions', kind => {
+    const quad = horizontalQuad(32, 38)
+    const field = paint(35, -85, kind)
+    const distant = paint(1000, -85, kind)
+    const walks = requireFixture(citySidewalks([field, distant]))
+    const [verge] = walks.overview(quad, false)
+    expect(walks.overview(quad, false)).toHaveLength(1)
+    expect(verge?.kind).toBe(kind)
+    expect(verge?.points.every(point => point.y <= -ROAD_GEOMETRY.edgeWidth / 2)).toBe(true)
+    expect(walks.overview(quad, true)[0]?.fill).not.toBe(verge?.fill)
+    expect(walks.overview({ ...quad, from: { ...quad.from, structure: 'overpass' } }, false)).toEqual([])
+    expect(walks.overview({ ...quad, to: { ...quad.to, structure: 'overpass' } }, false)).toEqual([])
+
+    const originalKey = walks.key([quad])
+    expect(key([{ ...field, density: 1, seed: 255 }, { ...distant, kind: 'orchard' }], [quad])).toBe(originalKey)
+    expect(key([paint(35, 85, kind), distant], [quad])).not.toBe(originalKey)
+    expect(key([distant], [quad])).not.toBe(originalKey)
   })
 })

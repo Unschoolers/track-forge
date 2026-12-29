@@ -69,6 +69,15 @@ function habitatField(x: number, y: number, seed: number): number {
   )
 }
 
+const HERD = { length: 6, width: 4, low: .14, high: 1.12, threshold: .32, range: .34 }
+
+/** Vary the grazing density over several cells so herds leave open pasture between them. */
+export function pastureDensity({ x, y, seed }: ZoneCell): number {
+  const sample = habitatField(x / HERD.length, y / HERD.width, seed)
+  const blend = Math.max(0, Math.min(1, (sample - HERD.threshold) / HERD.range))
+  return mixDiffuse(HERD.low, HERD.high, smoothDiffuse(blend))
+}
+
 function rockyHabitat({ x, y, seed }: ZoneCell): readonly HabitatRule[] {
   // Follow a contour in a stretched and skewed field. Neighboring shelves
   // read as the same bed of rock with an apron of loose material beside it.

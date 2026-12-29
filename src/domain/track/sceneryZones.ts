@@ -1,7 +1,7 @@
 import type { TrackEnvironmentId } from './trackEnvironmentId.js'
 
 /** An optional cosmetic layer stored in world-aligned, 32-unit cells. */
-export const ZONE_KINDS = ['forest', 'dark-forest', 'rocky', 'wetlands', 'spectators'] as const
+export const ZONE_KINDS = ['forest', 'dark-forest', 'rocky', 'wetlands', 'pasture', 'orchard', 'small-town', 'spectators'] as const
 export const CITY_ZONE_KINDS = ['city-old-town', 'city-downtown', 'city-industrial', 'city-park', 'spectators'] as const
 export const KIDS_ZONE_KINDS = ['kids-laundry', 'kids-cozy', 'kids-bricks', 'kids-crafts', 'kids-toys', 'kids-bedtime', 'spectators'] as const
 export const DESERT_ZONE_KINDS = ['desert-canyon', 'desert-oasis', 'desert-route', 'desert-ghost', 'desert-strip', 'desert-area', 'spectators'] as const

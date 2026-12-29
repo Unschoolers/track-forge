@@ -127,6 +127,11 @@ function candidateVariant(rule: ZoneRule, roll: number): number {
 
 function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined, salt: number, roll: number): void {
   const { feature } = item
+  if (feature === 'cottage') {
+    const pair = Math.floor(roll * FRONTAGE_SHAPE_GROUPS)
+    const variant = lot ? pair * FRONTAGE_SHAPE_GROUPS + lot.parity : item.variant
+    Object.assign(item, { variant, finish: districtFinish(cell, item.phase) })
+  }
   if (isPaintedFeature(feature)) Object.assign(item, lotAppearance(cell, feature, lot, salt))
   if (!isDesertFeature(feature)) return
   const variant = desertVariant(feature, roll, lot?.parity)
@@ -135,7 +140,9 @@ function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined
 }
 
 function candidateSize(rule: ZoneRule, lot: Frontage | undefined, roll: number): number {
-  const scale = !rule.wideFrontage && isNearFrontage(lot) ? NEAR_SCALE : 1
+  // Both rows of cottages need room between a rear gate and the next roof.
+  const compact = rule.feature === 'cottage' ? Boolean(lot) : !rule.wideFrontage && isNearFrontage(lot)
+  const scale = compact ? NEAR_SCALE : 1
   return scale * (rule.minSize + roll * (rule.maxSize - rule.minSize))
 }
 
@@ -341,7 +348,11 @@ function* collectCandidates(
 ) {
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
+  // The catalog bounds the query window. Only the candidates inside it
+  // can block a placement, so a rocky slope need not search for houses.
+  let largest = 0
   const add = (candidate: Candidate) => {
+    largest = Math.max(largest, candidate.spacing)
     candidates.push(candidate)
     nearby.add(candidate)
   }
@@ -357,7 +368,7 @@ function* collectCandidates(
     const rules = zone.select ? zone.select(cell, edge) : zone.rules
     const paint = zone.densityWeight ? { ...cell, density: cell.density * zone.densityWeight(cell) } : cell
     rules.forEach((rule, ruleIndex) => {
-      const lot = rule.gridPeriod && lots ? lots(cell, rule.wideFrontage) : undefined
+      const lot = rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned ? lots?.(cell, rule.wideFrontage) : undefined
       if (lot === false) return
       const sample = makeCandidate(paint, rule, ruleIndex, edge, lot)
       const candidate = sample && constrain(sample)
@@ -367,7 +378,7 @@ function* collectCandidates(
       add(placed)
     })
   }
-  return { nearby, candidates }
+  return { nearby, candidates, largest }
 }
 
 export interface ZonePlacement {
@@ -398,9 +409,9 @@ function createZonePlanner(
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates } = yield* collectCandidates(index, cells, constrain, context)
-    const fits = city ? yield* streetSpacing(candidates, nearby, maxSpacing)
-      : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
+    const { nearby, candidates, largest } = yield* collectCandidates(index, cells, constrain, context)
+    const fits = city ? yield* streetSpacing(candidates, nearby, largest)
+      : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, largest)
     const winners: Candidate[] = []
     let visited = 0
     for (const candidate of candidates) {
@@ -409,7 +420,7 @@ function createZonePlanner(
       if (inside(candidate, winnerBounds) && fits(candidate)) winners.push(candidate)
     }
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
-    const items = fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    const items = fitSpectators(visible, winners, constrain, geometry, largest).sort(comparePaintOrder)
     return city ? joinCityPavements(items, winners) : items
   }
 }
