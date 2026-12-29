@@ -24,6 +24,7 @@ import { createElevationMaterials, elevationMaterialForLevel, type ElevationMate
 import { hillMaterialsForEnvironment, kidsRoomHillMaterials, type KidsRoomHillSwatches } from './hillMaterialProfiles'
 import { bakeBookTableArt } from './kidsRoom/bookTable'
 import { NIGHT_LIGHTING } from '../nightLighting'
+import { TERRAIN_MATERIAL_REFERENCES } from './terrainMaterialReferences'
 
 export const GROUND_ART_SIZE = 1024
 
@@ -203,12 +204,17 @@ async function loadTerrainSheets() {
     loadMaterial('bridge', terrainArt.bridges), loadMaterial('patch', terrainArt.groundPatches),
   ])
   validateMeadowWaterDimensions(meadowWaterImage.naturalWidth, meadowWaterImage.naturalHeight)
-  const meadowWater = extract(meadowWaterImage, MEADOW_WATER_SIZE, 0, 0)
-  const sheets = { water, slope, summit, bridge, patch }
+  const waterSheets = { water, meadowWater: meadowWaterImage }
+  const sheets = { slope, summit, bridge, patch }
   return (environment: TrackEnvironmentId): TerrainDetail => {
     const [x, y] = MATERIAL_CELLS[environment]
-    const cell = (kind: MaterialSheet) => extract(sheets[kind], MATERIAL_SIZE[kind], x, y)
-    return { water: environment === 'grass' ? meadowWater : cell('water'), slope: cell('slope'), summit: cell('summit'), bridge: cell('bridge'), patch: cell('patch') }
+    const cell = (kind: keyof typeof sheets) => extract(sheets[kind], MATERIAL_SIZE[kind], x, y)
+    const { sheet, cell: [waterX, waterY] } = TERRAIN_MATERIAL_REFERENCES[environment].water
+    const waterSize = sheet === 'meadowWater' ? MEADOW_WATER_SIZE : MATERIAL_SIZE.water
+    return {
+      water: extract(waterSheets[sheet], waterSize, waterX, waterY),
+      slope: cell('slope'), summit: cell('summit'), bridge: cell('bridge'), patch: cell('patch'),
+    }
   }
 }
 

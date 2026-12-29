@@ -5,6 +5,7 @@ import { loadReviewRuntime, prepareReviewCourse } from './review-course.mjs'
 const DIRT_FROM = 4
 const ICE_FROM = 9
 const STREET_AGAIN_FROM = 13
+const ROAD_TRANSITIONS = ['street → dirt', 'dirt → ice', 'ice → street']
 // Both verges appear in the fitted editor and the starting-grid camera.
 const VERGES = [
   { x: -182, y: -6 }, { x: -42, y: 226 }, { x: -309, y: 48 },
@@ -82,7 +83,7 @@ function countBy(items, key) {
 
 function requireCounts(expected, counts, label) {
   for (const key of expected) {
-    if (!Object.hasOwn(counts, key)) throw new Error(`The environment course has no ${label} for ${key}`)
+    if (!Object.hasOwn(counts, key) || counts[key] < 1) throw new Error(`The environment course has no ${label} for ${key}`)
   }
 }
 
@@ -150,40 +151,91 @@ function scenicCounts(track, geometry, catalogs, { materials, zones: kinds }, ex
     zoneCells: zones.length, zonesByKind, placementsByKind, placementsByFeature }
 }
 
-function courseCounts(track, geometry, propKinds) {
+function courseCounts(track, geometry, propKinds, roadSurfaceBlends) {
   const roadSurfaces = countBy(geometry.ribbon, sample => sample.surface)
+  const roadTransitions = countBy(roadSurfaceBlends(geometry.path).values(), ({ before, after }) => `${before} → ${after}`)
   const shorelineCells = track.terrain.cells.filter(cell => cell.kind === 'water').length
   const terraces = countBy(track.terrain.cells.filter(cell => cell.kind === 'hill'), cell => cell.level ?? 1)
   requireCounts([1, MESA.level], terraces, 'hill terraces')
   const propsByKind = countBy(track.scenery ?? [], prop => prop.kind)
   requireCounts(['street', 'dirt', 'ice'], roadSurfaces, 'road sections')
+  requireCounts(ROAD_TRANSITIONS, roadTransitions, 'compiled road material transitions')
   requireCounts(propKinds, propsByKind, 'manual props')
-  if (!shorelineCells || !geometry.path.terrainSurface.contours.some(contour => contour.kind === 'water')) {
-    throw new Error('The environment course has no compiled shoreline')
-  }
-  return { roadSurfaces, shorelineCells, terraces, propsByKind }
+  const { contours, visualLevelTwoContours } = geometry.path.terrainSurface
+  const terrainContours = countBy(contours, contour => contour.kind)
+  terrainContours.upperHill = visualLevelTwoContours?.length ?? 0
+  requireCounts(['water', 'hill', 'upperHill'], terrainContours, 'compiled terrain contours')
+  return { roadSurfaces, roadTransitions, shorelineCells, terraces, terrainContours, propsByKind }
 }
 
-export async function environmentCourse(server, environment) {
-  const [runtime, texture, { zoneExamples }, appearance, { buildTrackGeometry }, { prepareSceneryZones }] = await Promise.all([
+function addRoadDecorations(track, choices) {
+  if (choices.length >= track.points.length) throw new Error('Paint every permitted road decoration on its own section')
+  return { ...track, points: track.points.map((point, index) => {
+    const decoration = choices[index]
+    return decoration ? { ...point, decoration } : point
+  }) }
+}
+
+function decorationCounts(track, geometry, choices, buildRoadDecorations) {
+  const counts = countBy(track.points.filter(point => point.decoration), point => point.decoration)
+  requireCounts(choices, counts, 'imported road decorations')
+  return Object.fromEntries(choices.map(style => {
+    const points = track.points.map(point => ({ ...point, decoration: point.decoration === style ? style : undefined }))
+    const day = buildRoadDecorations(geometry, points, false).filter(mark => mark.polygons.length).length
+    const night = buildRoadDecorations(geometry, points, true).filter(mark => mark.polygons.length).length
+    if (!day || !night) throw new Error(`The environment course has no compiled road markings for ${style} in both lighting modes`)
+    return [style, { day, night }]
+  }))
+}
+
+async function loadCourseCatalogs(server) {
+  const [runtime, texture, { zoneExamples }, appearance, { buildTrackGeometry }, { prepareSceneryZones },
+    { roadSurfaceBlends }, { zoneDefinition, decorationChoicesForEnvironment }, { auditZonePropArtwork }, { buildRoadDecorations }] = await Promise.all([
     loadReviewRuntime(server),
     server.ssrLoadModule('/src/domain/track/texturePaint.ts'),
     server.ssrLoadModule('/qa/visual/zoneExamples.ts'),
     server.ssrLoadModule('/src/domain/track/environmentAppearance.ts'),
     server.ssrLoadModule('/src/domain/track/trackGeometry.ts'),
     server.ssrLoadModule('/src/presentation/environments/zonePresentation.ts'),
+    server.ssrLoadModule('/src/presentation/environments/roadSurfaceBlend.ts'),
+    server.ssrLoadModule('/src/presentation/environments/zones/index.ts'),
+    server.ssrLoadModule('/qa/visual/zonePropArtworkAudit.ts'),
+    server.ssrLoadModule('/src/presentation/roadDecorations.ts'),
   ])
+  return { runtime, texture, zoneExamples, appearance, buildTrackGeometry, prepareSceneryZones,
+    roadSurfaceBlends, zoneDefinition, decorationChoicesForEnvironment, auditZonePropArtwork, buildRoadDecorations }
+}
+
+function zoneContracts({ environment, zones }, zoneDefinition) {
+  return Object.fromEntries(zones.map(kind => {
+    const { terrain, trackDecorations } = zoneDefinition(environment, kind)
+    return [kind, { terrain, trackDecorations }]
+  }))
+}
+
+export async function environmentCourse(server, environment) {
+  const catalogs = await loadCourseCatalogs(server)
+  const { runtime, texture, zoneExamples, appearance, buildTrackGeometry, roadSurfaceBlends,
+    zoneDefinition, decorationChoicesForEnvironment, auditZonePropArtwork, buildRoadDecorations } = catalogs
   const contract = runtime.environmentContract(environment)
   const source = sourceCourse(environment, contract.props)
   source.formatVersion = runtime.trackExportFormatVersion(source.track)
   const examples = zoneExamples(environment, contract.zones)
   const recipe = brushRecipe(contract, texture.DEFAULT_TEXTURE_BRUSH.radius, examples)
   const { candidate } = recipe ? await prepareReviewCourse(JSON.stringify(source), recipe, runtime) : { candidate: source }
+  const painted = runtime.parseTrackImport(JSON.stringify(candidate))
+  if (!painted.ok) throw new Error(painted.message)
+  const choices = decorationChoicesForEnvironment(environment, appearance.activeSceneryZones(painted.track))
+  source.track = addRoadDecorations(source.track, choices)
+  if (candidate !== source) candidate.track = addRoadDecorations(candidate.track, choices)
   const imported = runtime.parseTrackImport(JSON.stringify(candidate))
   if (!imported.ok) throw new Error(imported.message)
   if (imported.track.environmentId !== environment) throw new Error(`The game import did not preserve ${environment}`)
   const geometry = buildTrackGeometry(imported.track)
-  const summary = { environment, ...courseCounts(imported.track, geometry, contract.props),
-    ...scenicCounts(imported.track, geometry, { texture, appearance, prepareSceneryZones }, contract, examples) }
+  const artwork = auditZonePropArtwork(environment)
+  if (artwork.newConflicts.length) throw new Error(`${environment} has ${artwork.newConflicts.length} new zone and manual prop artwork conflicts`)
+  const summary = { environment, ...courseCounts(imported.track, geometry, contract.props, roadSurfaceBlends),
+    roadDecorations: decorationCounts(imported.track, geometry, choices, buildRoadDecorations),
+    ...scenicCounts(imported.track, geometry, catalogs, contract, examples), zoneContracts: zoneContracts(contract, zoneDefinition), artwork }
   return { source, candidate, recipe, summary }
 }

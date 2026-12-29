@@ -6,7 +6,9 @@ In Tools → Decorate, tap a road section or drag along several. Each stroke is 
 | --- | --- |
 | Lines | Crosswalk, arrows, highway lanes, chevrons |
 | Edges | Cones on both sides, left or right, or racing curbs |
-| City | Bus stop, parking bays, asphalt patches, intersection signals |
+| City / Details | Bus stop, parking bays, asphalt patches, intersection signals (where declared) |
+
+The active environment and its painted zones define which brush choices are available. An unzoned Cityscape retains the complete legacy kit; on a zoned course its details come from the painted zones. Kids’ Room has no City group. A stale selection is normalized to the first permitted brush, and erase is always available. Old marks remain visible and erasable regardless of the current palette.
 
 Each section has one style. Left, right and forward follow the selected driving direction. The editor skips jumps and overpasses. Converting a decorated section to a structure hides the paint. Returning it to the surface reveals it again unless erased. Intersection masks keep markings clear of actual junctions. Cones and signals are visual only.
 
