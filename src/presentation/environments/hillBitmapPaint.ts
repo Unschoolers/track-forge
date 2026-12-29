@@ -9,12 +9,15 @@ import { paintSnowGroundTile } from './snowGround'
 import { paintWetGround } from './wetGroundArt'
 import { DAY_SNOW_THEMES } from './daySnowMaterials'
 import { lightMeadowPlateau } from './daylightArt'
+import { paintKidsRoomHillRim, usesKidsRoomHillRims } from './kidsRoom/terrainRims'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 const FIELD_WORLD_SIZE = HILL_FIELD_PADDING + TILE + HILL_FIELD_PADDING
 const FIELD_SIZE = FIELD_WORLD_SIZE / HILL_FIELD_STEP
 const HILL_EXPOSURE = { day: 4.65, night: 2.65, nightStrata: 0.65, cragLight: 1.05, cragShadow: 0.85 }
 const SHADOW_FEATHER = 5
+const ROOM_SLOPE_EXPOSURE = 0.32
+const RGB_SHIFT = { red: 16, green: 8 }
 
 type ArtCanvas = ReturnType<typeof createArtCanvas>
 type HillMaterial = ElevationMaterial<HTMLCanvasElement>
@@ -95,16 +98,16 @@ function hillAccentOpacity(strata: ElevationStrata | undefined, weights: HillMat
   return Math.max(bands, lip)
 }
 
-function hillLightingWriter(material: HillMaterial, { snow, night }: HillTile, level: number) {
+function hillLightingWriter(material: HillMaterial, { snow, night, roomRims }: HillTile, level: number) {
   const shading = snow ? SNOW_SLOPE : material.shading
-  const strata = snow ? undefined : material.strata
+  const strata = snow || roomRims ? undefined : material.strata
   const lightColor = shading.slopeLight.split(',').map(Number)
   const shadowColor = shading.slopeShadow.split(',').map(Number)
   const exposure = HILL_EXPOSURE[night ? 'night' : 'day']
   const accentExposure = night ? HILL_EXPOSURE.nightStrata : 1
   const ambient = slopeLightOverlay(1, night)
-  const sky = [ambient.color >> 16, (ambient.color >> 8) & 255, ambient.color & 255]
   const { alpha, max } = HILL_FIELD_RGBA
+  const sky = [ambient.color >> RGB_SHIFT.red, (ambient.color >> RGB_SHIFT.green) & max, ambient.color & max]
   return (pixels: Uint8ClampedArray, offset: number, weights: HillMaterialWeights, crag?: HillCragSample): void => {
     const light = (weights.light + (crag?.rimLight ?? 0) * HILL_EXPOSURE.cragLight) * shading.slopeLightStrength * exposure
     const lift = elevationLight(hillSurfaceHeight(level, weights)) * ambient.alpha * (1 - weights.shadow)
@@ -160,6 +163,7 @@ interface HillTile {
   readonly wet: boolean
   readonly environment: TrackEnvironmentId
   readonly night: boolean
+  readonly roomRims: boolean
 }
 
 function fillTile(context: CanvasRenderingContext2D, { left, top }: HillTile, style: string | CanvasPattern): void {
@@ -172,18 +176,23 @@ function setHillTransform(context: CanvasRenderingContext2D, { left, top, resolu
   context.setTransform(scale, 0, 0, scale, -left * scale, -top * scale)
 }
 
+function fillSnowHillSurface(context: CanvasRenderingContext2D, slope: ArtCanvas, material: HillMaterial, world: HillTile, level: number): void {
+  const { left, top, tile, night } = world
+  paintSnowGroundTile(context, getSnowGroundArt(night), tile)
+  if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
+  setHillTransform(slope.context, world)
+  slope.context.clearRect(left, top, TILE, TILE)
+  fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
+  if (night) fillTile(slope.context, world, 'rgba(8,21,52,0.48)')
+}
+
 function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMaterial, world: HillTile, level: number): boolean {
   const { left, top, tile, night, snow } = world
   const context = hill.context
   setHillTransform(context, world)
   context.clearRect(left, top, TILE, TILE)
   if (snow) {
-    paintSnowGroundTile(context, getSnowGroundArt(night), tile)
-    if (level > 1) fillTile(context, world, 'rgba(233,247,255,0.22)')
-    setHillTransform(slope.context, world)
-    slope.context.clearRect(left, top, TILE, TILE)
-    fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
-    if (night) fillTile(slope.context, world, 'rgba(8,21,52,0.48)')
+    fillSnowHillSurface(context, slope, material, world, level)
     return true
   }
   // Match the ground's world scale without upsampling a 256px overview on the lower terrace.
@@ -194,7 +203,7 @@ function fillHillSurface(hill: ArtCanvas, slope: ArtCanvas, material: HillMateri
   if (night && !usesGround) fillTile(context, world, 'rgba(8,24,39,0.54)')
   fillTile(context, world, material.shading.plateauGlaze)
   if (world.wet) paintWetGround(context, { ...world, variant: groundTileVariant(tile.x, tile.y) })
-  if (material.plateau === material.slope) return false
+  if (world.roomRims || material.plateau === material.slope) return false
   setHillTransform(slope.context, world)
   slope.context.clearRect(left, top, TILE, TILE)
   fillTile(slope.context, world, terrainPattern(slope.context, material.slope))
@@ -226,11 +235,24 @@ function composeHillLevel(
     hill.context.restore()
   }
   writeMask('lighting')
+  if (world.roomRims) {
+    hill.context.save()
+    hill.context.globalAlpha = ROOM_SLOPE_EXPOSURE
+    drawMask(hill.context)
+    hill.context.restore()
+    return
+  }
   drawMask(hill.context)
   writeMask('coverage')
   hill.context.globalCompositeOperation = 'destination-in'
   drawMask(hill.context)
   hill.context.globalCompositeOperation = 'source-over'
+}
+
+function clipHillLevel(context: CanvasRenderingContext2D, faces: readonly ElevationFace[], level: number): void {
+  context.beginPath()
+  appendHillMasks(context, faces, level)
+  context.clip()
 }
 
 export function paintHillBitmap(
@@ -242,7 +264,8 @@ export function paintHillBitmap(
   const resolution = target.canvas.width
   const left = tile.x * TILE
   const top = tile.y * TILE
-  const world: HillTile = { art, left, top, resolution, tile, night, snow, wet, environment }
+  const roomRims = usesKidsRoomHillRims({ environment, snow })
+  const world: HillTile = { art, left, top, resolution, tile, night, snow, wet, environment, roomRims }
   const field = createArtCanvas(FIELD_SIZE)
   const sources = { hill: createArtCanvas(resolution), slope: createArtCanvas(resolution), mask: createArtCanvas(FIELD_SIZE) }
   for (const [level, levelFaces] of groupElevationFaces(faces)) {
@@ -253,10 +276,10 @@ export function paintHillBitmap(
     // Both terraces stay inside the rounded union, including where a
     // direct rise touches ground or water.
     target.save()
-    target.beginPath()
-    appendHillMasks(target, faces, 1)
-    target.clip()
+    clipHillLevel(target, faces, 1)
+    if (roomRims && level > 1) clipHillLevel(target, levelFaces, level)
     target.drawImage(sources.hill.canvas, left, top, TILE, TILE)
+    if (roomRims) paintKidsRoomHillRim(target, items, level, night)
     target.restore()
     if (level === 1) paintUpperHillShadow(target, items, levelFaces, night)
   }

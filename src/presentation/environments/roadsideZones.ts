@@ -8,7 +8,7 @@ const promenades = new WeakMap<SceneryZones, SceneryZones>()
  * ID with City spectators but does not get a concrete sidewalk. */
 export function roadsideZones(environment: TrackEnvironmentId, zones?: SceneryZones): SceneryZones | undefined {
   if (!zones?.length) return
-  if (environment === 'cityscape') return zones
+  if (environment === 'cityscape' || environment === 'kids-room') return zones
   if (environment !== 'desert') return
   let strip = promenades.get(zones)
   if (!strip) {

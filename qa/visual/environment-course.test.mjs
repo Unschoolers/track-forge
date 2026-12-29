@@ -77,9 +77,13 @@ for (const environment of Object.keys(APPEARANCE_FIELDS)) {
       assert.ok(fixture.summary.placementsByFeature.reeds > 0)
       assert.ok(fixture.summary.placementsByFeature.lilies > 0)
     } else if (environment === 'kids-room') {
-      for (const kind of ['kids-sock', 'kids-bricks', 'kids-pillow', 'kids-yarn']) {
-        assert.ok(fixture.summary.placementsByFeature[kind] > 0)
-        assert.equal(fixture.summary.propsByKind[kind], undefined)
+      const roomFeatures = [
+        'wash-station', 'blanket-fort', 'brick-tower', 'art-pad', 'toy-depot', 'bed-frame', 'toy-stand',
+        'kids-sock', 'kids-yarn', 'kids-bricks', 'kids-pillow',
+      ]
+      for (const feature of roomFeatures) {
+        assert.ok(fixture.summary.placementsByFeature[feature] > 0, feature)
+        assert.equal(fixture.summary.propsByKind[feature], undefined, feature)
       }
     } else if (environment === 'cityscape') {
       assert.ok(fixture.summary.placementsByFeature['city-marina'] > 0)

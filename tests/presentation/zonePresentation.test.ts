@@ -41,6 +41,8 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 
 // Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
 const coverage = {
+  'wash-station': 'analytic', 'blanket-fort': 'analytic', 'brick-tower': 'analytic', 'art-pad': 'analytic',
+  'toy-depot': 'analytic', 'bed-frame': 'analytic', 'toy-stand': 'analytic',
   casino: 'desert', frontier: 'desert', hangar: 'desert', roadhouse: 'desert', paddock: 'desert', mesa: 'desert', palm: 'desert',
   pine: 'woodland', birch: 'woodland', outcrop: 'woodland',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',

@@ -186,21 +186,28 @@ function survivesLocalSpacing(
   return true
 }
 
-// Unbuilt lots at the transition from the offset rows to the grid should
-// admit planting. Only occupied buildings can suppress a tree or shrub.
+// Reserve the footprint of occupied buildings only. Rejected lots at
+// a bend should still admit plants in the city and small toys in the room.
+function isBuilding({ item }: Candidate): boolean {
+  return item.feature.endsWith('-block') || FEATURE_LAYOUTS[item.feature].squareLot === true
+}
+
+function canFillLot({ feature, kind }: ZoneItem): boolean {
+  if (isKidsZoneFeature(feature) || feature === 'city-marina') return true
+  return (feature === 'tree' || feature === 'shrub') && kind !== 'city-park'
+}
+
 function* streetSpacing(candidates: Candidate[], nearby: ZonePointIndex<Candidate>, maxSpacing: number) {
   const rejected = new Set<Candidate>()
   let visited = 0
   for (const candidate of candidates) {
     visited++
     if (visited % CANDIDATES_PER_SLICE === 0) yield
-    if (candidate.item.feature.endsWith('-block') && !survivesLocalSpacing(candidate, nearby, maxSpacing)) rejected.add(candidate)
+    if (isBuilding(candidate) && !survivesLocalSpacing(candidate, nearby, maxSpacing)) rejected.add(candidate)
   }
   return (candidate: Candidate) => {
-    const { feature } = candidate.item
-    if (feature.endsWith('-block')) return !rejected.has(candidate)
-    const planting = (feature === 'tree' || feature === 'shrub') && candidate.item.kind !== 'city-park'
-    return survivesLocalSpacing(candidate, nearby, maxSpacing, planting || feature === 'city-marina' ? rejected : undefined)
+    if (isBuilding(candidate)) return !rejected.has(candidate)
+    return survivesLocalSpacing(candidate, nearby, maxSpacing, canFillLot(candidate.item) ? rejected : undefined)
   }
 }
 
@@ -237,7 +244,7 @@ function artworkRadius({ feature, size }: ZoneItem): number {
 }
 
 function audienceRoadLimit(item: ZoneItem): number {
-  if (isToySpectator(item)) return TOY_SPECTATOR_ROAD_LIMIT
+  if (item.feature === 'toy-stand' || isToySpectator(item)) return TOY_SPECTATOR_ROAD_LIMIT
   return item.feature === 'crowd' || item.feature === 'city-festival' ? CROWD_ROAD_LIMIT : Number.POSITIVE_INFINITY
 }
 
@@ -387,8 +394,9 @@ function createZonePlanner(
   const lots = streets ? streetLots(geometry) : undefined
   const winnerReach = maxSpacing + maxSpacing
   const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
-  // A city planting can see a building whose own spacing needs one more ring.
-  const spacingReach = city ? winnerReach + winnerReach : winnerReach
+  // Filler items can see a building whose own spacing needs one more ring.
+  const fillLots = city || environmentId === 'kids-room'
+  const spacingReach = fillLots ? winnerReach + winnerReach : winnerReach
   const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
   const constrain = constrainCandidates(geometry, obstacles)
   const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
@@ -399,7 +407,7 @@ function createZonePlanner(
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
     const { nearby, candidates } = yield* collectCandidates(index, cells, constrain, context)
-    const fits = city ? yield* streetSpacing(candidates, nearby, maxSpacing)
+    const fits = fillLots ? yield* streetSpacing(candidates, nearby, maxSpacing)
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
     const winners: Candidate[] = []
     let visited = 0

@@ -25,7 +25,7 @@ export const ZONE_CATALOGS: Readonly<Record<TrackEnvironmentId, ReturnType<typeo
   grass: catalog(MEADOW_ZONES, false),
   cityscape: catalog(CITY_ZONES, true),
   desert: catalog(DESERT_ZONES, true),
-  'kids-room': catalog(KIDS_ROOM_ZONES, false),
+  'kids-room': catalog(KIDS_ROOM_ZONES, true),
 }
 
 export const MAX_ZONE_ITEM_SIZE = Math.max(...Object.values(ZONE_CATALOGS).map(entry => entry?.maxSize ?? 0))

@@ -112,6 +112,35 @@ describe('Meadow shoreline materials', () => {
     expect(indexed.some(item => item.kind === 'hill-mask' && item.level === 2)).toBe(true)
   })
 
+  it('keeps the Kids’ Room bevel inside the authored upper terrace across tiles and around holes', () => {
+    const lower = Array.from({ length: 144 }, (_, index) => ({ column: index % 12, row: Math.floor(index / 12) }))
+    const upper = lower.filter(({ column, row }) =>
+      column >= 2 && column < 10 && row >= 2 && row < 10 && !(column === 6 && row === 6))
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: -320, surface: 'street' }, { x: 240, y: -320, surface: 'street' }],
+      terrain: paintTerrain(paintTerrain(EMPTY_TERRAIN, lower, 'hill'), upper, 'hill2'),
+    })
+    const contours = geometry.path.terrainSurface.visualLevelTwoContours ?? []
+    const components = buildTerrainComponents(contours, 'hill')
+    const index = terrainBitmapIndex(geometry, false, 'hill', undefined, { environment: 'kids-room' })
+    const items = [...index.values()].flat()
+    const masks = items.flatMap(item => item.kind === 'hill-mask' && item.level === 2 ? [item.triangle] : [])
+    const serialize = (values: readonly unknown[]) => new Set(values.map(value => JSON.stringify(value)))
+    const banks = items.flatMap(item => item.kind === 'hill-upper-bank' ? [item.segment] : [])
+    const expectedBanks = contours.flatMap(({ points }) => points.flatMap((start, i) => {
+      const end = points[(i + 1) % points.length]
+      return end ? splitBankSegment(start, end) : []
+    }))
+
+    expect(components[0]?.holes).toHaveLength(1)
+    expect(serialize(masks)).toEqual(serialize(components.flatMap(component => tileTerrainComponent(component, GROUND_TILE_SIZE))))
+    expect(serialize(banks)).toEqual(serialize(expectedBanks))
+    expect(index.get('0:0')?.some(item => item.kind === 'hill-upper-bank' && index.get('1:0')?.includes(item))).toBe(true)
+    expect(terrainBitmapIndex(geometry, false, 'hill', undefined, { environment: 'kids-room', snow: true }))
+      .toEqual(terrainBitmapIndex(geometry, false, 'hill'))
+  })
+
   it('does not add upper relief for legacy hills or water-only tiles', () => {
     const terrain = paintTerrain(EMPTY_TERRAIN, [{ column: 0, row: 0 }], 'hill')
     const geometry = buildTrackGeometry({

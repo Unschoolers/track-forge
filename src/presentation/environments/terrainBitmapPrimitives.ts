@@ -14,6 +14,7 @@ export type TerrainBitmapItem =
   | { readonly kind: 'bank'; readonly segment: BankSegment }
   | { readonly kind: 'cliff-shore'; readonly segment: BankSegment }
   | { readonly kind: 'hill-bank'; readonly segment: BankSegment }
+  | { readonly kind: 'hill-upper-bank'; readonly segment: BankSegment }
   | { readonly kind: 'water'; readonly triangle: TerrainTriangle }
   | { readonly kind: 'hill-shadow'; readonly triangle: TerrainTriangle }
   | { readonly kind: 'hill-upper-shadow'; readonly triangle: TerrainTriangle }
@@ -41,12 +42,16 @@ export function appendTriangle(context: CanvasRenderingContext2D, [a, b, c]: Ter
   context.closePath()
 }
 
+export function appendBankSegment(context: CanvasRenderingContext2D, { start, end }: BankSegment): void {
+  context.moveTo(start.x, start.y)
+  context.lineTo(end.x, end.y)
+}
+
 export function paintHillContact(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[]): void {
   context.beginPath()
   for (const item of items) {
     if (item.kind !== 'hill-bank') continue
-    context.moveTo(item.segment.start.x, item.segment.start.y)
-    context.lineTo(item.segment.end.x, item.segment.end.y)
+    appendBankSegment(context, item.segment)
   }
   context.strokeStyle = '#15202a'
   context.lineWidth = 12
