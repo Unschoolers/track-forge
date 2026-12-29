@@ -1,0 +1,49 @@
+{
+  "car": {
+    "scale": [1.32, 1.16],
+    "shadow": [2, 3, 22, 12],
+    "wheels": [[-10, -8, 5, 2.5], [10, -8, 5, 2.5], [-10, 7, 5, 2.5], [10, 7, 5, 2.5]],
+    "wheelRadius": 0.7,
+    "underbody": [-18, -8, 36, 16],
+    "underbodyRadius": 4,
+    "shell": [-17, -7.6, 33, 14.1],
+    "shellRadius": 3.4,
+    "shellGradient": [-13, -8, 15, 9],
+    "tailFins": [[[-18, -8], [-9, -7.2], [-13, -5.4], [-17, -5.8]], [[-18, 8], [-9, 7.2], [-13, 5.4], [-17, 5.8]]],
+    "rearBumper": [[-17, -6], [-18, -4], [-18, 4], [-17, 6]],
+    "rearBumperWidth": 1.25,
+    "frontBumper": [[15.7, -5.8], [17.4, -3.9], [17.4, 3.9], [15.7, 5.8]],
+    "frontBumperWidth": 1.05,
+    "fenderTrim": [[-13, -6.5], [13, -6.5]],
+    "fenderTrimWidth": 0.9,
+    "windows": [[-10, -6], [4, -6.6], [9, -4], [9, 4.5], [4, 6], [-10, 5]],
+    "windowReflection": [[-8, -5.1], [3, -5.9], [5, -3.1], [5, 3.2], [3, 5], [-8, 4.3]],
+    "roof": [-7, -4.5, 9, 8.5],
+    "roofTrim": [[-5, -4.7], [2, -4.7]],
+    "roofTrimWidth": 0.8,
+    "tailLights": [[-17, -4.5, 1.5, 3], [-17, 2.6, 1.5, 3]],
+    "headLights": [[15.5, -5, 1.4, 3], [15.5, 2.6, 1.4, 3]],
+    "rustArea": [-16, -7, 32, 14],
+    "rustFlecks": 81,
+    "missingPanel": [[8, -6], [16, -5], [15, 4], [11, 2], [10, -1], [6, -2]],
+    "bodyScratch": [[-12, -2], [-7, 0], [-5, 3], [-1, 5]],
+    "bodyScratchWidth": 0.64
+  },
+  "asphalt": {
+    "cornerRadius": 9,
+    "gradientRun": 0.35,
+    "leftCracks": [
+      { "points": [[6, 0.61], [25, 0.56], [37, 0.61], [53, 0.54]], "width": 1.65 },
+      { "points": [[28, 0.57], [34, 0.47], [40, 0.45]], "width": 1.05 }
+    ],
+    "bottomRightCrack": [[56, 8], [49, 17], [33, 20], [29, 29], [14, 34], [6, 32]],
+    "bottomRightCrackWidth": 1.4
+  },
+  "parking": {
+    "spacePitch": 26,
+    "spaceDepth": 47,
+    "frontStripeLength": 25,
+    "sideStripeWidth": 1.35,
+    "frontStripeWidth": 1.1
+  }
+}
