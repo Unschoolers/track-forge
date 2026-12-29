@@ -25,12 +25,12 @@ it('requires a function key and rejects invalid dates before any read', async ()
   expect(readEconomyDay).toHaveBeenCalledWith('analytics', '2024-02-29')
 })
 
-it('registers independent daily and season projections', () => {
+it('staggers hourly analytics without changing the season projection', () => {
   expect(timers).toEqual([
-    ['trackForgeProjectEconomyDaily', '0 */5 * * * *'],
-    ['trackForgeProjectShopStock', '0 */5 * * * *'],
-    ['trackForgeProjectActivityDaily', '0 */5 * * * *'],
+    ['trackForgeProjectEconomyDaily', '0 5 * * * *'],
+    ['trackForgeProjectShopStock', '0 20 * * * *'],
+    ['trackForgeProjectActivityDaily', '0 10 * * * *'],
     ['trackForgeProjectSeason', '0 23 * * * *'],
-    ['trackForgeProjectCupAnalytics', '0 2,17,32,47 * * * *'],
+    ['trackForgeProjectCupAnalytics', '0 50 * * * *'],
   ])
 })
