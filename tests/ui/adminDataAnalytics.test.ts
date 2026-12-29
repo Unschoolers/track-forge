@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { createDataAnalytics } from '@/ui/admin/dataAnalytics'
+import { renderCupAnalytics } from '@/ui/admin/cupAnalytics'
 import { createPaintInventory } from '@/domain/progression/carPaint'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -188,3 +189,11 @@ it('rejects impossible completion rates before drawing a Cup chart', async () =>
   await vi.waitFor(() => expect(panel.textContent).toContain('Invalid Cup run totals.'))
   expect(panel.querySelector('.data-comparison')).toBeNull()
 })
+
+it.each([{ minutes: 60, delayed: false }, { minutes: 80, delayed: true }])(
+  'shows hourly Cup freshness at $minutes minutes', ({ minutes, delayed }) => {
+    const panel = renderCupAnalytics({ report: 'cup', caughtUpAt: Date.now() - minutes * 60_000,
+      current: null, previous: null, returningPlayers: null, limited: false })
+    expect(panel.firstElementChild?.classList.contains('data-warning')).toBe(delayed)
+  },
+)

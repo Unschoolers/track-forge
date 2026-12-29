@@ -3,7 +3,7 @@ import { createUiSurface, element } from '@/ui/dom'
 import { adminMetric } from './adminComponents'
 import { adminTime } from './adminTime'
 import { analyticsCount, analyticsObject } from './analyticsData'
-import { analyticsAverage, analyticsDuration, analyticsRate } from './analyticsInsights'
+import { analyticsAverage, analyticsDuration, analyticsRate, HOURLY_REPORT_STALE_MS } from './analyticsInsights'
 import { comparisonChart } from './analyticsCharts'
 
 function nullableCount(value: unknown) {
@@ -219,7 +219,7 @@ export function renderCupAnalytics(value: unknown) {
   const panel = createUiSurface('section', 'data-results', 'dense')
   const freshness = caughtUpAt === null ? 'Waiting for the first Cup analytics refresh.'
     : `Last sync · ${new Date(caughtUpAt).toLocaleString()}`
-  const delayed = caughtUpAt !== null && Date.now() - caughtUpAt > 30 * 60_000
+  const delayed = caughtUpAt !== null && Date.now() - caughtUpAt > HOURLY_REPORT_STALE_MS
   panel.append(element('p', delayed ? 'data-warning' : 'admin-muted', delayed ? `Delayed · ${freshness}` : freshness))
   if (limited) panel.append(element('p', 'data-warning', 'A Cup exceeded the reporting read budget. Its incomplete totals are withheld.'))
   if (current) panel.append(cupCard(current, previous, returning))

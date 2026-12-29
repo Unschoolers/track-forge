@@ -65,6 +65,7 @@ registerTimer('trackForgeBillingRetry', {
   },
 })
 
+// Preserve the existing alert function's identity and cadence for monitoring.
 registerTimer('trackForgeBillingReport', {
   schedule: '0 */5 * * * *',
   handler: async (_timer, context) => {
@@ -72,6 +73,14 @@ registerTimer('trackForgeBillingReport', {
     if (!config) return
     const count = await overdueCount(config, Date.now())
     if (count) context.warn('Billing delivery overdue', { count })
+  },
+})
+
+registerTimer('trackForgeProjectBillingDaily', {
+  schedule: '0 40 * * * *',
+  handler: async () => {
+    const config = activeConfig()
+    if (!config) return
     await projectBilling(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'))
   },
 })

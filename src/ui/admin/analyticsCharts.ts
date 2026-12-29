@@ -5,7 +5,7 @@ import { CAR_IDS } from '@/domain/carId'
 import { createUiSurface, element } from '@/ui/dom'
 import { adminMetric } from './adminComponents'
 import { type ReportData, sourceLabels } from './analyticsData'
-import { analyticsAverage, analyticsRate } from './analyticsInsights'
+import { analyticsAverage, analyticsRate, HOURLY_REPORT_STALE_MS } from './analyticsInsights'
 
 type Entry = { label: string; value: number; color?: string }
 const carLabels = { red: 'Race car', green: 'Drift', blue: 'All-rounder', yellow: 'Pickup' }
@@ -130,7 +130,7 @@ function shopStockReport(stock: Stock, outstandingCoins: number | null) {
     const formatted = hours === null ? '—' : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(hours)
     metrics.append(adminMetric('Mean hours from first SR sale to first purchase', formatted))
   }
-  const freshness = Date.now() - stock.startedAt > SHOP_STOCK_STALE_MS
+  const freshness = Date.now() - stock.startedAt > HOURLY_REPORT_STALE_MS
   const sampled = `${new Date(stock.startedAt).toLocaleString()} – ${new Date(stock.completedAt).toLocaleString()}`
   sectionRoot.append(metrics, element('p', freshness ? 'data-warning' : 'admin-muted',
     `${freshness ? 'Delayed · ' : ''}Snapshot window ${sampled}. Current stock is independent of the report dates.`),
@@ -143,8 +143,6 @@ function shopStockReport(stock: Stock, outstandingCoins: number | null) {
   }
   return sectionRoot
 }
-
-const SHOP_STOCK_STALE_MS = 15 * 60_000
 
 type Campaigns = NonNullable<ShopReport['campaigns']>
 type CampaignPrice = NonNullable<Campaigns['earlier']>
@@ -223,7 +221,7 @@ function hasRecordedEconomy(data: Extract<ReportData, { report: 'economy' }>): b
 export function renderReport(data: ReportData) {
   const root = createUiSurface('div', 'data-results', 'dense')
   const sync = data.caughtUpAt
-  const stale = !sync || Date.now() - sync > 15 * 60_000
+  const stale = !sync || Date.now() - sync > HOURLY_REPORT_STALE_MS
   const note = sync ? `Last sync · ${new Date(sync).toLocaleString()}` : 'Waiting for the first sync. Totals may be incomplete.'
   root.append(element('p', stale ? 'data-warning' : 'admin-muted', stale && sync ? `Delayed · ${note}` : note))
   if (!sync && data.report === 'economy' && !hasRecordedEconomy(data)) return root

@@ -69,3 +69,16 @@ it('labels actual campaign price ranges and keeps older receipt history visible'
   expect(content).toContain('Revision 6 · 2 purchases · 320 gross coins · 120–200 coins per item')
   expect(content).toContain('Unclassified · 1 purchase · 100 gross coins')
 })
+
+it.each([{ minutes: 60, delayed: false }, { minutes: 80, delayed: true }])(
+  'shows hourly economy and stock freshness at $minutes minutes', ({ minutes, delayed }) => {
+    const caughtUpAt = Date.now() - minutes * 60_000
+    const stock = { startedAt: caughtUpAt, completedAt: caughtUpAt + 1000, coveredAccounts: 0, unreadableAccounts: 0,
+      medianEligibleCans: null, p90EligibleCans: null, distribution: [] }
+    const data = decodeReport({ ...economy, caughtUpAt, shop: { ...shop, stock } }, 'economy', 1)
+    const panel = renderReport(data)
+    expect(panel.firstElementChild?.classList.contains('data-warning')).toBe(delayed)
+    const snapshot = Array.from(panel.querySelectorAll('p')).find(node => node.textContent?.includes('Snapshot window'))
+    expect(snapshot?.classList.contains('data-warning')).toBe(delayed)
+  },
+)

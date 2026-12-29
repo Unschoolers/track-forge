@@ -291,8 +291,54 @@ with partition key `/projection`, TTL off or on without a default and API manage
 read/write access. Keep the existing players feed readable by that identity.
 No connection string, trigger lease container or player write changes are required.
 
-`trackForgeProjectEconomyDaily` pulls the players change feed every five minutes,
-up to ten pages of 80 changes per invocation, starting at the beginning of
+#### Analytics indexing and RU monitoring
+
+The `analytics` container stores materialized reports, checkpoints and immutable
+deduplication markers. Apply the [analytics-only indexing policy](analytics-indexing-policy.json)
+to that container: automatic, consistent indexing with `/projection/?` as the
+only explicitly included path and the root excluded. Cosmos automatically
+indexes the system properties `id` and `_ts` in consistent mode; explicitly
+including `/id/?` is rejected by the service. The economy/activity
+date-range query in `apps/api/src/admin/analyticsReport.ts` and the billing
+window query in `apps/api/src/billing/projection.ts` filter only on document ID
+within an explicit projection partition. Selected totals, timestamps and nested
+arrays are returned, not filtered or sorted; the other analytics reports use
+point reads. Revisit the policy and query tests if adding any new filter,
+sort, join or aggregate over analytics document fields.
+
+**Operator rollout (no automatic apply):**
+
+1. In the Azure portal, select Cosmos account `calcul8te` → Data Explorer →
+   database `trackforge-prod` → container `analytics` → Settings → Indexing Policy.
+   Verify the partition key is `/projection`, and copy the complete existing
+   indexing policy for rollback. Do not change throughput, TTL, backup,
+   partition key or any other container/account settings. In particular do not
+   apply this policy to Calcul8, `players`, `cups` or the other game containers.
+   If the existing policy is not the default or has extra indexes, review
+   those consumers before replacing it.
+2. Record a comparable baseline of total RUs, request count and write latency
+   for the analytics container, broken down by operation, day and hour.
+   Record read RU/query metrics and results for economy/activity (1, 7, 30
+   days), billing, Shop Stock, driving, season and Cup reports, including their
+   freshness. Use existing read-only reports; never reset a checkpoint or
+   write synthetic data into live projections.
+3. Paste the reviewed JSON in Indexing Policy and save **only** that
+   container's policy. Monitor the indexing transformation and timer errors.
+   Wait for completion before comparing query results and RU. Read the
+   policy back and confirm the partition key path and root exclusion.
+4. Repeat the same report queries and compare like-for-like read/write RU
+   and latency, accounting for workload changes. Verify projection catch-up
+   and no new errors. Evaluate daily use over several comparable days; no
+   percentage or currency savings are assumed in advance.
+5. If report correctness, query cost or freshness regresses, restore the
+   saved policy, monitor its transformation to completion, and revalidate.
+   The policy changes indexing only, not documents or projection identities.
+
+References: [Cosmos DB indexing policies](https://learn.microsoft.com/en-us/azure/cosmos-db/indexing-policies)
+and [manage indexing policy](https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/how-to-manage-indexing-policy).
+
+`trackForgeProjectEconomyDaily` pulls the players change feed hourly at minute 05 UTC,
+up to ten pages per invocation (40 changes requested per page), starting at the beginning of
 retained history. This includes unrelated player changes in the read cost.
 Monitor timer failures and lag during backfill. Invalid receipts stop that
 page for investigation. The immutable ledger is required. Editing a receipt
@@ -314,11 +360,21 @@ Purchases and conversions are separate, imports are excluded. Sum counts
 before computing multi-day percentages. Daily buckets cannot resolve partial
 days at cup boundaries or reconstruct historical guild membership.
 
+The current Shop Stock sweep runs hourly at minute 20 UTC, retaining its
+five-page budget (128 requested profiles per page), pending cursor and last
+complete snapshot. An hourly tick is not a guarantee of a complete sweep;
+backlog or a large player population can make reports older. The owner
+analytics dashboard flags hourly economy, activity, stock and Cup reports
+as delayed after 75 minutes. Monitor `caughtUpAt`, the stock snapshot window
+and timer failures; restore a shorter cadence if lag builds persistently.
+No change to authoritative receipts, underlying player writes or checkpoints.
+
 ### ActivityDaily projection
 
-The separate five-minute timer `trackForgeProjectActivityDaily` uses the same
+The separate hourly timer `trackForgeProjectActivityDaily` (minute 10 UTC) uses the same
 players feed and analytics store with its own `activity-daily-v2` partition
-and atomic checkpoint. Each projection incurs its own feed reads. No new
+and atomic checkpoint, with up to ten pages requested at 80 changes per page.
+Each projection incurs its own feed reads. No new
 container, player request or client update is required. The economy checkpoint
 and storage format are unchanged.
 
