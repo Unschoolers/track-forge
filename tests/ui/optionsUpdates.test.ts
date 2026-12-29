@@ -1,6 +1,6 @@
-import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 
+import { requireFixture } from '../fixtures/requireFixture'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import { holdUpdateUntilSaved } from '@/application/updates/updatePersistenceGate'
@@ -128,6 +128,33 @@ describe('show FPS preference', () => {
     expect(toggle?.getAttribute('aria-pressed')).toBe('false')
     toggle?.click()
     expect(actions.preferences).toHaveBeenCalledWith({ ...preferences, showFps: true })
+  })
+})
+
+describe('frame rate limit preference', () => {
+  it.each([undefined, 30, 60, 120] as const)('offers all three limits and selects %s (120 by default)', frameRateLimit => {
+    const preferences = {
+      difficulty: 'normal', audioEnabled: true, hapticsEnabled: true,
+      dynamicZoomEnabled: true, graphicsQuality: 'medium', showFps: false,
+      ...(frameRateLimit === undefined ? {} : { frameRateLimit }),
+    }
+    const actions = {
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
+      previewVolume: vi.fn(), setVolume: vi.fn(),
+    }
+    const modal = createOptionsModal({
+      overlay: { type: 'options', returnTo: 'race' }, preferences,
+    } as AppSnapshot, actions)
+    modal.querySelector<HTMLButtonElement>('[data-action="options-tab-display"]')?.click()
+    const group = requireFixture(modal.querySelector('[role="group"][aria-label="Frame rate limit"]'))
+    expect(group.querySelectorAll('button')).toHaveLength(3)
+    for (const limit of [30, 60, 120]) {
+      const choice = requireFixture(group.querySelector<HTMLButtonElement>(`[data-action="frame-rate-limit-${limit}"]`))
+      expect(choice.textContent).toBe(`${limit} FPS`)
+      expect(choice.getAttribute('aria-pressed')).toBe(String(limit === (frameRateLimit ?? 120)))
+      choice.click()
+      expect(actions.preferences).toHaveBeenLastCalledWith({ ...preferences, frameRateLimit: limit })
+    }
   })
 })
 

@@ -1,5 +1,6 @@
 import { profileAvatarContext } from '@/application/progression/profileAvatarContext'
 import type { AppSnapshot } from '@/application/appState'
+import { DEFAULT_FRAME_RATE_LIMIT, FRAME_RATE_LIMITS } from '@/application/ports/storage'
 import { profileAvatarOptions, selectedProfileAvatarId } from '@/domain/progression/profileAvatars'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { audioVolumes } from '@/application/audioVolume'
@@ -190,7 +191,15 @@ export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, acti
   })
   quality.append(element('p', 'modal-subtitle',
     'Low: 1× and opaque menus · Medium: up to 2× · High: native display resolution. Race resolution applies next race.'))
-  frame.body.append(quality)
+  const frameRate = createPreferenceChoices({
+    title: 'FRAME RATE LIMIT',
+    ariaLabel: 'Frame rate limit',
+    selected: state.preferences.frameRateLimit ?? DEFAULT_FRAME_RATE_LIMIT,
+    choices: FRAME_RATE_LIMITS.map(value => ({ value, label: `${value} FPS`, action: `frame-rate-limit-${value}` })),
+    select: frameRateLimit => actions.preferences({ ...state.preferences, frameRateLimit }),
+  })
+  frameRate.append(element('p', 'modal-subtitle', 'Limits race rendering only. Lower values reduce graphics workload without changing game physics.'))
+  frame.body.append(quality, frameRate)
 }
 
 export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {

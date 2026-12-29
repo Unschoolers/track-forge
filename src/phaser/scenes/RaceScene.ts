@@ -148,6 +148,7 @@ export class RaceScene extends Phaser.Scene {
   private readonly geometry: TrackGeometryService
   private readonly racePerformance: RacePerformance | undefined
   private readonly frameDiagnostics: RaceFrameDiagnostics | undefined
+  private readonly renderFrameSeconds: (() => number | undefined) | undefined
   private readonly renderPixelRatio: () => number
   private readonly editorCamera: (() => EditorCamera) | undefined
 
@@ -155,11 +156,12 @@ export class RaceScene extends Phaser.Scene {
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
     private readonly controls: RaceControlsPort,
-    { geometry, racePerformance, frameDiagnostics, editorCamera, renderPixelRatio = () => 1 }: {
+    { geometry, racePerformance, frameDiagnostics, editorCamera, renderPixelRatio = () => 1, renderFrameSeconds }: {
       editorCamera?: () => EditorCamera
       geometry: TrackGeometryService
       racePerformance?: RacePerformance | undefined
       frameDiagnostics?: RaceFrameDiagnostics | undefined
+      renderFrameSeconds?: () => number | undefined
       renderPixelRatio?: (() => number) | undefined
     },
   ) {
@@ -167,6 +169,7 @@ export class RaceScene extends Phaser.Scene {
     this.geometry = geometry
     this.racePerformance = racePerformance
     this.frameDiagnostics = frameDiagnostics
+    this.renderFrameSeconds = renderFrameSeconds
     this.renderPixelRatio = renderPixelRatio
     this.editorCamera = editorCamera
   }
@@ -467,8 +470,7 @@ export class RaceScene extends Phaser.Scene {
     if (!this.layersReady()) return
     const benchmark = this.racePerformance?.beginUpdate()
     this.beginRaceUpdate(benchmark)
-    // Use one real display-frame delta for physics accumulation and camera
-    // following. Phaser's smoothed scene delta can diverge at high refresh.
+    // Physics always uses the real display-frame delta, never the render cap.
     const frameSeconds = Math.max(0, this.game.loop.rawDelta / MILLISECONDS_PER_SECOND)
     const sessionBeforeAdvance = this.raceSession.snapshot()
     const boostPractice = this.advanceRaceSimulation(frameSeconds, sessionBeforeAdvance)
@@ -476,7 +478,8 @@ export class RaceScene extends Phaser.Scene {
     this.frameDiagnostics?.endSimulation()
     // Keep the authoritative 60 Hz simulation independent of presentation.
     const sessionAfterAdvance = this.raceSession.snapshot()
-    if (hideCoveredRacePresentation(this.cameras?.main, this.snapshot, sessionAfterAdvance)) {
+    const presentationSeconds = this.renderFrameSeconds ? this.renderFrameSeconds() : frameSeconds
+    if (presentationSeconds === undefined || hideCoveredRacePresentation(this.cameras?.main, this.snapshot, sessionAfterAdvance)) {
       benchmark?.endUpdate()
       this.frameDiagnostics?.endUpdate()
       return
@@ -485,11 +488,11 @@ export class RaceScene extends Phaser.Scene {
     if (!race) return
     const player = race.vehicles.find((vehicle) => vehicle.player)
     this.updateNearbyFrames(race)
-    const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
-    this.renderRaceEffects(race, player, cameraRotation, frameSeconds, sessionAfterAdvance.playerRecoveryRevision)
+    const cameraRotation = this.renderCameraAndGround(race, player, presentationSeconds)
+    this.renderRaceEffects(race, player, cameraRotation, presentationSeconds, sessionAfterAdvance.playerRecoveryRevision)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time, cameraRotation)
     const lights = this.renderNightVehicleLights(race, visibleVehicles)
-    this.updateWeather(race, cameraRotation, frameSeconds, lights)
+    this.updateWeather(race, cameraRotation, presentationSeconds, lights)
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
     this.recordFramePresentation(cameraRotation)

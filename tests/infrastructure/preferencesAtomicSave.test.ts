@@ -3,7 +3,7 @@ import { DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS } from '@/domain/race/playe
 import { describe, expect, it } from 'vitest'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
-import type { KeyValueStore } from '@/application/ports/storage'
+import { FRAME_RATE_LIMITS, type KeyValueStore } from '@/application/ports/storage'
 
 class FailingStore implements KeyValueStore {
   readonly values = new Map<string, string>()
@@ -94,6 +94,31 @@ describe('durable preferences snapshot', () => {
     expect(repo.load()).toMatchObject({ car: 'red', graphicsQuality: 'medium' })
     expect(repo.save({ ...repo.load(), graphicsQuality: 'low' })).toBe(true)
     expect(new BrowserPreferencesRepository(store).load().graphicsQuality).toBe('low')
+  })
+
+  it.each(FRAME_RATE_LIMITS)('atomically persists the %i FPS limit independently of graphics quality', frameRateLimit => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.load().frameRateLimit).toBe(120)
+    expect(repo.save({ ...repo.load(), graphicsQuality: 'high', frameRateLimit })).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load()).toMatchObject({ graphicsQuality: 'high', frameRateLimit })
+    store.failed.add(STORAGE_KEYS.preferencesSnapshot)
+    expect(repo.save({ ...repo.load(), frameRateLimit: frameRateLimit === 30 ? 60 : 30 })).toBe(false)
+    expect(new BrowserPreferencesRepository(store).load().frameRateLimit).toBe(frameRateLimit)
+  })
+
+  it('defaults older committed snapshots and invalid frame limits without falling back to mirrors', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.save({ ...repo.load(), car: 'red', frameRateLimit: 30 })).toBe(true)
+    const snapshot = JSON.parse(requireFixture(store.get(STORAGE_KEYS.preferencesSnapshot))) as { values: Record<string, string> }
+    delete snapshot.values[STORAGE_KEYS.frameRateLimit]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
+    store.values.set(STORAGE_KEYS.car, 'green')
+    expect(repo.load()).toMatchObject({ car: 'red', frameRateLimit: 120 })
+    snapshot.values[STORAGE_KEYS.frameRateLimit] = '45'
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
+    expect(repo.load()).toMatchObject({ car: 'red', frameRateLimit: 120 })
   })
 
   it('defaults show FPS off in older snapshots and persists the selected value', () => {
