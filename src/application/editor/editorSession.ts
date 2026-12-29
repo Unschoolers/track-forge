@@ -2,7 +2,9 @@ import { mapPersistence, type Persistence, type TrackStore } from '@/application
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
 import type { Track, TrackId, Vector2 } from '@/domain/model'
 import { nonEmptyCityscapeAppearance } from '@/domain/track/environmentAppearance'
-import { decodeTrack } from '@/domain/track/trackCodec'
+import { trackFileContent } from '@/domain/track/trackFile'
+import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
+import { decodeTrack, MAX_TRACK_EXPORT_CHARS } from '@/domain/track/trackCodec'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 
 type EditorEdit =
@@ -91,6 +93,19 @@ function projectEditableTrack(
   }
 }
 
+function hasLargeLayer(track: Track): boolean {
+  return (track.sceneryZones?.length ?? 0) > LEGACY_ZONE_CELLS ||
+    (track.cityscapeAppearance?.sceneryZones?.length ?? 0) > LEGACY_ZONE_CELLS
+}
+
+// Only check completed paint/expand commands. Pointer moves never serialize a draft.
+function exceedsFileBudget(before: Track, after: Track, command: EditorCommand): boolean {
+  if (command.type !== 'set-scenery-zones' && command.type !== 'set-texture-paint' && command.type !== 'expand') return false
+  if (!hasLargeLayer(before) && !hasLargeLayer(after)) return false
+  const length = trackFileContent(after).length
+  return length > MAX_TRACK_EXPORT_CHARS && length >= trackFileContent(before).length
+}
+
 export class EditorSession {
   private gestureRevision: {
     readonly trackId: TrackId
@@ -118,7 +133,11 @@ export class EditorSession {
     }
     const now = this.now()
     const raceRevision = restoredRevision ?? (raceChanged ? Math.max(now, previousRevision + 1) : previousRevision)
-    return { editor, track: projectEditableTrack(currentTrack, editor, { raceChanged, raceRevision, updatedAt: now }) }
+    const track = projectEditableTrack(currentTrack, editor, { raceChanged, raceRevision, updatedAt: now })
+    if (exceedsFileBudget(currentTrack, track, command)) {
+      return { rejection: 'This edit would make the track file too large. Your previous paint is safe.' }
+    }
+    return { editor, track }
   }
 
   private updateGestureRevision(previous: EditorState, editor: EditorState, trackId: TrackId,

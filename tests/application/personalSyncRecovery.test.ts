@@ -16,6 +16,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { splitStage } from '../fixtures/splitStage'
+import { zoneLayer } from '../fixtures/sceneryZoneLayers'
 
 const id = asTrackId('personal-track')
 const base = requireFixture(decodeTrack({ ...createStarterTrack(id, 100), origin: 'local' }, 100))
@@ -110,6 +111,24 @@ it('synchronizes splitter geometry under a versioned layout and acknowledges the
   await target.put(content)
   await target.reopen().sync(true)
   expect(target.current()).toEqual(split)
+  expect(target.uploadPersonal).not.toHaveBeenCalled()
+})
+
+it('syncs both compact environment layers and acknowledges the restored copy', async () => {
+  const track = requireFixture(decodeTrack({
+    ...splitStage(), id, origin: 'local', sceneryZones: zoneLayer('rocky'),
+    cityscapeAppearance: { sceneryZones: zoneLayer('city-industrial') },
+  }, 100))
+  const source = fixture(track)
+  await source.reopen().sync(true)
+  const content = requireFixture(source.uploadPersonal.mock.calls.find(([kind]) => kind === 'track')?.[2])
+  expect(JSON.parse(content)).toMatchObject({
+    roadLayout: { version: 1 }, sceneryZones: { version: 1 }, cityscapeAppearance: { sceneryZones: { version: 1 } },
+  })
+  const target = fixture()
+  await target.put(content)
+  await target.reopen().sync(true)
+  expect(target.current()).toEqual(track)
   expect(target.uploadPersonal).not.toHaveBeenCalled()
 })
 

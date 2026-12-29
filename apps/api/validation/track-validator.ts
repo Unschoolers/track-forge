@@ -1,4 +1,5 @@
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
+import { encodeTrackFile } from '@/domain/track/trackFile'
 import { attachRoadSplits } from '@/domain/track/roadSplits'
 import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
@@ -6,7 +7,7 @@ import { courseIdentity } from '@/domain/track/courseIdentity'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { buildOfficialCupTracks } from '@/domain/track/officialCupTracks'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { decodeTrack } from '@/domain/track/trackCodec'
 import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { MAX_CROSSING_PAIR_CHECKS, parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
@@ -46,7 +47,7 @@ export async function prepareOwnedCupTrack(content: string, key: string) {
       track.inboxCourse || track.inboxChallengeOrigin || track.signedSource || track.signedChallengeSource) return undefined
   const payload = { ...track }
   delete payload.creatorChallenge
-  const exported = JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
+  const exported = encodeTrackFile(payload)
   const result = await validateTrack(exported)
   if (!result.valid) return undefined
   return { content: exported, name: result.name, preview: result.preview }
@@ -60,7 +61,7 @@ export function officialCupCourseExport(id: string): string | undefined {
   const { circuits, rallyFinale } = officialTracks
   const track = id === rallyFinale.id ? rallyFinale : circuits.find(course => course.track.id === id)?.track
   if (!track) return undefined
-  return JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(track), track })
+  return encodeTrackFile(track)
 }
 
 /** Audit all stored tracks, not just migration-eligible inbox copies. */

@@ -1,6 +1,7 @@
 import type { CityscapeAppearance } from '@/domain/track/environmentAppearance'
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
+import { encodeTrackZones } from '@/domain/track/sceneryZonesCodec'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -75,7 +76,7 @@ export class BrowserTrackRepository implements TrackStore {
     )
     if (current.length > 0 || legacy.length > 0) {
       const merged = this.mergeLibraries(legacy, current)
-      const serialized = JSON.stringify(merged)
+      const serialized = JSON.stringify(merged.map(encodeTrackZones))
       if (this.storage.set(STORAGE_KEYS.tracks, serialized)) {
         this.storage.set(STORAGE_KEYS.trackMigration, '1')
         this.cacheLibrary(serialized, merged)
@@ -107,7 +108,7 @@ export class BrowserTrackRepository implements TrackStore {
     if (isSharedTrack(tracks[index])) return false
     if (index >= 0) tracks[index] = normalized
     else tracks.push(normalized)
-    const serialized = JSON.stringify(tracks)
+    const serialized = JSON.stringify(tracks.map(encodeTrackZones))
     if (!this.storage.set(STORAGE_KEYS.tracks, serialized)) return false
     this.cacheLibrary(serialized, tracks)
     return true
@@ -123,7 +124,7 @@ export class BrowserTrackRepository implements TrackStore {
       tracks.set(track.id, track)
     }
     const savedTracks = [...tracks.values()]
-    const serialized = JSON.stringify(savedTracks)
+    const serialized = JSON.stringify(savedTracks.map(encodeTrackZones))
     if (!this.storage.set(STORAGE_KEYS.tracks, serialized)) return false
     this.cacheLibrary(serialized, savedTracks)
     return true
@@ -131,7 +132,7 @@ export class BrowserTrackRepository implements TrackStore {
 
   remove(id: TrackId): boolean {
     const tracks = this.list().filter((track) => track.id !== id)
-    const serialized = JSON.stringify(tracks)
+    const serialized = JSON.stringify(tracks.map(encodeTrackZones))
     if (!this.storage.set(STORAGE_KEYS.tracks, serialized)) return false
     this.cacheLibrary(serialized, tracks)
     return true
@@ -196,7 +197,7 @@ export class BrowserTrackRepository implements TrackStore {
   private recoverLegacy(): readonly Track[] {
     const track = this.readLegacyAutosave()
     if (!track) return []
-    const serialized = JSON.stringify([track])
+    const serialized = JSON.stringify([encodeTrackZones(track)])
     if (!this.storage.set(STORAGE_KEYS.tracks, serialized)) return []
     this.storage.set(STORAGE_KEYS.trackMigration, '1')
     this.cacheLibrary(serialized, [track])

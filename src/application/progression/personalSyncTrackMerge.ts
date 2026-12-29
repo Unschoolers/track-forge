@@ -3,7 +3,8 @@ import type { PersonalSyncItem, PersonalSyncDiagnostics } from './cloudProgressW
 import { personalHash } from './cloudProgressWire'
 import type { createActiveRetirements } from './activeRetirements'
 import type { Track } from '@/domain/model'
-import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { trackFileContent } from '@/domain/track/trackFile'
+import { decodeTrack } from '@/domain/track/trackCodec'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { readAccountInboxRetirements } from '@/application/library/inboxTrackRetirements'
@@ -107,13 +108,7 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   const track = decodeTrack(value, Date.now())
   if (!track || track.id !== key || isSeededTrack(track)) throw new Error('Invalid private track identity.')
   const source = track.signedChallengeSource ?? track.signedSource
-  const payload = { ...track }
-  delete payload.signedSource
-  delete payload.signedChallengeSource
-  delete payload.inboxCourse
-  delete payload.inboxChallengeOrigin
-  delete payload.creatorChallenge
-  const content = source ?? JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
+  const content = source ?? trackFileContent(track)
   const validated = await parseSharedTrackImport(content)
   if (!validated.ok) throw new Error(validated.message)
   if (source) return restoreSignedTrack(track, validated)

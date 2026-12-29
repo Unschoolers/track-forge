@@ -6,7 +6,10 @@ export const CITY_ZONE_KINDS = ['city-old-town', 'city-downtown', 'city-industri
 export type ZoneKind = (typeof ZONE_KINDS | typeof CITY_ZONE_KINDS)[number]
 const NO_ZONE_KINDS: readonly ZoneKind[] = []
 export const ZONE_CELL_SIZE = 32
-export const MAX_ZONE_CELLS = 8192
+/** Preserve legacy file bytes up to the original authoring limit. */
+export const LEGACY_ZONE_CELLS = 8192
+/** Untrusted runs must never expand to an unbounded in-memory cell array. */
+export const MAX_ZONE_CELLS = 131_072
 export const MIN_ZONE_DENSITY = 1
 export const MAX_ZONE_DENSITY = 100
 export const MAX_ZONE_SEED = 255

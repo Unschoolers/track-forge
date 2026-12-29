@@ -1,6 +1,7 @@
 import type { Track } from '@/domain/model'
 import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasJumpRamps, trackHasLevelTwoHills, trackHasRoadSplits } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
+import { encodeTrackZones } from '@/domain/track/sceneryZonesCodec'
 
 export const SIGNED_TRACK_FORMAT_VERSION = 2
 export const SIGNED_JUMP_TRACK_FORMAT_VERSION = 4
@@ -143,7 +144,7 @@ export async function serializeSignedTrack(
     throw new Error('The original track signature is invalid.')
   }
   // Snapshot once so the envelope and signed bytes use the same authored data.
-  const authoredTrack: unknown = JSON.parse(JSON.stringify(track))
+  const authoredTrack: unknown = JSON.parse(JSON.stringify(encodeTrackZones(track)))
   const keys = await getKeys()
   const [publicKey, value] = await Promise.all([
     crypto.subtle.exportKey('raw', keys.publicKey),

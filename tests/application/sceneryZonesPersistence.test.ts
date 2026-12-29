@@ -11,13 +11,17 @@ import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { MAX_PAINT_CHUNKS, PAINT_SAMPLES, type TexturePaint } from '@/domain/track/texturePaint'
-import { MAX_TRACK_EXPORT_CHARS, decodeRaceTrack, decodeTrack } from '@/domain/track/trackCodec'
-import { MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_KINDS, ZONE_WORLD_LIMIT, type ZoneCell, type ZoneKind } from '@/domain/track/sceneryZones'
+import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, decodeRaceTrack, decodeTrack, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_KINDS, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { serializeTrack } from '@/infrastructure/export/trackExport'
 import { BrowserTrackRepository } from '@/infrastructure/storage/trackRepository'
+import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
+import { zoneLayer } from '../fixtures/sceneryZoneLayers'
+import { prepareOwnedCupTrack, prepareCupCourse, validateTrack } from '../../apps/api/validation/track-validator'
+import { describeBackup, digest } from '../../apps/api/src/tracks/trackBackup'
 
 const circuit = requireFixture(decodeTrack(splitStage(), 1))
 const zones = ZONE_KINDS.map((kind, x) => ({ x: x - 2, y: -1, kind, density: x + 1, seed: 255 - x }))
@@ -41,13 +45,10 @@ function repository() {
     set: (key, value) => { entries.set(key, value); return true },
     remove: key => entries.delete(key),
   }
-  return () => new BrowserTrackRepository(storage)
-}
-
-function fullZones(kind: ZoneKind): ZoneCell[] {
-  return Array.from({ length: MAX_ZONE_CELLS }, (_, index) => ({
-    x: index % 128, y: Math.floor(index / 128), kind, density: 80, seed: index % 256,
-  }))
+  return {
+    open: () => new BrowserTrackRepository(storage),
+    stored: (): unknown => JSON.parse(storage.get(STORAGE_KEYS.tracks) ?? '[]'),
+  }
 }
 
 function fullTexturePaint(): TexturePaint {
@@ -59,8 +60,8 @@ function fullTexturePaint(): TexturePaint {
 describe('scenery zone persistence', () => {
   it('roundtrips full Meadow and Cityscape appearance layers under the existing track payload cap', () => {
     const paint = fullTexturePaint()
-    const meadowZones = fullZones('forest')
-    const cityZones = fullZones('city-park')
+    const meadowZones = zoneLayer('forest', MAX_ZONE_CELLS)
+    const cityZones = zoneLayer('city-park', MAX_ZONE_CELLS)
     const authored = {
       ...circuit,
       environmentId: 'grass' as const,
@@ -69,7 +70,11 @@ describe('scenery zone persistence', () => {
       cityscapeAppearance: { texturePaint: paint, sceneryZones: cityZones },
     }
     const content = serializeTrack(authored).content
+    expect(JSON.stringify(authored).length).toBeGreaterThan(MAX_TRACK_EXPORT_CHARS)
     expect(content.length).toBeLessThanOrEqual(MAX_TRACK_EXPORT_CHARS)
+    expect(JSON.parse(content)).toMatchObject({
+      track: { sceneryZones: { version: 1 }, cityscapeAppearance: { sceneryZones: { version: 1 } } },
+    })
 
     const restored = importedTrack(parseTrackImport(content))
     expect(restored.sceneryZones).toEqual(meadowZones)
@@ -88,12 +93,14 @@ describe('scenery zone persistence', () => {
   })
 
   it('keeps all five zone kinds through split storage, library reload, file import and Nearby sharing', async () => {
-    const open = repository()
+    const { open } = repository()
     expect(open().save(painted)).toBe(true)
     const reloaded = open().find(painted.id)
     expect(reloaded?.sceneryZones).toEqual(zones)
     expect(decodeTrack(encodeStoredCourse(painted), 1)?.sceneryZones).toEqual(zones)
-    expect(importedTrack(parseTrackImport(serializeTrack(painted).content)).sceneryZones).toEqual(zones)
+    const content = serializeTrack(painted).content
+    expect(content).toBe(JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(painted), track: painted }))
+    expect(importedTrack(parseTrackImport(content)).sceneryZones).toEqual(zones)
 
     const receiver = new TrackReceiver()
     let received: Track | null = null
@@ -101,6 +108,28 @@ describe('scenery zone persistence', () => {
       received = await receiver.receive(Uint8Array.from(packet))
     }
     expect(received?.sceneryZones).toEqual(zones)
+  })
+
+  it('saves and transfers compact split courses with both appearance layers intact', async () => {
+    const meadowZones = zoneLayer('forest')
+    const cityZones = zoneLayer('city-downtown')
+    const track: Track = { ...circuit, sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } }
+    const appearance = { sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } }
+    const compact = { sceneryZones: { version: 1 }, cityscapeAppearance: { sceneryZones: { version: 1 } } }
+    const { open, stored } = repository()
+    expect(open().save(track)).toBe(true)
+    expect(stored()).toMatchObject([compact])
+    expect(open().find(track.id)).toMatchObject(appearance)
+
+    const storedCourse = encodeStoredCourse(track)
+    expect(storedCourse).toMatchObject({ ...compact, roadLayout: { version: 1 } })
+    expect(decodeTrack(storedCourse, 1)).toEqual(track)
+    const receiver = new TrackReceiver()
+    let received: Track | null = null
+    for (const packet of await packTrack(track)) {
+      received = await receiver.receive(Uint8Array.from(packet))
+    }
+    expect(received).toMatchObject(appearance)
   })
 
   it('uses the signed original for received challenge appearance while preserving race identity', async () => {
@@ -119,6 +148,40 @@ describe('scenery zone persistence', () => {
     const { sceneryZones: _discard, ...withoutZones } = original
     expect(selectReceivedChallenge(painted, withoutZones, origin)).not.toHaveProperty('sceneryZones')
     expect(importedTrack(await parseReplayTrackImport(reply))).not.toHaveProperty('sceneryZones')
+  })
+
+  it('signs compact appearance and forwards the exact signed original', async () => {
+    const meadowZones = zoneLayer('dark-forest')
+    const cityZones = zoneLayer('city-old-town')
+    const track: Track = { ...circuit, sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } }
+    const signed = await serializeSignedTrack(track, createTrackSigningKey)
+    expect(signed.length).toBeLessThanOrEqual(MAX_TRACK_EXPORT_CHARS)
+    expect(JSON.parse(signed)).toMatchObject({
+      track: { sceneryZones: { version: 1 }, cityscapeAppearance: { sceneryZones: { version: 1 } } },
+    })
+    const reply = await serializeSignedTrackReply(signed, ghost, createTrackSigningKey)
+    const restored = await parseSharedTrackImport(reply)
+    expect(restored).toMatchObject({ signedSource: signed, signedChallengeSource: reply })
+    expect(importedTrack(restored)).toMatchObject({ sceneryZones: meadowZones, cityscapeAppearance: { sceneryZones: cityZones } })
+    expect(await serializeSignedTrack(importedTrack(restored), createTrackSigningKey, signed)).toBe(signed)
+    expect(courseIdentity(importedTrack(await parseReplayTrackImport(reply)))).toBe(courseIdentity(circuit))
+  })
+
+  it('backs up and re-exports large authored layers for publication while freezing race fields only', async () => {
+    const track: Track = { ...circuit, origin: 'local', sceneryZones: zoneLayer('rocky'),
+      cityscapeAppearance: { sceneryZones: zoneLayer('city-park') } }
+    const stored = JSON.stringify(encodeStoredCourse(track))
+    const exported = requireFixture(await prepareOwnedCupTrack(stored, track.id))
+    expect(describeBackup('owner', exported.content, 1).revision).toBe(digest(exported.content))
+    const validated = await validateTrack(exported.content)
+    expect(validated).toMatchObject({ valid: true, course: courseIdentity(circuit), track: {
+      sceneryZones: track.sceneryZones, cityscapeAppearance: track.cityscapeAppearance,
+    } })
+    const cupId = `official-event-${digest(exported.content)}`
+    const frozen = await prepareCupCourse(exported.content, cupId)
+    const plain = await prepareCupCourse(serializeTrack(circuit).content, cupId)
+    expect(frozen).toMatchObject({ valid: true })
+    expect(frozen).toEqual(plain)
   })
 
   it('drops malformed cells and over-budget layers while accepting duplicate coordinates with the last valid cell', async () => {
@@ -140,7 +203,7 @@ describe('scenery zone persistence', () => {
 
   it('marks the editor dirty and preserves the creator replay through undo, save and erase', () => {
     const original = { ...circuit, raceRevision: 42, creatorChallenge: ghost }
-    const open = repository()
+    const { open } = repository()
     const session = new EditorSession(open(), () => 100)
     let editor = createEditorState(original.points, original.trees, original.start, original.terrain, original)
     let track: Track = original

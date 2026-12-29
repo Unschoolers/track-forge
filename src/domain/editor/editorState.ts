@@ -30,7 +30,7 @@ import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import { textureMaterialsForEnvironment, type TexturePaint } from '@/domain/track/texturePaint'
 import { activeSceneryZones, activeTexturePaint, type CityscapeAppearance } from '@/domain/track/environmentAppearance'
 import { MAX_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
-import { decodeSceneryZones } from '@/domain/track/sceneryZonesCodec'
+import { normalizeEditorZones } from '@/domain/track/sceneryZonesCodec'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
@@ -410,7 +410,7 @@ function applyExpansion(state: EditorState, command: Extract<EditorCommand, { ty
 
 function applySceneryZones(state: EditorState, zones: SceneryZones): EditorCommandResult {
   if (zones.length > MAX_ZONE_CELLS) return { state, rejection: ZONE_CAPACITY_REJECTION }
-  const normalized = decodeSceneryZones(zones, state.environmentId) ?? []
+  const normalized = normalizeEditorZones(zones, state.environmentId)
   if (normalized.length !== zones.length) return { state, rejection: INVALID_ZONES_REJECTION }
   const prior = activeSceneryZones(state)
   const unchanged = prior.length === normalized.length && prior.every((cell, index) => {
