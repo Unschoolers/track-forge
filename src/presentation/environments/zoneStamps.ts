@@ -1,3 +1,4 @@
+import { drawTowerBase } from './districtArt'
 import { isRoomLandmark } from './kidsRoom/landmarks'
 import { isDesertFeature } from './desert/catalog'
 import { BOOM, drawHarborCrane } from './harborCrane'
@@ -155,11 +156,24 @@ function marshBed(item: Stamp): boolean {
   return item.feature === 'reeds' && item.kind === 'wetlands'
 }
 
-function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
-  const pixels = stampPixels(item.feature)
+export function createTowerBase({ variant, finish = 0 }: Stamp, night: boolean): HTMLCanvasElement {
+  const key = `tower-base:${variant}:${finish}:${night}`
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(STAMP.large)
+  drawTowerBase(context, variant, night, finish)
+  return retainStamp(key, canvas)
+}
+
+function stampSurface(pixels: number) {
   const { canvas, context } = createArtCanvas(pixels)
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
+  return { canvas, context }
+}
+
+function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
+  const { canvas, context } = stampSurface(stampPixels(item.feature))
   const { feature } = item
   if (item.kind === 'dark-forest' && crown(feature)) {
     drawDarkCrown(context, feature, item.variant, night, rotation)

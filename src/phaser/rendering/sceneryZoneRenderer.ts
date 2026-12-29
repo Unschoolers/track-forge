@@ -1,3 +1,5 @@
+import { towerAtlas } from '@/presentation/environments/cityscape/towerAtlas'
+import { DowntownTowers } from './downtownTowers'
 import { isOutpost } from '@/presentation/environments/desert/catalog'
 import { outpostFocus, outpostMotion } from '@/presentation/environments/desert/outpostLighting'
 import { ZONE_WORLD_LIMIT, zoneCellKey } from '@/domain/track/sceneryZones'
@@ -19,7 +21,7 @@ import { WORLD_RENDER_DEPTH } from './renderLayers'
 import type { ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
 import {
   bakeZoneChunk, chooseZoneChunkDivisor, planRaceZoneDivisors, planZoneChunks,
-  type ZoneChunk, ZONE_CHUNK_GUTTER,
+  type ZoneChunk, type ZoneMotion, ZONE_CHUNK_GUTTER,
 } from './sceneryZoneRendererChunks'
 
 const ANIMATION_FRAME_MS = 180
@@ -53,8 +55,8 @@ interface AnimatedImage {
   frame: number
 }
 
-function animates({ feature, crane }: ZoneItem, night: boolean): boolean {
-  return crane === true || feature === 'crowd' || (night && (feature === 'casino' || isOutpost(feature)))
+function poseItem({ feature }: ZoneItem, night: boolean): boolean {
+  return feature === 'crowd' || (night && (feature === 'casino' || isOutpost(feature)))
 }
 
 function motionKey(item: ZoneItem, frame: number): string {
@@ -122,9 +124,9 @@ function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly Zone
   }
 }
 
-function chunkSignature(chunk: ZoneChunk, divisor: number, night: boolean, motion: boolean): string {
-  const activeCrane = motion && chunk.items.some(item => item.crane)
-  return `${activeCrane}:${night}:${divisor}:${chunk.scene?.signature ?? ''}:${JSON.stringify(chunk.items)}`
+function chunkSignature(chunk: ZoneChunk, divisor: number, night: boolean, motion: ZoneMotion): string {
+  const animated = chunk.items.some(item => (motion.enabled && item.crane) || (motion.towers && item.feature === 'downtown-block'))
+  return `${animated}:${night}:${divisor}:${chunk.scene?.signature ?? ''}:${JSON.stringify(chunk.items)}`
 }
 
 function cameraViewport(camera: ZoneCamera): GroundViewport {
@@ -159,11 +161,12 @@ export class SceneryZoneRenderer {
   private readonly animations = new Map<ZoneItem, AnimatedImage>()
   private motionByTile = new Map<string, ZoneItem[]>()
   private cranes: DockCranes | undefined
+  private towers: DowntownTowers | undefined
+  private motion: ZoneMotion = { enabled: false, towers: false }
   private animationTexture: string | undefined
   private source: readonly ZoneItem[] | Pick<PreparedSceneryZones, 'itemsIn' | 'scenes'> | undefined
   private coverage: ZoneRaceCoverage | undefined
   private night = false
-  private animate = false
   private tick = -1
   private renderedWindow: WorldBounds | undefined
 
@@ -175,13 +178,12 @@ export class SceneryZoneRenderer {
   }
 
   *prepare(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage, scenes?: PreparedSceneryZones['scenes']) {
-    if (this.source === items && this.night === night && this.animate === animate && this.coverage === coverage) return
+    if (this.source === items && this.night === night && this.motion.enabled === animate && this.coverage === coverage) return
     this.source = undefined
     this.night = night
-    this.animate = animate
     this.renderedWindow = undefined
-    // The yard remains in the static tiles. Only the elevated gear and load move.
-    const moving = animate ? items.filter(item => animates(item, night)) : []
+    this.motion = { enabled: animate, towers: animate && 'gl' in this.scene.renderer }
+    const moving = animate ? items.filter(item => this.moves(item)) : []
     const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
     const chunks = planZoneChunks(staticItems, undefined, allowedTiles, scenes)
@@ -196,6 +198,10 @@ export class SceneryZoneRenderer {
   renderPlacement(source: Pick<PreparedSceneryZones, 'itemsIn' | 'scenes'>, night: boolean, window: WorldBounds): void {
     const tiles = zoneChunkWindow(window)
     if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
+    if (this.motion.enabled) {
+      this.clearAnimations()
+      this.motion = { enabled: false, towers: false }
+    }
     const items = source.itemsIn(zoneItemWindow(tiles))
     this.night = night
     for (const _step of this.renderChunks(planZoneChunks(items, tiles, undefined, source.scenes), false)) { /* Editor updates are synchronous. */ }
@@ -205,7 +211,8 @@ export class SceneryZoneRenderer {
   }
 
   update(elapsedMs: number): void {
-    if (!this.animate || !Number.isFinite(elapsedMs)) return
+    if (!this.motion.enabled || !Number.isFinite(elapsedMs)) return
+    this.towers?.update(elapsedMs)
     this.cranes?.update(elapsedMs)
     const tick = Math.floor(Math.max(0, elapsedMs) / ANIMATION_FRAME_MS)
     if (tick === this.tick) return
@@ -246,6 +253,7 @@ export class SceneryZoneRenderer {
 
   /** Keep padded chunks bound so a turn can reveal them without any uploads. */
   cullChunks(inView: (bounds: WorldBounds) => boolean): void {
+    this.towers?.cull(inView)
     this.cranes?.cull(inView)
     for (const { image, bounds } of this.activeChunks) {
       if (!image) continue
@@ -277,7 +285,7 @@ export class SceneryZoneRenderer {
     const desired = new Map<string, { chunk: ZoneChunk; divisor: number; signature: string }>()
     for (const [id, chunk] of plan) {
       const divisor = uniformDivisor ?? divisors?.get(id)
-      if (divisor !== undefined) desired.set(id, { chunk, divisor, signature: chunkSignature(chunk, divisor, this.night, this.animate) })
+      if (divisor !== undefined) desired.set(id, { chunk, divisor, signature: chunkSignature(chunk, divisor, this.night, this.motion) })
     }
     for (const [id, chunk] of this.chunks) {
       if (chunk.signature !== desired.get(id)?.signature) this.removeChunk(id, chunk)
@@ -290,7 +298,7 @@ export class SceneryZoneRenderer {
   }
 
   private renderChunk(id: string, signature: string, chunk: ZoneChunk, divisor: number, trim: boolean): void {
-    const tile = bakeZoneChunk(chunk, divisor, this.night, trim, this.animate)
+    const tile = bakeZoneChunk(chunk, divisor, this.night, trim, this.motion)
     if (!tile) return
     const { bounds, canvas } = tile
     const key = `${this.prefix}:${id}`
@@ -328,15 +336,25 @@ export class SceneryZoneRenderer {
     this.chunks.delete(id)
   }
 
+  private moves(item: ZoneItem): boolean {
+    if (item.feature === 'downtown-block') return this.motion.towers
+    return item.crane === true || poseItem(item, this.night)
+  }
+
   private *prepareAnimations(items: readonly ZoneItem[]) {
     const hasCranes = items.some(item => item.crane)
-    const poses = hasCranes ? items.filter(item => !item.crane) : items
+    const towers = items.filter(item => item.feature === 'downtown-block')
+    const poses = hasCranes || towers.length ? items.filter(item => poseItem(item, this.night)) : items
     if (poses.length) {
       const key = `${this.prefix}:motion`
       yield* zoneAnimationAtlas(this.scene, key, poses, this.night)
       this.animationTexture = key
     }
     if (hasCranes) this.cranes = new DockCranes(this.scene, `${this.prefix}:crane`, this.night)
+    if (towers.length) {
+      const sheet = yield* towerAtlas(towers, this.night)
+      this.towers = new DowntownTowers(this.scene, `${this.prefix}:towers`, sheet, this.night)
+    }
     this.motionByTile = motionTiles(items)
   }
 
@@ -352,8 +370,9 @@ export class SceneryZoneRenderer {
 
   private bindAnimations(window: WorldBounds): void {
     const key = this.animationTexture
-    if (!key && !this.cranes) return
+    if (!key && !this.cranes && !this.towers) return
     const wanted = this.motionsIn(window)
+    this.towers?.bind(wanted)
     this.cranes?.bind(wanted)
     if (!key) return
     for (const [item, sprite] of this.animations) {
@@ -362,7 +381,7 @@ export class SceneryZoneRenderer {
       this.animations.delete(item)
     }
     for (const item of wanted) {
-      if (!item.crane && !this.animations.has(item)) this.animations.set(item, this.createAnimation(key, item))
+      if (poseItem(item, this.night) && !this.animations.has(item)) this.animations.set(item, this.createAnimation(key, item))
     }
   }
 
@@ -384,6 +403,8 @@ export class SceneryZoneRenderer {
   }
 
   private clearAnimations(): void {
+    this.towers?.destroy()
+    this.towers = undefined
     this.cranes?.destroy()
     this.cranes = undefined
     for (const sprite of this.animations.values()) sprite.image.destroy()

@@ -273,6 +273,23 @@ ground shadows in the world-aligned pass.
   `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
   Old Town and Meadow cottages share the painter. Keep the tower pool,
   helipad, bridge and radio mast open when editing `cityscape/towerRoofs.ts`.
+- For Downtown, trace the outline of each roof clockwise in its original
+  192 px cell in `cityscape/towerProfiles.ts`. Leave two separate footprints
+  under the skybridge. Align fan centres with the vents on the roof.
+  - In animated WebGL races, bake the plaza, contact shadow and entrance
+    lights into the street. Keep the original roof pigment and trim on the
+    raised layers. The editor, Low quality, reduced motion and Canvas use
+    the complete still stamp.
+  - `cityscape/towerAtlas.ts` packs the used finishes, one crown per design
+    and the shared glass, rotor and beacon into a single texture. Keep the
+    two-pixel gutters. The eight designs and six finishes fit in at most
+    8 × 8 cells of 136 px each (4.52 MiB of RGBA pixels).
+  - `TowerGeometry` projects each crown away from the camera centre by up
+    to a quarter of the lot size, scaled by the existing building height.
+    The roof and fans follow 91% of that shift. Connect the visible walls
+    to their fixed ground corners. Check both directions through the centre,
+    the mast at night and the road edge at race zoom. Cull from the fixed
+    footprint only while the projection moves strictly outwards.
 - In the freight yard, keep the cantilever over the road open. The working
   area stays behind the portal. The editor, Low quality and reduced motion
   use the complete still crane. In animated races, bake only the fixed

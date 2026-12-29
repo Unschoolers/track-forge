@@ -277,12 +277,16 @@ function crowdStrips(night: boolean): AtlasStrip[] {
   const bitmaps = new Map<string, HTMLCanvasElement>()
   const sprites: MotionSprite[] = []
   const renderer = new SceneryZoneRenderer({
+    renderer: { type: 1 },
     cameras: { main: { scrollX: 0, scrollY: 0, width: PREVIEW_VIEW_SIZE, height: PREVIEW_VIEW_SIZE, zoom: 1 } },
-    add: { image: (_x, _y, _key, frame) => {
-      const sprite = new MotionSprite(frame)
-      sprites.push(sprite)
-      return sprite
-    } },
+    add: {
+      mesh2d() { throw new Error('Crowd poses must use the sprite atlas') },
+      image: (_x, _y, _key, frame) => {
+        const sprite = new MotionSprite(frame)
+        sprites.push(sprite)
+        return sprite
+      },
+    },
     textures: {
       create: (_key, canvas) => ({
         add: (...[name, _sourceIndex, x, y, width, height]) => {

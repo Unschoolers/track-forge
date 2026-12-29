@@ -22,8 +22,23 @@ interface ZoneTexture {
   add(...args: Parameters<Phaser.Textures.Texture['add']>): ZoneFrame | null
 }
 
+export interface ZoneMesh {
+  readonly visible: boolean
+  indicesOrdered: number[] | null
+  useOrderedIndices: boolean
+  setScale(scale: number): unknown
+  setRotation(angle: number): unknown
+  setDepth(depth: number): unknown
+  setVisible(visible: boolean): unknown
+  destroy(): void
+}
+
 export interface ZoneScene {
+  readonly renderer: { readonly type: number }
   readonly cameras: { readonly main: ZoneCamera }
-  readonly add: { image(x: number, y: number, key: string, frame: string): ZoneSprite }
+  readonly add: {
+    image(x: number, y: number, key: string, frame: string): ZoneSprite
+    mesh2d(x: number, y: number, key: string, vertices: number[], indices: number[]): ZoneMesh
+  }
   readonly textures: { create(key: string, canvas: HTMLCanvasElement): ZoneTexture | null; remove(key: string): unknown }
 }
