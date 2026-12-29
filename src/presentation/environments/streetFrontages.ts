@@ -6,6 +6,8 @@ import { ZONE_CELL_SIZE, zoneCellKey } from '@/domain/track/sceneryZones'
 
 export const FRONT_ROW_SETBACK = 125
 export const CITY_WALK_WIDTH = 20
+export const DOWNTOWN_WALK_WIDTH = 27
+export const CITY_WALK_PADDING = 32
 
 /** Measure on the offset curve itself. The outside of a bend has room for more façades. */
 const ROWS = [
@@ -19,7 +21,14 @@ export interface Frontage extends Vector2 {
   readonly setback: number
   readonly parity: number
 }
+export interface FrontageSpan { readonly start: number; readonly end: number }
+type Spans = WeakMap<Vector2, FrontageSpan>
 type Lots = Map<string, Frontage>
+interface Layout {
+  lots: Lots
+  left: Spans
+  right: Spans
+}
 type Row = (typeof ROWS)[number]
 
 function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): number {
@@ -29,7 +38,9 @@ function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): numb
   return ordinal + 1
 }
 
-function traceRow(path: RoadPath, row: Row, side: number, lots: Lots): void {
+function traceRow(path: RoadPath, row: Row, side: number, layout: Layout): void {
+  const { lots } = layout
+  const spans = side > 0 ? layout.left : layout.right
   let previous: Vector2 | undefined
   let next = row.phase * row.pitch
   let ordinal = 0
@@ -46,6 +57,13 @@ function traceRow(path: RoadPath, row: Row, side: number, lots: Lots): void {
     const length = distance(start, point)
     // Never bridge a discontinuity in the offset curve at a hairpin.
     if (length > row.setback) continue
+    // Zero is the shared property line. Preserve the empty addresses too,
+    // so lighting, fence openings and planting survive a change of density.
+    const from = path.points[i - 1]
+    if (row === ROWS[0] && from) {
+      const startAt = row.phase * row.pitch - next
+      spans.set(from, { start: startAt, end: startAt + length })
+    }
     while (next <= length) {
       const t = next / length
       ordinal = reserve(lots, { x: start.x + t * (point.x - start.x), y: start.y + t * (point.y - start.y) }, row, ordinal)
@@ -55,18 +73,27 @@ function traceRow(path: RoadPath, row: Row, side: number, lots: Lots): void {
   }
 }
 
-const roads = new WeakMap<RoadPath, Lots>()
+const roads = new WeakMap<RoadPath, Layout>()
 
-export function streetFrontages(path: RoadPath): ReadonlyMap<string, Frontage> {
+function streetLayout(path: RoadPath): Layout {
   const cached = roads.get(path)
   if (cached) return cached
-  const lots: Lots = new Map()
+  const layout: Layout = { lots: new Map(), left: new WeakMap(), right: new WeakMap() }
   const arms = [path, ...path.splits?.map(split => split.path) ?? []]
   for (const row of ROWS) {
     for (const arm of arms) {
-      for (const side of SIDES) traceRow(arm, row, side, lots)
+      for (const side of SIDES) traceRow(arm, row, side, layout)
     }
   }
-  roads.set(path, lots)
-  return lots
+  roads.set(path, layout)
+  return layout
+}
+
+export function streetFrontages(path: RoadPath): ReadonlyMap<string, Frontage> {
+  return streetLayout(path).lots
+}
+
+export function streetSpan(path: RoadPath, from: Vector2, left: boolean): FrontageSpan | undefined {
+  const layout = streetLayout(path)
+  return (left ? layout.left : layout.right).get(from)
 }

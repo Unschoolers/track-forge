@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { ZONE_CELL_SIZE, type SceneryZones, type ZoneKind } from '@/domain/track/sceneryZones'
 import { citySidewalks } from '@/presentation/environments/citySidewalk'
-import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
+import { streetFixture } from '@/presentation/environments/boulevardFixtures'
+import { streetSpan } from '@/presentation/environments/streetFrontages'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuads'
+import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const track = createStarterTrack(asTrackId('city-sidewalk'), 1)
@@ -78,5 +79,56 @@ describe('city sidewalk cache identity', () => {
     const distant = [paint(1000, 125)]
     for (const segment of items) expect(key(sparse, [segment])).not.toBe(key(distant, [segment]))
     expect(key(sparse, items)).toBe(key([zone], items))
+  })
+})
+
+describe('Cityscape curb transitions', () => {
+  it('widens only the commercial side and keeps both at the same road edge', () => {
+    const quad = horizontalQuad(32, 38)
+    const walks = requireFixture(citySidewalks([paint(35, -85, 'city-downtown'), paint(35, 85, 'city-old-town')]))
+    const [commercial, residential] = walks.overview(quad, false)
+    const edge = ROAD_GEOMETRY.edgeWidth / 2
+    expect(commercial?.points.map(p => p.y)).toEqual([-edge, -edge, -edge - 27, -edge - 27])
+    expect(residential?.points.map(p => p.y)).toEqual([edge, edge, edge + 20, edge + 20])
+  })
+
+  it('keeps an asphalt frontage where a diagonal commercial cell just clips the curb', () => {
+    const strip = [horizontalQuad(0, 6), horizontalQuad(32, 38), horizontalQuad(64, 70)]
+    const yard = [0, 32, 64].map(x => paint(x, 75, 'city-industrial'))
+    const fringe = paint(32, 44, 'city-downtown')
+    expect(key([...yard, fringe], strip)).toBe(key(yard, strip))
+    expect(key([fringe], strip)).not.toBe(key(yard, strip))
+  })
+
+  it('retains the fixtures on both sides of a bend after a density change and shuffle', () => {
+    const bend = buildRoadRibbonQuads(path, ribbon).filter(q => q.from.structure === 'surface')
+    const cells = bend.flatMap(q => [
+      paint(q.edge[0].x, q.edge[0].y, 'city-industrial'),
+      paint(q.edge[3].x, q.edge[3].y, 'city-downtown'),
+    ])
+    const full = requireFixture(citySidewalks(cells, path)).key(bend)
+    const sparse = cells.map(cell => ({ ...cell, density: 1, seed: 45 }))
+    expect(full).not.toBe(requireFixture(citySidewalks(cells)).key(bend))
+    expect(requireFixture(citySidewalks(sparse, path)).key(bend)).toBe(full)
+  })
+
+  it('keeps lighting and tree pits between addresses and leaves the dock gates clear', () => {
+    const straight = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: 0, surface: 'street' }, { x: 500, y: 0, surface: 'street' }],
+      terrain: { cellSize: ZONE_CELL_SIZE, cells: [] },
+    })
+    const sections = buildRoadRibbonQuads(straight.path, straight.ribbon).map(quad =>
+      requireFixture(streetSpan(straight.path, quad.from, true)))
+    const docks = sections.map(span => streetFixture(span, true))
+    const plaza = sections.map(span => streetFixture(span, false))
+    expect(docks).toEqual(expect.arrayContaining(['post', 'light', 'rail']))
+    expect(plaza).toEqual(expect.arrayContaining(['tree', 'lamp']))
+    const gates = sections.filter(span => Math.abs(span.start) > 35)
+    expect(gates.length).toBeGreaterThan(0)
+    for (const gate of gates) {
+      expect(streetFixture(gate, true)).toBeUndefined()
+      expect(streetFixture(gate, false)).toBeUndefined()
+    }
   })
 })

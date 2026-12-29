@@ -1,5 +1,5 @@
 import { citySidewalks } from './citySidewalk'
-import { CITY_WALK_WIDTH } from './streetFrontages'
+import { CITY_WALK_PADDING } from './streetFrontages'
 import { districtRoadPaint } from './districtRoadPaint'
 import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { SurfaceWeathering } from '@/domain/race/weather'
@@ -369,9 +369,9 @@ type RoadTileMode = 'editor' | 'overlay' | 'race'
 
 function roadTileIndex(geometry: TrackGeometry, quads: readonly RoadRibbonQuad[], mode: RoadTileMode, daylight: boolean, walks: boolean) {
   const padding = mode === 'race' ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0
-  const land = daylight || walks ? shoulderLandClip(geometry, walks ? CITY_WALK_WIDTH : undefined) : undefined
+  const land = daylight || walks ? shoulderLandClip(geometry, walks ? CITY_WALK_PADDING : undefined) : undefined
   const shoreline = land && mode === 'editor' ? editorWaterIndex(geometry) : undefined
-  const reach = walks ? Math.max(padding, CITY_WALK_WIDTH + 1) : padding
+  const reach = walks ? CITY_WALK_PADDING : padding
   return { land, shoreline, index: indexBitmapItems(quads, quad => quad.edge, reach) }
 }
 
@@ -381,7 +381,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const { night, environment } = theme
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const { daylight } = art
-  const walks = environment === 'cityscape' ? citySidewalks(zones) : undefined
+  const walks = environment === 'cityscape' ? citySidewalks(zones, geometry.path) : undefined
   const { land, index, shoreline } = roadTileIndex(geometry, quads, mode, Boolean(daylight), Boolean(walks))
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const blendPattern = roadBlendPainter(repeat)
@@ -399,7 +399,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
     return `${identity}:${JSON.stringify(shore)}:${JSON.stringify(strips)}${district?.key(items) ?? ''}${walks?.key(items) ?? ''}`
   }
   return new CachedBitmapTiles(index, (context, items, tile) => {
-    walks?.paint(context, items, night, land)
+    walks?.paint(context, items, night, land, art.road.street)
     paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)

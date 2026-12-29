@@ -8,7 +8,7 @@ import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/scenery
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { citySidewalks } from '@/presentation/environments/citySidewalk'
-import { CITY_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
+import { DOWNTOWN_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
 import { shoulderLandClip } from '@/presentation/environments/roadShoulder'
 import { districtRoadColor, districtRoadStyles } from '@/presentation/environments/districtRoad'
 import { circuitEdgePaintColor, circuitEdgePaintMouths, circuitEdgeStrips, isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
@@ -732,7 +732,7 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
     return prepareFlyoverRoad(arm, theme, budget, index === 0 ? geometry.ribbon : undefined, index === 0 ? hidden : undefined)
   })
   const walks = roads.flatMap(road => road.walks)
-  const land = walks.length ? shoulderLandClip(geometry, CITY_WALK_WIDTH) : undefined
+  const land = walks.length ? shoulderLandClip(geometry, DOWNTOWN_WALK_WIDTH) : undefined
   const fills = roads.flatMap(road => road.fills)
   const stripes = roads.flatMap(road => road.stripes)
   const edges = roads.flatMap(road => road.edges)
