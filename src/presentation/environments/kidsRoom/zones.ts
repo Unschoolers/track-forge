@@ -1,5 +1,6 @@
 import type { KIDS_ZONE_KINDS } from '@/domain/track/sceneryZones'
 import type { ZoneDefinition, ZoneRule } from '../zones/types'
+import { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 import type { RoomLandmark } from './landmarks'
 
 // Place large builds along the outside of a bend. Smaller builds fit the
@@ -18,6 +19,7 @@ const LETTERS = [0, 1, ANIMALS] as const
 export const KIDS_ROOM_ZONES = {
   'kids-laundry': {
     short: 'Wash', full: 'Laundry Room', guidance: 'Line the tiled wash aisle with machines and baskets', thumbnail: 'wash-station',
+    trackDecorations: ['chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       ...buildings('wash-station'),
       { feature: 'kids-sock', chance: .25, minSize: 65, maxSize: 102 },
@@ -26,6 +28,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-cozy': {
     short: 'Fort', full: 'Pillow Fort', guidance: 'Build blanket tents along a string of lights', thumbnail: 'blanket-fort',
+    trackDecorations: ['crosswalk', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       ...buildings('blanket-fort'),
       { feature: 'kids-teddy', chance: .18, minSize: 56, maxSize: 86 },
@@ -35,6 +38,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-bricks': {
     short: 'City', full: 'Brick City', guidance: 'Raise a skyline along a studded boulevard', thumbnail: 'brick-tower',
+    trackDecorations: ['arrows', 'chevrons', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       ...buildings('brick-tower'),
       { feature: 'kids-bricks', chance: .25, minSize: 62, maxSize: 110 },
@@ -43,6 +47,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-crafts': {
     short: 'Desk', full: 'Art Desk', guidance: 'Follow the ruler past sketchbooks and watercolors', thumbnail: 'art-pad',
+    trackDecorations: ['crosswalk', 'arrows', 'chevrons'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       ...buildings('art-pad'),
       { feature: 'kids-crayons', chance: .33, minSize: 42, maxSize: 75 },
@@ -51,6 +56,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-toys': {
     short: 'Rail', full: 'Toy Railway', guidance: 'Lay rails and stations beside the track', thumbnail: 'toy-depot',
+    trackDecorations: ['chevrons', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       ...buildings('toy-depot'),
       { feature: 'kids-dinosaur', chance: .09, minSize: 52, maxSize: 83 },
@@ -60,6 +66,7 @@ export const KIDS_ROOM_ZONES = {
   },
   'kids-bedtime': {
     short: 'Bed', full: 'Under the Bed', guidance: 'Duck into the shadows beneath the bed frame', thumbnail: 'bed-frame',
+    trackDecorations: ['arrows', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       ...buildings('bed-frame'),
       { feature: 'kids-pillow', chance: .14, minSize: 69, maxSize: 102 },
@@ -69,10 +76,11 @@ export const KIDS_ROOM_ZONES = {
   },
   spectators: {
     short: 'Fans', full: 'Toy Grandstand', guidance: 'Seat toy fans by the checkered barriers', thumbnail: 'toy-stand',
+    trackDecorations: ['crosswalk', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
       { feature: 'toy-stand', ...COMPACT, chance: .76 },
       { feature: 'kids-teddy', chance: .72, minSize: 44, maxSize: 67 },
       { feature: 'kids-dinosaur', chance: .40, minSize: 37, maxSize: 61 },
     ],
   },
-} as const satisfies Record<(typeof KIDS_ZONE_KINDS)[number], ZoneDefinition>
+} as const satisfies Record<(typeof KIDS_ZONE_KINDS)[number], ZoneDefinition<'kids-room'>>

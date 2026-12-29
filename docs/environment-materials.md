@@ -411,9 +411,8 @@ to restore the original terrain geometry without a save migration.
 
 Water and hills now have independent scene-lifetime bitmap owners. Road edits
 and live road gestures preserve unchanged water canvases, GPU textures and
-pending uploads. Hill art is invalidated only when authored terrain or
-appearance changes, or the sequence of road segments potentially influencing
-hill slope blending changes. A conservative spatial corridor test includes
+pending uploads. Hill art is reconciled when authored terrain or appearance changes, or the
+sequence of road segments potentially influencing hill slope blending changes. A conservative spatial corridor test includes
 added, moved and removed segments and the closing edge of a circuit.
 Road surface and bridge metadata do not influence that hill field.
 
@@ -422,7 +421,10 @@ and vector gesture preview. The vector terrain underlay shares the same
 hill-influence invalidation rule. Editing near hills recomputes the canonical hill mesh and tile index at
 commit, but compares the exact ordered painter inputs of each resident tile.
 Only changed or removed tiles lose their GPU textures; unchanged tiles are
-reused. Pending old-source work is canceled. During a slope-changing live
+reused. Coarse tile identities resolve from their complete world group before
+the replacement viewport is selected. Terrain brush gestures also retain the
+committed cache for reconciliation when the theme and layer allocation stay
+unchanged. Pending old-source work is canceled. During a slope-changing live
 gesture, retain the committed cache but show vector terrain until commit or
 cancellation. This is regional GPU invalidation, not regional mesh compilation.
 The original 48-tile combined terrain cache budget remains: mixed terrain
@@ -435,12 +437,14 @@ terrain changes and hill influence; Android profiling remains required.
 
 The cache lifecycle and tile reconciliation apply to Meadow, Desert,
 Cityscape and Kids' Room through the shared environment art lookup. Water
-and hill layers each reveal their complete visible window only once all
-required textures are resident, with up to eight nearest surrounding
-prefetch candidates within their respective budgets. This incorporates
-the coherent-window fix from PR #457. Rapid movement or dirty tile uploads
-may temporarily show the vector underlay; no synchronous upload burst is
-introduced. Component regressions exercise all four environment IDs.
+and hill layers reveal newly requested tiles together once all required
+textures are resident. During a pan, already visible tiles that remain in
+the same world-size window stay visible; a zoom LOD change never overlaps
+old and new tiles. Up to eight nearest surrounding prefetch candidates fit
+within their respective budgets. Road and bridge layers retain the original
+coherent-window policy from PR #457. Newly exposed areas and live gestures
+may temporarily show the vector underlay; no synchronous upload burst or
+extra race rendering work is introduced. Component regressions exercise all four environment IDs.
 
 ### Regional editor hill mesh compilation
 

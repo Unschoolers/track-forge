@@ -1,4 +1,7 @@
+import type { RoadDecoration } from '@/domain/track/roadDecoration'
 import type { ZoneCell, ZoneKind } from '@/domain/track/sceneryZones'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
+import type { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 import type { ZoneFeature } from '../zoneItem'
 
 export interface ZoneRule {
@@ -13,12 +16,14 @@ export interface ZoneRule {
   readonly variants?: readonly [number, ...number[]]
 }
 
-export interface ZoneDefinition {
+export interface ZoneDefinition<Environment extends TrackEnvironmentId = TrackEnvironmentId> {
   readonly short: string
   readonly full: string
   readonly guidance: string
   readonly thumbnail: ZoneFeature
   readonly thumbnailVariant?: number
+  readonly trackDecorations: readonly RoadDecoration[]
+  readonly terrain: (typeof TERRAIN_MATERIAL_REFERENCES)[Environment]
   /** All possible rules for sizing the placement window. Rule order also seeds static placements. */
   readonly rules: readonly ZoneRule[]
   /** Position-based multiplier for natural clumps inside a brush stroke. */

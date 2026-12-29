@@ -51,6 +51,11 @@ const BEDROOM_FEATURES = [
 ] as const
 export type BedroomZoneFeature = (typeof BEDROOM_FEATURES)[number] | 'kids-teddy' | 'kids-blocks' | 'kids-dinosaur'
 
+/** These two zone sprites still resolve to the exact manually placed prop art. */
+export function isManualBedroomProp(feature: BedroomZoneFeature): feature is 'kids-blocks' | 'kids-dinosaur' {
+  return feature === 'kids-blocks' || feature === 'kids-dinosaur'
+}
+
 export function isBedroomZoneFeature(feature: string): feature is BedroomZoneFeature {
   return feature === 'kids-teddy' || feature === 'kids-blocks' || feature === 'kids-dinosaur' || BEDROOM_FEATURES.some(kind => kind === feature)
 }
@@ -250,7 +255,7 @@ export function getSceneryBitmap(kind: ScenerySpriteKind, night: boolean): HTMLC
 /** The bedroom sheet supplies the overhead versions used by zone brushes. */
 export function bedroomZoneBitmap(feature: BedroomZoneFeature, variant: SceneryVariant, night: boolean, finish = 0): HTMLCanvasElement {
   if (feature === 'kids-teddy') return plushZoneBitmap(variant, finish, night)
-  if (feature === 'kids-blocks' || feature === 'kids-dinosaur') {
+  if (isManualBedroomProp(feature)) {
     const bitmap = getSceneryBitmap(propSpriteKind(feature, variant), night)
     if (!bitmap) throw new Error('Zone artwork requires the loaded scenery atlas')
     return bitmap

@@ -62,6 +62,8 @@ export interface BakeableBitmapTiles extends BitmapTiles {
 
 export const MAX_COARSE_TERRAIN_FACTOR = 1 << 20
 export const COARSE_SOURCE_TILES_PER_FRAME = 64
+const DETAIL_KEY_PARTS = 2
+const COARSE_KEY_PARTS = 3
 
 export function terrainZoomBand(view: GroundViewport): number {
   const zoom = Math.min(view.zoom, view.minimumZoom ?? view.zoom)
@@ -74,23 +76,26 @@ export function terrainZoomBand(view: GroundViewport): number {
  * coarse tile; source canvases are baked temporarily at matching low density. */
 export class CoarseTerrainBitmapTiles implements BakeableBitmapTiles {
   private readonly cache = new Map<string, ReturnType<typeof createArtCanvas>>()
-  private content = new Map<string, string>()
+  private allTiles: readonly GroundTile[] | undefined
   private readonly sourceGroups = new Map<string, readonly GroundTile[]>()
   private readonly progress = new Map<string, number>()
 
   constructor(private readonly source: BakeableBitmapTiles, private readonly limit: number) {}
 
-  all(): readonly GroundTile[] { return this.source.all() }
+  all(): readonly GroundTile[] {
+    this.allTiles ??= this.source.all()
+    return this.allTiles
+  }
 
   visible(view: GroundViewport, bounds = groundViewportBounds(view)): readonly GroundTile[] {
     if (this.limit <= 0) return []
-    const sourceTiles = this.source.all()
+    const sourceTiles = this.all()
     const intersects = (tile: GroundTile): boolean => {
       const left = tile.x * TILE, top = tile.y * TILE
       return left + TILE >= bounds.left && left <= bounds.right && top + TILE >= bounds.top && top <= bounds.bottom
     }
     const inView = sourceTiles.filter(intersects)
-    if (inView.length === 0) { this.content = new Map(); return [] }
+    if (inView.length === 0) return []
     let factor = Math.min(MAX_COARSE_TERRAIN_FACTOR, 2 ** terrainZoomBand(view))
     let grouped = group(inView, factor)
     while (grouped.size > this.limit && factor < MAX_COARSE_TERRAIN_FACTOR) {
@@ -110,21 +115,45 @@ export class CoarseTerrainBitmapTiles implements BakeableBitmapTiles {
     for (const [key, tiles] of completeGroups) {
       if (!visibleKeys.has(key)) continue
       const coarse = coarseKey(key, size)
-      this.content.delete(coarse)
-      this.content.set(coarse, tiles.map(tile => this.source.tileContentKey?.(keyFor(tile)) ?? keyFor(tile)).join('|'))
       this.sourceGroups.delete(coarse)
       this.sourceGroups.set(coarse, tiles)
       while (this.sourceGroups.size > cacheLimit) {
         const oldest = this.sourceGroups.keys().next().value
         if (oldest === undefined) break
         this.sourceGroups.delete(oldest)
-        this.content.delete(oldest)
       }
     }
     return result
   }
 
-  tileContentKey(key: string): string | undefined { return this.content.get(key) ?? this.source.tileContentKey?.(key) }
+  /** Reconciliation happens before a replacement source selects its viewport.
+   * Resolve the complete world group from its key, independent of visibility.
+   * Unknown painter identities must never be reused as if the pixels matched. */
+  tileContentKey(key: string): string | undefined {
+    const parts = key.split(':')
+    if (parts.length === DETAIL_KEY_PARTS) return this.source.tileContentKey?.(key)
+    const tiles = this.sourceGroups.get(key) ?? this.sourceGroupForKey(parts)
+    if (!tiles.length) return undefined
+    const identities: (readonly [string, string])[] = []
+    for (const tile of tiles) {
+      const member = keyFor(tile)
+      const identity = this.source.tileContentKey?.(member)
+      if (identity === undefined) return undefined
+      identities.push([member, identity])
+    }
+    return JSON.stringify(identities)
+  }
+
+  private sourceGroupForKey(parts: readonly string[]): readonly GroundTile[] {
+    const [x, y, size] = parts.map(Number)
+    if (parts.length !== COARSE_KEY_PARTS || x === undefined || y === undefined || size === undefined) return []
+    const factor = size / TILE
+    if (![x, y, factor].every(Number.isSafeInteger) || factor < 1 || factor > MAX_COARSE_TERRAIN_FACTOR) return []
+    // Detailed tiles need only one exact painter lookup; sparse overview
+    // groups scan the immutable tile list, never an unbounded world rectangle.
+    if (factor === 1) return [{ x, y, variant: 0 }]
+    return this.all().filter(tile => Math.floor(tile.x / factor) === x && Math.floor(tile.y / factor) === y)
+  }
 
   isPrepared(tile: GroundTile): boolean {
     return !this.progress.has(coarseKey(`${tile.x}:${tile.y}`, tile.worldSize ?? TILE))

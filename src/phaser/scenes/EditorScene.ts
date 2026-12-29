@@ -59,6 +59,7 @@ import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { getTrackEnvironment } from '@/presentation/environments'
+import { editorDecorationPalette } from '@/presentation/environments/zones'
 import { raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { EditorWorldRaster } from '@/phaser/rendering/editorWorldRaster'
@@ -215,7 +216,7 @@ export class EditorScene extends Phaser.Scene {
       sceneryVariant: () => this.currentSnapshot?.editorUi.sceneryVariant,
       sceneryCopy: () => this.currentSnapshot?.editorUi.sceneryCopy,
       surface: () => this.currentSnapshot?.editorUi.surface ?? 'street',
-      decoration: () => this.currentSnapshot?.editorUi.decoration ?? 'crosswalk',
+      decoration: () => editorDecorationPalette(this.currentSnapshot?.editor, this.currentSnapshot?.editorUi.decoration).brush,
       structure: () =>
         this.currentSnapshot?.editorUi.structure ?? 'overpass',
       zoneBrush: () => zoneBrushForEnvironment(this.currentSnapshot?.editorUi.zoneBrush, this.currentSnapshot?.editor.environmentId ?? 'grass'),

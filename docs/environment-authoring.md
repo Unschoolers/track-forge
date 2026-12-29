@@ -14,6 +14,40 @@ required. Run from the repository root with Node 26 and installed dependencies.
 | See day and night in the editor and on the grid with a race sample | `node qa/visual/district-review.mjs --environment cityscape --measure` |
 | Check a portrait layout and compare the unpainted course | `node qa/visual/district-review.mjs --environment grass --viewport 390x844 --compare-source` |
 
+Run the full synthetic coverage matrix before changing an environment contract:
+
+```sh
+node qa/visual/district-review.mjs --environment all --recipe-only
+node qa/visual/district-review.mjs --environment all --weather all
+node qa/visual/district-review.mjs --environment kids-room --weather all --viewport 390x844
+```
+
+For fast, full-course top-down artwork inspection without starting a race:
+
+```sh
+node qa/visual/course-renderer.mjs --environment all --lighting both --weather all
+```
+
+This creates up to 24 PNGs, an offline `index.html` contact sheet and a
+`manifest.json` with coverage, timings, hashes and explicit preview limits.
+It uses production Canvas artwork, terrain and road tile layers, zone placement,
+manual scenery and weather surfaces. It is a static composition, not a WebGL
+frame: live precipitation, dynamic lighting and actors, some live road cues,
+and device frame-rate behavior still require the full race capture/benchmark.
+A missing or duplicate image makes the command fail.
+
+The all-environment run reuses one local server and one browser (when capturing).
+It produces a root `review.json` and per-environment reports and galleries.
+Each generated course must demonstrate all registered texture and zone kinds,
+manual props, allowed decoration styles, both hill contours, water and
+compiled street/dirt/ice blends. Its manifest also lists each zone's declared
+terrain and decorations, plus the independent-prop artwork audit. A recipe-only
+run verifies coverage without starting Chromium. Browser captures pair day and
+night and, for races, clear, thunderstorm and snowstorm. Weather is not applied
+to the editor. Each report records the matched settings and image hashes.
+A failed environment is reported separately and makes the matrix exit nonzero.
+The browser uses the real race startup flow; a failed capture is not a pass.
+
 Use `grass` for Meadow, `cityscape` for Cityscape, `desert` for Desert or
 `kids-room` for [Kids’ Room](kids-room-environment.md). All four environments
 generate a source course with their registered props and a painted course
@@ -163,7 +197,7 @@ The CLI and the browser test use the same audit. A failed audit exits nonzero.
 
 ```sh
 node --test qa/visual/paint-review.test.mjs qa/visual/atlas.test.mjs qa/visual/district-review.test.mjs qa/visual/environment-course.test.mjs
-npx vitest run environmentAuthoring paintCatalog paintCheck paintReference normalCheck normalLight districtPaint paintMaterialIsolation zonePlacement zonePresentation editorZoneControls normalMapCoverage raceFlyoverRenderer
+npx vitest run zoneTrackPresentationContract zonePropArtworkAudit editorDecorationControls environmentAuthoring paintCatalog paintCheck paintReference normalCheck normalLight districtPaint paintMaterialIsolation zonePlacement zonePresentation editorZoneControls normalMapCoverage raceFlyoverRenderer
 ```
 
 The course covers street, dirt, ice, two hill levels, water and each manual
@@ -177,3 +211,45 @@ Use the [scene comparison procedure](gameplay-qa.md#fast-art-and-scene-checks)
 for matched performance comparisons. The WebGL sample separates uploads and
 draws from CPU timing. Verify frame rate on device. See the [brush contract](grass-texture-brush.md)
 and [zone contract](meadow-zones.md) for save limits and caching budgets.
+
+## Zone presentation contract
+
+A zone is a place, not a ground texture or a prop collection. Every zone in
+the domain's per-environment kind list must have an exhaustive presentation
+definition in the owning environment's `zones.ts`, including:
+
+- Its label, thumbnail, placement rules, footprint and day/night artwork.
+- A nonempty `trackDecorations` list of existing road-decoration IDs. The
+  editor combines the environment's explicit base palette with the choices
+  declared by zones painted on the active course. It never borrows a City
+  palette for another environment. Erase remains available; existing saved
+  road marks keep rendering even when absent from the current palette.
+- A `terrain` definition naming the level-1 and level-2 plateau/slope
+  swatches and water sheet/cell. Use `terrainMaterialReferences.ts` for the
+  existing, production-bound theme materials. Sharing a theme's terrain art
+  is explicit in each zone, not an implicit fallback. At present the terrain
+  renderer bakes one shared material profile per environment; distinct
+  per-zone terrain overrides need a tile-baked, transition-aware renderer
+  extension and matching visual QA before they can be enabled. Terrain
+  geometry, water hazards and heights are not presentation data.
+
+New road-decoration IDs also require a separate saved-track compatibility
+review. This contract changes neither the track codec nor the physics inputs.
+
+### Zone artwork is not manual prop artwork
+
+A zone's automatic objects must not use any manually placeable prop sprite
+or tree atlas cell, including aliases with different feature names, or
+another environment's manual props. Use independent zone artwork and
+register the real binding with the normal-map and paint contracts.
+
+The authoring audit in `qa/visual/zonePropArtworkAudit.ts` inspects all
+declared placement rules (including dynamic habitat alternatives) and
+thumbnails against the actual manual-artwork resolver. The
+`zonePropArtworkAudit` suite blocks any new shared binding and requires
+removing obsolete exceptions when artwork is replaced. Existing conflicts
+are a fixed, explicit debt list, **not** permission to share art in new zones.
+The 30 current conflicts are retained for a dedicated art pass; changing
+them here would alter the established look of existing tracks. A repeated
+semantic object type with genuinely separate artwork (for example a
+zone-only plush illustration) is not the same sprite.

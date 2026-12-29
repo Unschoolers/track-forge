@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { lakesideExport } from '../scene-check/fixture.mjs'
 import { checkReviewCaptures, parseReviewOptions, runReview } from './district-review.mjs'
+import { capturePlan } from './district-review-captures.mjs'
 import { loadReviewRuntime, prepareReviewCourse } from './review-course.mjs'
 
 let server
@@ -159,6 +160,59 @@ test('accepts a generated environment without mixing it with a private course or
     assert.throws(() => parseReviewOptions([...args, option, 'private']), /cannot be combined/)
   }
   assert.throws(() => parseReviewOptions(['--environment', '  ']), /required/)
+  assert.throws(() => parseReviewOptions([...args, '--weather', 'windy']), /--weather expects/)
+  assert.throws(() => parseReviewOptions([...args, '--weather', 'snowstorm', '--view', 'editor']), /requires a race capture/)
+})
+
+test('plans all race weather in both lighting modes and captures the weather-free editor once per lighting mode', () => {
+  const options = parseReviewOptions(['--environment', 'all'])
+  assert.deepEqual(capturePlan(options), [
+    { mode: 'day', weather: 'clear', view: 'both' }, { mode: 'night', weather: 'clear', view: 'both' },
+    { mode: 'day', weather: 'thunderstorm', view: 'race' }, { mode: 'night', weather: 'thunderstorm', view: 'race' },
+    { mode: 'day', weather: 'snowstorm', view: 'race' }, { mode: 'night', weather: 'snowstorm', view: 'race' },
+  ])
+  assert.deepEqual(capturePlan({ ...options, view: 'editor' }), [
+    { mode: 'day', weather: 'clear', view: 'editor' }, { mode: 'night', weather: 'clear', view: 'editor' },
+  ])
+})
+
+test('validates each requested race weather and keeps the camera and grid matched across the matrix', () => {
+  const plan = capturePlan({ view: 'both', weather: 'all' })
+  const captures = plan.map(({ mode, view, weather }) => {
+    const views = view === 'both' ? ['editor', 'race'] : ['race']
+    const report = {
+      scenario: { trackFingerprint: 'painted', lighting: mode, weather }, errors: [],
+      captures: Object.fromEntries(views.map(name => [name, { file: `${name}.png` }])),
+    }
+    const images = Object.fromEntries(views.map(name => [name, { sha256: `${name}-${mode}-${weather}` }]))
+    return { subject: 'painted', mode, view, weather, report, images }
+  })
+  assert.doesNotThrow(() => checkReviewCaptures(captures, { painted: 'painted' }, plan))
+  assert.throws(() => checkReviewCaptures(captures.slice(0, -1), { painted: 'painted' }, plan), /Missing day\/night pair.*snowstorm/)
+  captures.at(-1).report.scenario.weather = 'clear'
+  assert.throws(() => checkReviewCaptures(captures, { painted: 'painted' }, plan), /Unmatched scene.*snowstorm/)
+  captures.at(-1).report.scenario.weather = 'snowstorm'
+  captures.at(-1).report.captures.race.playerStart = { x: 10 }
+  assert.throws(() => checkReviewCaptures(captures, { painted: 'painted' }, plan), /check camera and starting grid/)
+})
+
+test('exports an all-environment matrix with each verified recipe, without browser captures', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'environment-matrix-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const options = parseReviewOptions(['--environment', 'all', '--recipe-only', '--out', 'matrix'], root)
+  const report = await runReview(options)
+  assert.equal(report.ok, true)
+  assert.equal(report.recipeOnly, true)
+  assert.deepEqual(report.entries.map(({ environment }) => environment), ['grass', 'cityscape', 'desert', 'kids-room'])
+  for (const entry of report.entries) {
+    assert.equal(entry.status, 'passed')
+    assert.equal(entry.captures, 0)
+    assert.equal(entry.gallery, null)
+    const { courseHashes, summary } = JSON.parse(await readFile(join(options.output, entry.review), 'utf8'))
+    assert.deepEqual(summary, entry.coverage)
+    assert.notEqual(courseHashes.source, courseHashes.painted)
+  }
+  assert.deepEqual(JSON.parse(await readFile(join(options.output, 'review.json'), 'utf8')), report)
 })
 
 test('a working editor cannot hide a frozen night race or a missing image', () => {

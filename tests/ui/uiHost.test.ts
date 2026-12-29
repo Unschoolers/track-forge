@@ -996,11 +996,14 @@ describe('DomUiHost', () => {
   it('selects decoration groups, cone sides and the dedicated eraser', () => {
     const { root, port, update, host } = setup('editor')
     const base = snapshot('editor')
-    update({ ...base, editorUi: { ...base.editorUi, tool: 'decorate' } })
+    const editor = { ...base.editor, environmentId: 'grass' as const, sceneryZones: [
+      { x: 0, y: 0, kind: 'forest' as const, density: 80, seed: 0 },
+    ] }
+    update({ ...base, editor, editorUi: { ...base.editorUi, tool: 'decorate' } })
     expect(root.querySelector('[data-decoration="crosswalk"]')?.getAttribute('aria-pressed')).toBe('true')
     root.querySelector<HTMLButtonElement>('[data-action="decorations-edges"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-decoration', decoration: 'cones' })
-    update({ ...base, editorUi: { ...base.editorUi, tool: 'decorate', decoration: 'cones' } })
+    update({ ...base, editor, editorUi: { ...base.editorUi, tool: 'decorate', decoration: 'cones' } })
     root.querySelector<HTMLButtonElement>('[data-decoration="cones-left"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-decoration', decoration: 'cones-left' })
     root.querySelector<HTMLButtonElement>('[data-action="decoration-erase"]')?.click()
