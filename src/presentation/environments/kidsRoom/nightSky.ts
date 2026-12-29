@@ -23,7 +23,7 @@ function radiance(ctx: CanvasRenderingContext2D, radius: number, color: string):
   ctx.fillStyle = color
 }
 
-function glowStar(ctx: CanvasRenderingContext2D, radius: number, color: string, points = STAR): void {
+export function glowStar(ctx: CanvasRenderingContext2D, radius: number, color: string, points = STAR): void {
   radiance(ctx, radius, color)
   ctx.beginPath()
   const inner = points === STAR ? .48 : .28

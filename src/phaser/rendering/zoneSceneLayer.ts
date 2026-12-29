@@ -31,8 +31,8 @@ function* bakeZones(renderer: SceneryZoneRenderer, { track, geometry, night, ani
   if (!placement) return false
   const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
   const items = yield* placement.steps(coverage?.placementWindow)
-  if (!items.length) return false
-  yield* renderer.prepare(items, night, animate, coverage)
+  if (!items.length && !placement.scenes) return false
+  yield* renderer.prepare(items, night, animate, coverage, placement.scenes)
   return true
 }
 

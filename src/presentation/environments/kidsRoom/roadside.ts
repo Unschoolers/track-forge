@@ -6,6 +6,7 @@ import { type SceneryZones, ZONE_CELL_HALF_SIZE, ZONE_CELL_SIZE } from '@/domain
 import type { RoadRibbonQuad } from '../roadRibbonQuads'
 import { fillRoadPolygon } from '../roadShoulder'
 import { repeatPattern } from '../terrainBitmapPrimitives'
+import { slatShadow } from './bedCavern'
 import { roomStrip, ROOM_FINISHES, ROOM_STRIP, type RoomKind, isRoomKind } from './roadsideArt'
 
 const HALF = .5
@@ -133,6 +134,7 @@ export function roomRoadside(zones: SceneryZones | undefined, night: boolean, pa
     }
     return cached
   }
+  let shade: CanvasPattern | undefined
   const patterns = new Map<RoomKind, CanvasPattern>()
   const pattern = (ctx: CanvasRenderingContext2D, kind: RoomKind) => {
     let cached = patterns.get(kind)
@@ -161,6 +163,13 @@ export function roomRoadside(zones: SceneryZones | undefined, night: boolean, pa
       for (const [color, path] of lanes) {
         ctx.fillStyle = color
         ctx.fill(path)
+      }
+      const underBed = lanes.get(ROOM_FINISHES['kids-bedtime'].tint)
+      if (underBed) {
+        shade ??= slatShadow(ctx)
+        ctx.globalCompositeOperation = 'source-atop'
+        ctx.fillStyle = shade
+        ctx.fill(underBed)
       }
       ctx.restore()
     },

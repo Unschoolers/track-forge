@@ -7,6 +7,7 @@ import { DISTRICT_COUNTS, DISTRICT_FINISHES, freightVariantFitsCrane } from './d
 import type { CitySheetFeature } from './districtSheet'
 import { gridPavement, joinCityPavements } from './streetJoins'
 import { marinaCandidates } from './marinaPlacement'
+import type { SceneTiles } from './kidsRoom/roomScenes'
 import { PLUSH_FINISHES } from './kidsRoom/plushPaint'
 import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
 import { FEATURE_LAYOUTS, isKidsZoneFeature } from './zones/layouts'
@@ -407,7 +408,7 @@ function* collectCandidates(
     const harbor = marina?.(cell)
     if (harbor) add(harbor)
     const edge = isZoneEdge(cell, index)
-    const rules = zone.select ? zone.select(cell, edge) : zone.rules
+    const rules = zone.select ? zone.select(cell, edge, index) : zone.rules
     const paint = zone.densityWeight ? { ...cell, density: cell.density * zone.densityWeight(cell) } : cell
     rules.forEach((rule, ruleIndex) => {
       const lot = rule.gridPeriod && lots ? lots(cell, rule.wideFrontage) : undefined
@@ -424,6 +425,7 @@ function* collectCandidates(
 }
 
 export interface ZonePlacement {
+  readonly scenes?: SceneTiles
   itemsIn(bounds: WorldBounds): readonly ZoneItem[]
   all(): readonly ZoneItem[]
   steps(bounds?: WorldBounds): Generator<void, readonly ZoneItem[], void>

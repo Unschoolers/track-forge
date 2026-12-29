@@ -140,7 +140,7 @@ function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly Zone
 }
 
 function chunkSignature(chunk: ZoneChunk, divisor: number, night: boolean): string {
-  return `${night}:${divisor}:${JSON.stringify(chunk.items)}`
+  return `${night}:${divisor}:${chunk.scene?.signature ?? ''}:${JSON.stringify(chunk.items)}`
 }
 
 function cameraViewport(camera: ZoneCamera): GroundViewport {
@@ -175,7 +175,7 @@ export class SceneryZoneRenderer {
   private readonly animations = new Map<ZoneItem, AnimatedImage>()
   private motionByTile = new Map<string, ZoneItem[]>()
   private animationTexture: string | undefined
-  private source: readonly ZoneItem[] | Pick<ZonePlacement, 'itemsIn'> | undefined
+  private source: readonly ZoneItem[] | Pick<ZonePlacement, 'itemsIn' | 'scenes'> | undefined
   private coverage: ZoneRaceCoverage | undefined
   private night = false
   private animate = false
@@ -189,7 +189,7 @@ export class SceneryZoneRenderer {
     for (const _step of this.prepare(items, night, animate, coverage)) { /* Finish before countdown. */ }
   }
 
-  *prepare(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage) {
+  *prepare(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage, scenes?: ZonePlacement['scenes']) {
     if (this.source === items && this.night === night && this.animate === animate && this.coverage === coverage) return
     this.source = undefined
     this.night = night
@@ -199,7 +199,7 @@ export class SceneryZoneRenderer {
     const moving = animate ? items.filter(item => animates(item, night)) : []
     const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
-    const chunks = planZoneChunks(staticItems, undefined, allowedTiles)
+    const chunks = planZoneChunks(staticItems, undefined, allowedTiles, scenes)
     yield* this.renderChunks(chunks, coverage)
     this.coverage = coverage
     this.clearAnimations()
@@ -208,12 +208,12 @@ export class SceneryZoneRenderer {
   }
 
   /** Editor changes bake only intersecting tiles. A pan does not rethink the full track. */
-  renderPlacement(source: Pick<ZonePlacement, 'itemsIn'>, night: boolean, window: WorldBounds): void {
+  renderPlacement(source: Pick<ZonePlacement, 'itemsIn' | 'scenes'>, night: boolean, window: WorldBounds): void {
     const tiles = zoneChunkWindow(window)
     if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
     const items = source.itemsIn(zoneItemWindow(tiles))
     this.night = night
-    for (const _step of this.renderChunks(planZoneChunks(items, tiles))) { /* Editor updates are synchronous. */ }
+    for (const _step of this.renderChunks(planZoneChunks(items, tiles, undefined, source.scenes))) { /* Editor updates are synchronous. */ }
     this.bindChunks(new Set(this.chunks.values()))
     this.source = source
     this.renderedWindow = tiles

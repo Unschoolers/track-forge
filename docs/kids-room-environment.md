@@ -25,15 +25,17 @@ Zones dress both the verges and the room beyond them. Brush along a single verge
 
 | Brush | Saved ID | At the wheel | Beyond the curb |
 | --- | --- | --- | --- |
-| Laundry Room | `kids-laundry` | Mint tile, grates and bubbles | Washers, baskets, detergent and socks |
-| Pillow Fort | `kids-cozy` | Piped cushions and warm bulbs | Peaked blanket tents with plush toys |
-| Brick City | `kids-bricks` | Studded blocks and a concrete curb | Layered towers, a firehouse and a crane |
-| Art Desk | `kids-crafts` | A ruler and crayon trails on ruled paper | Sketchbooks, watercolor trays and task lamps |
-| Toy Railway | `kids-toys` | Wooden sleepers, rails and signals | Platforms, engines and freight cars |
-| Under the Bed | `kids-bedtime` | Deep shade, wooden posts and pairs of eyes | Bed frames, blankets and night lights |
-| Toy Grandstand | `spectators` | Checkered barriers and floodlights | Tiered stands full of plush spectators |
+| Laundry Room | Mint tile, grates and bubbles | Glazed washroom floor, hot and cold hoses, suds, pegged laundry and rows of washers |
+| Pillow Fort | Piped cushions and warm bulbs | Quilted panels, draped fabric, light strings, pennants and pitched blankets |
+| Brick City | Studded blocks and a concrete curb | Miniature streets, crossings, plazas, towers and a lifting crane over a construction site |
+| Art Desk | A ruler and crayon trails on ruled paper | Taped drawings on a shared wooden worktop with pencils and spilled paints |
+| Toy Railway | Wooden sleepers, rails and signals | A passing loop, sidings, platforms and a steam train with freight wagons |
+| Under the Bed | Timber posts and bands of slatted shade | A scalloped valance, crossbeams, night stars and eyes in the shadows |
+| Toy Grandstand | Checkered barriers and floodlights | Curved tiers of toy fans, stairs, a concourse and lighting rigs |
 
-Each landmark has four overhead designs. Broad frontages can fit builds up to 178 world units across, about twice the road width. Compact builds fit closer to the curb. Elsewhere the room uses a regular grid. Lots follow road orientation, and intersecting corners on bends compete for space. Only occupied lots displace smaller toys. A thin stroke may have room for just the edge treatment.
+The room is drawn in world coordinates. Narrow strokes retain frontage placement and compact builds following the road. In a broad area, cells with at least ten contiguous cells of the same kind along both axes use the room plan. Large structures have dedicated sites clear of the room’s main features. Reserved space stays open when a hand-placed obstacle displaces a building. Tents can span 262 world units against an 87-unit road. The crane boom spans 450 world units. The grandstand keeps a road-facing front row.
+
+Each scene has a 768 × 512 source panel. The origin, scale and addresses in `kidsRoom/floorPlan.ts` align the repeated artwork and building sites across positive and negative tile coordinates. Check the interior, perimeter and both sides of the zero axes when moving sites. The zones remain optional scenery. Low density lets more of the underlying texture show through. The normal texture brush still paints hardwood, wool and quilt independently.
 
 The existing six manual prop IDs still represent obstacles. Their overhead frames rotate with the world. The plush slot uses a bear, rabbit, kitten and puppy. Zone plush use the same silhouettes with six keyed finishes. Only the shaded mask in the source image is magenta. Four brick builds use regular stud spacing and aligned top faces.
 
@@ -44,6 +46,8 @@ Zone items are decorative. Placement respects the road, water and hand-placed ob
 The optional `kidsRoomAppearance` contains `texturePaint` and `sceneryZones`. Slot 0 is hardwood, 1 wool and 2 quilt. The existing chunk and signed row codecs apply. Meadow retains the root fields. Cityscape uses `cityscapeAppearance` and Desert uses `desertAppearance`. The editor snapshots and saves all three nested layers in a stable order. Changing themes hides inactive layers. Clearing or exporting empty layers omits them. There is no automatic painting or migration. Preserve the original before editing a decorated track with a client that predates this field.
 
 Ground and paint use the same world-aligned night tile variant. Stars are drawn during tile creation. Plush recoloring occurs when caching a sprite. Roadside patterns are baked into the shared road tiles. Their editor cache keys include nearby zone bands and shoreline changes. The same bounded stamp cache holds toys and buildings. The paper and walnut rims follow the existing terrain contours in the baked hill tiles. Snow keeps its own surface treatment. The manual, bedroom and plush atlases use the normal-map and paint checks in [environment authoring](environment-authoring.md).
+
+The room backgrounds and landmarks share the existing static scenery chunks and their 22 MiB budget. Only active Kids’ Room zones create a scene plan. The renderer bakes even a painted tile with no standalone buildings. The mask clears the full road, branches, bridge decks and authored terrain, preserving water, hill rims and route markings. A one-cell border keeps rounded corners and binding consistent across tiles. The last day or night panel per used kind is reused across edits, up to seven panels (10.5 MiB of uncompressed RGBA). The flyover reuses visible tile canvases under a separate 3,145,728-pixel target. No new sprites update while driving.
 
 During a race the padded camera window keeps nearby lamp batches and zone textures resident. The renderer checks those candidates against the rotated camera before submitting sprites, including the complete light pool and its fixture. A turn can reveal the same sprites immediately. Headlight shadows retain all 32 strips and only build a mesh when a car actually blocks a ray.
 
