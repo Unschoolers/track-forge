@@ -156,12 +156,14 @@ budget, existing density and animation cadence. Padded sprites stay bound,
 while the rotated camera test hides offscreen buildings and bulbs.
 
 Desert keeps only the latest completed placement for a rematch, weakly
-keyed by geometry. Reuse requires the same zone, tree and prop arrays and
-at most 8,192 painted cells. A lighting or motion change still rebuilds
-the artwork. The layout contains positions and styling, with no retained
-textures or canvases. Each race bakes and trims its static tiles before
-upload. The four-pose sheet is packed only if the result is smaller. Count
-the uploaded RGBA bytes separately from temporary canvas and driver memory.
+keyed by geometry. For up to 8,192 painted cells, another read of the
+same circuit can reuse the layout and finish a pending preview. Ordered
+zone cells, tree and prop positions and scales, and prop kinds must match.
+A lighting or motion change still rebuilds the artwork. The layout holds
+positions and styling without retaining textures or canvases. Race tiles
+within this cell limit are trimmed before upload. The four-pose sheet
+is packed only if the result is smaller. Count uploaded RGBA bytes
+separately from temporary canvas and driver memory.
 
 For a night comparison use the same painted export and an 844 × 390 viewport
 at Medium. Measure immediate Start separately from five seconds in setup.

@@ -3,9 +3,9 @@ import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
-import { LEGACY_ZONE_CELLS, type SceneryZones } from '@/domain/track/sceneryZones'
+import { LEGACY_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import type { Track } from '@/domain/model'
+import type { Track, Tree } from '@/domain/model'
 import { prepareSceneryZones, type PreparedSceneryZones } from '@/presentation/environments/zonePresentation'
 import { SceneryZoneRenderer, type ZoneScene } from './sceneryZoneRenderer'
 import { zoneRaceCoverage } from './sceneryZoneRaceCoverage'
@@ -25,11 +25,39 @@ interface ZoneBake extends RaceZoneSource {
 
 const previews = new WeakMap<ZoneScene, ZoneBake>()
 
-interface DesertLayout {
-  readonly zones: SceneryZones
+interface Obstacles {
   readonly trees: Track['trees']
-  readonly scenery: Track['scenery']
+  readonly scenery?: Track['scenery']
+}
+
+interface DesertLayout extends Obstacles {
+  readonly zones: SceneryZones
   readonly items: readonly ZoneItem[]
+}
+
+function sameOrdered<T>(a: readonly T[] | undefined, b: readonly T[] | undefined, equal: (first: T, second: T) => boolean) {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  return a.every((first, index) => {
+    const second = b[index]
+    return second !== undefined && equal(first, second)
+  })
+}
+
+type Footprint = Pick<Tree, 'x' | 'y' | 'scale'>
+
+function sameFootprint(a: Footprint, b: Footprint) {
+  return a.x === b.x && a.y === b.y && a.scale === b.scale
+}
+
+// A saved-track read can replace all three arrays between setup and Start.
+// Match the exact inputs to authoredZoneObstacles and the ordered paint cells.
+function sameLayout(a: Obstacles, before: SceneryZones, track: Track, zones: SceneryZones) {
+  if (before === zones && a.trees === track.trees && a.scenery === track.scenery) return true
+  if (track.environmentId !== 'desert' || zones.length > LEGACY_ZONE_CELLS) return false
+  return sameOrdered(a.trees, track.trees, sameFootprint) &&
+    sameOrdered(a.scenery, track.scenery, (first, second) => first.kind === second.kind && sameFootprint(first, second)) &&
+    sameOrdered(before, zones, sameZoneCell)
 }
 
 // Keep just the last completed, bounded placement for a rematch. The weak
@@ -40,7 +68,7 @@ function* raceLayout(track: Track, geometry: TrackGeometry, zones: SceneryZones,
   const reusable = track.environmentId === 'desert' && zones.length <= LEGACY_ZONE_CELLS
   const { trees, scenery } = track
   const cached = reusable ? desertLayout.get(geometry) : undefined
-  if (cached?.zones === zones && cached.trees === trees && cached.scenery === scenery) return { items: cached.items, scenes: undefined }
+  if (cached && sameLayout(cached, cached.zones, track, zones)) return { items: cached.items, scenes: undefined }
   const placement = prepareSceneryZones(track, geometry, zones)
   if (!placement) return
   const items = yield* placement.steps(window)
@@ -103,8 +131,8 @@ export function raceZonePreview(scene: ZoneScene, source: RaceZoneSource) {
 
 function matches(job: ZoneBake, { track, geometry, night, animate }: RaceZoneSource) {
   return job.geometry === geometry && job.night === night && job.animate === animate &&
-    job.track.environmentId === track.environmentId && job.track.trees === track.trees &&
-    job.track.scenery === track.scenery && activeSceneryZones(job.track) === activeSceneryZones(track)
+    job.track.environmentId === track.environmentId &&
+    sameLayout(job.track, activeSceneryZones(job.track), track, activeSceneryZones(track))
 }
 
 export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometry, night: boolean, animate: boolean) {

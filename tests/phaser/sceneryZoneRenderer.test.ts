@@ -535,21 +535,40 @@ it('retains a painted Kids’ Room tile without landmarks through the race previ
   }
 })
 
-it('reuses the completed Desert layout across rematches but invalidates edits and new geometry', () => {
+it('keeps every prepared Strip texture when Start reads a separate copy of the same circuit', () => {
+  const { scene, track, geometry, textures, preview } = stripFixture()
+  for (const _step of preview.prepare()) { /* Finish before the second track read. */ }
+  const uploads = textures.create.mock.calls.length
+  expect(uploads).toBeGreaterThan(0)
+  const renderer = raceZones(scene, structuredClone(track), geometry, true, true)
+  expect(textures.remove).not.toHaveBeenCalled()
+  expect(textures.create).toHaveBeenCalledTimes(uploads)
+  renderer?.destroy()
+  expect(textures.remove).toHaveBeenCalledTimes(uploads)
+})
+
+it('reuses equivalent Desert layouts but rejects edits to obstacles, paint or geometry', () => {
   const { scene, track, geometry } = stripFixture()
+  const original: Track = {
+    ...track, trees: [{ x: 128, y: 100 }], scenery: [{ x: 200, y: 100, kind: 'desert-cactus' }],
+  }
   const prepare = vi.spyOn(presentation, 'prepareSceneryZones')
   try {
-    raceZones(scene, track, geometry, true, true)?.destroy()
-    raceZones(scene, { ...track }, geometry, false, false)?.destroy()
+    raceZones(scene, original, geometry, true, true)?.destroy()
+    raceZones(scene, { ...original }, geometry, false, false)?.destroy()
+    raceZones(scene, structuredClone(original), geometry, true, true)?.destroy()
     expect(prepare).toHaveBeenCalledOnce()
-    const edited = { ...track, trees: [...track.trees] }
+    const edited = { ...original, trees: [{ x: 128, y: 100, scale: 1.5 }] }
     raceZones(scene, edited, geometry, true, true)?.destroy()
-    const changed = { ...edited, scenery: [...(track.scenery ?? [])] }
+    const changed: Track = { ...edited, scenery: [{ x: 200, y: 100, kind: 'desert-boulder' }] }
     raceZones(scene, changed, geometry, true, true)?.destroy()
-    const repainted = { ...changed, desertAppearance: { sceneryZones: [...(track.desertAppearance?.sceneryZones ?? [])] } }
+    const moved: Track = { ...changed, scenery: [{ x: 210, y: 100, kind: 'desert-boulder' }] }
+    raceZones(scene, moved, geometry, true, true)?.destroy()
+    const sceneryZones = moved.desertAppearance?.sceneryZones?.map(cell => ({ ...cell, seed: cell.seed + 1 })) ?? []
+    const repainted = { ...moved, desertAppearance: { sceneryZones } }
     raceZones(scene, repainted, geometry, true, true)?.destroy()
     raceZones(scene, repainted, buildTrackGeometry(repainted), true, true)?.destroy()
-    expect(prepare).toHaveBeenCalledTimes(5)
+    expect(prepare).toHaveBeenCalledTimes(6)
   } finally {
     prepare.mockRestore()
   }
