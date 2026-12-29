@@ -126,7 +126,12 @@ def asphalt() -> Image.Image:
     paint = stripe * chalk * wear * (1 - repair)
     chips = np.clip(periodic_noise(370) - 1.1, 0, 1) * 22
     crack = fractures()
-    base = stains + grain + chips - 8 * repair - 52 * crack
+    # Keep hairline fractures but suppress broad, recognizable dark clusters.
+    # Sample across both tile edges to preserve the seamless repeat.
+    nearby = sum(np.roll(crack, (dy, dx), axis=(0, 1))
+                 for dy in (-9, 0, 9) for dx in (-9, 0, 9)) / 9
+    crack = np.maximum(0, crack - 1.65 * nearby)
+    base = stains + grain + chips - 6 * repair - 38 * crack
     rgb = np.array([88, 89, 89]) + base[:, :, None] + paint[:, :, None] * [142, 132, 106]
     weeds = np.clip((periodic_noise(31) + periodic_noise(160) * .45 - .48) * crack * 2, 0, 1)
     rgb += weeds[:, :, None] * [34, 54, 9]
