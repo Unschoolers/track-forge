@@ -1,3 +1,4 @@
+import { raisedCutout } from '../raisedCutout'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 import { paintPillow } from './fortArt'
 
@@ -7,6 +8,8 @@ export { drawLaundry } from './laundryArt'
 const CAST_OPACITY = .67
 const DETAIL_WIDTH = .85
 const WARM_HIGHLIGHT = 'rgba(255,226,173,.52)'
+const BED_LIFT = { mattress: 3.4, quilt: 5.8, hem: 2.9, patch: 1.9, post: 4.6 }
+const DESK_LIFT = { book: 3.8, page: 1.6, corner: 2.9, tray: 4.3, lamp: 5.1 }
 const STAR_FORM = 'M 0 -4 L 1.1 -1.2 4 -.9 1.8 1 2.5 3.8 0 2.3 -2.5 3.8 -1.8 1 -4 -.9 -1.1 -1.2 Z'
 const BED_CAST = { x: 5, y: 9, rx: 59, ry: 55 }
 const BED_CAVITY = { x: 0, y: 15, rx: 40, ry: 33 }
@@ -36,10 +39,11 @@ const QUILT_STARS = [
   { x: 14, y: -12, size: .83, angle: .36 },
   { x: 24, y: 1, size: .62, angle: -.33 },
   { x: -12, y: 8, size: .58, angle: .44 },
-  { x: 6, y: 6, size: 1.15, angle: -.47 },
   { x: -21, y: 22, size: .62, angle: -.65 },
   { x: 16, y: 22, size: .76, angle: .11 },
 ]
+const QUILT_PATCH = { x: 6, y: 4, rx: 4, ry: 4, angle: -.47, size: 1.95 }
+const PATCH_EDGE = .55
 const QUILT_FOLDS = 'M -33 -12 Q -9 -25 2 -14 T 34 -12 M -34 -5 Q -24 -11 -14 -5 T 5 -3 M 12 -5 Q 24 -1 34 -8 M -32 8 Q -15 3 -5 12 Q 7 17 17 12 T 34 12 M -27 20 Q -17 15 -10 21 M 0 20 Q 18 29 34 16'
 const QUILT_FOLD_HIGHLIGHT_OFFSET = -1.5
 const QUILT_STITCH_LENGTH = 1.3
@@ -115,18 +119,32 @@ function paintBedFrame(ctx: CanvasRenderingContext2D, plan: BedPlan, night: bool
   ctx.stroke(new Path2D(BED_GRAIN))
   const mattress = new Path2D(BED_MATTRESS)
   ctx.fillStyle = reliefFill(ctx, BED_TOP, { albedo: plan.sheets, finish: 'cloth' }, night)
-  ctx.fill(mattress)
+  raisedCutout(ctx, BED_LIFT.mattress, night, () => ctx.fill(mattress))
   ctx.strokeStyle = 'rgba(252,242,217,.48)'
   ctx.stroke(mattress)
+}
+
+function paintQuiltPatch(ctx: CanvasRenderingContext2D, star: Path2D, night: boolean): void {
+  const { x, y, rx, ry, angle, size } = QUILT_PATCH
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  ctx.scale(size, size)
+  ctx.fillStyle = reliefFill(ctx, { x: 0, y: 0, rx, ry }, { albedo: '#f1ca86', finish: 'cloth' }, night)
+  raisedCutout(ctx, BED_LIFT.patch, night, () => ctx.fill(star))
+  ctx.lineWidth = PATCH_EDGE
+  ctx.strokeStyle = flatArtColor('#b67570', night)
+  ctx.stroke(star)
+  ctx.restore()
 }
 
 function paintBlanket(ctx: CanvasRenderingContext2D, plan: BedPlan, night: boolean): void {
   ctx.save()
   const quilt = new Path2D(plan.quilt)
   softArtShadow(ctx, { x: 3, y: 15, rx: 40, ry: 23 }, night, CAST_OPACITY)
-  ctx.clip(quilt)
   ctx.fillStyle = reliefFill(ctx, BED_TOP, { albedo: plan.cover, finish: 'cloth' }, night)
-  ctx.fill(quilt)
+  raisedCutout(ctx, BED_LIFT.quilt, night, () => ctx.fill(quilt))
+  ctx.clip(quilt)
   ctx.strokeStyle = 'rgba(40,28,62,.32)'
   ctx.lineWidth = 3
   ctx.stroke(new Path2D(QUILT_FOLDS))
@@ -147,7 +165,12 @@ function paintBlanket(ctx: CanvasRenderingContext2D, plan: BedPlan, night: boole
     ctx.restore()
   }
   ctx.fillStyle = reliefFill(ctx, { x: 0, y: 20, rx: 31, ry: 8 }, { albedo: '#d29ca1', finish: 'cloth' }, night)
-  ctx.fill(new Path2D(plan.turnback))
+  const hem = new Path2D(plan.turnback)
+  raisedCutout(ctx, BED_LIFT.hem, night, () => ctx.fill(hem))
+  ctx.lineWidth = DETAIL_WIDTH
+  ctx.strokeStyle = WARM_HIGHLIGHT
+  ctx.stroke(hem)
+  paintQuiltPatch(ctx, star, night)
   ctx.strokeStyle = 'rgba(255,220,199,.67)'
   ctx.lineWidth = 1.4
   ctx.setLineDash(QUILT_THREADS)
@@ -163,7 +186,7 @@ function paintBedPosts(ctx: CanvasRenderingContext2D, grain: string, night: bool
     ctx.translate(post.x, post.y)
     softArtShadow(ctx, { x: 3, y: 4, rx: 11, ry: 13 }, night, CAST_OPACITY)
     ctx.fillStyle = reliefFill(ctx, { x: 0, y: 0, rx: 7, ry: 7 }, { albedo: grain, finish: 'stone' }, night)
-    ctx.fill(top)
+    raisedCutout(ctx, BED_LIFT.post, night, () => ctx.fill(top))
     ctx.strokeStyle = WARM_HIGHLIGHT
     ctx.lineWidth = DETAIL_WIDTH
     ctx.stroke(new Path2D(POST_GRAIN))
@@ -227,6 +250,8 @@ const BOOK_PAGES = 'M -23 -26 Q 4 -29 23 -26 L 24 28 Q -3 32 -23 28 Z'
 const BOOK_COVER = 'M -24 -29 Q -4 -32 23 -28 L 25 30 Q -4 34 -25 29 Z'
 const PAPER = { x: 0, y: 0, rx: 24, ry: 29 }
 const PAPER_RELIEF_DEPTH = .23
+const PAPER_CURL = 'M 13 26 Q 17 23 16 19 Q 20 20 23 25 Z'
+const PAPER_CURL_RELIEF = { x: 18, y: 23, rx: 6, ry: 4 }
 const PAPER_RULE = 'M -16 -24 L -16 23 M -13 20 Q 6 19 20 20 M -12 23 Q 1 22 17 23'
 const BOOK_BINDING = { firstHole: -24, lastHole: 24, holeSpacing: 6 }
 const BINDER_RING = 'M -20 -.7 Q -28 -2.8 -27 .4 Q -25 2.9 -20 1'
@@ -339,11 +364,11 @@ function paintSketchbook(ctx: CanvasRenderingContext2D, plan: DeskPlan, night: b
   ctx.rotate(plan.book.angle)
   softArtShadow(ctx, { x: 4, y: 5, rx: 31, ry: 35 }, night, CAST_OPACITY)
   ctx.fillStyle = flatArtColor(plan.cover, night)
-  ctx.fill(new Path2D(BOOK_COVER))
+  raisedCutout(ctx, DESK_LIFT.book, night, () => ctx.fill(new Path2D(BOOK_COVER)))
   ctx.fillStyle = flatArtColor('#b5a38e', night)
   ctx.fill(new Path2D(BOOK_PAGES))
   ctx.fillStyle = reliefFill(ctx, PAPER, { albedo: '#f5dfb9', finish: 'matte' }, night, PAPER_RELIEF_DEPTH)
-  ctx.fill(new Path2D(BOOK_PAGE))
+  raisedCutout(ctx, DESK_LIFT.page, night, () => ctx.fill(new Path2D(BOOK_PAGE)))
   ctx.strokeStyle = night ? 'rgba(225,189,160,.29)' : 'rgba(206,124,118,.48)'
   ctx.lineWidth = DETAIL_WIDTH
   ctx.stroke(new Path2D(PAPER_RULE))
@@ -351,6 +376,11 @@ function paintSketchbook(ctx: CanvasRenderingContext2D, plan: DeskPlan, night: b
     ctx.fillStyle = flatArtColor(layer.color, night)
     ctx.fill(new Path2D(layer.path))
   }
+  const curl = new Path2D(PAPER_CURL)
+  ctx.fillStyle = reliefFill(ctx, PAPER_CURL_RELIEF, { albedo: '#ffeabe', finish: 'matte' }, night)
+  raisedCutout(ctx, DESK_LIFT.corner, night, () => ctx.fill(curl))
+  ctx.strokeStyle = WARM_HIGHLIGHT
+  ctx.stroke(curl)
   paintBinder(ctx, night)
   ctx.restore()
 }
@@ -372,7 +402,7 @@ function paintTray(ctx: CanvasRenderingContext2D, placement: DeskPlan['tray'], n
   ctx.rotate(placement.angle)
   softArtShadow(ctx, TRAY_SHADOW, night, CAST_OPACITY)
   ctx.fillStyle = reliefFill(ctx, TRAY_EDGE, { albedo: '#d7ceb5', finish: 'stone' }, night)
-  ctx.fill(new Path2D(WATERCOLOUR_TRAY))
+  raisedCutout(ctx, DESK_LIFT.tray, night, () => ctx.fill(new Path2D(WATERCOLOUR_TRAY)))
   for (const { x, y, color } of PAINT_WELLS) {
     fillArtEllipse(ctx, { x, y, rx: 3.7, ry: 3.6 }, flatArtColor('#7e685f', night))
     const well = { x, y, rx: 2.8, ry: 2.8 }
@@ -426,7 +456,7 @@ function paintDeskLamp(ctx: CanvasRenderingContext2D, lamp: DeskPlan['lamp'], ni
   ctx.translate(lamp.x, lamp.y)
   fillArtEllipse(ctx, { x: 1, y: 1, ...TASK_BASE }, flatArtColor('#636870', night))
   ctx.fillStyle = reliefFill(ctx, { x: 0, y: 0, rx: 7, ry: 6 }, { albedo: '#e7b373', finish: 'stone' }, night)
-  ctx.fill(new Path2D(TASK_SHADE))
+  raisedCutout(ctx, DESK_LIFT.lamp, night, () => ctx.fill(new Path2D(TASK_SHADE)))
   ctx.strokeStyle = night ? '#ffedb5' : '#fff1b1'
   ctx.lineWidth = 1.6
   ctx.stroke(new Path2D(TASK_EDGE))

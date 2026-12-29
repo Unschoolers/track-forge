@@ -1,4 +1,5 @@
 import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
+import { raisedCutout } from '../raisedCutout'
 import { bedroomZoneBitmap } from '../sceneryBitmapArt'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 import { PLUSH_FINISHES } from './plushPaint'
@@ -57,6 +58,7 @@ const GRANDSTANDS = [
 const HALF = .5
 const PLATFORM = { x: -43, y: -37, w: 86, h: 76, face: 3.5, shadow: { x: 4, y: 8, rx: 55, ry: 51 }, alpha: .46 }
 const TIER = { x: -40, w: 80, floor: 16, rise: 3.2, bench: 7.3, seam: .8, seat: 1.6 }
+const LIFT = { tier: 2.9, canopy: 10.1, plush: 3.4, flag: 3.2, scoreboard: 4.7 }
 const STAIRS = { left: -42, right: 37, y: -15, h: 49, w: 5, stride: 4, tread: 1.25 }
 const FRONT_RAIL = { x: -37, y: 31, w: 74, h: 1.7, post: 2.1, pitch: 8.25 }
 
@@ -81,7 +83,7 @@ function drawTier(ctx: CanvasRenderingContext2D, tier: Tier, color: string, nigh
   ctx.fillStyle = flatArtColor('#5b4741', night)
   ctx.fillRect(x, y + rise, w, floor)
   ctx.fillStyle = flatArtColor('#c7a77d', night)
-  ctx.fillRect(x, y, w, floor)
+  raisedCutout(ctx, LIFT.tier, night, () => ctx.fillRect(x, y, w, floor))
   const cushion = { x: 0, y: y + bench * HALF, rx: w * HALF, ry: bench * HALF }
   ctx.fillStyle = reliefFill(ctx, cushion, { albedo: color, finish: 'cloth' }, night)
   ctx.fillRect(x, y, w, bench)
@@ -110,7 +112,7 @@ function drawFrontRail(ctx: CanvasRenderingContext2D, night: boolean): void {
   for (let position = x; position + post < x + w; position += pitch) ctx.fillRect(position, y, post, post + post)
 }
 
-const SEAT_TOY = { size: 21.5, tall: 1.07, front: 1.9, shift: 5, course: .075, shadow: { rx: 6, ry: 4, x: 1.5, y: 3, alpha: .71 } }
+const SEAT_TOY = { size: 21.5, tall: 1.07, front: 1.9, shift: 5, course: .075 }
 
 function drawSeatedPlush(ctx: CanvasRenderingContext2D, tier: Tier, offset: number, night: boolean): void {
   for (let index = 0; index < tier.seats; index++) {
@@ -120,39 +122,58 @@ function drawSeatedPlush(ctx: CanvasRenderingContext2D, tier: Tier, offset: numb
     const art = bedroomZoneBitmap('kids-teddy', plush, night, finish)
     const width = SEAT_TOY.size
     const height = width * SEAT_TOY.tall
-    const shadow = SEAT_TOY.shadow
-    const shadowShape = { ...shadow, x: x + shadow.x, y: tier.y + shadow.y }
-    softArtShadow(ctx, shadowShape, night, shadow.alpha)
     ctx.save()
     ctx.translate(x, tier.y + SEAT_TOY.front)
     ctx.rotate((index % SEAT_TOY.shift - SEAT_TOY.shift * HALF) * SEAT_TOY.course)
-    ctx.drawImage(art, -width * HALF, -height * HALF, width, height)
+    raisedCutout(ctx, LIFT.plush, night, () => ctx.drawImage(art, -width * HALF, -height * HALF, width, height))
     ctx.restore()
   }
 }
 
-const STRIPES = { pitch: 7, seam: .65, contact: 3.5, cast: 5.5, scallop: 1.9, fade: .62 }
+const STRIPES = { pitch: 7, backHem: .85, frontHem: 2.4, scallop: 1.9, bar: 2.3, fade: .62 }
+
+function canopySilhouette({ x, y, w, h }: Canopy): Path2D {
+  const edge = new Path2D()
+  const front = y + h
+  edge.moveTo(x, y)
+  edge.lineTo(x, front)
+  for (let start = x; start < x + w; start += STRIPES.pitch) {
+    const end = Math.min(start + STRIPES.pitch, x + w)
+    edge.quadraticCurveTo((start + end) * HALF, front + STRIPES.scallop + STRIPES.scallop, end, front)
+  }
+  edge.lineTo(x + w, y)
+  edge.closePath()
+  return edge
+}
 
 function drawCanopy(ctx: CanvasRenderingContext2D, canopy: Canopy, colors: Grandstand['colors'], night: boolean): void {
   const { x, y, w, h } = canopy
-  const { pitch, contact, cast, seam, scallop, fade } = STRIPES
-  ctx.fillStyle = night ? 'rgba(8,12,29,.55)' : 'rgba(54,34,31,.43)'
-  ctx.fillRect(x + contact, y + cast, w, h)
-  let colorIndex = 0
+  const { pitch, backHem, frontHem, scallop, bar, fade } = STRIPES
+  const edge = canopySilhouette(canopy)
+  ctx.fillStyle = flatArtColor(colors[0], night)
+  raisedCutout(ctx, LIFT.canopy, night, () => ctx.fill(edge))
+  ctx.save()
+  ctx.clip(edge)
+  let color = colors[0]
   for (let rib = x; rib < x + w; rib += pitch) {
     const width = Math.min(pitch, x + w - rib)
     const middle = { x: rib + width * HALF, y: y + h * HALF, rx: width * HALF, ry: h * HALF }
-    const color = colors[colorIndex] ?? colors[0]
     ctx.fillStyle = reliefFill(ctx, middle, { albedo: color, finish: 'cloth' }, night)
-    ctx.fillRect(rib, y, width, h)
-    const hem = { x: middle.x, y: y + h, rx: width * HALF, ry: scallop }
-    fillArtEllipse(ctx, hem, flatArtColor(color, night))
-    colorIndex = 1 - colorIndex
+    ctx.fillRect(rib, y, width, h + scallop)
+    color = color === colors[0] ? colors[1] : colors[0]
   }
-  ctx.globalAlpha = fade
+  ctx.fillStyle = night ? '#191e395e' : '#743d3b48'
+  ctx.fillRect(x, y + h - bar, w, bar + scallop)
+  ctx.translate(0, -frontHem)
+  ctx.lineWidth = frontHem
+  ctx.strokeStyle = flatArtColor('#efc993', night)
+  ctx.stroke(edge)
+  ctx.restore()
+  ctx.save()
+  ctx.globalAlpha *= fade
   ctx.fillStyle = flatArtColor(colors[1], night)
-  ctx.fillRect(x, y, w, seam)
-  ctx.globalAlpha = 1
+  ctx.fillRect(x, y, w, backHem)
+  ctx.restore()
 }
 
 const FLAGS = { left: -40, right: 37, y: -40, tail: 7, height: 5, twist: 2, cap: 1.4, staff: .9 }
@@ -162,14 +183,15 @@ function drawPennant(ctx: CanvasRenderingContext2D, x: number, color: string, ni
   const inward = -Math.sign(x)
   ctx.fillStyle = flatArtColor('#e5cda5', night)
   ctx.fillRect(x, y - twist, staff, height + tail)
-  ctx.fillStyle = flatArtColor(color, night)
+  const flag = { x: x + tail * inward * HALF, y: y + height * HALF, rx: tail * HALF, ry: height * HALF }
+  ctx.fillStyle = reliefFill(ctx, flag, { albedo: color, finish: 'cloth' }, night)
   ctx.beginPath()
   ctx.moveTo(x, y)
   ctx.lineTo(x + tail * inward, y + twist)
   ctx.lineTo(x + (tail + twist) * inward, y + height + twist)
   ctx.lineTo(x, y + height)
   ctx.closePath()
-  ctx.fill()
+  raisedCutout(ctx, LIFT.flag, night, () => ctx.fill())
   fillArtEllipse(ctx, { x, y: y - twist, rx: cap, ry: cap }, flatArtColor('#e9c988', night))
 }
 
@@ -180,7 +202,7 @@ function drawScoreboard(ctx: CanvasRenderingContext2D, stand: Grandstand, night:
   const { y, w, h, offset, rim, font, glow } = BOARD
   const pad = w * HALF
   ctx.fillStyle = flatArtColor('#865b47', night)
-  ctx.fillRect(x - pad, y, w, h)
+  raisedCutout(ctx, LIFT.scoreboard, night, () => ctx.fillRect(x - pad, y, w, h))
   ctx.fillStyle = flatArtColor('#333845', night)
   ctx.fillRect(x - pad + rim, y + rim, w - rim - rim, h - rim - rim)
   ctx.fillStyle = night ? '#fff09f' : '#ffc77f'

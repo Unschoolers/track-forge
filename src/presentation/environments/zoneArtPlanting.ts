@@ -1,3 +1,4 @@
+import { drawBroadleaf } from './meadow/woodlandCrown'
 import { TAU } from '@/domain/config'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
@@ -56,25 +57,6 @@ function treeBed(ctx: CanvasRenderingContext2D, bed: NonNullable<PlantingProfile
     ctx.fillStyle = flatArtColor(bed === 'brick' ? '#8d7460' : '#58666a', night)
     ctx.fillRect(i, fill.edge, grate.width, fill.size)
   }
-}
-
-const TREE_CROWN = {
-  clusters: 8, reach: .75, spreadJitter: .34, radiusJitter: 7,
-  compact: { spread: 23, radius: 16 }, broad: { spread: 27, radius: 17 },
-  core: { x: -9, y: -7, radius: 25 }, shoulder: { x: 13, y: 6, radius: 17 }, coreJitter: 4,
-}
-
-function tree(ctx: CanvasRenderingContext2D, paint: Paint, profile: PlantingProfile): void {
-  if (profile.bed) treeBed(ctx, profile.bed, paint.night)
-  const { clusters, reach, spreadJitter, radiusJitter, compact, broad, core, shoulder, coreJitter } = TREE_CROWN
-  const { spread, radius } = profile.habit === 'hedge' ? compact : broad
-  const phase = paint.random() * TAU
-  for (let i = 0; i < clusters; i++) {
-    const center = polar(spread * (reach + paint.random() * spreadJitter), phase + i * TAU / clusters)
-    foliage(ctx, center, radius + paint.random() * radiusJitter, paint)
-  }
-  foliage(ctx, core, core.radius + paint.random() * coreJitter, paint)
-  foliage(ctx, shoulder, shoulder.radius + paint.random() * coreJitter, paint)
 }
 
 const LEAFLET_EDGE = { upper: { along: .56, across: .19 }, lower: { along: .34, across: .21 } }
@@ -203,8 +185,10 @@ export function drawZonePlanting(
   const shadow = projectSunShadow(ORIGIN, form.height)
   softArtShadow(ctx, { ...shadow, rx: form.width, ry: form.depth }, night, form.shadow)
   ctx.rotate(rotation)
-  if (feature === 'tree') tree(ctx, paint, profile)
-  else if (feature === 'shrub') shrub(ctx, paint, profile.habit)
+  if (feature === 'tree') {
+    if (profile.bed) treeBed(ctx, profile.bed, night)
+    drawBroadleaf(ctx, variant, profile, night, rotation)
+  } else if (feature === 'shrub') shrub(ctx, paint, profile.habit)
   else flowers(ctx, paint, profile)
 }
 

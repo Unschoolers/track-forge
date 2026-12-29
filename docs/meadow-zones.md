@@ -18,7 +18,7 @@ Open **Tools → Zones** on a Meadow track. Pick a swatch, a brush size and a de
 
 Roads, water and hand-placed objects take priority. A stroke can be temporarily hidden by these constraints. The tint during a stroke and in Erase shows the stored footprint. Moving the road or editing terrain re-evaluates placement. Wetlands leave water depth, terrain and grip unchanged. Zone scenery has no collision or checkpoint behavior.
 
-Forest, Dark and Rocky share a four-by-four woodland sheet. The first three rows hold four silhouettes each of conifers, birches and mossy rock shelves. A fourth row supplies fern beds, wildflowers, fallen birch and lupines. The stamp painter projects the silhouette into a shadow and tucks ground cover under its edges. Night shading uses the same stamp, keeping a second full sheet out of memory. This detail adds no extra placements or collisions.
+Forest, Dark and Rocky share a four-by-four woodland sheet. The first three rows hold four silhouettes each of conifers, birches and mossy rock shelves. A fourth row supplies fern beds, wildflowers, fallen birch and lupines. Forest and Dark Forest build overlapping crowns from these cells. Dark Forest adds ferns beneath the lowest boughs, cool shadows between the layers and occasional fireflies at night. Rocky shelves cast short shadows onto an offset ledge. Each lighting mode bakes its own stamps from the same sheet. All layers share the original placement, with no new collisions.
 
 ## Countryside scale and lighting
 

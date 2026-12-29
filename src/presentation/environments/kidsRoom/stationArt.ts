@@ -1,3 +1,4 @@
+import { raisedCutout } from '../raisedCutout'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow, zoneMaterialColor } from '../zoneArtMaterials'
 
 interface Deck {
@@ -52,7 +53,9 @@ const PLATFORM = { x: -45, y: -38, w: 90, h: 59 }
 const PLATFORM_SHADOW = { x: 4, y: 2, rx: 56, ry: 57, alpha: .49 }
 const DECK_EDGE = { face: '#69412c', warning: '#f2bf76', warningY: 17, depth: 2.4, lip: 1.3 }
 const PLANKS = { width: 4.3, line: .55, grain: .32, seamCycle: 5, seamSpacing: 7 }
-const ROOF_EDGE = { lower: 3, right: 3.7, seamWidth: .7, pitch: 11.5, rim: 1.25 }
+const ROOF_EDGE = { seamWidth: .7, pitch: 11.5, rim: 1.25 }
+const LIFT = { roof: 10.5, awning: 5.8, ridge: 2.5, sign: 1.9, train: 3.3, boiler: 4.4, funnel: 3.1 }
+const RIDGE = { rise: .4, inset: 1.7, width: 2.8, radius: 1.4 }
 const ROOF_STOPS = [
   { at: 0, slope: .92 }, { at: .25, slope: .6 }, { at: .48, slope: .27 },
   { at: .65, slope: 0 }, { at: .84, slope: -.62 }, { at: 1, slope: -.94 },
@@ -79,18 +82,25 @@ function drawPlatform(ctx: CanvasRenderingContext2D, night: boolean): void {
   ctx.fillRect(area.x, DECK_EDGE.warningY, area.w, DECK_EDGE.lip)
 }
 
-function drawBarrelRoof(ctx: CanvasRenderingContext2D, roof: Deck, color: string, night: boolean): void {
+function drawRoofRidge(ctx: CanvasRenderingContext2D, roof: Deck, color: string, night: boolean): void {
+  const { x, y, w, h } = roof
+  const centerY = y + h * RIDGE.rise
+  const ridge = new Path2D()
+  ridge.roundRect(x + RIDGE.inset, centerY - RIDGE.radius, w - RIDGE.inset - RIDGE.inset, RIDGE.width, RIDGE.radius)
+  ctx.fillStyle = reliefFill(ctx, { x: x + w * HALF, y: centerY, rx: w * HALF, ry: RIDGE.radius }, { albedo: color, finish: 'stone' }, night)
+  raisedCutout(ctx, LIFT.ridge, night, () => ctx.fill(ridge))
+}
+
+function drawBarrelRoof(ctx: CanvasRenderingContext2D, roof: Deck, color: string, elevation: number, night: boolean): void {
   const { x, y, w, h } = roof
   const edge = ROOF_EDGE
-  ctx.fillStyle = night ? 'rgba(7,9,20,.52)' : 'rgba(63,33,25,.43)'
-  ctx.fillRect(x + edge.right, y + edge.lower, w, h)
   const curve = ctx.createLinearGradient(x, y, x, y + h)
   for (const { at, slope } of ROOF_STOPS) {
     const rgb = zoneMaterialColor({ albedo: color, finish: 'matte' }, { x: 0, y: slope }, night)
     curve.addColorStop(at, `rgb(${rgb.join(' ')})`)
   }
   ctx.fillStyle = curve
-  ctx.fillRect(x, y, w, h)
+  raisedCutout(ctx, elevation, night, () => ctx.fillRect(x, y, w, h))
   ctx.fillStyle = flatArtColor('#d9a278', night)
   ctx.fillRect(x, y, w, edge.rim)
   ctx.fillStyle = flatArtColor('#563d3a', night)
@@ -98,19 +108,22 @@ function drawBarrelRoof(ctx: CanvasRenderingContext2D, roof: Deck, color: string
   ctx.globalAlpha = .45
   for (let rib = x + edge.pitch; rib < x + w; rib += edge.pitch) ctx.fillRect(rib, y, edge.seamWidth, h)
   ctx.globalAlpha = 1
+  drawRoofRidge(ctx, roof, color, night)
 }
 
-const STATION_SIGN = { w: 24, h: 5, letters: 'DEPOT', day: '#fff0c4', night: '#ffd77c', font: 'bold 4px sans-serif' }
+const STATION_SIGN = { w: 24, h: 5, radius: 1.1, letters: 'DEPOT', day: '#fff0c4', night: '#ffd77c', font: 'bold 4px sans-serif' }
 const PLATFORM_LAMP = { y: 10, radius: 1.7, reach: 8.5, frame: 2.5 }
 
 function drawDepot(ctx: CanvasRenderingContext2D, station: Station, night: boolean): void {
-  drawBarrelRoof(ctx, station.roof, station.paint, night)
+  drawBarrelRoof(ctx, station.roof, station.paint, LIFT.roof, night)
   const { x, y, w, h } = station.awning
   const signX = x + w * HALF
   const signY = y + h * HALF
-  drawBarrelRoof(ctx, station.awning, '#a77a50', night)
+  drawBarrelRoof(ctx, station.awning, '#a77a50', LIFT.awning, night)
   ctx.fillStyle = flatArtColor('#554332', night)
-  ctx.fillRect(signX - STATION_SIGN.w * HALF, signY - STATION_SIGN.h * HALF, STATION_SIGN.w, STATION_SIGN.h)
+  const sign = new Path2D()
+  sign.roundRect(signX - STATION_SIGN.w * HALF, signY - STATION_SIGN.h * HALF, STATION_SIGN.w, STATION_SIGN.h, STATION_SIGN.radius)
+  raisedCutout(ctx, LIFT.sign, night, () => ctx.fill(sign))
   ctx.fillStyle = night ? STATION_SIGN.night : STATION_SIGN.day
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -173,12 +186,23 @@ function trainBody(ctx: CanvasRenderingContext2D, area: Deck, color: string, nig
   ctx.fillStyle = flatArtColor('#382c2b', night)
   ctx.fillRect(x, y - TRAIN_RIM, w, h + TRAIN_RIM + TRAIN_RIM)
   ctx.fillStyle = reliefFill(ctx, top, { albedo: color, finish: 'skin' }, night)
-  ctx.fillRect(x, y, w, h)
+  raisedCutout(ctx, LIFT.train, night, () => ctx.fillRect(x, y, w, h))
   ctx.fillStyle = flatArtColor('#d0a363', night)
   ctx.fillRect(x, y, w, 1)
 }
 
 const ENGINE_LAMP = { x: 40, y: TRAIN_Y, rx: 1.7, ry: 2.4 }
+const HEADLIGHT_POOL = { x: 44, y: TRAIN_Y, rx: 10, ry: 5.5 }
+
+function drawEngineLamp(ctx: CanvasRenderingContext2D, night: boolean): void {
+  if (night) {
+    const lamp = ctx.createRadialGradient(ENGINE_LAMP.x, ENGINE_LAMP.y, ENGINE_LAMP.rx, HEADLIGHT_POOL.x, HEADLIGHT_POOL.y, HEADLIGHT_POOL.rx)
+    lamp.addColorStop(0, 'rgba(255,215,126,.65)')
+    lamp.addColorStop(1, 'rgba(255,195,84,0)')
+    fillArtEllipse(ctx, HEADLIGHT_POOL, lamp)
+  }
+  fillArtEllipse(ctx, ENGINE_LAMP, night ? '#fff3b4' : '#fdd481')
+}
 
 function drawEngine(ctx: CanvasRenderingContext2D, color: string, night: boolean): void {
   const rubber = flatArtColor('#423331', night)
@@ -187,11 +211,13 @@ function drawEngine(ctx: CanvasRenderingContext2D, color: string, night: boolean
     fillArtEllipse(ctx, { x, y: TRAIN_Y + WHEEL_GAUGE_RADIUS, rx: radius, ry: radius }, rubber)
   }
   trainBody(ctx, ENGINE, color, night)
-  fillArtEllipse(ctx, BOILER, reliefFill(ctx, BOILER, { albedo: color, finish: 'skin' }, night))
+  const boilerPaint = reliefFill(ctx, BOILER, { albedo: color, finish: 'skin' }, night)
+  raisedCutout(ctx, LIFT.boiler, night, () => fillArtEllipse(ctx, BOILER, boilerPaint))
   trainBody(ctx, CAB, '#604738', night)
-  fillArtEllipse(ctx, FUNNEL, reliefFill(ctx, FUNNEL, { albedo: '#493b3b', finish: 'stone' }, night))
+  const funnelPaint = reliefFill(ctx, FUNNEL, { albedo: '#493b3b', finish: 'stone' }, night)
+  raisedCutout(ctx, LIFT.funnel, night, () => fillArtEllipse(ctx, FUNNEL, funnelPaint))
   fillArtEllipse(ctx, { ...FUNNEL, rx: FUNNEL.mouth, ry: FUNNEL.mouth }, flatArtColor('#252c36', night))
-  fillArtEllipse(ctx, ENGINE_LAMP, night ? '#fff3b4' : '#fdd481')
+  drawEngineLamp(ctx, night)
   ctx.globalAlpha = SMOKE_OPACITY
   for (const cloud of SMOKE) {
     fillArtEllipse(ctx, cloud, reliefFill(ctx, cloud, { albedo: '#fff0cf', finish: 'cloth' }, night))

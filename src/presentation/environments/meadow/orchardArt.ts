@@ -1,5 +1,5 @@
+import { raisedCutout } from '../raisedCutout'
 import { TAU } from '@/domain/config'
-import { projectSunShadow } from '@/phaser/rendering/lighting'
 import type { Vector2 } from '@/domain/model'
 import { type ArtEllipse, fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 import { meadowLight, plant } from './planting'
@@ -19,7 +19,7 @@ interface OrchardVariety {
 const QUARTER_TURN = .25
 const CROWN = {
   turn: TAU * QUARTER_TURN, diameter: 102, bough: 59, left: -21, right: 20, rear: -15, near: 16,
-  mainFruit: .73, sideFruit: .62, harvest: 2, height: 15,
+  mainFruit: .73, sideFruit: .62, harvest: 2, height: 13, branchLift: 6,
 }
 const GROUND = {
   contact: { x: 8, y: 11, rx: 59, ry: 53 }, opacity: .67,
@@ -93,9 +93,13 @@ function orchardLadder(ctx: Context, night: boolean): void {
 // zone-only woodland atlas. Keep the ground shadow in world space.
 function orchardCrown(ctx: Context, foliage: Crown, night: boolean): void {
   const { diameter, bough, left, right, rear, near } = CROWN
-  plant(ctx, 'olive', night, { x: right, y: near, size: bough })
-  plant(ctx, foliage, night, { x: 0, y: 0, size: diameter })
-  plant(ctx, foliage, night, { x: left, y: rear, size: bough })
+  raisedCutout(ctx, CROWN.height, night, () => {
+    plant(ctx, 'olive', night, { x: right, y: near, size: bough })
+    plant(ctx, foliage, night, { x: 0, y: 0, size: diameter })
+  })
+  raisedCutout(ctx, CROWN.branchLift, night, () => {
+    plant(ctx, foliage, night, { x: left, y: rear, size: bough })
+  })
 }
 
 function cropShadow(ctx: Context, area: ArtEllipse, night: boolean): void {
@@ -206,17 +210,6 @@ function orchardFireflies(ctx: Context): void {
 /** Top-down Orchard artwork, baked once per variety and lighting condition. */
 export function drawFruitTree(ctx: Context, variant: number, finish: number, night: boolean): void {
   const style: OrchardVariety = ORCHARD[variant] ?? ORCHARD[0]
-  const shadow = projectSunShadow({ x: 0, y: 0 }, CROWN.height)
-  ctx.save()
-  ctx.translate(shadow.x, shadow.y)
-  ctx.rotate(finish * CROWN.turn)
-  orchardCrown(ctx, style.foliage, night)
-  ctx.restore()
-  ctx.save()
-  ctx.globalCompositeOperation = 'source-in'
-  ctx.fillStyle = night ? '#030c19a6' : '#1329148a'
-  ctx.fillRect(-CROWN.diameter, -CROWN.diameter, CROWN.diameter + CROWN.diameter, CROWN.diameter + CROWN.diameter)
-  ctx.restore()
   orchardGround(ctx, night)
   if (style.ladder && finish === CROWN.harvest) orchardLadder(ctx, night)
   ctx.save()

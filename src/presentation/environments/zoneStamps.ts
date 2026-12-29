@@ -11,7 +11,7 @@ import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
 import { bedroomZoneBitmap, bedroomZoneCell, type BedroomZoneFeature, isBedroomZoneFeature } from './sceneryBitmapArt'
-import { drawDarkCrown } from './meadow/woodlandCrown'
+import { crownCells, type CrownSpecies, drawDarkCrown } from './meadow/woodlandCrown'
 import { drawRushBed } from './meadow/planting'
 import { drawZoneArt, type ZoneArtFeature } from './zoneArt'
 import { drawZonePlanting, type PlantingFeature } from './zoneArtPlanting'
@@ -96,6 +96,7 @@ function drawToyCutout(ctx: CanvasRenderingContext2D, art: HTMLCanvasElement, ro
 }
 
 export function zoneStampBitmapCells(feature: ZoneFeature) {
+  if (crown(feature)) return crownCells(feature)
   return isBedroomZoneFeature(feature) ? SCENERY_VARIANTS.map(variant => bedroomZoneCell(feature, variant)) : []
 }
 
@@ -122,8 +123,12 @@ function stampPixels(feature: ZoneItem['feature']): number {
   return STAMP.small
 }
 
+function crown(feature: ZoneFeature): feature is CrownSpecies {
+  return woodland(feature) || feature === 'tree' || feature === 'shrub'
+}
+
 export function zoneSpriteRotation(item: Stamp): number {
-  if (isKidsZoneFeature(item.feature)) return 0
+  if (isKidsZoneFeature(item.feature) || (item.kind === 'dark-forest' && crown(item.feature))) return 0
   // Hold long cast shadows in world space. Rotate small details in the compositor.
   switch (item.feature) {
     case 'tree': case 'boulder': case 'log':
@@ -156,7 +161,7 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
   const { feature } = item
-  if (item.kind === 'dark-forest' && (woodland(feature) || feature === 'tree' || feature === 'shrub')) {
+  if (item.kind === 'dark-forest' && crown(feature)) {
     drawDarkCrown(context, feature, item.variant, night, rotation)
   } else if (isBedroomZoneFeature(feature)) drawBedroomToy(context, { ...item, feature }, night, rotation)
   else if (isKidsZoneFeature(feature)) drawZoneToy(context, { ...item, feature }, night, rotation)

@@ -1,3 +1,4 @@
+import { raisedCutout } from '../raisedCutout'
 import type { Vector2 } from '@/domain/model'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from '../groundTexture'
@@ -106,6 +107,7 @@ const EAVE = {
   sheet: 5.4, seam: .65, lap: 1.35, eaveWear: 4, flecks: 51, slope: .39, lightTrim: '#dbb9a0',
 }
 
+const CUPOLA = { rise: 5, half: 7, cap: 2, inset: .72, apron: '#634836', panels: ['#b6d0bc', '#dde1c0', '#7e9486', '#4d6f65'], glass: '#84a79d' }
 const HARDWARE = {
   flash: '#babfb3', patch: '#8f978c', patchOxide: '#795741', vent: '#666d64', louver: '#b9bcb0',
   depth: .78, lip: .55, screw: .65, ventGap: 1.8,
@@ -326,6 +328,29 @@ function roofFixture(ctx: Context, roof: Roof, fixture: Roof['fixtures'][number]
   }
 }
 
+/** The four panels meet over the ridge. Keep the lamp visible beneath the cap. */
+function cupola(ctx: Context, roof: Roof, night: boolean): void {
+  const { rise, half, cap, inset, apron, panels, glass } = CUPOLA
+  const center = { x: roof.x + roof.width * HALF, y: roof.y + roof.ridge }
+  ctx.save()
+  ctx.translate(center.x, center.y)
+  ctx.fillStyle = flatArtColor(apron, night)
+  raisedCutout(ctx, rise, night, () => ctx.fillRect(-half, -half, half + half, half + half))
+  ctx.fillStyle = night ? '#ffcf70' : flatArtColor(glass, night)
+  ctx.fillRect(-half + inset, -half + inset, (half - inset) * PAIR, (half - inset) * PAIR)
+  const reach = half - cap
+  for (const panel of panels) {
+    ctx.rotate(QUARTER_TURN)
+    ctx.fillStyle = flatArtColor(panel, night)
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(-reach, -reach)
+    ctx.lineTo(reach, -reach)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
 function shelter(ctx: Context, roof: Roof, random: Random, night: boolean): void {
   const { x, y, width, height, ridge, paint, trim } = roof
   const peak = y + ridge
@@ -341,6 +366,7 @@ function shelter(ctx: Context, roof: Roof, random: Random, night: boolean): void
   ctx.fillRect(x, y, width, EAVE.seam)
   ctx.fillRect(x, peak - EAVE.ridge * HALF, width, EAVE.capLight)
   for (const fixture of roof.fixtures) roofFixture(ctx, roof, fixture, night)
+  cupola(ctx, roof, night)
 }
 
 function waterTrough(ctx: Context, { at, turn }: Farmstead['trough'], night: boolean): void {

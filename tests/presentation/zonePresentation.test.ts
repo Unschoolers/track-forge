@@ -8,7 +8,7 @@ import { DESERT_FEATURES, isDesertFeature } from '@/presentation/environments/de
 import { DISTRICT_COUNTS } from '@/presentation/environments/districtCatalog'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
-import { createZoneStamp, flyoverPaving, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createZoneStamp, flyoverPaving, zoneSpriteRotation, zoneStampBitmapCells } from '@/presentation/environments/zoneStamps'
 import { bedroomZoneBitmap, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { drawZonePlanting } from '@/presentation/environments/zoneArtPlanting'
@@ -109,13 +109,29 @@ describe('zone presentation contracts', () => {
       const stamp = createZoneStamp(item, night, 0)
       const layers = context.drawImage.mock.calls
       expect(layers.length).toBeGreaterThanOrEqual(5)
-      expect(layers.every(([image]) => image === woodland)).toBe(true)
+      const cells = zoneStampBitmapCells(feature)
+      for (const [image, x, y] of layers) {
+        expect(image).toBe(woodland)
+        expect(cells).toContainEqual(expect.objectContaining({ x, y }))
+      }
       expect(drawZonePlanting).not.toHaveBeenCalled()
       expect(getSceneryBitmap).not.toHaveBeenCalled()
       context.drawImage.mockClear()
       expect(createZoneStamp(item, night, 0)).toBe(stamp)
       expect(context.drawImage).not.toHaveBeenCalled()
     }
+  })
+
+  it.each(['tree', 'pine', 'birch', 'shrub'] as const)('keeps Dark Forest %s sunlight fixed while rotating branches', feature => {
+    const turn = TAU / 16
+    const item = { feature, kind: 'dark-forest', variant: 2, angle: turn } as const
+    expect(zoneSpriteRotation(item)).toBe(0)
+    vi.clearAllMocks()
+    const rotated = createZoneStamp(item, false, 0)
+    expect(context.rotate).toHaveBeenCalledWith(turn)
+    expect(context.rotate).toHaveBeenCalledWith(-turn)
+    expect(createZoneStamp({ ...item, angle: turn + .01 }, false, 0)).toBe(rotated)
+    expect(createZoneStamp({ ...item, angle: 0 }, false, 0)).not.toBe(rotated)
   })
 
   it('shares textured block stamps across headings and rotates them in world space', () => {

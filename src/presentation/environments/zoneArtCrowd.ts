@@ -1,3 +1,5 @@
+import { raisedCutout } from './raisedCutout'
+import { fillArtPolygon } from './zoneArtGeometry'
 import { TAU } from '@/domain/config'
 import { ZONE_ANIMATION_FRAMES } from './zoneMotion'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from './zoneArtMaterials'
@@ -291,6 +293,31 @@ const SAFETY_TAPE = { lowerEdge: .9, stripeLength: 4 }
 const RAIL_POSTS = { left: 0, near: .34, far: .66, right: 1 }
 const RAIL_POST_CENTER = .48
 
+const PENNANT_ALTERNATION = 2
+const PENNANTS = { rise: 3, count: 9, width: .39, sag: 2.5, hem: 7, flip: 1.2 }
+const FLAG_COLORS = ['#f15b39', '#38b9d6', '#9752ba', '#f6af35'] as const
+
+// Fit each pennant to the barrier's pitch. Its tip hangs over the crowd side,
+// leaving the road-facing border and the existing four-pose crop clear.
+function barrierPennants(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const { count, width, hem, flip, sag, rise } = PENNANTS
+  const { left, right, y, tilt } = RAIL_SEGMENTS[variant] ?? RAIL_SEGMENTS[0]
+  const pitch = (right - left) / count
+  const team = FLAG_COLORS[variant] ?? FLAG_COLORS[0]
+  raisedCutout(ctx, rise, night, () => {
+    for (let i = 0; i < count; i++) {
+      const t = (i + RAIL_POST_CENTER) / count
+      const x = left + (right - left) * t
+      const top = y + t * tilt
+      const drop = hem + sag * Math.sin(t * Math.PI)
+      const fabric = { x, y: top, rx: pitch * width, ry: drop }
+      const albedo = i % PENNANT_ALTERNATION ? team : '#fff1c4'
+      fillArtPolygon(ctx, [{ x: x - fabric.rx, y: top }, { x: x + fabric.rx, y: top }, { x: x + flip, y: top + drop }],
+        reliefFill(ctx, fabric, { albedo, finish: 'cloth' }, night))
+    }
+  })
+}
+
 function crowdBarrier(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const { left, right, y, tilt } = RAIL_SEGMENTS[variant] ?? RAIL_SEGMENTS[0]
   const span = right - left
@@ -344,5 +371,6 @@ export function drawZoneCrowd(ctx: CanvasRenderingContext2D, variant: number, fr
   for (const [index, fan] of crowd.entries()) {
     paintFan(ctx, fan, frame, index, night)
   }
+  barrierPennants(ctx, variant, night)
   crowdBarrier(ctx, variant, night)
 }

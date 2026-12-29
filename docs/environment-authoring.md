@@ -236,6 +236,33 @@ definition in the owning environment's `zones.ts`, including:
 New road-decoration IDs also require a separate saved-track compatibility
 review. This contract changes neither the track codec nor the physics inputs.
 
+### Layered cutouts
+
+Build depth inside a stamp. Paint the ground or contact patch first. Use
+`raisedCutout(ctx, height, night, paint)` for a solid roof plane, a leaf cluster
+or another isolated silhouette, then add highlights. Canvas casts a shadow for
+each paint operation, so keep seams and trim outside the callback. Height is in
+local drawing units. The helper accounts for canvas scale and shortens the
+projection at night. Small details turn with the finished stamp. Keep long
+ground shadows in the world-aligned pass.
+
+- Meadow crowns use the lit woodland sheet. Dark Forest grades the understory
+  before adding the smaller sunlit or moonlit branches. City trees use smaller
+  crowns over their grates.
+- Position Cityscape fittings and Desert outlines in their source cell
+  coordinates. When a sheet changes, review the corresponding fittings in
+  `cityscape/districtDetails.ts` or paths in `desert/lotRelief.ts`.
+- Layer the Kids’ Room silhouettes inside their existing landmark bounds.
+  Keep spectator pennants in the existing poses so animation reuses the same
+  sheet and frame count.
+
+Retain the stamp size, cache key and placement footprint. Check the day and
+night atlas at game scale for clipped edges, then inspect the full course for
+road clearance. Compare identical signed tracks and grids with
+`qa/scene-check/run.mjs --view race --measure`. Steady-state WebGL counts
+help catch extra draws and uploads. Verify sustained 120 Hz separately on the
+target device while driving, including cold chunk boundaries.
+
 ### Zone artwork is not manual prop artwork
 
 A zone's automatic objects must not use any manually placeable prop sprite
