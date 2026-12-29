@@ -55,7 +55,7 @@ describe('Cityscape building sheets', () => {
   })
 
   it.each([
-    ['old-town-block', 1, true], ['downtown-block', 0, true], ['freight-block', 2, false],
+    ['old-town-block', 1, true], ['downtown-block', 0, true], ['freight-block', 0, false],
   ] as const)('uses the matching paving and planting for %s', (feature, tile, planted) => {
     const { context } = createArtCanvas(288)
     vi.clearAllMocks()

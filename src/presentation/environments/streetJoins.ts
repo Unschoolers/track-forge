@@ -6,6 +6,8 @@ import type { StreetSection, ZoneItem } from './zoneItem'
 
 // Reject the next row, missing addresses and neighbors across a tight hairpin.
 const GRID_HALF = 55
+// Continuous cargo yards can fan out to 45 degrees around the outside of a bend.
+const YARD_JOIN = { lateral: .41, heading: Math.SQRT1_2 }
 const JOIN = { lateral: .34, heading: .78, half: .5, unit: 100, tangent: .125, rim: 50, extent: 73 }
 
 // A straight back street can use exact grid edges without searching for
@@ -29,7 +31,8 @@ function section(a: ZoneItem, b: ZoneItem): StreetSection | undefined {
   const y = dy * Math.cos(a.angle) - dx * Math.sin(a.angle)
   const cos = Math.cos(b.angle - a.angle)
   const sin = Math.sin(b.angle - a.angle)
-  if (Math.abs(y) > length * JOIN.lateral || cos < JOIN.heading) return
+  const constraints = a.feature === 'freight-block' ? YARD_JOIN : JOIN
+  if (Math.abs(y) > length * constraints.lateral || cos < constraints.heading) return
   // Midpoint of the cubic between centers with the street tangent at each end.
   const handle = Math.sign(x) * length * JOIN.tangent
   const local = JOIN.unit / a.size

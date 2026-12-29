@@ -1,17 +1,25 @@
 import { TAU } from '@/domain/config'
 import { createGroundTileRandom } from './groundTexture'
+import { paintHarborLighter, paintHarborTug } from './harborVessels'
 import { MARINA } from './marinaLayout'
-import { softArtShadow } from './zoneArtMaterials'
+import { fillArtEllipse, softArtShadow } from './zoneArtMaterials'
 
 interface Rect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-type Yacht = typeof MARINA.hulls[number]
+type Berth = typeof MARINA.hulls[number]
+type WorkingVessel = typeof paintHarborTug
 
 const HALF = .5
 const PLANK = {
   width: 2.8, seam: .32, edge: .65, nail: .46, nailEndInset: 1.5, seed: 0x2871,
   hueRange: 10, valueRange: 14, nightHue: 23, dayHue: 34, nightValue: 29, dayValue: 50,
 }
-const ACCENTS = ['#8bd5dc', '#6ab8e4', '#66c6bb', '#80a9d0'] as const
+const ACCENTS = ['#8bd5dc', '#6ab8e4'] as const
+const BERTHS = [
+  [null, null],
+  [paintHarborTug, null],
+  [paintHarborLighter, paintHarborTug],
+  [paintHarborTug, paintHarborLighter],
+] as const
 const LAMPS = [{ x: -4.5, y: -18 }, { x: 4.5, y: 12 }, { x: -10, y: 37 }, { x: 10, y: 37 }]
 const LAMP = { post: 2.5, bulb: .9, glow: 6 }
 const GLINT = { count: 5, width: 5, thickness: .7, seed: 0xb914, sideReach: 5, sideSpread: 5, gap: 2, center: 2, opacity: .25, fade: .035 }
@@ -20,9 +28,11 @@ const TIES = [
   { x: 17, y: -4, deck: 6, lead: -9 }, { x: 17, y: 34, deck: 6, lead: 39 },
 ]
 const CLEAT = { width: 2.5, height: 1.2, grit: .4, inset: .25, slack: 2 }
-const YACHT = {
+const BERTH = {
   standardWidth: 20, standardLength: 56,
   waterShadow: { x: 1, y: 2, width: .68, length: .54, opacity: .62 },
+}
+const YACHT = {
   deckShadow: { x: 1.5, y: 1.6 },
   bowVents: [{ x: -5.5, y: -20, width: 11, height: .8 }, { x: -4, y: -23, width: 8, height: .65 }],
   aftDeck: { x: -6.6, y: 15, width: 13.2, height: 7.6 },
@@ -39,6 +49,17 @@ const CABIN = {
 }
 const LANDING = { copingHeight: 10, copingJoint: 6, sideInset: 2 }
 const DOCK_SHADOWS = [{ x: 3, y: 9, rx: 16, ry: 35, opacity: .68 }, { x: 1, y: 37, rx: 18, ry: 10, opacity: .52 }]
+const WORKING_PIER = {
+  abrasion: [
+    { x: -2.1, y: -19, rx: .9, ry: 5.4 }, { x: -1.5, y: -15, rx: .7, ry: 2.8 },
+    { x: .9, y: 7.8, rx: 1.7, ry: 6.9 }, { x: 2.2, y: 11.7, rx: 1, ry: 3.9 },
+    { x: -1.4, y: 28.2, rx: 1.6, ry: 4.3 }, { x: -.1, y: 35, rx: 1, ry: 3.1 },
+  ],
+  fender: { stations: [{ y: -25 }, { y: -6.5 }, { y: 16 }, { y: 28 }], width: 1.4, height: 3.3 },
+  stripe: { x: -12.2, y: 39.7, width: 24.4, height: .65 },
+  chips: [{ x: -8.6, y: 39.7, width: 2.1, height: .65 }, { x: -.8, y: 39.7, width: 2.8, height: .65 }],
+  coil: { x: 2.7, y: 23.6, rx: 1.75, ry: 1.4, innerRx: .8, innerRy: .65, width: .5 },
+}
 const HULL_OUTLINE = `M 0 -28
   C -6 -24 -9.8 -18 -10 -8
   C -10.3 4 -9.4 19 -7.8 24
@@ -88,6 +109,30 @@ function paintDock(ctx: CanvasRenderingContext2D, variant: number, night: boolea
   ctx.fillRect(landing.x + 1, landing.y + LANDING.copingJoint, landing.width - LANDING.sideInset, 1)
   paintWood(ctx, pier, random, night)
   paintWood(ctx, head, random, night)
+}
+
+function paintWorkingPier(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const { abrasion, fender, stripe, chips, coil } = WORKING_PIER
+  const scuff = night ? 'rgba(32,24,22,.28)' : 'rgba(72,52,41,.23)'
+  for (const mark of abrasion) fillArtEllipse(ctx, mark, scuff)
+  ctx.fillStyle = night ? '#30313a' : '#474645'
+  const { x, width } = MARINA.pier
+  for (const { y } of fender.stations) {
+    ctx.fillRect(x, y, fender.width, fender.height)
+    ctx.fillRect(x + width - fender.width, y, fender.width, fender.height)
+  }
+  ctx.fillStyle = night ? '#94784e' : '#d5ac62'
+  box(ctx, stripe)
+  ctx.fillStyle = scuff
+  for (const chip of chips) box(ctx, chip)
+  ctx.strokeStyle = night ? '#96816c' : '#d7bb90'
+  ctx.lineWidth = coil.width
+  ctx.beginPath()
+  ctx.ellipse(coil.x, coil.y, coil.rx, coil.ry, 0, 0, TAU)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.ellipse(coil.x, coil.y, coil.innerRx, coil.innerRy, 0, 0, TAU)
+  ctx.stroke()
 }
 
 function paintHull(ctx: CanvasRenderingContext2D, night: boolean): void {
@@ -140,15 +185,18 @@ function paintCabin(ctx: CanvasRenderingContext2D, accent: string, short: boolea
   for (const antenna of CABIN.radar) box(ctx, antenna)
 }
 
-function paintYacht(ctx: CanvasRenderingContext2D, boat: Yacht, accent: string, night: boolean): void {
-  const shadow = YACHT.waterShadow
+function paintBoat(ctx: CanvasRenderingContext2D, boat: Berth, working: WorkingVessel | null, accent: string, night: boolean): void {
+  const shadow = BERTH.waterShadow
   softArtShadow(ctx, { x: boat.x + shadow.x, y: boat.y + shadow.y, rx: boat.width * shadow.width, ry: boat.length * shadow.length }, night, shadow.opacity)
   ctx.save()
   ctx.translate(boat.x, boat.y)
   ctx.rotate(boat.turn)
-  ctx.scale(boat.width / YACHT.standardWidth, boat.length / YACHT.standardLength)
-  paintHull(ctx, night)
-  paintCabin(ctx, accent, boat.short, night)
+  ctx.scale(boat.width / BERTH.standardWidth, boat.length / BERTH.standardLength)
+  if (working) working(ctx, night)
+  else {
+    paintHull(ctx, night)
+    paintCabin(ctx, accent, boat.short, night)
+  }
   ctx.restore()
 }
 
@@ -203,10 +251,12 @@ function paintLamps(ctx: CanvasRenderingContext2D, night: boolean): void {
 
 /** A single water-facing stamp for the dock and its berthed boats. */
 export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const berths = BERTHS[variant] ?? BERTHS[0]
   paintWaterLight(ctx, variant, night)
   paintDock(ctx, variant, night)
+  if (berths[0] || berths[1]) paintWorkingPier(ctx, night)
   paintMoorings(ctx, night)
   const accent = ACCENTS[variant] ?? ACCENTS[0]
-  for (const boat of MARINA.hulls) paintYacht(ctx, boat, accent, night)
+  for (const [index, boat] of MARINA.hulls.entries()) paintBoat(ctx, boat, berths[index] ?? null, accent, night)
   paintLamps(ctx, night)
 }

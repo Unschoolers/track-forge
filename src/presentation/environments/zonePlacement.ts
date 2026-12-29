@@ -181,7 +181,10 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
 
 function buildingVariant(cell: ZoneCell, feature: ZoneFeature, lot: Frontage | undefined, roll: number): number {
   const count = feature === 'old-town-block' ? HOUSE_STYLES : ATLAS_VARIANTS
-  return lot ? frontageStyle(cell, lot) % count : Math.floor(roll * count)
+  if (!lot) return Math.floor(roll * count)
+  // Stagger the back row of depots relative to the gantries along the road.
+  const stagger = feature === 'freight-block' && lot.setback >= DEEP_LOT ? ATLAS_VARIANTS * HALF : 0
+  return (frontageStyle(cell, lot) + stagger) % count
 }
 
 function compareCandidate(a: Candidate, b: Candidate): number {

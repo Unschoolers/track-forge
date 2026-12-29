@@ -10,7 +10,8 @@ const HALF = .5
 const COURT = {
   'old-town-block': { tile: 1, color: '#674931', shade: '#18212b' },
   'downtown-block': { tile: 0, color: '#646862', shade: '#111f35' },
-  'freight-block': { tile: 2, color: '#373b39', shade: '#101826' },
+  // Unmarked loading slabs beneath the apron stripes and truck ruts.
+  'freight-block': { tile: 0, color: '#1d2223', shade: '#101826' },
 } as const
 const RAIL_CLEARANCE = .31
 const SURFACE = {
@@ -18,6 +19,11 @@ const SURFACE = {
   opacity: .42, solid: .26, rear: .33, front: .90,
 }
 const CLEAR = 'rgba(0,0,0,0)'
+const WEAR = {
+  edge: 46, rear: -39, curb: 48, sample: 300, seed: 7315, repair: 16,
+  day: .29, night: .095, chipCount: 26, chipWidth: 3.5, chipHeight: 1.4, spread: 4, near: 32,
+  leftTrack: -7, rightTrack: 6, width: 2.8, head: 9, run: 34, offset: 8, trail: 24,
+}
 const BORDER = { x: 44, y: -48, width: 87, depth: 13, step: 10, min: 16, range: 12, jitter: 4, seed: 78131 }
 const GROVE = { x: 30, y: -43, size: 48, alternate: 32, offset: 8, flower: 17, front: 24, side: 43, corner: 15 }
 const PLAZA = { side: 42, size: 35, upper: -31, lower: 17, planter: 19, lamp: 3, trim: 1.3, span: 58 }
@@ -46,7 +52,7 @@ function fadePaving(ctx: CanvasRenderingContext2D, freight: boolean): void {
   ctx.globalCompositeOperation = 'source-over'
 }
 
-function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, night: boolean): void {
+function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, night: boolean) {
   const { tile, color, shade } = COURT[feature]
   const { edge, top, bottom, sample, shift, day, night: dim } = SURFACE
   const area = [-edge, top, edge + edge, bottom - top] as const
@@ -59,6 +65,7 @@ function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant
   ctx.drawImage(texture, offset, offset, sample, sample, ...area)
   ctx.globalAlpha = 1
   fadePaving(ctx, feature === 'freight-block')
+  return texture
 }
 
 function greenery(ctx: CanvasRenderingContext2D, frame: ScenerySpriteKind, night: boolean, [x, y, size]: readonly [number, number, number]): void {
@@ -134,10 +141,45 @@ export function plantStreetTree(ctx: CanvasRenderingContext2D, style: SceneryVar
   greenery(ctx, bush, night, [x, -side * y, small])
 }
 
+/** A thin layer over the kerb and apron breaks up fresh paint. It is
+ * part of the shared lot stamp, so camera movement never reseeds it. */
+function streetWear(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, night: boolean, texture: ReturnType<typeof environmentPaintMaterial>): void {
+  const { edge, rear, curb, sample, seed, repair, chipCount, chipWidth, chipHeight, spread, near } = WEAR
+  const random = createGroundTileRandom(variant, seed)
+  const freight = feature === 'freight-block'
+  const residential = feature === 'old-town-block'
+  const start = freight ? rear : near
+  ctx.save()
+  ctx.globalAlpha = night ? WEAR.night : WEAR.day
+  const offset = Math.floor(random() * (texture.width - sample))
+  ctx.drawImage(texture, offset, texture.height - sample, sample, sample, -edge, start, edge + edge, curb - start)
+  ctx.globalAlpha = 1
+  ctx.fillStyle = residential ? '#4c572d69' : '#2b30374d'
+  const seam = residential ? near : curb
+  for (let i = 0; i < chipCount; i++) {
+    const x = (random() - HALF) * (edge + edge)
+    ctx.fillRect(x, seam - random() * spread, chipWidth * random(), chipHeight * random())
+  }
+  if (freight) truckWear(ctx, variant)
+  else if (!residential) {
+    ctx.fillStyle = '#332f2c2b'
+    ctx.fillRect(offset % edge - edge, near, repair, curb - near)
+  }
+  ctx.restore()
+}
+
+function truckWear(ctx: CanvasRenderingContext2D, variant: number): void {
+  const { leftTrack, rightTrack, width, head, run, offset, trail } = WEAR
+  const approach = variant % SIDES.length ? trail : -offset
+  ctx.fillStyle = '#11172244'
+  for (const x of [leftTrack, rightTrack]) ctx.fillRect(approach + x, head, width, run)
+}
+
 /** Part of the cached building stamp. No extra zone items or per-frame work. */
 export function drawDistrictLot(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, night: boolean): void {
   ctx.imageSmoothingQuality = 'high'
-  paving(ctx, feature, variant, night)
+  const texture = paving(ctx, feature, variant, night)
+  streetWear(ctx, feature, variant, night, texture)
   if (feature === 'old-town-block') garden(ctx, variant, night)
   else if (feature === 'downtown-block') plaza(ctx, variant, night)
 }

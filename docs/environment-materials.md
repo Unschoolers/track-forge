@@ -262,8 +262,8 @@ Five eight-column sheets cover the four appearances of each of 18 prop kinds
 and four tree seasons. Two four-column sheets add 28 toy elevations. Block toys have independent left and right paintings.
 All four Cityscape props use overhead plans. Shelters show the canopy and boarding edge, bins show the lid and hinge,
 and houses and towers share their weathered roofs with [painted districts](meadow-zones.md).
-The continuous ground texture uses worn flagstones with repair seams, small weeds and drain grates. The asphalt road finish
-samples the clear service aisle from the brush, keeping parking markings off the lane.
+The continuous ground texture uses worn flagstones with repair seams, small weeds and drain grates. Industrial streets combine the unmarked road strip
+with worn concrete and a warm tint. Parking markings stay on the ground brush.
 The editor combines the saved cardinal facing with the rotation angle and offers a default orientation. Roofs stay fixed in the world as the camera turns.
 At night the shared presentation plan adds warm entrance light to houses and bus shelters and cool light to commercial buildings.
 Teddy bears and dinosaurs share a side profile mirrored eastward. Every

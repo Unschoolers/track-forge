@@ -27,7 +27,7 @@ const PLINTH = {
   trim: 2.7, lip: .8, mortar: .65,
 } as const
 const TRACK = { sleeper: 2.3, joints: 9, band: 2.6, near: 34, far: 42 }
-const SHADOW = { width: .42, depth: .38, inner: .94, outer: 1.03, oval: 9, samples: 7 }
+const SHADOW = { width: .42, depth: .38, freightDepth: .29, inner: .94, outer: 1.03, oval: 9, samples: 7 }
 
 function edgePoint(ctx: CanvasRenderingContext2D, item: ZoneItem, at: number, y: number, start: boolean): void {
   const { x, y: depth } = pavementPoint(item, at, y)
@@ -108,9 +108,11 @@ function serviceRail(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boole
 
 function yard(ctx: CanvasRenderingContext2D, night: boolean, item: ZoneItem): void {
   const { top, apron, length, stripe, curb, spacing, diagonal } = YARD
+  // The rail, stacking yard and truck lane share the same curved lot edges.
+  strip(ctx, item, RAIL.rear, top - RAIL.rear, night ? '#17202d' : '#65635e')
   serviceRail(ctx, item, night)
-  const paint = night ? '#89744e' : '#d3b46d'
-  strip(ctx, item, top, apron, night ? '#192332' : '#515356')
+  const paint = night ? '#8d7347aa' : '#d7b469b8'
+  strip(ctx, item, top, apron, night ? '#192332' : '#525454')
   for (const rut of [TRACK.near, TRACK.far]) strip(ctx, item, rut, TRACK.band, '#10171e54')
   strip(ctx, item, top + apron - curb, curb, night ? '#384150' : '#918b7f')
   strip(ctx, item, top + stripe, stripe, paint)
@@ -149,9 +151,9 @@ function pavedLot(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: keyof 
   else footway(ctx, night, item)
 }
 
-function rectangle(ctx: CanvasRenderingContext2D, side: number, dx: number, dy: number): void {
+function rectangle(ctx: CanvasRenderingContext2D, side: number, dx: number, dy: number, depth: number): void {
   const x = (dx < 0 ? -1 : 1) * side * SHADOW.width
-  const y = (dy < 0 ? -1 : 1) * side * SHADOW.depth
+  const y = (dy < 0 ? -1 : 1) * side * depth
   ctx.moveTo(-x, -y)
   ctx.lineTo(x, -y)
   ctx.lineTo(x + dx, -y + dy)
@@ -178,12 +180,13 @@ function castShadow(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: Dist
   const dx = cast.x * Math.cos(item.angle) + cast.y * Math.sin(item.angle)
   const dy = cast.y * Math.cos(item.angle) - cast.x * Math.sin(item.angle)
   const shape = roof.cell === SHADOW.oval ? oval : rectangle
+  const depth = feature === 'freight-block' ? SHADOW.freightDepth : SHADOW.depth
   ctx.save()
   ctx.translate(roof.x, roof.y)
   ctx.fillStyle = night ? 'rgba(1,8,20,.16)' : 'rgba(15,24,42,.24)'
   for (const scale of [SHADOW.inner, 1, SHADOW.outer]) {
     ctx.beginPath()
-    shape(ctx, roof.side, dx * scale, dy * scale)
+    shape(ctx, roof.side, dx * scale, dy * scale, depth)
     ctx.fill()
   }
   ctx.restore()

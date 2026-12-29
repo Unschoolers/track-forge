@@ -436,9 +436,9 @@ describe('race flyover renderer', () => {
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
 
-  it('draws only the authored shelter and keeps its selected Cityscape view', () => {
+  it('draws the selected overhead shelter once at its authored world angle', () => {
     const base = createStarterTrack(asTrackId('flyover-directed-city'), 1)
-    const shelter = { kind: 'city-bus-stop', x: 110, y: -100, variant: 4, facing: 'south' } as const
+    const shelter = { kind: 'city-bus-stop', x: 110, y: -100, variant: 4, facing: 'west' } as const
     const track = {
       ...base, origin: 'local', environmentId: 'cityscape', routeKind: 'point-to-point', trees: [],
       points: [0, 3600].map(x => ({ x, y: 0, surface: 'street' as const })), scenery: [shelter],
@@ -448,8 +448,10 @@ describe('race flyover renderer', () => {
       ...sceneryArt.sceneryAtlasCell(frame).atlas, source,
     }))
     const render = createRaceFlyoverRenderer(new TrackGeometryService().get(track), track, 'day')
-    render(canvas().ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
-    expect(atlas).toHaveBeenCalledExactlyOnceWith('city-bus-stop-east-4', false)
+    const frame = canvas()
+    render(frame.ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
+    expect(atlas).toHaveBeenCalledExactlyOnceWith('city-bus-stop-4', false)
+    expect(frame.methods.get('rotate')).toHaveBeenCalledWith(Math.PI / 2)
     expect(track.scenery).toEqual([shelter])
   })
 

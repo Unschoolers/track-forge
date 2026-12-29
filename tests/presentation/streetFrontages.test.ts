@@ -1,4 +1,4 @@
-import { pavementPoint } from '@/presentation/environments/streetJoins'
+import { joinCityPavements, pavementPoint } from '@/presentation/environments/streetJoins'
 import { ZONE_CELL_SIZE } from '@/domain/track/sceneryZones'
 import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
@@ -147,4 +147,32 @@ it('plants space vacated by a rejected block at the edge of the back grid', () =
   expect(all.map(b => b.feature)).toEqual(['tree', 'old-town-block'])
   const bed = { left: 256, right: 288, top: -384, bottom: -352 }
   expect(together.itemsIn(bed)).toEqual([all[0]])
+})
+
+it('meets at the ends of the rail and loading lane around a tight cargo bend without joining the rear row', () => {
+  const base = { kind: 'city-industrial', feature: 'freight-block', size: 94, phase: 0, variant: 1 } as const
+  const a = { ...base, x: 0, y: 0, angle: 0 }
+  const b = { ...base, x: 91, y: 35, angle: 40 * Math.PI / 180 }
+  const rear = { ...base, x: 0, y: -115, angle: 0 }
+  const items = [a, b, rear]
+  const joined = joinCityPavements(items, items.map(item => ({ item })))
+  const first = requireFixture(joined[0])
+  const next = requireFixture(joined[1])
+  for (const depth of [-49, 31, 48]) {
+    const end = worldPoint(first, 1, depth)
+    const start = worldPoint(next, -1, depth)
+    expect(end.x).toBeCloseTo(start.x, 6)
+    expect(end.y).toBeCloseTo(start.y, 6)
+  }
+  expect(joined[2]).toBe(rear)
+})
+
+it('staggering cargo lots preserves a different sequence on each straight row', () => {
+  const cells = cityCells.map(cell => ({ ...cell, kind: 'city-industrial' as const }))
+  const lots = planZones(cells, straight, [], [], 'cityscape').filter(item => item.feature === 'freight-block')
+  const styles = (line: number) => lots.filter(item => Math.abs(item.y - line) < 1)
+    .sort((a, b) => a.x - b.x).map(item => item.variant)
+  for (const y of [125, 240]) expect(new Set(styles(y)).size).toBe(4)
+  const repainted = planZones(cells.toReversed(), straight, [], [], 'cityscape')
+  expect(repainted.filter(item => item.feature === 'freight-block')).toEqual(lots)
 })

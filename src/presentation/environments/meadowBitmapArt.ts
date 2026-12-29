@@ -144,24 +144,34 @@ function roadStrip(source: HTMLCanvasElement, environment: TrackEnvironmentId, s
   return canvas
 }
 
-function cityStreetMaterials(stone: HTMLImageElement) {
-  const pavement = { concrete: 0, asphalt: 2 } as const
+// The asphalt paint can contain entire parking bays. Use the unmarked race
+// strip for loading traffic, keeping its worn wheel paths and seamless ends.
+function industrialStreet(street: HTMLCanvasElement): HTMLCanvasElement {
+  const { width, height } = street
+  const { canvas, context } = createArtCanvas(width, height)
+  context.drawImage(street, 0, 0)
+  context.globalCompositeOperation = 'soft-light'
+  context.drawImage(environmentPaintMaterial(0, false, 'cityscape'), 0, 0, width, height)
+  context.globalCompositeOperation = 'source-over'
+  context.fillStyle = 'rgba(126,88,53,.24)'
+  context.fillRect(0, 0, width, height)
+  return canvas
+}
+
+function cityStreetMaterials(stone: HTMLImageElement, street: HTMLCanvasElement) {
   let day: DistrictStrips | undefined
   let night: DistrictStrips | undefined
-  const swatch = (source: HTMLImageElement | HTMLCanvasElement, color: string, serviceLane = false) => {
+  const swatch = (source: HTMLImageElement | HTMLCanvasElement, color: string) => {
     const { canvas, context } = createArtCanvas(ROAD_TEXTURE_SIZE)
-    // The asphalt brush reserves the last quarter for the clear service aisle.
-    // Sample it at native scale so parking stripes never cross a race lane.
-    const size = serviceLane ? ROAD_TEXTURE_SIZE : source.width
-    context.drawImage(source, 0, source.height - size, size, size, 0, 0, canvas.width, canvas.height)
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
     context.fillStyle = color
     context.fillRect(0, 0, canvas.width, canvas.height)
     return roadStrip(canvas, 'cityscape', 'street')
   }
   const daytime = () => day ??= {
     stone: swatch(stone, 'rgba(26,27,31,.12)'),
-    commercial: swatch(environmentPaintMaterial(pavement.concrete, false, 'cityscape'), 'rgba(19,36,55,.62)'),
-    docks: swatch(environmentPaintMaterial(pavement.asphalt, false, 'cityscape'), 'rgba(61,48,40,.18)', true),
+    commercial: swatch(environmentPaintMaterial(0, false, 'cityscape'), 'rgba(19,36,55,.62)'),
+    docks: industrialStreet(street),
   }
   const shade = (source: HTMLCanvasElement) => tint(source, NIGHT_LIGHTING.cityscape.roadTint)
   return {
@@ -291,8 +301,8 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     const meadowRoads = roadAtlas(meadowRoad, 'grass')
     const desertRoads = roadAtlas(desertRoad, 'desert')
     if (stone.naturalWidth !== ROAD_TEXTURE_SIZE || stone.naturalHeight !== ROAD_TEXTURE_SIZE) throw new Error('Unexpected sett texture size')
-    const districts = cityStreetMaterials(stone)
     const cityRoads = roadAtlas(cityRoad, 'cityscape')
+    const districts = cityStreetMaterials(stone, cityRoads.day.street)
     const kidsRoads = roadAtlas(kidsRoad, 'kids-room')
     const build = (night: boolean): MeadowBitmapArt => {
       const highResolutionGround = groundArtwork(meadowGround, 'grass', night)
