@@ -1,3 +1,4 @@
+import { withVisualResources } from './resource-guard.mjs'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -171,6 +172,13 @@ function writeJson(output, file, value) {
 }
 
 export async function runReview(options) {
+  // Recipe-only mode never launches a browser. The full review acquires once
+  // before Vite, including its atlas and subsequent scene capture.
+  if (options.recipeOnly) return prepareAndCapture(options)
+  return withVisualResources(options.output, () => prepareAndCapture(options))
+}
+
+async function prepareAndCapture(options) {
   const local = await startLocalServer(ROOT)
   try {
     const { source, candidate, summary, recipe, inputHash } = await prepareReview(options, local.server)
