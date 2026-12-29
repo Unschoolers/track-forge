@@ -26,6 +26,10 @@ const tools: readonly {
   { id: 'erase', icon: 'erase', label: 'Erase', shortLabel: 'Erase' },
 ]
 
+export function editorToolLabel(tool: EditorTool): string {
+  return tools.find(definition => definition.id === tool)?.shortLabel ?? 'Open tool'
+}
+
 export function createEditorToolPalette(
   state: Pick<AppSnapshot, 'editorUi' | 'editor'>,
   actions: { readonly tool: (tool: EditorTool) => void },

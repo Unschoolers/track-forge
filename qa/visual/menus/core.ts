@@ -1,3 +1,4 @@
+import { editorReviewPreview } from './editorReview'
 import { trainingPreview, sectorResultPreview } from './analysis'
 import type { AppSnapshot } from '@/application/appState'
 import { newQuestLedger } from '@/domain/progression/quests'
@@ -115,8 +116,10 @@ export const coreMenus = {
   'training-results': () => trainingPreview(false), 'race-analysis': () => trainingPreview(true),
   'editor-menu': () => createEditorMenuModal(track.name, track.environmentId ?? 'grass', 'circuit', {
     close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
-    setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
+    review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
+  'editor-review': () => editorReviewPreview(true), 'editor-review-ready': () => editorReviewPreview(false),
+  'editor-review-detail': () => editorReviewPreview(false),
   'editor-exit': () => createEditorExitModal({ save: noop, saveAs: noop, discard: noop, cancel: noop }),
   'track-name': () => createNameModal({
     ...menuState(), overlay: { type: 'track-name', purpose: 'first-save', returnTo: { type: 'editor-menu' } },

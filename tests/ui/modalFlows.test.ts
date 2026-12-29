@@ -248,6 +248,21 @@ describe('modal application flows', () => {
     host.destroy()
   })
 
+  it('opens the same track review from View and the editor menu and cancels work on close', () => {
+    const initial: AppSnapshot = { ...state({ type: 'editor-menu' }), mode: 'editor' }
+    const { root, port, host, update } = setup(initial)
+    const controls = root.querySelectorAll<HTMLButtonElement>('[data-action="editor-review"]')
+    expect(controls).toHaveLength(2)
+    for (const control of controls) control.click()
+    expect(port.dispatch).toHaveBeenCalledTimes(2)
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-editor-menu', section: 'review' })
+    update({ ...initial, overlay: { type: 'editor-menu', section: 'review' } })
+    expect(root.querySelector('[role="dialog"][aria-label="Track review"]')).not.toBeNull()
+    update({ ...initial, overlay: { type: 'none' } })
+    expect(root.querySelector('.review-preview')).toBeNull()
+    host.destroy()
+  })
+
   it('keeps track management in one compact editor menu and the map title read-only', () => {
     const { root, port, host } = setup({ ...state({ type: 'editor-menu' }), mode: 'editor' })
     const menu = root.querySelector('[role="dialog"][aria-label="Editor menu"]')
@@ -281,7 +296,7 @@ describe('modal application flows', () => {
       mode: 'editor', currentTrack: { ...ready, origin: 'imported' },
     })
     expect(root.querySelector('.status-pill')?.textContent).toContain('read-only')
-    for (const action of ['save-track', 'clear-track', 'menu-save', 'menu-rename', 'menu-environment', 'undo', 'expand-track']) {
+    for (const action of ['save-track', 'clear-track', 'menu-save', 'menu-rename', 'menu-environment', 'undo', 'expand-track', 'editor-review']) {
       expect(root.querySelector(`[data-action="${action}"]`)).toBeNull()
     }
     expect(root.querySelector('[data-action="zoom-in"]')).not.toBeNull()

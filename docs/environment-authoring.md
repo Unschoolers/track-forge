@@ -4,6 +4,26 @@ Start with a generated review course. It uses the production import, brushes,
 track geometry and placement code. No private track, login or player save is
 required. Run from the repository root with Node 26 and installed dependencies.
 
+## Review a draft in the editor
+
+Choose **View → Review** or **Editor menu → Review track** on an editable track.
+The review uses unsaved edits and the active environment. It never repaints a
+zone, changes the road or saves the draft. Close the review to stop its work.
+
+- Cycle through painted zone types. Counts combine patches of the same type.
+  Each entry shows the main landmark count and the total generated scenery.
+  When the landmark count is zero, the review explains a representative
+  rejected site. For example, farms require at least 40% density and enough
+  dry pasture for the paddock.
+- Use **Close-up** to inspect that site or an accepted landmark. **Show on
+  track** centers the live editor on it. The map uses production placement
+  and daytime scenery stamps with simplified roads, water and manual markers.
+  Use **Drive** to see full materials, lighting and weather.
+- **Next steps** lists up to three road checks. Jump to a marked problem with
+  **Show**, or choose a suggested tool to continue working.
+
+For repeatable screenshots run `npm run qa:menus -- --screens editor-review,editor-review-ready,editor-review-detail`.
+
 ## Fast checks
 
 | Goal | Command |
