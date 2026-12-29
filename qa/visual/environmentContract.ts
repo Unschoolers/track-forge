@@ -13,6 +13,8 @@ const LAYERS = {
   'kids-room': 'kidsRoomAppearance',
 } as const satisfies Record<TrackEnvironmentId, Layer>
 
+export const reviewEnvironmentIds = Object.keys(LAYERS)
+
 export function environmentContract(id: string) {
   const environment = normalizeTrackEnvironmentId(id)
   if (environment !== id) throw new Error(`Unknown environment: ${id}`)

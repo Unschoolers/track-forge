@@ -311,8 +311,8 @@ memory. HD cases reserve more memory. Parallel jobs omit CPU timing. Use
 
 ### Shared-host visual QA admission
 
-The scene-check, district, atlas, paint, menu, race-preview and race-sun CLI
-captures share `qa/visual/resource-guard.mjs`. On Linux they acquire a single
+The scene-check, district, course-renderer, atlas, paint, menu, race-preview
+and race-sun CLI captures share `qa/visual/resource-guard.mjs`. On Linux they acquire a single
 per-user file lease with util-linux `flock` **before** starting Vite or
 Chromium. The kernel releases the lease if the runner exits or crashes; the
 empty lock file is not a stale lease and must not be deleted. A waiting job
