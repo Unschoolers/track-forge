@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { fixture } from './progression/dailyFeedFixture.js'
-import { projectBilling, projectConversion } from '../src/billing/projection.js'
+import { paymentReport, projectBilling, projectConversion } from '../src/billing/projection.js'
 import { paidSeason } from '../src/billing/catalog.js'
 import { CosmosClient } from '@azure/cosmos'
 
@@ -47,4 +47,22 @@ it('calculates conversion from enrolled players and distinct receipt owners, exc
   await projectConversion(target, target, 1234)
   expect(upsert).toHaveBeenCalledWith({ id: 'conversion', projection: 'billing-daily-v1', asOf: 1234,
     seasons: [{ seasonId, buyers: 1, enrolled: 2 }] })
+})
+
+it('queries billing windows by indexed ID within the billing and economy partitions', async () => {
+  const query = vi.fn(() => ({ fetchAll: async () => ({ resources: [] }) }))
+  const item = vi.fn(() => ({ read: async () => ({ resource: undefined }) }))
+  const store = new CosmosClient({ endpoint: 'https://fixture.documents.azure.com', key: 'fixture' }).database('tests').container('projection')
+  Object.assign(store.items, { query })
+  Object.assign(store, { item })
+  const report = await paymentReport(store, Date.parse('2026-12-18'), 1)
+  const expectedQuery = {
+    query: 'SELECT c.id, c.totals, c.caughtUpAt FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+    parameters: [{ name: '@ids', value: ['checkpoint', '2026-12-18'] }],
+  }
+  expect(query).toHaveBeenCalledTimes(2)
+  expect(query).toHaveBeenCalledWith(expectedQuery, { partitionKey: 'billing-daily-v1' })
+  expect(query).toHaveBeenCalledWith(expectedQuery, { partitionKey: 'economy-daily-v1' })
+  expect(item).toHaveBeenCalledWith('conversion', 'billing-daily-v1')
+  expect(report.trend).toEqual([{ date: '2026-12-18', sales: [], coins: 0, passes: 0, earned: 0, spent: 0 }])
 })
