@@ -287,6 +287,11 @@
 @media (max-width: 45rem), (max-height: 40rem) {
   #app .forge-pass > .modal-card { border: 0; border-radius: 0; }
 }
+@media (min-width: 760px) and (min-height: 32.01rem) {
+  #app .forge-pass > .modal-card:has(.forge-hero) { width: min(100%, 56rem); }
+  .forge-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 1rem; padding-block: .6rem; }
+  .forge-banner { margin: 0; min-height: 7rem; }
+}
 @media (orientation: landscape) and (max-height: 32rem) {
   #app .forge-pass .modal-header { padding-block: max(.25rem, env(safe-area-inset-top)) .25rem; }
   #app .forge-pass .modal-header .modal-title { font-size: 1.25rem; }

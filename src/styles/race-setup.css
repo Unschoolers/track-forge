@@ -313,17 +313,17 @@
 /* The map is artwork; its mastery and marker legend are painted content. */
 .race-setup-modal .race-overview-shell { position: relative; }
 .race-setup-modal .race-flyover-overview { height: clamp(9rem, 24svh, 12rem); }
-.race-setup-modal .race-overview-legend {
+:is(.race-setup-modal, .nearby-lobby-modal) .race-overview-legend {
   position: absolute; right: .5rem; bottom: .5rem; z-index: 1;
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem .55rem;
   max-width: calc(100% - 4.5rem); padding: .25rem .45rem;
   border-radius: 999px; background: #08131bdd; color: #f4f7fa;
   font-size: .62rem; font-weight: 700; line-height: 1.2; pointer-events: none;
 }
-.race-setup-modal .race-overview-legend-item { display: inline-flex; align-items: center; gap: .25rem; }
-.race-setup-modal .race-overview-legend-dot { width: .45rem; height: .45rem; flex: none; border: 1px solid #101820; border-radius: 50%; }
-.race-setup-modal .race-overview-legend-dot.start { background: #61e7ae; }
-.race-setup-modal .race-overview-legend-dot.checkpoint { background: #ffbc64; }
+:is(.race-setup-modal, .nearby-lobby-modal) .race-overview-legend-item { display: inline-flex; align-items: center; gap: .25rem; }
+:is(.race-setup-modal, .nearby-lobby-modal) .race-overview-legend-dot { width: .45rem; height: .45rem; flex: none; border: 1px solid #101820; border-radius: 50%; }
+:is(.race-setup-modal, .nearby-lobby-modal) .race-overview-legend-dot.start { background: #61e7ae; }
+:is(.race-setup-modal, .nearby-lobby-modal) .race-overview-legend-dot.checkpoint { background: #ffbc64; }
 .race-setup-modal .map-mastery {
   position: absolute; inset: .4rem .45rem auto; z-index: 1;
   display: flex; align-items: center; flex-wrap: wrap;

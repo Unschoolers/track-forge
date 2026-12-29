@@ -119,7 +119,7 @@
 .career-mastery-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
 .career-mastery-title h4 { font:italic 750 1.12rem/1.2 'Track Forge Title',system-ui,sans-serif; margin:0; overflow-wrap:anywhere; }
 .career-mastery-goal { margin:0; font-size:.85rem; color:#dfebf4; }
-.career-mastery-action { display:flex; gap:.65rem; align-items:center; justify-content:space-between; }
+.career-mastery-action { display:flex; flex-wrap:wrap; gap:.65rem; align-items:center; justify-content:space-between; }
 .career-mastery-bonus { color:#ffc595; font-size:.75rem; font-weight:700; }
 .career-mastery-action .tf-menu-action { min-height:44px; min-width:104px; }
 .career-mastery-track[data-next-challenge='true'] .career-mastery-action .tf-menu-action { min-width:7.5rem; }
@@ -162,3 +162,25 @@
 .career-reaction-reward { display: flex; align-items: center; gap: .35rem; min-width: 0; }
 .career-reaction-reward .race-reaction { flex: none; font-size: 2rem; animation: none; }
 .career-reaction-reward small { overflow-wrap: anywhere; }
+
+@media (min-width: 760px) {
+  .career-modal .modal-card { width: min(100%, 64rem); }
+  .career-modal .modal-body {
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    grid-template-rows: repeat(4, max-content) 1fr;
+    align-items: start;
+  }
+  .career-modal :is(.career-rewards, .career-mastery) { grid-area: 1 / 2 / -1 / 3; }
+  .career-hero { padding: 1rem; gap: 1rem; }
+}
+@media (min-width: 760px) and (max-height: 540px) {
+  .career-modal .modal-header { padding-block: .4rem; }
+  .career-modal .modal-body { gap: .6rem; padding-block: .55rem; }
+  .career-hero { padding-block: .5rem; }
+  .career-hero-info { gap: .2rem; }
+  .career-reward-row { min-height: 70px; padding-block: .3rem; }
+  .career-mastery { gap: .3rem; }
+  .career-mastery-progress { grid-template-columns: auto 1fr; align-items: center; }
+  .career-mastery-progress .career-progress { grid-column: 1 / -1; }
+  .career-mastery-track[data-next-challenge='true'] { gap: .3rem; padding-block: .4rem; }
+}

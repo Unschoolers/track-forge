@@ -250,6 +250,20 @@ test('track library keeps its layout, cards and scroll across filters', async ({
       expect(await measure()).toEqual(baseline)
     }
   })
+  await test.step('Use additional columns as room becomes available', async () => {
+    const cards = picker.locator('.track-card')
+    const layouts = [
+      [390, 844, 2], [844, 390, 3], [820, 1180, 3], [1180, 820, 4], [1440, 900, 5],
+    ]
+    for (const [width, height, columns] of layouts) {
+      await page.setViewportSize({ width, height })
+      const count = await cards.evaluateAll(nodes => {
+        const first = nodes[0].getBoundingClientRect().top
+        return nodes.filter(node => Math.abs(node.getBoundingClientRect().top - first) < 1).length
+      })
+      expect(count, `${width}×${height}`).toBe(columns)
+    }
+  })
   await test.step("Responsive card layout", async () => {
     for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport)
@@ -606,6 +620,14 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
     await expect(overview.locator('.race-overview-marker.start')).toHaveCount(1)
     await expect(overview.locator('.race-overview-marker.checkpoint')).toHaveCount(7)
     const initialView = await overview.getAttribute('viewBox')
+    await test.step('Give the fitted map usable height on tablets and desktop', async () => {
+      for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }, { width: 1440, height: 900 }]) {
+        await page.setViewportSize(viewport)
+        await assertFittedRoute(overview)
+        expect((await overview.boundingBox()).height).toBeGreaterThan(viewport.height / 4)
+        await expect(setup.locator('[data-action="setup-start"]')).toBeInViewport()
+      }
+    })
     for (const viewport of [{ width: 320, height: 640 }, { width: 640, height: 320 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport)
       await expect(overview).toHaveAttribute('viewBox', initialView)

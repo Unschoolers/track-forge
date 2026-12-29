@@ -274,3 +274,28 @@
   font-size: 2rem;
 }
 .options-modal .options-profile-chevron { color: var(--menu-muted); font-size: 1.6rem; line-height: 1; }
+
+@media (min-width: 740px) {
+  .options-modal .modal-card:has(.options-tab-list) { width: min(58rem, 100%); }
+  .options-modal .options-tab-panel:is([data-options-tab='display'], [data-options-tab='controls']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem;
+  }
+  .options-modal .options-tab-panel > :only-child { grid-column: 1 / -1; }
+  .options-modal .options-tab-panel .choice-row { flex-wrap: wrap; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .options-modal .modal-card:has(.options-tab-list) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .options-modal .modal-card:has(.options-tab-list) .modal-header { padding: .35rem .8rem; }
+  .options-modal .options-tab-list { grid-area: 2 / 1 / 3 / -1; margin: .2rem .65rem; padding: .2rem; }
+  .options-modal .modal-card:has(.options-tab-list) .modal-body { grid-area: 3 / 1 / 4 / -1; padding: .35rem .85rem; }
+  .options-modal .modal-card:has(.options-tab-list) .modal-footer { grid-area: 1 / 2; padding: .35rem .75rem; align-items: center; }
+  .options-modal .options-tab-panel { row-gap: .4rem; }
+  .options-modal .setting-row { padding-block: .35rem; }
+}
+@media (max-width: 520px) and (orientation: portrait) {
+  .options-modal .setting-row { padding-block: .55rem; }
+  .options-modal .options-tab-panel { row-gap: .55rem; }
+}
