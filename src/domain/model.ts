@@ -1,6 +1,6 @@
 export { CAR_IDS, isCarId, type CarId } from './carId.js'
 import type { RoadDecoration } from './track/roadDecoration.js'
-import type { CityscapeAppearance } from './track/environmentAppearance.js'
+import type { NestedAppearanceLayers } from './track/environmentAppearance.js'
 import type { TexturePaint } from './track/texturePaint.js'
 import type { SceneryZones } from './track/sceneryZones.js'
 import type { TreeSeason } from './track/treeSeason.js'
@@ -86,7 +86,7 @@ export interface RoadSplit {
   readonly interior: readonly TrackPoint[]
 }
 
-export interface Track {
+export interface Track extends NestedAppearanceLayers {
   readonly splits?: readonly RoadSplit[]
   readonly id: TrackId
   readonly name: string
@@ -115,8 +115,6 @@ export interface Track {
   readonly texturePaint?: TexturePaint
   /** World-aligned Meadow scenery, independent of race geometry. */
   readonly sceneryZones?: SceneryZones
-  /** Independent Cityscape cosmetics, preserved while other environments are active. */
-  readonly cityscapeAppearance?: CityscapeAppearance
   readonly start?: TrackStart
   readonly recoveryCheckpoints?: readonly number[]
   /** New tracks add a checkpoint roughly every ten authored road points. */

@@ -3,11 +3,12 @@ import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environme
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { PAINT_FEATURES } from './paintCatalog'
+import { DESERT_FEATURES, isDesertFeature } from '@/presentation/environments/desert/catalog'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
 import { prepareSceneryZones } from '@/presentation/environments/zonePresentation'
 
 interface FinishCount {
-  feature: ZoneItem['feature']
+  feature: string
   variant: number
   finish: number
   count: number
@@ -24,7 +25,12 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Record<strin
 
 function countFinishes(items: readonly ZoneItem[]): FinishCount[] {
   const counts = new Map<string, FinishCount>()
-  for (const { feature, variant, finish } of items) {
+  for (const item of items) {
+    const { finish } = item
+    const desert = isDesertFeature(item.feature) ? DESERT_FEATURES[item.feature] : undefined
+    const outpost = desert?.sheet === 'outposts'
+    const feature = outpost ? 'desert-outposts' : item.feature
+    const variant = outpost ? desert.offset + item.variant : item.variant
     if (finish === undefined && !PAINT_FEATURES.has(feature)) continue
     // Zone stamps draw paintable features with finish zero when none is specified.
     const resolvedFinish = finish ?? 0

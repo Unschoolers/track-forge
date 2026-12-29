@@ -1,5 +1,5 @@
 import type { Track } from '../model.js'
-import type { CityscapeAppearance } from './environmentAppearance.js'
+import type { EnvironmentAppearance, NestedAppearanceLayers } from './environmentAppearance.js'
 import {
   compareZoneCells, isZoneCellIndex, isZoneDensity, isZoneKind, isZoneSeed, LEGACY_ZONE_CELLS, MAX_ZONE_CELLS,
   sameZoneStyle, zoneCellKey, zoneKindsForEnvironment, type SceneryZones, type ZoneCell, type ZoneKind,
@@ -10,11 +10,10 @@ const ROW_VERSION = 1
 const ROW_FIELDS = 6
 type ZoneRun = [y: number, x: number, length: number, kind: ZoneKind, density: number, seed: number]
 type PackedZones = { readonly version: typeof ROW_VERSION; readonly rows: readonly ZoneRun[] }
-type StoredAppearance = Omit<CityscapeAppearance, 'sceneryZones'> & { readonly sceneryZones?: SceneryZones | PackedZones }
+type StoredAppearance = Omit<EnvironmentAppearance, 'sceneryZones'> & { readonly sceneryZones?: SceneryZones | PackedZones }
 
-export type EncodedTrack<T extends Track = Track> = Omit<T, 'cityscapeAppearance' | 'sceneryZones'> & StoredAppearance & {
-  readonly cityscapeAppearance?: StoredAppearance
-}
+export type EncodedTrack<T extends Track = Track> = Omit<T, keyof NestedAppearanceLayers | 'sceneryZones'> &
+  StoredAppearance & Readonly<Partial<Record<keyof NestedAppearanceLayers, StoredAppearance>>>
 
 function hasZoneFields(value: object): value is Record<keyof ZoneCell, unknown> {
   return 'x' in value && 'y' in value && 'kind' in value && 'density' in value && 'seed' in value
@@ -65,15 +64,22 @@ function packIfLarge(zones: SceneryZones | undefined): PackedZones | undefined {
   return zones && zones.length > LEGACY_ZONE_CELLS ? packZones(zones) : undefined
 }
 
+function packAppearanceIfLarge(appearance: EnvironmentAppearance | undefined): StoredAppearance | undefined {
+  const sceneryZones = packIfLarge(appearance?.sceneryZones)
+  return sceneryZones && { ...appearance, sceneryZones }
+}
+
 /** Storage and transfer only. Keep the in-memory editor and renderer on ordinary cells. */
 export function encodeTrackZones<T extends Track>(track: T): EncodedTrack<T> {
   const meadow = packIfLarge(track.sceneryZones)
-  const city = packIfLarge(track.cityscapeAppearance?.sceneryZones)
-  if (!meadow && !city) return track
+  const city = packAppearanceIfLarge(track.cityscapeAppearance)
+  const desert = packAppearanceIfLarge(track.desertAppearance)
+  if (!meadow && !city && !desert) return track
   return {
     ...track,
     ...(meadow ? { sceneryZones: meadow } : {}),
-    ...(city ? { cityscapeAppearance: { ...track.cityscapeAppearance, sceneryZones: city } } : {}),
+    ...(city ? { cityscapeAppearance: city } : {}),
+    ...(desert ? { desertAppearance: desert } : {}),
   }
 }
 

@@ -11,18 +11,19 @@ function row(y: number, x: number, length: number) {
 const edge = ZONE_WORLD_LIMIT / ZONE_CELL_SIZE
 
 describe('compact scenery rows', () => {
-  it('keeps legacy layers untouched and encodes the first cell beyond the old limit independently', () => {
+  it.each([
+    ['cityscapeAppearance', 'city-park', 'cityscape'], ['desertAppearance', 'desert-strip', 'desert'],
+  ] as const)('keeps legacy arrays untouched and packs large %s layers independently', (key, kind, environmentId) => {
     const sceneryZones = zoneLayer('dark-forest', LEGACY_ZONE_CELLS)
-    const legacy = { ...splitStage(), sceneryZones, cityscapeAppearance: { sceneryZones: zoneLayer('city-park', LEGACY_ZONE_CELLS) } }
+    const legacy = { ...splitStage(), sceneryZones, [key]: { sceneryZones: zoneLayer(kind, LEGACY_ZONE_CELLS) } }
     expect(encodeTrackZones(legacy)).toBe(legacy)
-    const city = zoneLayer('city-park', LEGACY_ZONE_CELLS + 1)
-    const packed = encodeTrackZones({ ...legacy, cityscapeAppearance: { sceneryZones: city } })
+    const zones = zoneLayer(kind, LEGACY_ZONE_CELLS + 1)
+    const packed = encodeTrackZones({ ...legacy, [key]: { sceneryZones: zones } })
     expect(packed.sceneryZones).toBe(sceneryZones)
-    expect(packed.cityscapeAppearance?.sceneryZones).toMatchObject({ version: 1 })
-    const cells = decodeSceneryZones(packed.cityscapeAppearance?.sceneryZones, 'cityscape')
-    expect(cells).toHaveLength(city.length)
-    expect(cells?.at(-1)).toEqual(city.at(-1))
-    expect(decodeSceneryZones(packed.cityscapeAppearance?.sceneryZones)).toBeUndefined()
+    expect(packed[key]?.sceneryZones).toMatchObject({ version: 1 })
+    const cells = decodeSceneryZones(packed[key]?.sceneryZones, environmentId)
+    expect(cells).toEqual(zones)
+    expect(decodeSceneryZones(packed[key]?.sceneryZones)).toBeUndefined()
   })
 
   it('merges consecutive matching styles only, preserving gaps, signs and last-cell wins', () => {

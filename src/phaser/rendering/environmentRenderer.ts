@@ -14,7 +14,7 @@ import { ATLAS_GUTTER, drawAtlasTile, registerRaceAtlasFrames, type RaceAtlasTex
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { SNOW_REPEAT_WORLD_SIZE } from '@/presentation/environments/snowGround'
 import { raceTileVisibility } from './raceTileVisibility'
-import type { TexturePaint } from '@/domain/track/texturePaint'
+import { textureMaterialsForEnvironment, type TexturePaint } from '@/domain/track/texturePaint'
 import { discardGroundPreview, preparePaintedGround, takePaintedGround, type PaintedGroundAtlas } from './paintedGroundAtlas'
 import { GroundPaintRenderer } from './groundPaintRenderer'
 
@@ -126,7 +126,7 @@ export function* prepareRaceGround(textures: GroundAtlasTextures, environment: T
 }
 
 function supportsGroundPaint(environment: TrackEnvironmentId): boolean {
-  return environment === 'grass' || environment === 'cityscape'
+  return textureMaterialsForEnvironment(environment).length > 0
 }
 
 function groundAtlasKey(textures: GroundAtlasTextures, environment: TrackEnvironmentId, night: boolean, lowQuality: boolean, wet: boolean) {

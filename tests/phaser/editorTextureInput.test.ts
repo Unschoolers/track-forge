@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createEditorState, reduceEditor, type EditorCommand } from '@/domain/editor/editorState'
-import { DEFAULT_TEXTURE_BRUSH, MAX_PAINT_CHUNKS, PAINT_GRID } from '@/domain/track/texturePaint'
+import { activeTexturePaint } from '@/domain/track/environmentAppearance'
+import { DEFAULT_TEXTURE_BRUSH, MAX_PAINT_CHUNKS, PAINT_GRID, PAINT_SAMPLES } from '@/domain/track/texturePaint'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { routeEditorCanvasPointer } from '@/phaser/input/editorCanvasPointer'
 import { EditorInputController, type EditorTool } from '@/phaser/input/editorInput'
 
-function fixture(environmentId: TrackEnvironmentId = 'grass') {
-  let editor = createEditorState([], [], undefined, undefined, { environmentId })
+function fixture(environmentId: TrackEnvironmentId = 'grass', appearance: Parameters<typeof createEditorState>[4] = {}, brush = DEFAULT_TEXTURE_BRUSH) {
+  let editor = createEditorState([], [], undefined, undefined, { ...appearance, environmentId })
   let tool: EditorTool = 'texture'
   const dispatch = vi.fn((command: EditorCommand) => { editor = reduceEditor(editor, command) })
   const onRejected = vi.fn()
   const camera = { x: 0, y: 0, zoom: 1 }
   const input = new EditorInputController({
-    camera, tool: () => tool, surface: () => 'street', textureBrush: () => DEFAULT_TEXTURE_BRUSH,
+    camera, tool: () => tool, surface: () => 'street', textureBrush: () => brush,
     editor: () => editor, dispatch, onRejected,
   })
   return { camera, input, editor: () => editor, dispatch, onRejected, setTool: (next: EditorTool) => { tool = next } }
@@ -40,6 +41,26 @@ describe('editor texture pointer gestures', () => {
     expect(editor().texturePaint).toEqual([])
     dispatch({ type: 'redo' })
     expect(editor().texturePaint).toBe(committed)
+  })
+
+  it('commits Casino terrazzo into Desert paint while preserving both inactive layers', () => {
+    const meadow = [{ x: 0, y: 0, data: 'P'.repeat(PAINT_SAMPLES) }]
+    const cityscapeAppearance = { texturePaint: [{ x: 0, y: 0, data: 'f'.repeat(PAINT_SAMPLES) }] }
+    const { input, editor, dispatch } = fixture('desert', { texturePaint: meadow, cityscapeAppearance }, { ...DEFAULT_TEXTURE_BRUSH, material: 2 })
+    const pointer = { id: 1, x: 128, y: 128 }
+
+    input.pointerDown(pointer)
+    expect(input.texturePaintPreview()?.[0]?.data).toContain('v')
+    expect(editor().desertAppearance).toBeUndefined()
+    expect(dispatch).not.toHaveBeenCalled()
+    input.pointerUp(pointer)
+
+    const committed = activeTexturePaint(editor())
+    expect(committed[0]?.data).toContain('v')
+    expect(editor().desertAppearance?.texturePaint).toBe(committed)
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-texture-paint', paint: committed })
+    expect(editor().texturePaint).toBe(meadow)
+    expect(editor().cityscapeAppearance).toBe(cityscapeAppearance)
   })
 
   it('discards a draft when pinching, cancelling or switching tools', () => {
@@ -84,7 +105,7 @@ describe('editor texture pointer gestures', () => {
   })
 
   it('checks Grass availability and maps both mouse and touch cursors through the camera', () => {
-    const disabled = fixture('desert')
+    const disabled = fixture('kids-room')
     const pointer = { id: 1, x: 100, y: 120 }
     expect(disabled.input.texture.hover(pointer)).toBe(false)
     disabled.input.pointerDown(pointer)

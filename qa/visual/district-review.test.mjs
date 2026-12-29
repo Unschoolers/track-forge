@@ -175,21 +175,23 @@ test('a working editor cannot hide a frozen night race or a missing image', () =
   assert.throws(() => checkReviewCaptures(captures, { source: 'same' }), /Missing.*race/)
 })
 
-test('generated recipes replay byte for byte through private review and never overwrite a review', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'environment-review-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  const first = parseReviewOptions(['--environment', 'cityscape', '--recipe-only', '--out', 'first'], root)
-  await runReview(first)
-  const replay = parseReviewOptions([
-    '--track', 'first/source.trackforge', '--recipe', 'first/recipe.json', '--recipe-only', '--out', 'replay',
-  ], root)
-  await runReview(replay)
-  const read = (options, file) => readFile(join(options.output, file), 'utf8')
-  const report = JSON.parse(await read(replay, 'review.json'))
-  assert.equal(report.sourceUnchanged, true)
-  assert.deepEqual(report.captures, [])
-  await assert.rejects(runReview(first), { code: 'EEXIST' })
-  for (const file of ['source.trackforge', 'painted.trackforge']) {
-    assert.equal(await read(first, file), await read(replay, file))
-  }
-})
+for (const environment of ['cityscape', 'desert']) {
+  test(`generated ${environment} recipes replay byte for byte through private review and never overwrite a review`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'environment-review-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const first = parseReviewOptions(['--environment', environment, '--recipe-only', '--out', 'first'], root)
+    await runReview(first)
+    const replay = parseReviewOptions([
+      '--track', 'first/source.trackforge', '--recipe', 'first/recipe.json', '--recipe-only', '--out', 'replay',
+    ], root)
+    await runReview(replay)
+    const read = (options, file) => readFile(join(options.output, file), 'utf8')
+    const report = JSON.parse(await read(replay, 'review.json'))
+    assert.equal(report.sourceUnchanged, true)
+    assert.deepEqual(report.captures, [])
+    await assert.rejects(runReview(first), { code: 'EEXIST' })
+    for (const file of ['source.trackforge', 'painted.trackforge']) {
+      assert.equal(await read(first, file), await read(replay, file))
+    }
+  })
+}

@@ -2,6 +2,7 @@ import type Phaser from 'phaser'
 import { ZONE_WORLD_LIMIT, zoneCellKey } from '@/domain/track/sceneryZones'
 import type { GroundViewport, WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
+import { drawMarqueeBulbs } from '@/presentation/environments/desert/lights'
 import { drawZoneArt } from '@/presentation/environments/zoneArt'
 import { ZONE_ANIMATION_FRAMES } from '@/presentation/environments/zoneMotion'
 import type { ZoneItem, ZonePlacement } from '@/presentation/environments/zonePlacement'
@@ -26,8 +27,8 @@ const ANIMATION_PADDING = 2
 const ANIMATION_STRIDE = ANIMATION_SIZE + ANIMATION_PADDING
 const ATLAS_COLUMNS = 6
 const CHUNK_FRAME = 'zone'
-const CROWD_DEPTH_OFFSET = 0.125
-const CROWD_DEPTH_BASE = WORLD_RENDER_DEPTH.environmentScenery + CROWD_DEPTH_OFFSET
+const MOTION_DEPTH_OFFSET = 0.125
+const MOTION_DEPTH_BASE = WORLD_RENDER_DEPTH.environmentScenery + MOTION_DEPTH_OFFSET
 const HALF = 0.5
 let nextRenderer = 0
 
@@ -68,8 +69,8 @@ interface AnimatedImage {
   frame: number
 }
 
-function crowdFrameKey(variant: number, frame: number): string {
-  return `crowd:${variant}:${frame}`
+function motionKey(item: ZoneItem, frame: number): string {
+  return `${item.feature}:${item.variant}:${frame}`
 }
 
 function frameAt(phase: number, tick: number): number {
@@ -77,18 +78,19 @@ function frameAt(phase: number, tick: number): number {
 }
 
 function zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly ZoneItem[], night: boolean): void {
-  const variants = new Set(items.map(item => item.variant))
+  const variants = new Map(items.map(item => [motionKey(item, 0), item]))
   const frameTotal = variants.size * ZONE_ANIMATION_FRAMES
   const { canvas, context } = createArtCanvas(Math.min(frameTotal, ATLAS_COLUMNS) * ANIMATION_STRIDE, Math.ceil(frameTotal / ATLAS_COLUMNS) * ANIMATION_STRIDE)
   const frames = []
   let index = 0
-  for (const variant of variants) {
+  for (const item of variants.values()) {
     for (let frame = 0; frame < ZONE_ANIMATION_FRAMES; frame += 1) {
       const x = index % ATLAS_COLUMNS * ANIMATION_STRIDE
       const y = Math.floor(index / ATLAS_COLUMNS) * ANIMATION_STRIDE
       context.setTransform(ANIMATION_ART_SCALE, 0, 0, ANIMATION_ART_SCALE, x + ANIMATION_SIZE * HALF, y + ANIMATION_SIZE * HALF)
-      drawZoneArt(context, { feature: 'crowd', variant }, frame, night)
-      frames.push({ key: crowdFrameKey(variant, frame), x, y })
+      if (item.feature === 'casino') drawMarqueeBulbs(context, item.variant, frame)
+      else drawZoneArt(context, { feature: 'crowd', variant: item.variant }, frame, night)
+      frames.push({ key: motionKey(item, frame), x, y })
       index += 1
     }
   }
@@ -118,7 +120,7 @@ function* tileKeys({ left, right, top, bottom }: WorldBounds): Iterable<string> 
   }
 }
 
-function crowdTiles(items: readonly ZoneItem[]): Map<string, ZoneItem[]> {
+function motionTiles(items: readonly ZoneItem[]): Map<string, ZoneItem[]> {
   const tiles = new Map<string, ZoneItem[]>()
   for (const item of items) {
     const id = zoneCellKey(Math.floor(item.x / ZONE_CHUNK_SIZE), Math.floor(item.y / ZONE_CHUNK_SIZE))
@@ -135,7 +137,7 @@ export class SceneryZoneRenderer {
   private activeChunks = new Set<ChunkImage>()
   private readonly spareChunks: ZoneSprite[] = []
   private readonly animations = new Map<ZoneItem, AnimatedImage>()
-  private crowdByTile = new Map<string, ZoneItem[]>()
+  private motionByTile = new Map<string, ZoneItem[]>()
   private animationTexture: string | undefined
   private source: readonly ZoneItem[] | Pick<ZonePlacement, 'itemsIn'> | undefined
   private coverage: ZoneRaceCoverage | undefined
@@ -153,7 +155,9 @@ export class SceneryZoneRenderer {
     this.night = night
     this.animate = animate
     this.renderedWindow = undefined
-    const moving = animate ? items.filter(item => item.feature === 'crowd') : []
+    // Casino buildings stay in the static tiles. Only the transparent bulbs
+    // use the shared race-clock atlas, with no per-frame canvas or uploads.
+    const moving = animate ? items.filter(item => item.feature === 'crowd' || (night && item.feature === 'casino')) : []
     const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
     const chunks = planZoneChunks(staticItems, undefined, allowedTiles)
@@ -187,7 +191,7 @@ export class SceneryZoneRenderer {
       if (!visible(sprite.bounds)) continue
       const frame = frameAt(sprite.item.phase, tick)
       if (sprite.frame === frame) continue
-      sprite.image.setFrame(crowdFrameKey(sprite.item.variant, frame), false, false)
+      sprite.image.setFrame(motionKey(sprite.item, frame), false, false)
       sprite.frame = frame
     }
   }
@@ -286,7 +290,7 @@ export class SceneryZoneRenderer {
     const key = `${this.prefix}:motion`
     zoneAnimationAtlas(this.scene, key, items, this.night)
     this.animationTexture = key
-    this.crowdByTile = crowdTiles(items)
+    this.motionByTile = motionTiles(items)
   }
 
   private bindAnimations(window: WorldBounds): void {
@@ -294,7 +298,7 @@ export class SceneryZoneRenderer {
     if (!key) return
     const wanted = new Set<ZoneItem>()
     for (const id of tileKeys(zoneChunkWindow(zoneItemWindow(window)))) {
-      for (const item of this.crowdByTile.get(id) ?? []) {
+      for (const item of this.motionByTile.get(id) ?? []) {
         if (terrainChunkVisible(zoneStampBounds(item), window)) wanted.add(item)
       }
     }
@@ -311,8 +315,8 @@ export class SceneryZoneRenderer {
   private createAnimation(key: string, item: ZoneItem): AnimatedImage {
     const size = item.size * ANIMATION_SPRITE_SCALE
     const frame = frameAt(item.phase, Math.max(0, this.tick))
-    const depth = CROWD_DEPTH_BASE + item.y / ZONE_WORLD_LIMIT * CROWD_DEPTH_OFFSET
-    const image = this.scene.add.image(item.x, item.y, key, crowdFrameKey(item.variant, frame))
+    const depth = MOTION_DEPTH_BASE + item.y / ZONE_WORLD_LIMIT * MOTION_DEPTH_OFFSET
+    const image = this.scene.add.image(item.x, item.y, key, motionKey(item, frame))
       .setDisplaySize(size, size).setRotation(zoneSpriteRotation(item)).setDepth(depth)
     return { bounds: zoneStampBounds(item), image, item, frame }
   }
@@ -320,7 +324,7 @@ export class SceneryZoneRenderer {
   private clearAnimations(): void {
     for (const sprite of this.animations.values()) sprite.image.destroy()
     this.animations.clear()
-    this.crowdByTile.clear()
+    this.motionByTile.clear()
     if (this.animationTexture) this.scene.textures.remove(this.animationTexture)
     this.animationTexture = undefined
     this.tick = -1

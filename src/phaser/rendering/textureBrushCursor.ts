@@ -20,6 +20,12 @@ const ZONE_BRUSH_COLORS = {
   'city-downtown': 0x84badd,
   'city-industrial': 0xe3bc67,
   'city-park': 0x88c87e,
+  'desert-canyon': 0xff8a56,
+  'desert-oasis': 0x42deb6,
+  'desert-route': 0xf2c05b,
+  'desert-ghost': 0xd8a881,
+  'desert-strip': 0xff77cc,
+  'desert-area': 0x99eb6d,
   erase: 0xffffff,
 }
 const OUTLINE_WIDTH = 3

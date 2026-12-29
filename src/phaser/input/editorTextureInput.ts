@@ -8,7 +8,7 @@ import {
 } from '@/domain/editor/editorConstraints'
 import { TextureStroke } from '@/domain/editor/textureBrush'
 import { ZoneStroke, type ZoneBrush } from '@/domain/editor/zoneBrush'
-import type { TextureBrush, TexturePaint } from '@/domain/track/texturePaint'
+import { textureMaterialsForEnvironment, type TextureBrush, type TexturePaint } from '@/domain/track/texturePaint'
 import { ZONE_CELL_SIZE, supportsSceneryZones, zoneCellKey, type SceneryZones } from '@/domain/track/sceneryZones'
 import { zoneCellIndex, type ZoneCellWindow } from '@/domain/track/zoneCellIndex'
 import type { Vector2 } from '@/domain/model'
@@ -169,7 +169,7 @@ export class EditorTextureInput {
     const { environmentId } = this.dependencies.editor()
     const tool = this.dependencies.tool()
     if (tool === 'zone' && supportsSceneryZones(environmentId)) return this.dependencies.zoneBrush?.()
-    if (tool === 'texture' && (environmentId === 'grass' || environmentId === 'cityscape')) return this.dependencies.textureBrush?.()
+    if (tool === 'texture' && textureMaterialsForEnvironment(environmentId).length) return this.dependencies.textureBrush?.()
     return undefined
   }
 }

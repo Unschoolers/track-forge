@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type Phaser from 'phaser'
 import type { SceneryZones } from '@/domain/track/sceneryZones'
@@ -289,7 +290,7 @@ interface RaceAtlasAppearance {
 
 function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, appearance: RaceAtlasAppearance): AtlasJob {
   const surface = appearance.surface ?? 'none'
-  const roadZones = environment === 'cityscape' && appearance.roadZones?.length ? appearance.roadZones : undefined
+  const roadZones = roadsideZones(environment, appearance.roadZones)
   const current = atlasJobs.get(textures)
   if (current && current.geometry === geometry && current.night === night && current.environment === environment &&
       current.surface === surface && current.roadZones === roadZones) return current

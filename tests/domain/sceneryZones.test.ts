@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { editorToolAvailable } from '@/domain/editor/editorGeometry'
 import { applyEditorCommand, createEditorState, reduceEditor } from '@/domain/editor/editorState'
 import { DEFAULT_ZONE_BRUSH, ZoneStroke, type ZoneBrush } from '@/domain/editor/zoneBrush'
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import { LEGACY_ZONE_CELLS, MAX_ZONE_CELLS, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT, type ZoneCell } from '@/domain/track/sceneryZones'
 import { zoneCellIndex } from '@/domain/track/zoneCellIndex'
 
@@ -121,7 +121,7 @@ describe('scenery zone editor state', () => {
     const initial = createEditorState()
     const painted = reduceEditor(initial, { type: 'set-scenery-zones', zones: [zone] })
     const beforeClear = reduceEditor(painted, { type: 'set-environment', environmentId: 'desert' })
-    expect(editorToolAvailable('zone', beforeClear)).toBe(false)
+    expect(activeSceneryZones(beforeClear)).toEqual([])
     expect(beforeClear.sceneryZones).toBe(painted.sceneryZones)
     expect(reduceEditor(beforeClear, { type: 'set-environment', environmentId: 'grass' }).sceneryZones).toBe(painted.sceneryZones)
     const cleared = reduceEditor(beforeClear, { type: 'clear' })

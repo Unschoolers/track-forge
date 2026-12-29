@@ -14,8 +14,10 @@ const contracts = Object.keys(SCENERY_KINDS_BY_ENVIRONMENT).map(environmentContr
 const allKinds = new Set(contracts.flatMap(contract => contract.zones))
 const meadowCell: ZoneCell = { x: 0, y: 0, kind: 'forest', density: 80, seed: 2 }
 const cityCell: ZoneCell = { x: 0, y: 0, kind: 'city-park', density: 70, seed: 4 }
+const desertCell: ZoneCell = { x: 0, y: 0, kind: 'desert-strip', density: 60, seed: 7 }
 const meadowPaint = [{ x: 0, y: 0, data: 'R'.padEnd(PAINT_SAMPLES, 'A') }]
 const cityPaint = [{ x: 0, y: 0, data: 'h'.padEnd(PAINT_SAMPLES, 'A') }]
+const desertPaint = [{ x: -1, y: 0, data: 'v'.padEnd(PAINT_SAMPLES, 'A') }]
 const emptyPaint = activeTexturePaint({})
 const emptyZones = activeSceneryZones({})
 
@@ -51,10 +53,11 @@ describe('environment authoring contracts', () => {
     }
   })
 
-  it('separates two meanings of the same zone ID without leaking either to unregistered themes', () => {
+  it('separates the three meanings of the same zone ID without leaking either to unregistered themes', () => {
     expect(zoneBrushInfo('grass', 'spectators').full).toBe('Spectators')
     expect(zoneBrushInfo('cityscape', 'spectators').full).toBe('Race Festival')
     expect(zoneDefinition('grass', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd'])
+    expect(zoneDefinition('desert', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd', 'paddock'])
     expect(zoneDefinition('cityscape', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd', 'city-festival'])
     expect(() => zoneDefinition('kids-room', 'spectators')).toThrow('kids-room/spectators')
     expect(() => zoneDefinition('grass', 'city-park')).toThrow('grass/city-park')
@@ -65,6 +68,7 @@ describe('environment authoring contracts', () => {
       texturePaint: meadowPaint,
       sceneryZones: [meadowCell],
       cityscapeAppearance: { texturePaint: cityPaint, sceneryZones: [cityCell] },
+      desertAppearance: { texturePaint: desertPaint, sceneryZones: [desertCell] },
     }
     for (const contract of contracts) {
       const state = createEditorState([], [], undefined, undefined, source)
@@ -75,12 +79,14 @@ describe('environment authoring contracts', () => {
       expect(switched.texturePaint).toBe(source.texturePaint)
       expect(switched.sceneryZones).toBe(source.sceneryZones)
       expect(switched.cityscapeAppearance).toBe(source.cityscapeAppearance)
+      expect(switched.desertAppearance).toBe(source.desertAppearance)
       if (contract.environment !== 'grass') {
         const restored = reduceEditor(switched, { type: 'undo' })
         expect(restored.environmentId).toBe('grass')
         expect(activeTexturePaint(restored)).toBe(meadowPaint)
         expect(activeSceneryZones(restored)).toBe(source.sceneryZones)
         expect(restored.cityscapeAppearance).toBe(source.cityscapeAppearance)
+        expect(restored.desertAppearance).toBe(source.desertAppearance)
       }
     }
   })

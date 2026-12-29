@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import Phaser from 'phaser'
 import type { AppMode, SceneHost } from '@/app/createApplication'
@@ -178,7 +179,7 @@ export class PhaserSceneHost implements SceneHost {
       lighting === 'night',
       game?.isRunning ? {
         textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
-        roadZones: environment === 'cityscape' ? activeSceneryZones(track) : undefined,
+        roadZones: roadsideZones(environment, activeSceneryZones(track)),
         lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures,
       } : undefined,
       surface,
@@ -199,7 +200,7 @@ export class PhaserSceneHost implements SceneHost {
     await nextPaint()
     const environment = normalizeTrackEnvironmentId(track.environmentId)
     const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', environment, {
-      surface, roadZones: environment === 'cityscape' ? activeSceneryZones(track) : undefined,
+      surface, roadZones: roadsideZones(environment, activeSceneryZones(track)),
     })
     let deadline = performance.now() + 8
     for (const progress of work) {

@@ -37,12 +37,12 @@ function zoneDock(brush: ZoneBrush = DEFAULT_ZONE_BRUSH, options: {
 }
 
 describe('environment zone controls', () => {
-  it('offers a dedicated tool after Textures in Meadow and Cityscape', () => {
+  it('offers a dedicated tool after Textures in Meadow, Cityscape and Desert', () => {
     const editor = createEditorState()
     for (const environmentId of ['grass', 'cityscape', 'kids-room', 'desert'] as const) {
       const palette = createEditorToolPalette({ editorUi, editor: { ...editor, environmentId } }, { tool: vi.fn() })
       const tool = palette.querySelector('[data-tool="zone"]')
-      expect(Boolean(tool)).toBe(environmentId === 'grass' || environmentId === 'cityscape')
+      expect(Boolean(tool)).toBe(environmentId !== 'kids-room')
       if (!tool) continue
       expect(tool.previousElementSibling?.getAttribute('data-tool')).toBe('texture')
       expect(tool.textContent).toBe('Zones')
@@ -80,6 +80,16 @@ describe('environment zone controls', () => {
     expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, kind: 'city-industrial' })
     click('zone-edit-mode')
     expect(zoneEditMode).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
+  it('selects each Desert zone in the existing illustrated controls', () => {
+    const { dock, click, zone } = zoneDock(DEFAULT_ZONE_BRUSH, { editor: { environmentId: 'desert' } })
+    expect([...dock.querySelectorAll('.zone-kinds button')].map(kind => kind.getAttribute('aria-label'))).toEqual([
+      'Red Canyon', 'Oasis', 'Route 66', 'Ghost Town', 'Casino Strip', 'Area 51', 'Rally Camp', 'Erase zones',
+    ])
+    expect(dock.querySelectorAll('.zone-kinds canvas')).toHaveLength(7)
+    click('zone-kind-desert-strip')
+    expect(zone).toHaveBeenCalledWith({ ...DEFAULT_ZONE_BRUSH, kind: 'desert-strip' })
   })
 
   it('offers selection guidance then edits the connected region’s density once on release', () => {

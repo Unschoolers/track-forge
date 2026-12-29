@@ -34,12 +34,14 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   delete selected.texturePaint
   delete selected.sceneryZones
   delete selected.cityscapeAppearance
+  delete selected.desertAppearance
   delete selected.signedChallengeSource
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
     ...(source.texturePaint ? { texturePaint: source.texturePaint } : {}),
     ...(source.sceneryZones ? { sceneryZones: source.sceneryZones } : {}),
     ...(source.cityscapeAppearance ? { cityscapeAppearance: source.cityscapeAppearance } : {}),
+    ...(source.desertAppearance ? { desertAppearance: source.desertAppearance } : {}),
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
 }
 

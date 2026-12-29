@@ -1,3 +1,4 @@
+import type { DesertFeature } from './desert/catalog'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { DistrictFeature } from './districtCatalog'
@@ -33,5 +34,5 @@ export interface ZoneItem extends Vector2 {
   readonly frontage?: StreetJoins
 }
 
-export type ZoneFeature = HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
+export type ZoneFeature = DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
   | 'city-bench' | 'city-festival' | 'city-marina'

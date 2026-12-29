@@ -2,6 +2,7 @@ import { TextureStroke } from '@/domain/editor/textureBrush'
 import { ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
 import { PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
+import { DESERT_FEATURES, type DesertFeature, RESORTS } from '@/presentation/environments/desert/catalog'
 import { GRASS_SCENERY } from '@/presentation/environments/grass'
 import { loadCityPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import { MARINA } from '@/presentation/environments/marinaLayout'
@@ -54,6 +55,11 @@ function specimens(feature: ZoneItem['feature'], names: readonly string[], size 
   return names.map((label, variant) => ({ label, feature, variant, size }))
 }
 
+function desertSpecimens(feature: DesertFeature, label: string, size: number): ZoneSpecimen[] {
+  const names = feature === 'casino' ? RESORTS : Array.from({ length: DESERT_FEATURES[feature].count }, (_, index) => `${label} ${index + 1}`)
+  return specimens(feature, names, size)
+}
+
 const PARK_SAMPLE_SIZE = 50
 const FESTIVAL_SAMPLE_SIZE = 48
 
@@ -93,10 +99,17 @@ const ZONE_SAMPLES = {
     { label: 'Shrub', feature: 'shrub', size: 34, variant: 3 },
     ...specimens('city-bench', ['Wood bench', 'Flower bed', 'Painted bench', 'Picnic table'], PARK_SAMPLE_SIZE),
   ] },
+  'desert-canyon': { label: 'Red Canyon', specimens: desertSpecimens('mesa', 'Mesa', 96) },
+  'desert-oasis': { label: 'Oasis', specimens: desertSpecimens('palm', 'Palm', 68) },
+  'desert-route': { label: 'Route 66', specimens: desertSpecimens('roadhouse', 'Roadhouse', 116) },
+  'desert-ghost': { label: 'Ghost Town', specimens: desertSpecimens('frontier', 'Frontier', 112) },
+  'desert-strip': { label: 'Casino Strip', specimens: desertSpecimens('casino', 'Casino', 176) },
+  'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', 116) },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
 const MARINA_SAMPLE = specimens('city-marina', ['Empty berth', 'Tug', 'Lighter and tug', 'Tug and lighter'], MARINA.size)
 const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
+const DESERT_PADDOCK_SAMPLE = desertSpecimens('paddock', 'Paddock', 92)
 const MATERIAL_DAB_RADIUS = 112
 const MATERIAL_PREVIEW_RESOLUTION = 512
 
@@ -252,6 +265,9 @@ function spectatorGroup(): AtlasGroup {
 }
 
 function zoneRows({ zones, environment }: Catalog) {
+  if (environment === 'desert') return [...staticZoneRows(zones).map(row => ({ ...row, distinct: true })), {
+    label: 'Rally Camp', distinct: true, day: zoneStrips('spectators', DESERT_PADDOCK_SAMPLE, false), night: zoneStrips('spectators', DESERT_PADDOCK_SAMPLE, true),
+  }]
   const rows = staticZoneRows(zones)
   if (environment === 'cityscape') {
     rows.push({ label: 'Harbor', day: zoneStrips('city-industrial', MARINA_SAMPLE, false), night: zoneStrips('city-industrial', MARINA_SAMPLE, true) })

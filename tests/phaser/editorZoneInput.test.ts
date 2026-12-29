@@ -16,15 +16,19 @@ function visiblePreview(input: EditorInputController, left = 0, right = 63) {
   return [...input.sceneryZonesPreview()?.inBounds({ left, top: 0, right, bottom: 31 }) ?? []]
 }
 
-function fixture(environmentId: TrackEnvironmentId = 'grass') {
-  let editor = createEditorState([], [], undefined, undefined, { environmentId })
+function fixture(
+  environmentId: TrackEnvironmentId = 'grass',
+  appearance: Parameters<typeof createEditorState>[4] = {},
+  selectedBrush: ZoneBrush = environmentId === 'cityscape' ? { ...brush, kind: 'city-park' } : brush,
+) {
+  let editor = createEditorState([], [], undefined, undefined, { ...appearance, environmentId })
   let tool: EditorTool = 'zone'
   let editing = false
   const onZoneSelected = vi.fn()
   const dispatch = vi.fn((command: EditorCommand) => { editor = reduceEditor(editor, command) })
   const onRejected = vi.fn()
   const input = new EditorInputController({
-    tool: () => tool, surface: () => 'street', zoneBrush: () => environmentId === 'cityscape' ? { ...brush, kind: 'city-park' } : brush, zoneEditMode: () => editing, onZoneSelected, editor: () => editor,
+    tool: () => tool, surface: () => 'street', zoneBrush: () => selectedBrush, zoneEditMode: () => editing, onZoneSelected, editor: () => editor,
     camera: { x: 0, y: 0, zoom: 1 }, dispatch, onRejected,
   })
   return { input, editor: () => editor, dispatch, onRejected, onZoneSelected, edit: (next: boolean) => { editing = next }, setTool: (next: EditorTool) => { tool = next } }
@@ -149,6 +153,26 @@ describe('editor scenery zone pointer gestures', () => {
     expect(dispatch).not.toHaveBeenCalled()
   })
 
+  it('commits the Casino Strip into Desert zones while preserving both inactive layers', () => {
+    const meadow = [zone]
+    const cityscapeAppearance = { sceneryZones: [{ ...zone, kind: 'city-park' as const }] }
+    const { input, editor, dispatch } = fixture('desert', { sceneryZones: meadow, cityscapeAppearance }, { ...brush, kind: 'desert-strip' })
+    const strip = { ...zone, kind: 'desert-strip' }
+
+    input.pointerDown(dab)
+    expect(visiblePreview(input)).toEqual([strip])
+    expect(editor().desertAppearance).toBeUndefined()
+    expect(dispatch).not.toHaveBeenCalled()
+    input.pointerUp({ ...dab, x: 48 })
+
+    const committed = activeSceneryZones(editor())
+    expect(committed).toEqual([strip, { ...strip, x: 1 }])
+    expect(editor().desertAppearance?.sceneryZones).toBe(committed)
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'set-scenery-zones', zones: committed })
+    expect(editor().sceneryZones).toBe(meadow)
+    expect(editor().cityscapeAppearance).toBe(cityscapeAppearance)
+  })
+
   it('routes desktop hover to the zone brush and disables authoring in another environment', () => {
     const { input, dispatch } = fixture()
     const canvas = Object.assign(document.createElement('canvas'), { hasPointerCapture: () => false })
@@ -157,7 +181,7 @@ describe('editor scenery zone pointer gestures', () => {
     expect(input.texture.cursor()).toEqual({ brush, position: { x: dab.x, y: dab.y } })
     expect(dispatch).not.toHaveBeenCalled()
 
-    const disabled = fixture('desert')
+    const disabled = fixture('kids-room')
     expect(disabled.input.texture.hover(dab)).toBe(false)
     disabled.input.pointerDown(dab)
     disabled.input.pointerUp(dab)

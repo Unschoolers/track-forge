@@ -17,24 +17,28 @@ const editorUi = {
 } as const
 
 describe('texture tool', () => {
-  it('is available on Grass and Cityscape and leaves the existing terrain tool accessible', () => {
+  it('is available on Grass, Cityscape and Desert and leaves the existing terrain tool accessible', () => {
     const editor = createEditorState()
     for (const environmentId of ['grass', 'cityscape', 'kids-room', 'desert'] as const) {
       const palette = createEditorToolPalette({ editorUi, editor: { ...editor, environmentId } }, { tool: vi.fn() })
-      expect(Boolean(palette.querySelector('[data-tool="texture"]'))).toBe(environmentId === 'grass' || environmentId === 'cityscape')
+      expect(Boolean(palette.querySelector('[data-tool="texture"]'))).toBe(environmentId !== 'kids-room')
       expect(palette.querySelector('[data-tool="terrain"]')).toBeTruthy()
     }
   })
 
-  it('offers only Cityscape materials using the same material slots', () => {
+  it.each([
+    { environmentId: 'cityscape', full: ['Concrete', 'Old stone', 'Weathered asphalt', 'Erase'], short: ['Concrete', 'Old stone', 'Asphalt', 'Erase'] },
+    { environmentId: 'desert', full: ['Red sandstone', 'Oasis grass', 'Casino terrazzo', 'Erase'], short: ['Red rock', 'Oasis', 'Terrazzo', 'Erase'] },
+  ] as const)('$environmentId uses compact texture labels and retains the full accessible names', ({ environmentId, full, short }) => {
     const texture = vi.fn()
-    const dock = createEditorContextDock({ editorUi, editor: { ...createEditorState(), environmentId: 'cityscape' } }, {
+    const dock = createEditorContextDock({ editorUi, editor: { ...createEditorState(), environmentId } }, {
       texture, zone: vi.fn(), surface: vi.fn(), decoration: vi.fn(), structure: vi.fn(), terrainMode: vi.fn(),
       terrainRadius: vi.fn(), scenery: vi.fn(),
     })
-    expect([...dock.querySelectorAll('.texture-materials button')].map(control => control.getAttribute('aria-label'))).toEqual([
-      'Concrete', 'Old stone', 'Weathered asphalt', 'Erase',
-    ])
+    const controls = [...dock.querySelectorAll<HTMLButtonElement>('.texture-materials button')]
+    expect(controls.map(control => control.textContent)).toEqual(short)
+    expect(controls.map(control => control.getAttribute('aria-label'))).toEqual(full)
+    expect(controls.map(control => control.title)).toEqual(full)
     requireFixture(dock.querySelector<HTMLButtonElement>('[data-action="texture-material-2"]')).click()
     expect(texture).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_TEXTURE_BRUSH, material: 2 })
   })
