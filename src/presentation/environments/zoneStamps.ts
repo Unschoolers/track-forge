@@ -150,11 +150,22 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   return canvas
 }
 
+function cachedStamp(key: string): HTMLCanvasElement | undefined {
+  const cached = stamps.get(key)
+  if (!cached) return undefined
+  stamps.delete(key)
+  stamps.set(key, cached)
+  return cached
+}
+
 /** Bound CPU-side canvas storage independently of track footprint and scene texture lifetime. */
 export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTMLCanvasElement {
   const turn = Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
-  const key = [item.kind, item.feature, item.variant, item.finish ?? 0, night, frame, turn].join(':')
-  const cached = stamps.get(key)
+  // Only baked foliage and rocks consult their planting context. Regional
+  // art is identical wherever the same variant and finish are placed.
+  const kind = Object.hasOwn(HEIGHT, item.feature) ? item.kind : ''
+  const key = [kind, item.feature, item.variant, item.finish ?? 0, night, frame, turn].join(':')
+  const cached = cachedStamp(key)
   if (cached) return cached
   return retainStamp(key, paintStamp(item, night, frame, turn * ROTATION_STEP))
 }
@@ -165,7 +176,7 @@ const GANTRY = { left: 54, top: 36, width: 108, height: 176, density: 2 }
 export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
   const key = `crane:${item.angle}:${night}`
   const { left, top, width, height, density } = GANTRY
-  let stamp = stamps.get(key)
+  let stamp = cachedStamp(key)
   if (!stamp) {
     const { context, canvas } = createArtCanvas(width * density, height * density)
     context.scale(density, density)
@@ -196,7 +207,7 @@ function pavingKey(item: ZoneItem): string {
  * curved pavement and projected shadow so neither is redrawn per frame. */
 export function flyoverPaving(item: ZoneItem, night: boolean): HTMLCanvasElement {
   const key = `${pavingKey(item)}:${night}`
-  const cached = stamps.get(key)
+  const cached = cachedStamp(key)
   if (cached) return cached
   const { context, canvas } = createArtCanvas(PAVING_PIXELS)
   context.translate(PAVING_PIXELS * HALF, PAVING_PIXELS * HALF)

@@ -392,6 +392,42 @@ it('preserves full placement order, constraints and spectator growth across sign
   }
 })
 
+it.each([
+  ['desert', 'desert-strip', 'casino'],
+  ['cityscape', 'city-downtown', 'downtown-block'],
+] as const)('resumes %s placement in the same paint order for whole and bounded requests', (environment, kind, feature) => {
+  const cells = grid(kind, -24, -10, 48, 24)
+  const placement = createZonePlacement(cells, straight, [], [], environment)
+  const bounds = { left: -512, top: -384, right: 512, bottom: 512 }
+  for (const window of [undefined, bounds]) {
+    const work = placement.steps(window)
+    let step = work.next()
+    expect(step.done).toBe(false)
+    while (!step.done) step = work.next()
+    expect(step.value.some(item => item.feature === feature)).toBe(true)
+    expect(step.value).toEqual(window ? placement.itemsIn(window) : placement.all())
+  }
+})
+
+it('can cancel after a partial cell scan and then plan the same painted layer again', () => {
+  const cells = grid('rocky', -12, -12, 24, 24)
+  const terrain = empty.path.terrainSurface
+  const materialAt = vi.fn(terrain.materialAt)
+  const measured = { ...empty, path: { ...empty.path, terrainSurface: { ...terrain, materialAt } } }
+  const placement = createZonePlacement(cells, measured, [], [])
+  const work = placement.steps()
+  expect(work.next().done).toBe(false)
+  const partialProbes = materialAt.mock.calls.length
+  expect(partialProbes).toBeGreaterThan(0)
+  work.return([])
+  expect(work.next().done).toBe(true)
+  expect(materialAt).toHaveBeenCalledTimes(partialProbes)
+
+  materialAt.mockClear()
+  expect(placement.all()).toEqual(planZones(cells, empty, [], []))
+  expect(materialAt.mock.calls.length).toBeGreaterThan(partialProbes)
+})
+
 it('keeps placement work local when faraway painted cells fill the budget', () => {
   const near = grid('rocky', -4, -4, 8, 8)
   const remote = grid('dark-forest', 10_000, 10_000, 1, MAX_ZONE_CELLS - near.length)

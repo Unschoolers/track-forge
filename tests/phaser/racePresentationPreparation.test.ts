@@ -118,3 +118,31 @@ describe('race presentation preparation', () => {
     expect(textures.addCanvas).toHaveBeenCalledTimes(3)
   })
 })
+
+it('hands off partially prepared scenery on Start and releases it only when leaving setup', () => {
+  const { preparation, frame } = scheduler()
+  const geometry = buildTrackGeometry(flatTrack)
+  const textures = { exists: () => true, addCanvas: () => null }
+  const steps = vi.fn()
+  const zonePreview = {
+    *prepare() {
+      steps()
+      yield
+      steps()
+    },
+    cancel: vi.fn(),
+  }
+  const ground = { textures, width: 844, height: 390, zonePreview }
+  const leaveSetup = preparation.prepare(geometry, 'desert', true, ground, 'snow')
+  frame()
+  expect(steps).toHaveBeenCalledOnce()
+  preparation.handoff()
+  leaveSetup()
+  frame()
+  expect(steps).toHaveBeenCalledOnce()
+  expect(zonePreview.cancel).not.toHaveBeenCalled()
+  const abandon = preparation.prepare(geometry, 'desert', true, ground, 'snow')
+  frame()
+  abandon()
+  expect(zonePreview.cancel).toHaveBeenCalledOnce()
+})

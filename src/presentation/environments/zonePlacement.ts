@@ -46,6 +46,8 @@ const CITY_ANCHOR_JITTER = 3
 const FINISH_NEIGHBORHOOD_CELLS = 12
 const FRONTAGE_SHAPE_GROUPS = 2
 const EMPTY_PLAN: readonly ZoneItem[] = []
+const CELLS_PER_SLICE = 64
+const CANDIDATES_PER_SLICE = 128
 const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
 
 const LEDGE_ANGLE = .39
@@ -172,9 +174,12 @@ function survivesLocalSpacing(
 
 // Unbuilt lots at the transition from the offset rows to the grid should
 // admit planting. Only occupied buildings can suppress a tree or shrub.
-function streetSpacing(candidates: Candidate[], nearby: ZonePointIndex<Candidate>, maxSpacing: number) {
+function* streetSpacing(candidates: Candidate[], nearby: ZonePointIndex<Candidate>, maxSpacing: number) {
   const rejected = new Set<Candidate>()
+  let visited = 0
   for (const candidate of candidates) {
+    visited++
+    if (visited % CANDIDATES_PER_SLICE === 0) yield
     if (candidate.item.feature.endsWith('-block') && !survivesLocalSpacing(candidate, nearby, maxSpacing)) rejected.add(candidate)
   }
   return (candidate: Candidate) => {
@@ -303,7 +308,7 @@ interface PlacementContext {
   readonly marina: ReturnType<typeof marinaCandidates>
 }
 
-function collectCandidates(
+function* collectCandidates(
   index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>,
   { definitions, lots, marina }: PlacementContext,
 ) {
@@ -313,7 +318,10 @@ function collectCandidates(
     candidates.push(candidate)
     nearby.add(candidate)
   }
+  let visited = 0
   for (const cell of cells) {
+    visited++
+    if (visited % CELLS_PER_SLICE === 0) yield
     const zone = definitions[cell.kind]
     if (!zone) continue
     const harbor = marina?.(cell)
@@ -337,13 +345,14 @@ function collectCandidates(
 export interface ZonePlacement {
   itemsIn(bounds: WorldBounds): readonly ZoneItem[]
   all(): readonly ZoneItem[]
+  steps(bounds?: WorldBounds): Generator<void, readonly ZoneItem[], void>
 }
 
 function createZonePlanner(
   zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId,
-) {
+): ZonePlacement['steps'] | undefined {
   const catalog = ZONE_CATALOGS[environmentId]
-  if (!catalog) return () => EMPTY_PLAN
+  if (!catalog) return
   const { definitions, streets, maxSpacing } = catalog
   const city = environmentId === 'cityscape'
   const index = zoneCellIndex(zones)
@@ -356,15 +365,21 @@ function createZonePlanner(
   const constrain = constrainCandidates(geometry, obstacles)
   const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
   const context = { definitions, lots, marina }
-  return (bounds?: WorldBounds): readonly ZoneItem[] => {
+  return function* (bounds?: WorldBounds) {
     // An item competes only with nearby candidates. Crowd scaling and street joins
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates } = collectCandidates(index, cells, constrain, context)
-    const fits = city ? streetSpacing(candidates, nearby, maxSpacing)
+    const { nearby, candidates } = yield* collectCandidates(index, cells, constrain, context)
+    const fits = city ? yield* streetSpacing(candidates, nearby, maxSpacing)
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
-    const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && fits(candidate))
+    const winners: Candidate[] = []
+    let visited = 0
+    for (const candidate of candidates) {
+      visited++
+      if (visited % CANDIDATES_PER_SLICE === 0) yield
+      if (inside(candidate, winnerBounds) && fits(candidate)) winners.push(candidate)
+    }
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
     const items = fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
     return city ? joinCityPavements(items, winners) : items
@@ -375,7 +390,17 @@ export function createZonePlacement(
   zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
 ): ZonePlacement {
   const plan = createZonePlanner(zones, geometry, trees, scenery, environmentId)
-  return { itemsIn: plan, all: () => plan() }
+  const finish = (bounds?: WorldBounds): readonly ZoneItem[] => {
+    if (!plan) return EMPTY_PLAN
+    const work = plan(bounds)
+    let step = work.next()
+    while (!step.done) step = work.next()
+    return step.value
+  }
+  return {
+    itemsIn: finish, all: () => finish(),
+    *steps(bounds) { return plan ? yield* plan(bounds) : EMPTY_PLAN },
+  }
 }
 
 export function planZones(

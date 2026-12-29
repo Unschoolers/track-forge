@@ -1,3 +1,4 @@
+import type { StaticWorldBatch } from './raceTerrainChunks'
 import type { GroundViewport, WorldBounds } from '@/presentation/environments/groundTexture'
 
 function raceCameraAxes(view: GroundViewport) {
@@ -47,5 +48,12 @@ export function raceBoundsVisibility(view: GroundViewport) {
     return Math.abs(x) <= worldW + halfW && Math.abs(y) <= worldH + halfH &&
       Math.abs(x * cos - y * sin) <= w + halfW * absCos + halfH * absSin &&
       Math.abs(x * sin + y * cos) <= h + halfW * absSin + halfH * absCos
+  }
+}
+
+export function updateVisibleGraphics(items: readonly StaticWorldBatch[], visibleInCamera: (bounds: WorldBounds) => boolean): void {
+  for (const { graphics, bounds } of items) {
+    const visible = visibleInCamera(bounds)
+    if (graphics.visible !== visible) graphics.setVisible(visible)
   }
 }

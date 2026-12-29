@@ -91,6 +91,24 @@ describe('zone presentation contracts', () => {
     expect(drawZoneArt).toHaveBeenCalledWith(context, { feature: block.feature, variant: block.variant, finish: 0 }, 0, false)
   })
 
+  it('shares regional and desert stamps when their artwork inputs match across zone kinds', () => {
+    const casino = { feature: 'casino', variant: 2, angle: 0 } as const
+    vi.clearAllMocks()
+    const strip = createZoneStamp({ ...casino, kind: 'desert-strip' }, true, 0)
+    expect(createZoneStamp({ ...casino, kind: 'desert-route' }, true, 0)).toBe(strip)
+    expect(drawZoneArt).toHaveBeenCalledExactlyOnceWith(context, { feature: casino.feature, variant: casino.variant, finish: 0 }, 0, true)
+  })
+
+  it('keeps tree kind and street context in the baked stamp identity', () => {
+    const tree = { feature: 'tree', variant: 2, angle: 0 } as const
+    vi.clearAllMocks()
+    const oldTown = createZoneStamp({ ...tree, kind: 'city-old-town' }, false, 0)
+    const downtown = createZoneStamp({ ...tree, kind: 'city-downtown' }, false, 0)
+    const forest = createZoneStamp({ ...tree, kind: 'forest' }, false, 0)
+    expect(downtown).not.toBe(oldTown)
+    expect(forest).not.toBe(oldTown)
+  })
+
   it('caches each district finish separately and reuses it across headings', () => {
     const block = { kind: 'city-old-town', feature: 'old-town-block', variant: 3, angle: 0, finish: 2 } as const
     vi.clearAllMocks()

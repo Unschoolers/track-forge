@@ -141,6 +141,28 @@ the old slot; its pages are removed after the last scene releases them.
 The existing 128 MiB per-atlas page budget and resolution policy are unchanged.
 Do not eagerly bake every saved circuit or both lighting variants.
 
+Race setup uses the existing 3 ms scheduler to prepare painted scenery after
+ground paint. Placement yields between groups of cells and spacing checks.
+Each static tile and animation frame is a separate step. Start takes over the
+same work, including partially drawn animation sheets. Only the live race
+binds sprites. Leaving setup releases the preview. A lighting, motion,
+geometry, obstacle or active-zone change invalidates its work.
+
+Reopening a saved Desert circuit can return a new array of the same Strip
+cells. Reuse the road pages only when the ordered Strip cells, geometry,
+lighting, environment and weather surface match. Other Desert zones do not
+change the promenade. Keep the 10 MiB artwork cache, 22 MiB static scenery
+budget, existing density and animation cadence. Padded sprites stay bound,
+while the rotated camera test hides offscreen buildings and bulbs.
+
+For a night comparison use the same painted export and an 844 × 390 viewport
+at Medium. Measure immediate Start separately from five seconds in setup.
+Reload and use Race again to exercise the saved-track path. Record title time,
+Start to visible countdown, texture creation before and after Start, and
+moving frame times. Compare the pixels of every tile and animation frame,
+including the grid. On Galaxy S25 check the 8.33 ms frame budget with a 120 Hz
+display and a sustained drive through the resorts.
+
 Measure cold title readiness, first race start and same-circuit restart
 separately on Android, using the same track and graphics settings. Startup
 preparation shifts work earlier; reuse avoids repeated baking. Device

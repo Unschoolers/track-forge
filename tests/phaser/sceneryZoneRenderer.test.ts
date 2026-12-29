@@ -1,3 +1,5 @@
+import { asTrackId, type Track } from '@/domain/model'
+import { createStarterTrack } from '@/domain/track/starterTrack'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -7,7 +9,7 @@ import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds } from '@/phaser/rendering/sceneryZoneRendererChunks'
 import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
-import { EditorZoneLayer } from '@/phaser/rendering/zoneSceneLayer'
+import { EditorZoneLayer, raceZonePreview, raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
@@ -322,4 +324,84 @@ it.each([[false, true], [true, false]])('keeps a static casino with night=%s and
   renderer.update(360)
   expect(createStamp).toHaveBeenCalledWith(casino, night, 0)
   expect(images.every(image => image.setFrame.mock.calls.length === 0)).toBe(true)
+})
+
+function stripFixture() {
+  const { scene, textures, images } = rendererFixture()
+  const sceneryZones = Array.from({ length: 32 * 16 }, (_, index) => ({
+    x: index % 32 - 16, y: Math.floor(index / 32) - 8, kind: 'desert-strip' as const, density: 100, seed: 73,
+  }))
+  const track: Track = {
+    ...createStarterTrack(asTrackId('strip'), 0),
+    points: [{ x: -2048, y: 0, surface: 'street' }, { x: 2048, y: 0, surface: 'street' }],
+    terrain: { cells: [], cellSize: 32 }, trees: [], scenery: [], routeKind: 'point-to-point',
+    environmentId: 'desert', desertAppearance: { sceneryZones },
+  }
+  const geometry = buildTrackGeometry(track)
+  const preview = raceZonePreview(scene, { track, geometry, night: true, animate: true })
+  return { scene, textures, images, track, geometry, preview }
+}
+
+it.each(['placement', 'tiles', 'bulbs', 'complete'])('hands off the exact Strip bake during %s', stage => {
+  const { scene, textures, images, track, geometry, preview } = stripFixture()
+  const work = preview.prepare()
+  while (!work.next().done) {
+    if (stage === 'placement') break
+    if (stage === 'tiles' && textures.create.mock.calls.length > 0) break
+    if (stage === 'bulbs' && canvasContext.setTransform.mock.calls.some(call => call[0] === 160 / 108)) break
+  }
+  work.return()
+  expect(images).toHaveLength(0)
+  const renderer = raceZones(scene, { ...track }, geometry, true, true)
+  expect(renderer).toBeDefined()
+  preview.cancel()
+  expect(textures.remove).not.toHaveBeenCalled()
+  const frames = canvasContext.setTransform.mock.calls.filter(call => call[0] === 160 / 108)
+  expect(frames.length).toBeGreaterThan(0)
+  expect(frames.length % 4).toBe(0)
+  const uploads = textures.create.mock.calls.length
+  renderer?.updateWindow({ left: -512, top: -256, right: 512, bottom: 256 })
+  renderer?.update(720)
+  expect(images.length).toBeGreaterThan(0)
+  expect(textures.create).toHaveBeenCalledTimes(uploads)
+  renderer?.destroy()
+  expect(textures.remove).toHaveBeenCalledTimes(uploads)
+})
+
+it('cancels partially uploaded Strip art without resuming an abandoned preview', () => {
+  const { textures, preview } = stripFixture()
+  const work = preview.prepare()
+  while (!work.next().done && !textures.create.mock.calls.length) { /* First ready tile */ }
+  preview.cancel()
+  preview.cancel()
+  expect(work.next().done).toBe(true)
+  expect(textures.create).toHaveBeenCalledOnce()
+  expect(textures.remove).toHaveBeenCalledOnce()
+})
+
+it('retires a finished night preview before launching with motion disabled', () => {
+  const { scene, textures, track, geometry, preview } = stripFixture()
+  for (const _step of preview.prepare()) { /* Complete the preview */ }
+  const uploads = textures.create.mock.calls.length
+  expect(uploads).toBeGreaterThan(1)
+  const renderer = raceZones(scene, track, geometry, true, false)
+  preview.cancel()
+  expect(textures.remove).toHaveBeenCalledTimes(uploads)
+  expect(textures.create).toHaveBeenCalledTimes(uploads * 2 - 1)
+  renderer?.destroy()
+  expect(textures.remove).toHaveBeenCalledTimes(textures.create.mock.calls.length)
+})
+
+it('culls padded Strip buildings and their bulbs together and reveals them without another upload', () => {
+  const { renderer, images, textures } = rendererFixture()
+  const casino: ZoneItem = { ...crowd, feature: 'casino', kind: 'desert-strip', x: 384, angle: 0 }
+  renderer.render([casino], true, true)
+  renderer.updateWindow({ left: 0, right: 512, top: 0, bottom: 256 })
+  expect(images).toHaveLength(2)
+  const uploads = textures.create.mock.calls.length
+  renderer.cull(bounds => bounds.left < 256)
+  expect(images.map(image => image.visible)).toEqual([false, false])
+  renderer.cull(bounds => bounds.left < 512)
+  expect(images.map(image => image.visible)).toEqual([true, true])
+  expect(textures.create).toHaveBeenCalledTimes(uploads)
 })

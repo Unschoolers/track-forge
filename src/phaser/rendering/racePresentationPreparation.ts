@@ -20,12 +20,12 @@ interface GroundPreparation {
   readonly height: number
   readonly lowQuality?: boolean
   readonly paint?: TexturePaint | undefined
+  readonly zonePreview?: { prepare(): Generator<void>; cancel(): void } | undefined
   readonly roadZones?: SceneryZones | undefined
   readonly atlasTextures?: GroundAtlasTextures
 }
 
-function* prepareRacePresentation(
-  geometry: TrackGeometry,
+function* prepareGroundPresentation(
   environmentId: TrackEnvironmentId,
   night: boolean,
   ground: GroundPreparation | undefined,
@@ -52,6 +52,17 @@ function* prepareRacePresentation(
       yield
     }
   }
+}
+
+function* prepareRacePresentation(
+  geometry: TrackGeometry,
+  environmentId: TrackEnvironmentId,
+  night: boolean,
+  ground: GroundPreparation | undefined,
+  surface: SurfaceWeathering,
+): Generator<void, void, void> {
+  yield* prepareGroundPresentation(environmentId, night, ground, surface)
+  if (ground?.zonePreview) yield* ground.zonePreview.prepare()
   yield* prepareBridgePresentation(geometry)
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
@@ -98,6 +109,7 @@ export class RacePresentationPreparation {
     this.cancel()
     const work = prepareRacePresentation(geometry, environmentId, night, ground, surface)
     const release = () => {
+      ground?.zonePreview?.cancel()
       if (ground?.atlasTextures) discardGroundPreview(ground.atlasTextures)
     }
     this.releasePreview = release
