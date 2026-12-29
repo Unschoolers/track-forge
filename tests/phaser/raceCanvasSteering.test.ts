@@ -50,6 +50,7 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceHud } from '@/ui/screens/raceHud'
+import { raceRenderFrames } from '@/presentation/raceRenderFrames'
 import { bindRacePointer, steeringFromDrag } from '@/phaser/input/racePointer'
 
 function pointer(type: string, id: number, clientX = 0): Event {
@@ -176,31 +177,17 @@ describe('race canvas steering', () => {
     try {
       const fps = hud.element.querySelector<HTMLElement>('.race-fps')
       expect(fps?.hidden).toBe(true)
-      let scheduledFrame: FrameRequestCallback | undefined
-      let requestId = 0
-      const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
-        scheduledFrame = callback
-        requestId += 1
-        return requestId
-      })
-      const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined)
       for (let frame = 0; frame < 240; frame += 1) session.advance(1 / 60, { steering: 0, throttle: 0, braking: false })
       expect(fps?.hidden).toBe(false)
-      const fireFrame = (timestamp: number): void => {
-        const current = scheduledFrame
-        if (!current) throw new Error('FPS sampler did not schedule its next frame')
-        current(timestamp)
-      }
-      fireFrame(1000)
+      raceRenderFrames.publish(1000)
       for (let frame = 0; frame < 120; frame += 1) session.advance(1 / 60, { steering: 0, throttle: 0, braking: false })
       expect(fps?.textContent).toBe('… FPS')
-      for (let frame = 1; frame <= 60; frame += 1) fireFrame(1000 + frame * (1000 / 60))
+      for (let frame = 1; frame <= 60; frame += 1) raceRenderFrames.publish(1000 + frame * (1000 / 60))
       expect(fps?.textContent).toBe('60 FPS')
       session.setPaused(true)
       expect(fps?.hidden).toBe(true)
-      expect(cancelFrame).toHaveBeenCalled()
-      requestFrame.mockRestore()
-      cancelFrame.mockRestore()
+      for (let frame = 0; frame <= 30; frame += 1) raceRenderFrames.publish(3000 + frame * (1000 / 30))
+      expect(fps?.textContent).toBe('60 FPS')
     } finally {
       hud.destroy()
     }
