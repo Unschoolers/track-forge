@@ -43,9 +43,11 @@ const ROCK_SHELF = [
   { feature: 'outcrop', chance: .98, edgeChance: .76, minSize: 72, maxSize: 108 },
 ] as const satisfies readonly HabitatRule[]
 
-export const HABITAT_RULES = [
-  ...OAK_GROVE, ...PINE_GROVE, ...BIRCH_GROVE, ...TALL_PINE_GROVE, ...DARK_OAK_GROVE, ...BIRCH_FRINGE, ...ROCK_FOOT, ...ROCK_SHELF,
-]
+export const HABITAT_RULES = {
+  forest: [...OAK_GROVE, ...PINE_GROVE, ...BIRCH_GROVE],
+  'dark-forest': [...TALL_PINE_GROVE, ...DARK_OAK_GROVE, ...BIRCH_FRINGE],
+  rocky: [...ROCK_FOOT, ...ROCK_SHELF],
+} as const
 
 const GROVE = { scale: 6, scatter: .19, birchBelow: .36, edgeBirchBelow: .52, pineAbove: .64, darkOakBelow: .40 }
 const BEDROCK = { length: 13, width: 5, skew: .42, contour: .51, tolerance: .155 }

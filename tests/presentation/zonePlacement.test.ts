@@ -411,3 +411,17 @@ it('keeps downtown buildings, park scenery and street festivals identical across
     }
   }
 })
+
+it('never places an unregistered zone, including shared spectators on themes without zones', () => {
+  const forest = grid('forest', -8, 2, 16, 6)
+  const park = grid('city-park', -8, 2, 16, 6)
+  const fans = grid('spectators', -8, 2, 16, 6)
+  expect(planZones(forest, straight, [], [], 'grass').length).toBeGreaterThan(0)
+  expect(planZones(park, straight, [], [], 'cityscape').length).toBeGreaterThan(0)
+  expect(planZones(fans, straight, [], [], 'grass').length).toBeGreaterThan(0)
+  for (const [id, cells] of [['grass', park], ['cityscape', forest], ['desert', fans], ['kids-room', fans]] as const) {
+    const placement = createZonePlacement(cells, straight, [], [], id)
+    expect(placement.all(), id).toHaveLength(0)
+    expect(placement.itemsIn({ left: -256, top: 64, right: 256, bottom: 256 }), id).toHaveLength(0)
+  }
+})

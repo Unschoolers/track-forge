@@ -6,6 +6,8 @@ import { decodeSceneryZones } from '@/domain/track/sceneryZonesCodec'
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 import { PAINT_SAMPLES } from '@/domain/track/texturePaint'
 import { getTrackEnvironment } from '@/presentation/environments'
+import { ZONE_CATALOGS, zoneBrushInfo, zoneDefinition } from '@/presentation/environments/zones'
+import { FEATURE_LAYOUTS } from '@/presentation/environments/zones/layouts'
 import { environmentContract } from '../../qa/visual/environmentContract'
 
 const contracts = Object.keys(SCENERY_KINDS_BY_ENVIRONMENT).map(environmentContract)
@@ -25,6 +27,37 @@ describe('environment authoring contracts', () => {
       expect(materials.map(material => material.id)).toEqual(materials.map((_, index) => index))
       expect(zones.every(isZoneKind)).toBe(true)
     }
+  })
+
+  it('pairs each registered zone with its brush, thumbnail, placement rules and window bounds', () => {
+    for (const { environment, zones } of contracts) {
+      const catalog = ZONE_CATALOGS[environment]
+      expect(Object.keys(catalog?.definitions ?? {})).toEqual(zones)
+      if (!catalog) continue
+      for (const kind of zones) {
+        const definition = zoneDefinition(environment, kind)
+        const { short, full, hint } = zoneBrushInfo(environment, kind)
+        expect(short.trim()).not.toBe('')
+        expect(hint).toBe(`${full} · ${definition.guidance}`)
+        expect(definition.rules.map(rule => rule.feature)).toContain(definition.thumbnail)
+        for (const rule of definition.rules) {
+          expect(rule.minSize).toBeGreaterThan(0)
+          expect(rule.maxSize).toBeGreaterThanOrEqual(rule.minSize)
+          expect(rule.maxSize).toBeLessThanOrEqual(catalog.maxSize)
+          const radius = rule.maxSize * (rule.spacing ?? FEATURE_LAYOUTS[rule.feature].spacing)
+          expect(radius).toBeLessThanOrEqual(catalog.maxSpacing)
+        }
+      }
+    }
+  })
+
+  it('separates two meanings of the same zone ID without leaking either to unregistered themes', () => {
+    expect(zoneBrushInfo('grass', 'spectators').full).toBe('Spectators')
+    expect(zoneBrushInfo('cityscape', 'spectators').full).toBe('Race Festival')
+    expect(zoneDefinition('grass', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd'])
+    expect(zoneDefinition('cityscape', 'spectators').rules.map(rule => rule.feature)).toEqual(['crowd', 'city-festival'])
+    expect(() => zoneDefinition('kids-room', 'spectators')).toThrow('kids-room/spectators')
+    expect(() => zoneDefinition('grass', 'city-park')).toThrow('grass/city-park')
   })
 
   it('shows only the registered layer and preserves hidden paint and zones through switches and undo', () => {

@@ -6,6 +6,7 @@ import { connectedZoneAt } from '@/domain/editor/zoneSelection'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { textureSwatch } from '@/presentation/environments/texturePaint'
 import { zoneThumbnail } from '@/presentation/environments/zoneStamps'
+import { zoneBrushInfo } from '@/presentation/environments/zones'
 import type { RoadDecoration, RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import {
   type AppSnapshot,
@@ -425,19 +426,6 @@ function appendTextureControls(
   dock.append(createContextRow(materials), controls)
 }
 
-const ZONE_LABELS: Record<ZoneBrush['kind'], { short: string; full: string }> = {
-  forest: { short: 'Forest', full: 'Forest' },
-  'dark-forest': { short: 'Dark', full: 'Dark Forest' },
-  rocky: { short: 'Rocks', full: 'Rocky Wilderness' },
-  wetlands: { short: 'Marsh', full: 'Wetlands' },
-  spectators: { short: 'Fans', full: 'Spectators' },
-  'city-old-town': { short: 'Old town', full: 'Old Town' },
-  'city-downtown': { short: 'Downtown', full: 'Downtown' },
-  'city-industrial': { short: 'Docks', full: 'Industrial & Harbor' },
-  'city-park': { short: 'Park', full: 'Urban Park' },
-  erase: { short: 'Erase', full: 'Erase zones' },
-}
-
 const ZONE_SIZES = [
   { radius: 48, label: 'S', name: 'Small' },
   { radius: DEFAULT_ZONE_BRUSH.radius, label: 'M', name: 'Medium' },
@@ -445,16 +433,11 @@ const ZONE_SIZES = [
   { radius: 256, label: 'XL', name: 'Extra large' },
 ]
 
-function zoneLabel(kind: ZoneBrush['kind'], environment: TrackEnvironmentId) {
-  if (kind === 'spectators' && environment === 'cityscape') return { short: 'Fans', full: 'Race Festival' }
-  return ZONE_LABELS[kind]
-}
-
 function zoneKindChoices(brush: ZoneBrush, environment: TrackEnvironmentId, editing: boolean, select: (brush: ZoneBrush) => void): HTMLElement {
   const kinds: readonly ZoneBrush['kind'][] = [...zoneKindsForEnvironment(environment), 'erase']
   const choices = createSegmentedButtons('Scenery zone', kinds.map(kind => {
-    const { short, full } = zoneLabel(kind, environment)
-    const artwork = kind === 'erase' ? editorIcon('erase') : zoneThumbnail(kind)
+    const { short, full } = zoneBrushInfo(environment, kind)
+    const artwork = kind === 'erase' ? editorIcon('erase') : zoneThumbnail(kind, environment)
     artwork.setAttribute('aria-hidden', 'true')
     return {
       value: kind, label: short, ariaLabel: full, title: full, artwork,
@@ -508,7 +491,7 @@ function zoneSelectionControls(
   selection: SceneryZones, environment: TrackEnvironmentId, selectDensity: (density: number) => void,
 ): HTMLElement {
   const first = selection[0]
-  const label = element('span', 'zone-selection-label', first ? zoneLabel(first.kind, environment).full : 'Tap a painted zone')
+  const label = element('span', 'zone-selection-label', first ? zoneBrushInfo(environment, first.kind).full : 'Tap a painted zone')
   label.setAttribute('aria-live', 'polite')
   const controls = createContextRow(label)
   controls.classList.add('zone-selection-controls')

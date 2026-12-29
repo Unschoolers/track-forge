@@ -3,6 +3,7 @@ import { BOOM, drawHarborCrane } from './harborCrane'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { SCENERY_VARIANTS } from '@/domain/track/sceneryTransform'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
@@ -10,6 +11,7 @@ import { createArtCanvas } from './meadowBitmapArt'
 import { getSceneryBitmap, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
 import { drawZoneArt } from './zoneArt'
 import type { ZoneItem } from './zonePlacement'
+import { zoneDefinition } from './zones'
 
 /** Leave room for the tall tree's cast shadow outside the foliage. */
 export const ZONE_STAMP_SCALE = 1.5
@@ -31,11 +33,6 @@ const ART = {
 const HEIGHT = {
   tree: 24, shrub: 10, flowers: 5, boulder: 14, log: 6,
 }
-const THUMBNAILS = {
-  forest: 'tree', 'dark-forest': 'pine', rocky: 'outcrop', wetlands: 'lilies', spectators: 'crowd',
-  'city-old-town': 'old-town-block', 'city-downtown': 'downtown-block', 'city-industrial': 'freight-block', 'city-park': 'city-bench',
-} as const satisfies Record<ZoneKind, ZoneItem['feature']>
-
 type BakedFeature = keyof typeof HEIGHT
 type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle' | 'finish'>
 
@@ -220,9 +217,10 @@ function retainStamp(key: string, stamp: HTMLCanvasElement): HTMLCanvasElement {
   return stamp
 }
 
-export function zoneThumbnail(kind: ZoneKind): HTMLCanvasElement {
+export function zoneThumbnail(kind: ZoneKind, environment: TrackEnvironmentId): HTMLCanvasElement {
   const { canvas, context } = createArtCanvas(PREVIEW.size)
-  const stamp = createZoneStamp({ kind, feature: THUMBNAILS[kind], variant: kind === 'forest' ? 1 : 0, angle: 0 }, false, 0)
+  const definition = zoneDefinition(environment, kind)
+  const stamp = createZoneStamp({ kind, feature: definition.thumbnail, variant: definition.thumbnailVariant ?? 0, angle: 0 }, false, 0)
   context.drawImage(stamp, PREVIEW.offset, PREVIEW.offset, PREVIEW.width, PREVIEW.width)
   canvas.setAttribute('aria-hidden', 'true')
   return canvas
