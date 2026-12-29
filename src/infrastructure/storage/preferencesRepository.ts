@@ -6,6 +6,7 @@ import { isPaintColor } from '@/domain/progression/carPaint'
 import { createPlayerBuilds, migrateLegacyPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import {
   DEFAULT_FRAME_RATE_LIMIT,
+  FRAME_RATE_LIMITS,
   type FrameRateLimit,
   type KeyValueStore,
   type Preferences,
@@ -67,7 +68,29 @@ function readControls(read: (key: string) => string | null): Pick<Preferences, '
 }
 
 function readFrameRateLimit(value: string | null): FrameRateLimit {
-  return value === '30' ? 30 : value === '60' ? 60 : DEFAULT_FRAME_RATE_LIMIT
+  return FRAME_RATE_LIMITS.find(limit => String(limit) === value) ?? DEFAULT_FRAME_RATE_LIMIT
+}
+
+function encodeDeviceOptions(preferences: Preferences): Record<string, string> {
+  return {
+    [STORAGE_KEYS.steeringLayout]: preferences.steeringLayout === 'buttons' ? 'buttons' : 'drag',
+    [STORAGE_KEYS.steeringHand]: preferences.steeringHand === 'right' ? 'right' : 'left',
+    [STORAGE_KEYS.controlSize]: preferences.controlSize === 'large' ? 'large' : 'standard',
+    [STORAGE_KEYS.steeringSensitivity]: String(preferences.steeringSensitivity ?? 1),
+    [STORAGE_KEYS.car]: preferences.car,
+    [STORAGE_KEYS.difficulty]: preferences.difficulty,
+    [STORAGE_KEYS.pedalMode]: preferences.pedalMode === 'manual' ? 'manual' : 'auto',
+    [STORAGE_KEYS.raceLaps]: String(isRaceLapCount(preferences.raceLaps) ? preferences.raceLaps : 2),
+    [STORAGE_KEYS.raceMode]: preferences.raceMode ?? 'normal',
+    [STORAGE_KEYS.haptics]: encodeBoolean(preferences.hapticsEnabled),
+    [STORAGE_KEYS.dynamicZoom]: encodeBoolean(preferences.dynamicZoomEnabled),
+    [STORAGE_KEYS.comfortCamera]: encodeBoolean(preferences.comfortCameraEnabled === true),
+    [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
+    [STORAGE_KEYS.frameRateLimit]: String(preferences.frameRateLimit ?? DEFAULT_FRAME_RATE_LIMIT),
+    [STORAGE_KEYS.showFps]: encodeBoolean(preferences.showFps === true),
+    [STORAGE_KEYS.showGhost]: encodeBoolean(preferences.showGhost !== false),
+    [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',
+  }
 }
 
 function volume(value: string | null, fallback: number): number {
@@ -257,15 +280,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
   save(preferences: Preferences): boolean {
     const { musicVolume, soundEffectsVolume } = audioVolumes(preferences)
     const values: Record<string, string> = {
-      [STORAGE_KEYS.steeringLayout]: preferences.steeringLayout === 'buttons' ? 'buttons' : 'drag',
-      [STORAGE_KEYS.steeringHand]: preferences.steeringHand === 'right' ? 'right' : 'left',
-      [STORAGE_KEYS.controlSize]: preferences.controlSize === 'large' ? 'large' : 'standard',
-      [STORAGE_KEYS.steeringSensitivity]: String(preferences.steeringSensitivity ?? 1),
-      [STORAGE_KEYS.car]: preferences.car,
-      [STORAGE_KEYS.difficulty]: preferences.difficulty,
-      [STORAGE_KEYS.pedalMode]: preferences.pedalMode === 'manual' ? 'manual' : 'auto',
-      [STORAGE_KEYS.raceLaps]: String(isRaceLapCount(preferences.raceLaps) ? preferences.raceLaps : 2),
-      [STORAGE_KEYS.raceMode]: preferences.raceMode ?? 'normal',
+      ...encodeDeviceOptions(preferences),
       [STORAGE_KEYS.playerIdentity]: JSON.stringify(normalizePlayerIdentity(preferences.playerIdentity)),
       [STORAGE_KEYS.profileAvatarId]: encodeLocalAvatar(preferences.profileAvatarId),
       [STORAGE_KEYS.profileAvatarPendingOwner]: preferences.profileAvatarPendingOwner ?? '',
@@ -275,16 +290,8 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.audio]: encodeBoolean(soundEffectsVolume > 0),
       [STORAGE_KEYS.musicVolume]: String(musicVolume),
       [STORAGE_KEYS.soundEffectsVolume]: String(soundEffectsVolume),
-      [STORAGE_KEYS.haptics]: encodeBoolean(preferences.hapticsEnabled),
-      [STORAGE_KEYS.dynamicZoom]: encodeBoolean(preferences.dynamicZoomEnabled),
-      [STORAGE_KEYS.comfortCamera]: encodeBoolean(preferences.comfortCameraEnabled === true),
-      [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
-      [STORAGE_KEYS.frameRateLimit]: String(preferences.frameRateLimit ?? DEFAULT_FRAME_RATE_LIMIT),
-      [STORAGE_KEYS.showFps]: encodeBoolean(preferences.showFps === true),
-      [STORAGE_KEYS.showGhost]: encodeBoolean(preferences.showGhost !== false),
       [STORAGE_KEYS.reactionLoadout]: JSON.stringify(decodeReactionLoadout(preferences.reactionLoadout) ?? null),
       [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
-      [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',
       [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? { version: 3, builds: createPlayerBuilds(preferences.playerBuilds) } : null),
     }
     // A failed authoritative commit leaves every visible preference unchanged.

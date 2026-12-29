@@ -2,6 +2,8 @@ import { raceRenderFrames } from '@/presentation/raceRenderFrames'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { setHiddenIfChanged, setTextIfChanged } from './raceHudDom'
 
+const SAMPLE_WINDOW_MS = 1000
+
 export function createRaceHudFps(fps: HTMLElement, showFps: () => boolean) {
   let unsubscribe: (() => void) | undefined
   let fpsWindowStartedAt: number | undefined
@@ -19,8 +21,8 @@ export function createRaceHudFps(fps: HTMLElement, showFps: () => boolean) {
     else {
       fpsFrames += 1
       const elapsed = frameTime - fpsWindowStartedAt
-      if (elapsed >= 1000) {
-        setTextIfChanged(fps, `${Math.round(fpsFrames * 1000 / elapsed)} FPS`)
+      if (elapsed >= SAMPLE_WINDOW_MS) {
+        setTextIfChanged(fps, `${Math.round(fpsFrames * SAMPLE_WINDOW_MS / elapsed)} FPS`)
         fpsWindowStartedAt = frameTime
         fpsFrames = 0
       }
