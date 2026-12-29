@@ -279,6 +279,17 @@ export class EditorInputController {
     this.dependencies.onCameraChanged?.()
   }
 
+  drawingRoad(id: number): boolean {
+    return this.activePointer === id && this.gestureTool === 'draw'
+  }
+
+  // A control can appear under a captured finger. Only commit the visible stroke.
+  finishRoadAtLastSample(id: number): void {
+    const last = this.pointers.get(id)
+    if (last && !this.pendingDrawStart) this.pointerUp(last)
+    else this.pointerCancel(id)
+  }
+
   pointerUp(pointer: PointerSample): void {
     if (pointer.id === this.activePointer && !this.navigating) this.finishActiveTool(pointer)
     this.releasePointer(pointer.id, true)
