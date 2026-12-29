@@ -1,8 +1,8 @@
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
-import { groundViewportBounds, type GroundViewport } from '@/presentation/environments/groundTexture'
-import type { ZonePlacement } from '@/presentation/environments/zonePlacement'
+import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
+import type { ZoneItem, ZonePlacement } from '@/presentation/environments/zonePlacement'
 import { LEGACY_ZONE_CELLS, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track } from '@/domain/model'
@@ -25,12 +25,33 @@ interface ZoneBake extends RaceZoneSource {
 
 const previews = new WeakMap<ZoneScene, ZoneBake>()
 
+interface DesertLayout {
+  readonly zones: SceneryZones
+  readonly trees: Track['trees']
+  readonly scenery: Track['scenery']
+  readonly items: readonly ZoneItem[]
+}
+
+// Keep just the last completed, bounded placement for a rematch. The weak
+// key cannot extend the geometry's lifetime. Lighting affects only the bake.
+let desertLayout = new WeakMap<TrackGeometry, DesertLayout>()
+
+function* raceItems(track: Track, geometry: TrackGeometry, zones: SceneryZones, window?: WorldBounds) {
+  const reusable = track.environmentId === 'desert' && zones.length <= LEGACY_ZONE_CELLS
+  const { trees, scenery } = track
+  const cached = reusable ? desertLayout.get(geometry) : undefined
+  if (cached?.zones === zones && cached.trees === trees && cached.scenery === scenery) return cached.items
+  const placement = prepareSceneryZones(track, geometry, zones)
+  if (!placement) return []
+  const items = yield* placement.steps(window)
+  if (reusable) desertLayout = new WeakMap([[geometry, { zones, trees, scenery, items }]])
+  return items
+}
+
 function* bakeZones(renderer: SceneryZoneRenderer, { track, geometry, night, animate }: RaceZoneSource) {
   const zones = activeSceneryZones(track)
-  const placement = prepareSceneryZones(track, geometry, zones)
-  if (!placement) return false
   const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
-  const items = yield* placement.steps(coverage?.placementWindow)
+  const items = yield* raceItems(track, geometry, zones, coverage?.placementWindow)
   if (!items.length) return false
   yield* renderer.prepare(items, night, animate, coverage)
   return true

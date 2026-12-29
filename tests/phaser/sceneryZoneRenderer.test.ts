@@ -12,22 +12,30 @@ import { CHUNK_TEXTURE_BUDGET, chooseZoneChunkDivisor, planZoneChunks, zoneChunk
 import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
 import { EditorZoneLayer, raceZonePreview, raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
+import * as presentation from '@/presentation/environments/zonePresentation'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
 import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, drawArt, outpostMotion } = vi.hoisted(() => ({
+const { canvasContext, createStamp, drawArt, outpostMotion, tilePixels } = vi.hoisted(() => ({
   canvasContext: {
-    createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
+    putImageData: vi.fn(), createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
     arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
+  tilePixels: vi.fn((width: number, height: number) => new Uint8ClampedArray(width * height * 4).fill(255)),
   createStamp: vi.fn(() => ({})),
   drawArt: vi.fn(),
   outpostMotion: vi.fn(),
 }))
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
-  createArtCanvas: (width: number, height: number) => ({ canvas: { width, height }, context: canvasContext }),
+  createArtCanvas: (width: number, height: number) => {
+    const canvas = { width, height }
+    return { canvas, context: {
+      ...canvasContext, canvas,
+      getImageData: () => ({ width, height, data: tilePixels(width, height) }),
+    } }
+  },
 }))
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => {
   const sheet = { width: 1024, height: 1024 }
@@ -60,7 +68,8 @@ class ImageStub {
 
 function rendererFixture() {
   const camera = { width: 200, height: 100, zoom: 1, scrollX: 0, scrollY: 80, rotation: 0 }
-  const textures = { create: vi.fn(() => ({ add: vi.fn(() => true) })), remove: vi.fn() }
+  const setTrim = vi.fn()
+  const textures = { create: vi.fn(() => ({ add: vi.fn((): { setTrim: typeof setTrim } | null => ({ setTrim })) })), remove: vi.fn() }
   const images: ImageStub[] = []
   const add = { image: vi.fn(() => {
     const image = new ImageStub()
@@ -78,7 +87,7 @@ function rendererFixture() {
     renderer.render(items, night, animate)
     renderer.updateWindow(windowForCamera())
   }
-  return { scene, renderer, render, camera, view, windowForCamera, textures, images, add }
+  return { scene, renderer, render, camera, view, windowForCamera, textures, images, add, setTrim }
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -234,7 +243,7 @@ it('keeps wetlands static and wraps each spectator variant after four 180 ms pos
   expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 972, height: 486 })
   for (const { variant } of fans) {
     for (const frame of [0, 1, 2, 3]) {
-      expect(drawArt).toHaveBeenCalledWith(canvasContext, { feature: 'crowd', variant }, frame, false)
+      expect(drawArt).toHaveBeenCalledWith(expect.objectContaining(canvasContext), { feature: 'crowd', variant }, frame, false)
     }
   }
   for (const elapsed of [0, 179, 180, 359, 360, 539, 540, 719, 720]) renderer.update(elapsed)
@@ -320,7 +329,7 @@ it('queries local editor placement and reuses the rendered chunks across intra-t
 
 it('releases an incomplete texture and can retry the same zone plan', () => {
   const { render, textures, images } = rendererFixture()
-  textures.create.mockReturnValueOnce({ add: vi.fn(() => false) })
+  textures.create.mockReturnValueOnce({ add: vi.fn(() => null) })
   const items = [fern]
   expect(() => render(items, false, false)).toThrow('Could not register scenery zone tile frame')
   expect(textures.remove).toHaveBeenCalledTimes(1)
@@ -347,6 +356,43 @@ it('reuses a density selection while panning and recomputes after repaint', () =
   expect(active).toEqual(saved)
   expect(zoneMaskSelection(saved, { x: -1, y: 0 })).toBe(active)
   expect(zoneMaskSelection([left, { ...right, seed: 8 }], { x: -1, y: 0 })).toEqual([left])
+})
+
+const resort: ZoneItem = { ...fern, feature: 'casino', kind: 'desert-strip', size: 100 }
+
+it('keeps a one-alpha shadow, a filter margin and the gutter at the original texel scale', () => {
+  const { render, textures, add, images } = rendererFixture()
+  tilePixels.mockImplementationOnce((width, height) => {
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    pixels[(101 * width + 51) * 4 + 3] = 1
+    pixels[(120 * width + 90) * 4 + 3] = 255
+    return pixels
+  })
+  render([resort], true, false)
+  expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 44, height: 24 })
+  expect(add.image).toHaveBeenCalledWith(88, 108, expect.any(String), 'zone')
+  expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(21, 11)
+  expect(tilePixels).toHaveBeenCalledOnce()
+})
+
+it('does not upload empty race tiles or read back editor and Meadow canvases', () => {
+  const { render, textures, renderer, windowForCamera } = rendererFixture()
+  tilePixels.mockImplementationOnce((width, height) => new Uint8ClampedArray(width * height * 4))
+  render([resort], false, false)
+  expect(textures.create).not.toHaveBeenCalled()
+  renderer.renderPlacement({ itemsIn: () => [resort] }, false, windowForCamera())
+  render([fern], false, false)
+  expect(textures.create).toHaveBeenCalledTimes(2)
+  expect(tilePixels).toHaveBeenCalledOnce()
+})
+
+it('anchors cropped chase lights to the rotated roof and preserves their original scale', () => {
+  const { render, add, images, setTrim } = rendererFixture()
+  render([{ ...resort, angle: Math.PI / 2 }], true, true)
+  expect(add.image).toHaveBeenCalledWith(128, 128, expect.stringMatching(/:motion$/), 'casino:0:0')
+  expect(images.at(-1)?.setDisplaySize).toHaveBeenCalledWith(108, 108)
+  expect(setTrim).toHaveBeenCalledTimes(4)
+  expect(setTrim).toHaveBeenCalledWith(160, 160, 6, 18, 148, 136)
 })
 
 it('bakes the whole resort and animates only its lights at night in the same atlas as fans', () => {
@@ -389,13 +435,13 @@ it('packs all outpost variants and shared fan poses into one compact night atlas
   render([...variants, { ...outpost, phase: 0.5 }, crowd], true, true)
 
   expect(textures.create).toHaveBeenCalledTimes(2)
-  expect(textures.create).toHaveBeenCalledWith(expect.stringMatching(/:motion$/), { width: 972, height: 486 })
+  expect(textures.create).toHaveBeenCalledWith(expect.stringMatching(/:motion$/), { width: 648, height: 506 })
   expect(outpostMotion).toHaveBeenCalledTimes(96)
   expect(drawArt).toHaveBeenCalledTimes(4)
   for (const item of variants) {
     expect(createStamp).toHaveBeenCalledWith(item, true, 0)
     for (const frame of [0, 1, 2, 3]) {
-      expect(outpostMotion).toHaveBeenCalledWith(canvasContext, item.feature, item.variant, frame)
+      expect(outpostMotion).toHaveBeenCalledWith(expect.objectContaining(canvasContext), item.feature, item.variant, frame)
     }
   }
 
@@ -461,6 +507,26 @@ it.each(['placement', 'tiles', 'bulbs', 'complete'])('hands off the exact Strip 
   expect(textures.create).toHaveBeenCalledTimes(uploads)
   renderer?.destroy()
   expect(textures.remove).toHaveBeenCalledTimes(uploads)
+})
+
+it('reuses the completed Desert layout across rematches but invalidates edits and new geometry', () => {
+  const { scene, track, geometry } = stripFixture()
+  const prepare = vi.spyOn(presentation, 'prepareSceneryZones')
+  try {
+    raceZones(scene, track, geometry, true, true)?.destroy()
+    raceZones(scene, { ...track }, geometry, false, false)?.destroy()
+    expect(prepare).toHaveBeenCalledOnce()
+    const edited = { ...track, trees: [...track.trees] }
+    raceZones(scene, edited, geometry, true, true)?.destroy()
+    const changed = { ...edited, scenery: [...(track.scenery ?? [])] }
+    raceZones(scene, changed, geometry, true, true)?.destroy()
+    const repainted = { ...changed, desertAppearance: { sceneryZones: [...(track.desertAppearance?.sceneryZones ?? [])] } }
+    raceZones(scene, repainted, geometry, true, true)?.destroy()
+    raceZones(scene, repainted, buildTrackGeometry(repainted), true, true)?.destroy()
+    expect(prepare).toHaveBeenCalledTimes(5)
+  } finally {
+    prepare.mockRestore()
+  }
 })
 
 it('cancels partially uploaded Strip art without resuming an abandoned preview', () => {

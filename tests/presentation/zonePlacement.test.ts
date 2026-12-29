@@ -6,7 +6,7 @@ import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CE
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { DISTRICT_COUNTS, DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
-import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
+import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
 
@@ -34,6 +34,13 @@ function cellOf(item: Vector2): Vector2 {
 function features(items: readonly ZoneItem[]): string[] {
   return [...new Set(items.map(item => item.feature))].sort()
 }
+
+it('scans signed buckets in row, column and insertion order across empty rows', () => {
+  const index = new ZonePointIndex<Vector2>()
+  const points = [{ x: 5, y: 8 }, { x: 0, y: -130 }, { x: -1, y: 0 }, { x: 3, y: 6 }, { x: 500, y: 0 }]
+  for (const point of points) index.add(point)
+  expect([...index.nearby({ x: 0, y: 0 }, 150)]).toEqual([points[1], points[2], points[0], points[3]])
+})
 
 it('skips missing zones and deterministically composes layers on signed grid coordinates', () => {
   const cells = grid('forest', -16, -16, 16, 16)

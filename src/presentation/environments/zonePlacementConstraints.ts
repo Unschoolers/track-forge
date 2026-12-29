@@ -34,8 +34,7 @@ const WATER_DIRECTIONS: readonly Vector2[] = [
 type RoadLookup = (position: Vector2, reach?: number) => DistanceSample
 const roadLookups = new WeakMap<RoadPath, RoadLookup>()
 
-function append<T>(buckets: Map<string, T[]>, column: number, row: number, item: T): void {
-  const key = zoneCellKey(column, row)
+function append<K, T>(buckets: Map<K, T[]>, key: K, item: T): void {
   const bucket = buckets.get(key)
   if (bucket) bucket.push(item)
   else buckets.set(key, [item])
@@ -48,7 +47,7 @@ function indexRoadSegment(buckets: Map<string, RoadSegment[]>, segment: RoadSegm
   const top = Math.floor(Math.min(start.y, end.y) / ROAD_BUCKET_SIZE)
   const bottom = Math.floor(Math.max(start.y, end.y) / ROAD_BUCKET_SIZE)
   for (let row = top; row <= bottom; row += 1) {
-    for (let column = left; column <= right; column += 1) append(buckets, column, row, segment)
+    for (let column = left; column <= right; column += 1) append(buckets, zoneCellKey(column, row), segment)
   }
 }
 
@@ -83,21 +82,31 @@ export function zoneRoadLookup(path: RoadPath): RoadLookup {
 }
 
 export class ZonePointIndex<T extends Vector2> {
-  private readonly buckets = new Map<string, T[]>()
+  // Candidate spacing probes many empty neighbors. Use numeric rows and
+  // columns so these lookups do not allocate strings for every empty cell.
+  private readonly rows = new Map<number, Map<number, T[]>>()
 
   add(point: T): void {
-    append(this.buckets, Math.floor(point.x / POINT_BUCKET_SIZE), Math.floor(point.y / POINT_BUCKET_SIZE), point)
+    const row = Math.floor(point.y / POINT_BUCKET_SIZE)
+    let columns = this.rows.get(row)
+    if (!columns) {
+      columns = new Map()
+      this.rows.set(row, columns)
+    }
+    append(columns, Math.floor(point.x / POINT_BUCKET_SIZE), point)
   }
 
   *nearby({ x, y }: Vector2, reach: number): Iterable<T> {
-    if (this.buckets.size === 0) return
+    if (this.rows.size === 0) return
     const left = Math.floor((x - reach) / POINT_BUCKET_SIZE)
     const right = Math.floor((x + reach) / POINT_BUCKET_SIZE)
     const top = Math.floor((y - reach) / POINT_BUCKET_SIZE)
     const bottom = Math.floor((y + reach) / POINT_BUCKET_SIZE)
     for (let row = top; row <= bottom; row += 1) {
+      const columns = this.rows.get(row)
+      if (!columns) continue
       for (let column = left; column <= right; column += 1) {
-        const bucket = this.buckets.get(zoneCellKey(column, row))
+        const bucket = columns.get(column)
         if (bucket) yield* bucket
       }
     }

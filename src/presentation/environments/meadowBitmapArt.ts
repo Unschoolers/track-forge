@@ -73,11 +73,11 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
-export function createArtCanvas(width: number, height = width): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
+export function createArtCanvas(width: number, height = width, options?: CanvasRenderingContext2DSettings): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  const context = canvas.getContext('2d')
+  const context = canvas.getContext('2d', options)
   if (!context) throw new Error('Canvas 2D is unavailable for Meadow artwork')
   return { canvas, context }
 }
