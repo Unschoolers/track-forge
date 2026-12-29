@@ -144,8 +144,6 @@ function shopStockReport(stock: Stock, outstandingCoins: number | null) {
   return sectionRoot
 }
 
-const SHOP_STOCK_STALE_MS = 15 * 60_000
-
 type Campaigns = NonNullable<ShopReport['campaigns']>
 type CampaignPrice = NonNullable<Campaigns['earlier']>
 
