@@ -295,8 +295,10 @@ No connection string, trigger lease container or player write changes are requir
 
 The `analytics` container stores materialized reports, checkpoints and immutable
 deduplication markers. Apply the [analytics-only indexing policy](analytics-indexing-policy.json)
-to that container: automatic, consistent indexing for `/id/?` and the
-`/projection/?` partition key, excluding all other paths. The economy/activity
+to that container: automatic, consistent indexing with `/projection/?` as the
+only explicitly included path and the root excluded. Cosmos automatically
+indexes the system properties `id` and `_ts` in consistent mode; explicitly
+including `/id/?` is rejected by the service. The economy/activity
 date-range query in `apps/api/src/admin/analyticsReport.ts` and the billing
 window query in `apps/api/src/billing/projection.ts` filter only on document ID
 within an explicit projection partition. Selected totals, timestamps and nested
@@ -323,7 +325,7 @@ sort, join or aggregate over analytics document fields.
 3. Paste the reviewed JSON in Indexing Policy and save **only** that
    container's policy. Monitor the indexing transformation and timer errors.
    Wait for completion before comparing query results and RU. Read the
-   policy back and confirm the two scalar paths and root exclusion.
+   policy back and confirm the partition key path and root exclusion.
 4. Repeat the same report queries and compare like-for-like read/write RU
    and latency, accounting for workload changes. Verify projection catch-up
    and no new errors. Evaluate daily use over several comparable days; no
