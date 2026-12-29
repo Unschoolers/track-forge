@@ -58,10 +58,10 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 import { attachMenuSounds } from '@/ui/menuSound'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { button, element } from '@/ui/dom'
+import { button } from '@/ui/dom'
 import { createEditorExitModal } from '@/ui/modals/editorExitModal'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
-import { createNameModal } from '@/ui/modals/nameModal'
+import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
@@ -691,15 +691,8 @@ export class DomUiHost implements UiHost {
   }
   private renderTrackDeleteOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-delete' }>, close: () => void): HTMLElement | undefined {
     const { track } = overlay
-    const frame = createModalFrame('Delete track?', track.name, undefined, 'track-delete-modal')
-    frame.body.append(element('p', 'modal-subtitle',
-      'This permanently removes the track and its saved race records from this device.'))
-    frame.footer.append(
-      button('Cancel', 'cancel-track-delete', close, 'button'),
-      button('Delete track', 'confirm-track-delete', () =>
-        this.controller.dispatch({ type: 'confirm-track-delete', id: track.id }), 'button button-danger'),
-    )
-    return frame.overlay
+    return createTrackDeleteModal(track.name, close, () =>
+      this.controller.dispatch({ type: 'confirm-track-delete', id: track.id }))
   }
   private renderTrackShareOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>, close: () => void): HTMLElement | undefined {
     const { track, challenge } = overlay

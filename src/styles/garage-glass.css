@@ -158,9 +158,8 @@
 @media (min-width: 520px) and (orientation: landscape) {
   #app .garage-modal .modal-header { grid-template-columns: auto minmax(0, 1fr) minmax(0, 24rem); justify-content: space-between; }
   #app .garage-modal .modal-header .garage-mode-tabs { grid-column: 3; grid-row: 1; }
-  #app .garage-modal 
-  .garage-modal[data-garage-view='performance'] .garage-workspace {
-    width: 100%; grid-template-columns: minmax(8rem, 24%) minmax(0, 1fr); align-items: start;
+  .garage-modal[data-garage-view='performance'] .garage-workspace:has(> .garage-car-tabs:not([hidden])) {
+    width: min(100%, 64rem); grid-template-columns: minmax(8rem, 24%) minmax(0, 1fr); align-items: start;
   }
   .garage-modal[data-garage-view='performance'] .garage-car-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .garage-modal[data-garage-view='performance'] .garage-car-choice img { height: 1.55rem; }
@@ -484,4 +483,24 @@
     position: sticky;
     top: 0;
   }
+}
+
+@media (min-width: 720px) {
+  .garage-reaction-section { width: min(100%, 65rem); }
+  .garage-reaction-slots, .garage-reaction-collection { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  #app .garage-modal:not(.garage-rematch-tune) .modal-footer { width: min(100%, 66rem); justify-self: center; }
+}
+@media (min-width: 800px) and (max-height: 540px) {
+  .garage-modal[data-garage-view='performance'] .garage-stat-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .8rem;
+  }
+  .garage-stat-panel > :not(.garage-stat-row) { grid-column: 1 / -1; }
+  .garage-stat-panel .garage-stat-row { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr) 44px 1rem 44px; gap: .18rem; }
+  .garage-stat-panel .garage-budget-help { margin: .15rem 0; }
+}
+
+@media (max-width: 680px) and (orientation: landscape) {
+  .garage-modal[data-garage-view='paint'] .garage-layout { grid-template-columns: minmax(12rem, 35%) minmax(0, 1fr); gap: .5rem; }
+  .garage-modal .garage-hero { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .garage-hero .garage-car-name { font-size: 1.25rem; }
 }

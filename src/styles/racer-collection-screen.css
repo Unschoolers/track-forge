@@ -1,5 +1,6 @@
 #app .racer-collection-modal [hidden] { display: none; }
 #app .racer-collection-modal {
+  --collection-width: 72rem;
   padding: 0;
 }
 #app .racer-collection-modal > .modal-card {
@@ -11,7 +12,7 @@
     var(--circuit) center 68% / auto 195% no-repeat, #091320;
 }
 #app .racer-collection-modal .modal-header {
-  width: min(100%, 48rem);
+  width: min(100%, var(--collection-width));
   margin-inline: auto;
   padding: max(1.2rem, env(safe-area-inset-top)) max(.85rem, env(safe-area-inset-right)) 1rem max(.85rem, env(safe-area-inset-left));
   border: none;
@@ -22,7 +23,7 @@
 #app .racer-collection-modal .modal-body {
   padding: .2rem max(.65rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(.65rem, env(safe-area-inset-left));
 }
-.racer-collection-screen { display: grid; gap: clamp(.85rem, 2.5svh, 1.65rem); max-width: 46rem; margin-inline: auto; }
+.racer-collection-screen { display: grid; gap: clamp(.85rem, 2.5svh, 1.65rem); max-width: var(--collection-width); margin-inline: auto; }
 .racer-collection-gallery { min-width: 0; }
 .racer-collection-gallery > .racer-collection { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
 .racer-collection-gallery > .racer-collection > :is(.garage-racer-status, .tf-menu-action) { grid-column: 1 / -1; }
@@ -106,6 +107,18 @@
   }
 }
 @keyframes collection-foil { from { background-position: 100% 100%; } to { background-position: 25% 25%; } }
+@media (min-width: 650px) and (min-height: 541px) {
+  .racer-collection-gallery > .racer-collection { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
+  .racer-collection-screen:has(.collection-filter-bar) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+  }
+  .racer-collection-gallery { grid-column: 1 / -1; }
+}
+@media (max-width: 519px) {
+  .collection-filter-options { flex-wrap: wrap; }
+  .collection-filter-option { flex-basis: auto; padding-inline: .4rem; }
+}
 @media (orientation: landscape) and (max-height: 540px) {
   .racer-collection-gallery > .racer-collection { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .racer-collection-screen { gap: .6rem; max-width: 40rem; }

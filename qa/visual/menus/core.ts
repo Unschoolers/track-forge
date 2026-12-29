@@ -1,0 +1,128 @@
+import type { AppSnapshot } from '@/application/appState'
+import { newQuestLedger } from '@/domain/progression/quests'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { createSavedTagEditor } from '@/ui/components/trackTags'
+import { createRaceFlyover } from '@/ui/components/raceFlyover'
+import { titleArtworkByCar, renderTitleCircuit } from '@/ui/components/titlePresentation'
+import { createAppExitModal } from '@/ui/modals/appExitModal'
+import { createEditorExitModal } from '@/ui/modals/editorExitModal'
+import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
+import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
+import type { OptionsTab } from '@/ui/modals/optionsContracts'
+import { createOptionsModal } from '@/ui/modals/optionsModal'
+import { createPauseModal } from '@/ui/modals/pauseModal'
+import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
+import { createRaceSetupModal, createRaceSetupActions } from '@/ui/modals/raceSetupModal'
+import { createResultsModal } from '@/ui/modals/resultsModal'
+import { createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
+import type { HomeMode } from '@/ui/screens/homeActions'
+import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { menuCloud, unavailable } from './cloudFixture'
+import template from '../../../index.html?raw'
+import { activate, menuState, noop, onDispose, track } from './fixtures'
+
+const ghostSeconds = 74
+const geometry = new TrackGeometryService()
+
+function title() {
+  const screen = new DOMParser().parseFromString(template, 'text/html').getElementById('title-screen')
+  const artwork = screen?.querySelector<HTMLImageElement>('#title-artwork')
+  const circuit = screen?.querySelector<HTMLElement>('#title-circuit')
+  if (!screen || !artwork || !circuit) throw new Error('Missing title screen')
+  artwork.src = titleArtworkByCar.blue
+  screen.dataset.state = 'ready'
+  delete screen.dataset.reveal
+  screen.querySelector('#title-start')?.removeAttribute('hidden')
+  for (const node of screen.querySelectorAll('#title-status, #title-progress')) node.setAttribute('hidden', '')
+  renderTitleCircuit(circuit, track.name, geometry.get(track).path)
+  return screen
+}
+
+function home(mode: HomeMode = 'solo') {
+  return createHomeScreen({
+    ...menuState(), career: { owner: 'preview', readOnly: false, error: null, progress: { totalXp: 2400, mastery: {} } },
+    quests: { ledger: newQuestLedger(Date.now()), error: null,
+      ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } },
+  }, {
+    geometry, lobby: { mode }, profile: noop, inbox: noop, unreadInbox: 3, options: noop, quests: noop,
+    career: noop, race: noop, raceAgain: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
+    shop: noop, collection: noop, forgePass: noop, discover: noop, placeRacer: () => true,
+  })
+}
+
+function options(tab: OptionsTab, connected = false) {
+  const state: AppSnapshot = { ...menuState(), overlay: { type: 'options', returnTo: 'home' } }
+  const actions = { close: noop, editAvatar: noop, editTopper: noop, editPlayerName: noop, preferences: noop,
+    setDifficulty: noop, setVolume: noop, previewVolume: noop }
+  if (tab === 'updates') return createOptionsModal(state, actions, {
+    requiredUpdate: true, availableUpdate: { version: 'preview', url: '', store: 'play' },
+  })
+  let cleanup = noop
+  const panel = createOptionsModal(state, actions, connected ? {
+    cloudProgress: menuCloud({ userId: 'menu-preview', accountKind: 'registered', progress: null }),
+    syncDevice: unavailable, registerCloudPanelCleanup: dispose => { cleanup = dispose },
+  } : { playOnline: noop })
+  return onDispose(activate(panel, `options-tab-${tab}`), () => cleanup())
+}
+
+function library(purpose: 'edit' | 'race') {
+  return createTrackLibraryModal({ ...menuState(), overlay: { type: 'track-library', purpose } }, {
+    selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
+    receiveNearby: noop, importFile: noop, delete: noop, close: noop, create: noop, setTags: noop, ghostTime: () => ghostSeconds,
+  }, geometry)
+}
+
+function raceSetup() {
+  const view = createRaceFlyover(track, geometry.get(track), 'blue', {
+    lighting: 'day', ghost: true, playback: { elapsedSeconds: 0 },
+  })
+  const screen = createRaceSetupModal({ ...menuState(), overlay: { type: 'race-setup' } },
+    createRaceSetupActions(noop, noop, true), ghostSeconds, { flyover: view.element })
+  return onDispose(screen, view.destroy)
+}
+
+function results() {
+  const cars = ['blue', 'red', 'green', 'yellow'] as const
+  return createResultsModal({
+    mode: 'normal', trackId: track.id, trackName: track.name, outcome: 'finished',
+    playerPlace: 1, playerTime: ghostSeconds, newRecord: true, highScores: [], ghostSaved: true,
+    standings: cars.map((car, i) => ({ car, id: car, player: !i, lap: 2, place: i + 1, finishTime: ghostSeconds + i })),
+  }, {
+    retry: noop, home: noop, garage: noop, exportRace: noop, changeTrack: noop, challengeFriend: noop,
+    swap: { car: 'blue', select: noop }, raceBestGhost: noop,
+  })
+}
+
+function playerName(edit: boolean) {
+  const state = menuState()
+  if (edit) return createPlayerNameModal({
+    ...state, overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } },
+  }, noop, noop)
+  const { car, difficulty, audioEnabled, hapticsEnabled, dynamicZoomEnabled } = state.preferences
+  return createPlayerNameModal({ ...state, preferences: { car, difficulty, audioEnabled, hapticsEnabled, dynamicZoomEnabled } },
+    noop, noop, { playOnline: noop })
+}
+
+export const coreMenus = {
+  home, 'home-tracks': () => activate(home(), 'tracks'), 'home-cup': () => home('cup'),
+  'home-multiplayer': () => home('multiplayer'), title,
+  library: () => library('race'), 'library-filters': () => activate(library('race'), 'library-discovery-toggle'),
+  workshop: () => library('edit'), 'race-setup': raceSetup,
+  pause: () => createPauseModal({ resume: noop, restart: noop, garage: noop, options: noop, abandon: noop, exportRace: noop }),
+  results, 'race-details': () => activate(results(), 'race-details'),
+  'editor-menu': () => createEditorMenuModal(track.name, track.environmentId ?? 'grass', 'circuit', {
+    close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
+    setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
+  }),
+  'editor-exit': () => createEditorExitModal({ save: noop, saveAs: noop, discard: noop, cancel: noop }),
+  'track-name': () => createNameModal({
+    ...menuState(), overlay: { type: 'track-name', purpose: 'first-save', returnTo: { type: 'editor-menu' } },
+  }, { close: noop, submit: noop }),
+  'track-delete': () => createTrackDeleteModal(track.name, noop, noop),
+  'options-race': () => options('race'), 'options-audio': () => options('audio'),
+  'options-display': () => options('display'), 'options-controls': () => options('controls'),
+  'options-profile': () => options('profile'), 'update-required': () => options('updates'),
+  'options-account': () => options('profile', true),
+  'account-actions': () => activate(options('profile', true), 'cloud-account-menu'),
+  'player-name': () => playerName(false), 'edit-name': () => playerName(true), 'app-exit': () => createAppExitModal(noop),
+} satisfies Record<string, () => HTMLElement>

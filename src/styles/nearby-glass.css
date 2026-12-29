@@ -159,3 +159,18 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .modal-overlay.nearby-race-results { background-image: none; }
 }
+
+.nearby-lobby-modal .race-overview-legend { max-width: calc(100% - 8rem); }
+.nearby-lobby-modal .setup-car-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.nearby-lobby-modal .garage-setup-link { width: auto; min-height: 44px; margin: 0; }
+@media (min-width: 640px) {
+  .nearby-lobby-modal .modal-card { width: min(60rem, 100%); }
+  .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: max-content max-content 1fr;
+    align-items: start;
+  }
+  .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-columns { display: contents; }
+  .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-picker { grid-area: 1 / 2 / 4 / 3; }
+  .nearby-lobby-modal .nearby-lobby-diagnostics { grid-column: 1 / -1; }
+}

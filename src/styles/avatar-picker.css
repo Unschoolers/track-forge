@@ -124,3 +124,8 @@
   }
   .avatar-picker-gallery .avatar-picker-label { font-size: .8rem; }
 }
+
+@media (min-width: 680px) {
+  .avatar-selection-modal .modal-card { width: min(67rem, 100%); }
+  .avatar-picker.avatar-picker-gallery { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+}
