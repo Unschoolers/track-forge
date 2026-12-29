@@ -61,3 +61,14 @@ export function createNameModal(
   )
   return frame.overlay
 }
+
+export function createTrackDeleteModal(name: string, close: () => void, confirm: () => void): HTMLElement {
+  const frame = createModalFrame('Delete track?', name, undefined, 'track-delete-modal')
+  frame.body.append(element('p', 'modal-subtitle',
+    'This permanently removes the track and its saved race records from this device.'))
+  frame.footer.append(
+    button('Cancel', 'cancel-track-delete', close, 'button'),
+    button('Delete track', 'confirm-track-delete', confirm, 'button button-danger'),
+  )
+  return frame.overlay
+}
