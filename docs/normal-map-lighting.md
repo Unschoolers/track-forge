@@ -1,9 +1,9 @@
 # Normal-map lighting
 
 See [coverage by material](normal-map-coverage.md) for runtime bindings and
-intentional exceptions. The world set has 42 normal maps. Four ground maps,
+intentional exceptions. The world set has 43 normal maps. Four ground maps,
 four wet road maps and six brush materials use runtime lighting. Four legacy
-polish sheets are retained for tooling. The other 24 sheets use offline lighting.
+polish sheets are retained for tooling. The other 25 sheets use offline lighting.
 
 ## Rebuild and verify
 
@@ -28,14 +28,16 @@ The bake writes native-size WebP derivatives and a digest manifest under
 `src/assets/baked`. Always bake from the original artwork. Each cell uses
 bounded curvature shading that can be mirrored and rotated with its sprite.
 Water uses the fixed world sun. The scenery rim now runs offline and the
-same relief feeds night tint, restored window lighting and weather. Districts
-use static curvature lighting. The night bake preserves warm windows. The encoder verifies alpha exactly. The runtime imports
+same relief feeds night tint, skylight illumination and weather. Districts
+use static curvature lighting on overhead roofs. The night pass shades the
+original pixels once and lights masked skylights. Old Town stone setts use a
+wrapped normal and the existing along-road texture strip. The encoder verifies alpha exactly. The runtime imports
 finished sheets in place of their originals. No separate prop normal sampler or per-frame
 lighting pass is needed. Changing the light model requires a new bake.
 
 ## Vehicle map additions
 
-The validator checks all 49 maps. It regenerates 42 world maps and five
+The validator checks all 50 maps. It regenerates 43 world maps and five
 vehicle maps. Monster Truck and Vintage retain their reviewed, authored
 outputs. The validator pins decoded RGB digests and source dimensions for
 these two maps. Review new silhouettes before updating the pins. Sleigh has

@@ -117,7 +117,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 47)
+        self.assertEqual(len(sheets), 48)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
@@ -130,10 +130,10 @@ class NormalMapTests(unittest.TestCase):
 
     def test_world_scope_contains_only_environment_and_weather_maps(self):
         sheets = maps.world_sheets()
-        self.assertEqual(len(sheets), 42)
+        self.assertEqual(len(sheets), 43)
         self.assertEqual({sheet.source.split("/")[0] for sheet in sheets}, {"environments", "weather"})
         self.assertEqual({sheet.source for sheet in maps.terrain_sheets()}, {
-            "environments/terrain/water.webp", "environments/terrain/slopes.webp",
+            "environments/cityscape/setts.webp", "environments/terrain/water.webp", "environments/terrain/slopes.webp",
             "environments/terrain/summits.webp", "environments/terrain/bridges.webp",
             "environments/terrain/patches.webp", "environments/meadow/water.webp",
             "environments/meadow/materials.webp", "environments/meadow/patches.webp",

@@ -1,0 +1,212 @@
+import { TAU } from '@/domain/config'
+import { createGroundTileRandom } from './groundTexture'
+import { MARINA } from './marinaLayout'
+import { softArtShadow } from './zoneArtMaterials'
+
+interface Rect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+type Yacht = typeof MARINA.hulls[number]
+
+const HALF = .5
+const PLANK = {
+  width: 2.8, seam: .32, edge: .65, nail: .46, nailEndInset: 1.5, seed: 0x2871,
+  hueRange: 10, valueRange: 14, nightHue: 23, dayHue: 34, nightValue: 29, dayValue: 50,
+}
+const ACCENTS = ['#8bd5dc', '#6ab8e4', '#66c6bb', '#80a9d0'] as const
+const LAMPS = [{ x: -4.5, y: -18 }, { x: 4.5, y: 12 }, { x: -10, y: 37 }, { x: 10, y: 37 }]
+const LAMP = { post: 2.5, bulb: .9, glow: 6 }
+const GLINT = { count: 5, width: 5, thickness: .7, seed: 0xb914, sideReach: 5, sideSpread: 5, gap: 2, center: 2, opacity: .25, fade: .035 }
+const TIES = [
+  { x: -16, y: -14, deck: -6, lead: -18 }, { x: -16, y: 26, deck: -6, lead: 31 },
+  { x: 17, y: -4, deck: 6, lead: -9 }, { x: 17, y: 34, deck: 6, lead: 39 },
+]
+const CLEAT = { width: 2.5, height: 1.2, grit: .4, inset: .25, slack: 2 }
+const YACHT = {
+  standardWidth: 20, standardLength: 56,
+  waterShadow: { x: 1, y: 2, width: .68, length: .54, opacity: .62 },
+  deckShadow: { x: 1.5, y: 1.6 },
+  bowVents: [{ x: -5.5, y: -20, width: 11, height: .8 }, { x: -4, y: -23, width: 8, height: .65 }],
+  aftDeck: { x: -6.6, y: 15, width: 13.2, height: 7.6 },
+  deckBoard: { x: -6.5, first: 16, end: 23, step: 1.7, width: 13, height: .32 },
+  swimStep: { x: -4.2, y: 21.4, width: 8.4, height: 3.6 },
+  beam: 10, hullHighlight: .45, glassHighlight: .48,
+}
+const CABIN = {
+  base: { x: -7.6, y: -11, width: 15.2, height: 23.5 },
+  gradient: { startX: -6, startY: -3, endX: 6, endY: 8 },
+  roof: { x: -5.6, y: -3, width: 11.2, height: 9.3, shortHeight: 5.5 },
+  roofVents: [{ x: -4.4, y: -2, width: 8.8, height: 1.1 }, { x: -4.4, y: 1.1, width: 8.8, height: .7 }],
+  radar: [{ x: -1.6, y: -8.5, width: 3.2, height: .7 }, { x: -.35, y: -9.8, width: .7, height: 4.2 }],
+}
+const LANDING = { copingHeight: 10, copingJoint: 6, sideInset: 2 }
+const DOCK_SHADOWS = [{ x: 3, y: 9, rx: 16, ry: 35, opacity: .68 }, { x: 1, y: 37, rx: 18, ry: 10, opacity: .52 }]
+const HULL_OUTLINE = `M 0 -28
+  C -6 -24 -9.8 -18 -10 -8
+  C -10.3 4 -9.4 19 -7.8 24
+  Q 0 27 7.8 24
+  C 9.4 19 10.3 4 10 -8
+  C 9.8 -18 6 -24 0 -28 Z`
+const CABIN_OUTLINE = `M -7 -6
+  Q -5.5 -15.2 0 -15.8
+  Q 5.5 -15.2 7 -6
+  L 6.7 14 -6.7 14 Z`
+
+function box(ctx: CanvasRenderingContext2D, { x, y, width, height }: Rect): void {
+  ctx.fillRect(x, y, width, height)
+}
+
+function paintWood(ctx: CanvasRenderingContext2D, { x, y, width, height }: Rect, random: () => number, night: boolean): void {
+  ctx.fillStyle = night ? '#211e20' : '#594737'
+  ctx.fillRect(x, y, width, height)
+  const end = y + height
+  for (let plank = y; plank < end; plank += PLANK.width) {
+    const height = Math.min(PLANK.width - PLANK.seam, end - plank)
+    const hue = Math.floor((night ? PLANK.nightHue : PLANK.dayHue) + random() * PLANK.hueRange)
+    const lightness = Math.floor((night ? PLANK.nightValue : PLANK.dayValue) + random() * PLANK.valueRange)
+    ctx.fillStyle = `hsl(${hue} 28% ${lightness}%)`
+    ctx.fillRect(x, plank, width, height)
+    ctx.fillStyle = night ? '#978372' : '#e1c6a4'
+    ctx.fillRect(x + PLANK.edge, plank, width - PLANK.edge - PLANK.edge, PLANK.seam)
+    ctx.fillStyle = night ? '#302c2d' : '#655242'
+    ctx.fillRect(x + 1, plank + 1, PLANK.nail, PLANK.nail)
+    ctx.fillRect(x + width - PLANK.nailEndInset, plank + 1, PLANK.nail, PLANK.nail)
+  }
+  ctx.fillStyle = night ? '#51443a' : '#e5c19b'
+  ctx.fillRect(x, y, PLANK.edge, height)
+  ctx.fillStyle = night ? '#201d23' : '#6f5240'
+  ctx.fillRect(x + width - PLANK.edge, y, PLANK.edge, height)
+}
+
+function paintDock(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const { landing, pier, head } = MARINA
+  const random = createGroundTileRandom(variant, PLANK.seed)
+  for (const shadow of DOCK_SHADOWS) softArtShadow(ctx, shadow, night, shadow.opacity)
+  ctx.fillStyle = night ? '#302c2d' : '#75685d'
+  box(ctx, landing)
+  ctx.fillStyle = night ? '#57514b' : '#b9ad96'
+  ctx.fillRect(landing.x + 1, landing.y + 1, landing.width - LANDING.sideInset, LANDING.copingHeight)
+  ctx.fillStyle = night ? '#43403d' : '#958776'
+  ctx.fillRect(landing.x + 1, landing.y + LANDING.copingJoint, landing.width - LANDING.sideInset, 1)
+  paintWood(ctx, pier, random, night)
+  paintWood(ctx, head, random, night)
+}
+
+function paintHull(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const outline = new Path2D(HULL_OUTLINE)
+  ctx.save()
+  ctx.translate(YACHT.deckShadow.x, YACHT.deckShadow.y)
+  ctx.fillStyle = night ? '#07141e' : '#213940'
+  ctx.fill(outline)
+  ctx.restore()
+  const gradient = ctx.createLinearGradient(-YACHT.beam, 0, YACHT.beam, 0)
+  gradient.addColorStop(0, night ? '#82969a' : '#e5f0e9')
+  gradient.addColorStop(YACHT.hullHighlight, night ? '#dae1d8' : '#fffcf2')
+  gradient.addColorStop(1, night ? '#627784' : '#a5bcc2')
+  ctx.fillStyle = gradient
+  ctx.fill(outline)
+  ctx.lineWidth = .55
+  ctx.strokeStyle = night ? '#405669' : '#7e9ba6'
+  ctx.stroke(outline)
+  ctx.fillStyle = night ? '#343e45' : '#466b78'
+  for (const vent of YACHT.bowVents) box(ctx, vent)
+  ctx.fillStyle = night ? '#91877f' : '#d6b595'
+  box(ctx, YACHT.aftDeck)
+  ctx.fillStyle = night ? '#3e393e' : '#9d795c'
+  const board = YACHT.deckBoard
+  for (let y = board.first; y < board.end; y += board.step) ctx.fillRect(board.x, y, board.width, board.height)
+  ctx.fillStyle = night ? '#9aaba8' : '#e9f3ea'
+  box(ctx, YACHT.swimStep)
+}
+
+function paintCabin(ctx: CanvasRenderingContext2D, accent: string, short: boolean, night: boolean): void {
+  ctx.fillStyle = night ? '#344d64' : '#93aeb7'
+  box(ctx, CABIN.base)
+  const { startX, startY, endX, endY } = CABIN.gradient
+  const glass = ctx.createLinearGradient(startX, startY, endX, endY)
+  glass.addColorStop(0, night ? '#4788a1' : accent)
+  glass.addColorStop(YACHT.glassHighlight, night ? '#1a415f' : '#3d798d')
+  glass.addColorStop(1, '#122a46')
+  const outline = new Path2D(CABIN_OUTLINE)
+  ctx.fillStyle = glass
+  ctx.fill(outline)
+  ctx.strokeStyle = night ? '#a1b5bf' : '#f0f5ec'
+  ctx.lineWidth = .76
+  ctx.stroke(outline)
+  ctx.fillStyle = night ? '#a1b6bc' : '#e8f1ed'
+  const roof = CABIN.roof
+  box(ctx, { ...roof, height: short ? roof.shortHeight : roof.height })
+  ctx.fillStyle = night ? '#475e6c' : '#afcad0'
+  for (const vent of CABIN.roofVents) box(ctx, vent)
+  ctx.fillStyle = night ? '#b0c5cb' : '#f9fcf1'
+  for (const antenna of CABIN.radar) box(ctx, antenna)
+}
+
+function paintYacht(ctx: CanvasRenderingContext2D, boat: Yacht, accent: string, night: boolean): void {
+  const shadow = YACHT.waterShadow
+  softArtShadow(ctx, { x: boat.x + shadow.x, y: boat.y + shadow.y, rx: boat.width * shadow.width, ry: boat.length * shadow.length }, night, shadow.opacity)
+  ctx.save()
+  ctx.translate(boat.x, boat.y)
+  ctx.rotate(boat.turn)
+  ctx.scale(boat.width / YACHT.standardWidth, boat.length / YACHT.standardLength)
+  paintHull(ctx, night)
+  paintCabin(ctx, accent, boat.short, night)
+  ctx.restore()
+}
+
+function paintMoorings(ctx: CanvasRenderingContext2D, night: boolean): void {
+  for (const { x, y, deck, lead } of TIES) {
+    ctx.lineWidth = .7
+    ctx.strokeStyle = night ? '#9b9680' : '#e0d5b5'
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.quadraticCurveTo((x + deck) * HALF, y + CLEAT.slack, deck, lead)
+    ctx.stroke()
+    const left = deck - CLEAT.width * HALF
+    const top = lead - CLEAT.height * HALF
+    ctx.fillStyle = night ? '#31323a' : '#4b555a'
+    ctx.fillRect(left, top, CLEAT.width, CLEAT.height)
+    ctx.fillStyle = night ? '#999592' : '#acb4b0'
+    ctx.fillRect(left + CLEAT.inset, top, CLEAT.width - CLEAT.inset - CLEAT.inset, CLEAT.grit)
+  }
+}
+
+function paintWaterLight(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const random = createGroundTileRandom(variant, GLINT.seed)
+  for (const { x, y } of LAMPS) {
+    for (let index = 0; index < GLINT.count; index++) {
+      const glintX = x + Math.sign(x) * (GLINT.sideReach + random() * GLINT.sideSpread)
+      const glintY = y + (index - GLINT.center) * GLINT.gap + random()
+      const width = 1 + random() * (GLINT.width - index)
+      ctx.fillStyle = night ? `rgba(255,189,87,${GLINT.opacity - index * GLINT.fade})` : 'rgba(197,242,238,.18)'
+      ctx.fillRect(glintX - width * HALF, glintY, width, GLINT.thickness)
+    }
+  }
+}
+
+function paintLamps(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const { bulb, glow, post } = LAMP
+  for (const { x, y } of LAMPS) {
+    if (night) {
+      const light = ctx.createRadialGradient(x, y, 0, x, y, glow)
+      light.addColorStop(0, 'rgba(255,197,112,.65)')
+      light.addColorStop(1, 'rgba(255,147,57,0)')
+      ctx.fillStyle = light
+      ctx.fillRect(x - glow, y - glow, glow + glow, glow + glow)
+    }
+    ctx.fillStyle = night ? '#42383b' : '#4b4b4c'
+    ctx.fillRect(x - post * HALF, y - post * HALF, post, post)
+    ctx.fillStyle = night ? '#ffdda0' : '#e2d0a3'
+    ctx.beginPath()
+    ctx.ellipse(x, y, bulb, bulb, 0, 0, TAU)
+    ctx.fill()
+  }
+}
+
+/** A single water-facing stamp for the dock and its berthed boats. */
+export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  paintWaterLight(ctx, variant, night)
+  paintDock(ctx, variant, night)
+  paintMoorings(ctx, night)
+  const accent = ACCENTS[variant] ?? ACCENTS[0]
+  for (const boat of MARINA.hulls) paintYacht(ctx, boat, accent, night)
+  paintLamps(ctx, night)
+}

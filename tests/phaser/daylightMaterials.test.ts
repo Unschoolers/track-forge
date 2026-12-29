@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
-import { sceneryShadowCenter, SHADOW_FRAME_SIZE } from '@/phaser/rendering/sceneryShadowAtlas'
+import { SHADOW_FRAME_SIZE } from '@/phaser/rendering/sceneryShadowAtlas'
+import { sceneryShadowCenter } from '@/presentation/environments/sceneryGroundEffects'
 import { SCENERY_ATLASES } from '@/presentation/environments/sceneryBitmapArt'
 import { finishRoadMaterial, gradeDayGround } from '@/presentation/environments/daylightMaterials'
 

@@ -13,6 +13,7 @@ import { roadBlendCss } from '@/presentation/environments/roadBlendColor'
 import { roadSurfaceBlends } from '@/presentation/environments/roadSurfaceBlend'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { circuitEdgePaintColor } from '@/presentation/environments/circuitEdgePaint'
+import { districtRoadColor } from '@/presentation/environments/districtRoad'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
 import { createRaceFlyover, type RaceFlyoverPlayback } from '@/ui/components/raceFlyover'
@@ -312,6 +313,29 @@ describe('race flyover renderer', () => {
     expect(frame.colors).not.toContain(palette.road)
   })
 
+  it.each(['day', 'night'] as const)('colors paved Cityscape flyover sections by the painted district in %s', (lighting) => {
+    const base = createStarterTrack(asTrackId('flyover-district-roads'), 1)
+    const track = {
+      ...base, environmentId: 'cityscape', trees: [], routeKind: 'point-to-point',
+      points: [0, 1_000].map(x => ({ x, y: 16, surface: 'street' as const })),
+      cityscapeAppearance: { sceneryZones: Array.from({ length: 10 }, (_, index) => ({
+        x: index < 5 ? index + 2 : index + 16, y: 0,
+        kind: index < 5 ? 'city-old-town' as const : 'city-industrial' as const, density: 100, seed: 0,
+      })) },
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    const frame = canvas()
+    const night = lighting === 'night'
+    const palette = roadColorsForEnvironment('street', 'cityscape')
+    const surface = night ? palette.nightRoad : palette.road
+    const tinted = (stone: number, docks: number) => `#${districtRoadColor(Number.parseInt(surface.slice(1), 16), { stone, commercial: 0, docks }, night).toString(16).padStart(6, '0')}`
+
+    createRaceFlyoverRenderer(geometry, track, lighting)(frame.ctx, 320, 150, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    expect(frame.colors).toEqual(expect.arrayContaining([surface, tinted(1, 0), tinted(0, 1)]))
+    expect(frame.strokeColors).toContain(night ? palette.nightStripe : palette.stripe)
+  })
+
   it.each([
     ['grass', 'day'], ['grass', 'night'], ['desert', 'day'], ['desert', 'night'],
   ] as const)('shows shared edge paint instead of center dashes on %s asphalt (%s)', (environmentId, lighting) => {
@@ -427,6 +451,30 @@ describe('race flyover renderer', () => {
     render(canvas().ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
     expect(atlas).toHaveBeenCalledExactlyOnceWith('city-bus-stop-east-4', false)
     expect(track.scenery).toEqual([shelter])
+  })
+
+  it('draws the daytime roof’s projected footprint before its overhead sprite', () => {
+    const base = createStarterTrack(asTrackId('flyover-roof-shadow'), 1)
+    const track = {
+      ...base, origin: 'local', environmentId: 'cityscape', routeKind: 'point-to-point', trees: [],
+      points: [0, 1000].map(x => ({ x, y: 0, surface: 'street' as const })),
+      scenery: [{ kind: 'city-house', x: 110, y: -100, facing: 'east', variant: 1 }],
+    } as const
+    const source = document.createElement('canvas')
+    vi.spyOn(sceneryArt, 'getSceneryAtlas').mockImplementation(frame => ({
+      ...sceneryArt.sceneryAtlasCell(frame).atlas, source,
+    }))
+    const frame = canvas()
+    const render = createRaceFlyoverRenderer(new TrackGeometryService().get(track), track, 'day')
+    render(frame.ctx, 1200, 350, { elapsedSeconds: 0, car: 'blue', ghost: true })
+
+    const ellipses = requireFixture(frame.methods.get('ellipse')).mock
+    const draws = requireFixture(frame.methods.get('drawImage')).mock
+    const shade = ellipses.calls.findIndex(([x, y, , , heading]) => x > 110 && y > -100 && heading === 3 * Math.PI / 2)
+    const roof = draws.calls.findIndex(([image]) => image === source)
+    expect(shade).toBeGreaterThanOrEqual(0)
+    expect(roof).toBeGreaterThanOrEqual(0)
+    expect(ellipses.invocationCallOrder[shade]).toBeLessThan(requireFixture(draws.invocationCallOrder[roof]))
   })
 
   it('keeps mirrored elevations vertical as the flyover camera yaws and lets flat props turn with the ground', () => {

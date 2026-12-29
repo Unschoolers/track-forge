@@ -43,7 +43,7 @@ const coverage = {
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
   'old-town-block': 'districts', 'downtown-block': 'districts', 'freight-block': 'districts',
-  'city-bench': 'analytic', 'city-festival': 'analytic',
+  'city-marina': 'analytic', 'city-bench': 'analytic', 'city-festival': 'analytic',
 } as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic'>
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
@@ -96,6 +96,7 @@ describe('zone presentation contracts', () => {
     expect(context.moveTo).not.toHaveBeenCalled()
     expect(flyoverPaving({ ...item, bend: -.2 }, false)).not.toBe(first)
     expect(flyoverPaving(item, true)).not.toBe(first)
+    expect(flyoverPaving({ ...item, variant: item.variant + 1 }, false)).not.toBe(first)
     const frontage = { right: { x: 52, y: 3, nx: -.08, ny: 1 } }
     const joined = flyoverPaving({ ...item, frontage }, false)
     expect(joined).not.toBe(first)

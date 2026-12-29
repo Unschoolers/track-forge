@@ -72,6 +72,14 @@ describe('editor render invalidation', () => {
     })
   })
 
+  it('invalidates the Cityscape roadway when a committed district changes and skips brush-only updates', () => {
+    const previous = state({ environmentId: 'cityscape', tool: 'zone', roadZones: [] })
+    const roadZones = [{ x: 1, y: 1, kind: 'city-old-town', density: 100, seed: 1 }] as const
+    expect(editorSnapshotRenderChanges(previous, { ...previous, roadZones }, false)).toMatchObject({ world: true, overlay: false })
+    expect(editorSnapshotRenderChanges(previous, { ...previous }, false).world).toBe(false)
+    expect(editorPointerRenderChanges('zone').world).toBe(false)
+  })
+
   it('redraws world and overlay when authored terrain identity changes', () => {
     const previous = state()
 

@@ -1,3 +1,4 @@
+import { houseGround } from './houseDetails'
 import type { DistrictFeature } from './districtSheet'
 import { environmentPaintMaterial } from './grassPaintMaterials'
 import { createGroundTileRandom } from './groundTexture'
@@ -14,7 +15,7 @@ const COURT = {
 const RAIL_CLEARANCE = .31
 const SURFACE = {
   edge: 74, top: -74, bottom: 33, sample: 522, shift: 153, day: .68, night: .21,
-  solid: .26, rear: .33, front: .90,
+  opacity: .42, solid: .26, rear: .33, front: .90,
 }
 const CLEAR = 'rgba(0,0,0,0)'
 const BORDER = { x: 44, y: -48, width: 87, depth: 13, step: 10, min: 16, range: 12, jitter: 4, seed: 78131 }
@@ -49,11 +50,12 @@ function paving(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant
   const { tile, color, shade } = COURT[feature]
   const { edge, top, bottom, sample, shift, day, night: dim } = SURFACE
   const area = [-edge, top, edge + edge, bottom - top] as const
+  ctx.globalAlpha = SURFACE.opacity
   ctx.fillStyle = night ? shade : color
   ctx.fillRect(...area)
   const texture = environmentPaintMaterial(tile, false, 'cityscape')
   const offset = variant * shift % (texture.width - sample)
-  ctx.globalAlpha = night ? dim : day
+  ctx.globalAlpha = SURFACE.opacity * (night ? dim : day)
   ctx.drawImage(texture, offset, offset, sample, sample, ...area)
   ctx.globalAlpha = 1
   fadePaving(ctx, feature === 'freight-block')
@@ -79,6 +81,7 @@ function sideGarden(ctx: CanvasRenderingContext2D, sign: number, style: SceneryV
 }
 
 function garden(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  houseGround(ctx, variant, night)
   const { x, y, width, depth, step, min, range, jitter, seed } = BORDER
   const random = createGroundTileRandom(variant, seed)
   ctx.fillStyle = night ? '#14222a' : '#424929'
@@ -94,7 +97,7 @@ function garden(ctx: CanvasRenderingContext2D, variant: number, night: boolean):
   const style = SCENERY_VARIANTS[variant % SCENERY_VARIANTS.length] ?? 1
   greenery(ctx, treeSpriteKind(season, style), night, [side * (GROVE.x - offset), GROVE.y, GROVE.size + offset])
   greenery(ctx, treeSpriteKind('summer', style), night, [-side * GROVE.x, GROVE.y + offset, GROVE.alternate + offset])
-  if (style % SIDES.length === 0) sideGarden(ctx, style === SCENERY_VARIANTS.length ? 1 : -1, style, night)
+  if (style % SIDES.length === 0) sideGarden(ctx, -1, style, night)
   const corner = -side * GROVE.side
   greenery(ctx, propSpriteKind('grass-shrub', style), night, [corner, GROVE.front, GROVE.flower])
   greenery(ctx, propSpriteKind('grass-wildflowers', style), night, [corner, GROVE.front, GROVE.corner])

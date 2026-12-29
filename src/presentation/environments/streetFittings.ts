@@ -1,3 +1,4 @@
+import { houseSteps } from './houseDetails'
 import { TAU } from '@/domain/config'
 import type { DistrictFeature } from './districtSheet'
 import { softArtShadow } from './zoneArtMaterials'
@@ -5,7 +6,7 @@ import { softArtShadow } from './zoneArtMaterials'
 const HALF = .5
 const SIDES = [-1, 1]
 const LANTERN = {
-  x: -38, y: 34, pole: 1.7, rise: 7, foot: 4.5, cap: 2.7, lens: 1.7,
+  x: -38, y: 34, cap: 2.7, lens: 1.7,
   shade: { x: 2, y: 2, rx: 6, ry: 4 }, alpha: .90,
 }
 const CAFE = {
@@ -75,13 +76,9 @@ function cafe(ctx: CanvasRenderingContext2D, variant: number, night: boolean): v
 }
 
 function lantern(ctx: CanvasRenderingContext2D, night: boolean): void {
-  const { x, y, pole, rise, foot, cap, lens, shade, alpha } = LANTERN
+  const { x, y, cap, lens, shade, alpha } = LANTERN
   ctx.translate(x, y)
   softArtShadow(ctx, shade, night, alpha)
-  ctx.fillStyle = '#202927'
-  ctx.fillRect(-pole * HALF, -rise, pole, rise)
-  ctx.fillRect(-foot * HALF, -pole, foot, pole)
-  ctx.translate(0, -rise)
   disc(ctx, cap, '#303a38')
   if (night) glow(ctx, LIGHT.halo, LIGHT.brass)
   disc(ctx, lens, night ? '#fff8d7' : '#dfb366')
@@ -108,10 +105,11 @@ function forecourt(ctx: CanvasRenderingContext2D, night: boolean, industrial: bo
   }
 }
 
-/** Street furniture is part of the facade stamp and shares its cache entry. */
+/** Street furniture is part of the lot stamp and shares its cache entry. */
 export function dressFrontage(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, night: boolean): void {
   ctx.save()
   if (feature === 'old-town-block') {
+    houseSteps(ctx, variant, night)
     cafe(ctx, variant, night)
     lantern(ctx, night)
   } else forecourt(ctx, night, feature === 'freight-block')

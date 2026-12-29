@@ -2,15 +2,17 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
+import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceBitmapAtlas, prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
+import { createRaceBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
 
 const { bake } = vi.hoisted(() => ({ bake: vi.fn(() => document.createElement('canvas')) }))
 vi.mock('@/presentation/environments/meadowBitmapTiles', () => ({
-  createRaceBitmapLayers: () => ({
+  createRaceBitmapLayers: vi.fn(() => ({
     road: { all: () => [{ x: 0, y: 0, variant: 0 }, { x: 1, y: 0, variant: 0 }], bake },
     terrain: { all: () => [], bake },
-  }),
+  })),
 }))
 
 function fixture() {
@@ -21,7 +23,7 @@ function fixture() {
   return { scene, textures, geometry: {} as TrackGeometry }
 }
 
-afterEach(() => { vi.restoreAllMocks(); bake.mockClear() })
+afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks() })
 
 describe('race atlas preparation', () => {
   it('resumes a partial startup or flyover bake and reuses it across scene shutdown and restart', () => {
@@ -79,7 +81,7 @@ describe('race atlas preparation', () => {
   it('bakes the wet atlas once per weather selection and reuses it on a wet rematch', () => {
     const { scene, geometry, textures } = fixture()
     for (const surface of ['none', 'wet', 'wet', 'none'] as const) {
-      const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', surface)
+      const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', { surface })
       expect(renderer).toBeDefined()
       renderer?.destroy()
     }
@@ -90,14 +92,32 @@ describe('race atlas preparation', () => {
   it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {
     const { scene, textures, geometry } = fixture()
     Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))
-    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass', 'snow'))
+    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass', { surface: 'snow' }))
     expect(textures.remove).toHaveBeenCalledTimes(1)
     expect(bake).toHaveBeenCalledTimes(4)
-    const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', 'snow')
+    const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', { surface: 'snow' })
     expect(bake).toHaveBeenCalledTimes(4)
     renderer?.destroy()
     Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))
     expect(bake).toHaveBeenCalledTimes(6)
+  })
+
+  it('reuses the Cityscape atlas prepared for the same districts and replaces it after a committed district edit', () => {
+    const { scene, textures, geometry } = fixture()
+    const industrial: SceneryZones = [{ x: -2, y: 3, kind: 'city-industrial', density: 100, seed: 0 }]
+    const downtown = industrial.map(cell => ({ ...cell, kind: 'city-downtown' as const }))
+    Array.from(prepareRaceAtlas(textures, geometry, false, 'cityscape', { roadZones: industrial }))
+    const warmed = createRaceBitmapAtlas(scene, geometry, false, 'cityscape', { roadZones: industrial })
+    expect(textures.create).toHaveBeenCalledTimes(1)
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, 'cityscape', 'none', industrial)
+
+    const edited = createRaceBitmapAtlas(scene, geometry, false, 'cityscape', { roadZones: downtown })
+    expect(textures.create).toHaveBeenCalledTimes(2)
+    expect(textures.remove).not.toHaveBeenCalled()
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, 'cityscape', 'none', downtown)
+    warmed?.destroy()
+    expect(textures.remove).toHaveBeenCalledTimes(1)
+    edited?.destroy()
   })
 
   it('releases a failed upload and retries without keeping a corrupt atlas', () => {

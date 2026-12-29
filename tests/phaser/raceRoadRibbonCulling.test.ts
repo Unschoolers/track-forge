@@ -560,7 +560,7 @@ describe('race road ribbon culling', () => {
     ])
 
     const { scene, graphics } = createRecordingScene()
-    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'cityscape', { points: paintedPoints })
+    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'cityscape', { track: { points: paintedPoints } })
     if (!update) throw new Error('Expected batched decorations')
     const decorationBatch = graphics.find(object => object.paints.some(command =>
       command.length === paint.length && command.every((value, index) => value === paint[index]),

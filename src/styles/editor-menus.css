@@ -254,6 +254,9 @@
 .editor-screen[data-editor-dock-layout='scenery-inspector'] {
   --editor-context-dock-reserved-height: calc(4 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
 }
+.editor-screen[data-editor-dock-layout='scenery-roof'] {
+  --editor-context-dock-reserved-height: calc(5 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
+}
 .editor-screen[data-editor-dock-layout='scenery-upright'] {
   --editor-context-dock-reserved-height: calc(3 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .7rem + 2px);
 }
@@ -293,6 +296,9 @@
 @media (min-width: 560px) {
   .editor-screen:is([data-editor-dock-layout='scenery-inspector'], [data-editor-dock-layout='scenery-upright']) {
     --editor-context-dock-reserved-height: calc(2 * var(--editor-control-size) + var(--editor-context-dock-gap) + .7rem + 2px);
+  }
+  .editor-screen[data-editor-dock-layout='scenery-roof'] {
+    --editor-context-dock-reserved-height: calc(3 * var(--editor-control-size) + var(--editor-context-dock-gap) + .7rem + 2px);
   }
   .editor-screen .scenery-control {
     max-inline-size: 42rem;

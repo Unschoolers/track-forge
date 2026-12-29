@@ -1,3 +1,5 @@
+import { districtRoadPaint } from './districtRoadPaint'
+import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { appendTriangle, paintHillContact, repeatPattern, WATER_SHALLOW_RADIUS, type BankSegment, type ElevationFace, type TerrainBitmapItem } from './terrainBitmapPrimitives'
 export { WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS } from './terrainBitmapPrimitives'
@@ -302,7 +304,11 @@ export function roadBitmapTransform(quad: RoadRibbonQuad, repeat: number, size: 
 /** Ordinary and elevated roads deliberately use the identical bitmap
  * swatches, width, variation count and canonical longitudinal phase. */
 function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentBitmapArt, repeat: number,
-  night: boolean, blendPattern: ReturnType<typeof roadBlendPainter>): (quad: RoadRibbonQuad) => void {
+  night: boolean, { blendPattern, district }: {
+    blendPattern: ReturnType<typeof roadBlendPainter>
+    district?: ReturnType<typeof districtRoadPaint>
+  }): (quad: RoadRibbonQuad) => void {
+  const finish = district?.painter(context)
   const patterns: Record<SurfaceId, CanvasPattern> = {
     street: repeatPattern(context, art.road.street),
     dirt: repeatPattern(context, art.road.dirt),
@@ -318,6 +324,7 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
     pattern.setTransform(transform)
     context.fillStyle = pattern
     fillRoadPolygon(context, quad.road, quad)
+    finish?.(quad, transform)
     const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night, quad.terrainHeight)
     if (alpha > 0) {
       context.fillStyle = `rgba(${color >> 16},${(color >> 8) & 255},${color & 255},${alpha})`
@@ -358,7 +365,7 @@ function paintThemedRoadBase(context: CanvasRenderingContext2D, items: readonly 
 
 /** Every textured scene shares the opaque road base, texture and markings.
  * Editor and flyover still stream bounded tiles over their vector underlay. */
-function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: 'editor' | 'overlay' | 'race'): BakeableBitmapTiles {
+function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: RacePaintTheme, mode: 'editor' | 'overlay' | 'race', zones?: SceneryZones): BakeableBitmapTiles {
   const { night, environment } = theme
   const complete = mode === 'race'
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
@@ -368,6 +375,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
   const index = indexBitmapItems(quads, quad => quad.edge, complete ? RACE_ROAD_PADDING : daylight ? VERGE_PADDING : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const blendPattern = roadBlendPainter(repeat)
+  const district = environment === 'cityscape' ? districtRoadPaint(zones, art.districtStrips) : undefined
   const loopLength = geometry.path.closed ? geometry.path.totalLength : undefined
   const edgePaint = usesCircuitEdgePaint(environment)
   const paintCircuitEdges = edgePaint ? createCircuitEdgePainter(geometry.path, night, theme.wet) : undefined
@@ -377,13 +385,13 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme: Ra
     const shore = shoreline?.get(key)
     // Junction or fork edits can change the markings of otherwise identical quads.
     const strips = edgeStrips && index.get(key)?.flatMap(edgeStrips)
-    return `${identity}:${JSON.stringify(shore)}:${JSON.stringify(strips)}`
+    return `${identity}:${JSON.stringify(shore)}:${JSON.stringify(strips)}${district?.key(index.get(key) ?? []) ?? ''}`
   }
   return new CachedBitmapTiles(index, (context, items, tile) => {
     paintThemedRoadBase(context, items, geometry, theme)
     if (daylight) paintRoadShoulders(context, items, daylight.shoulder, loopLength, land)
     for (const quad of items) if (quad.terrainHeight) paintGradeShoulder(context, quad, environment, night)
-    const paint = roadPatternPainter(context, art, repeat, night, blendPattern)
+    const paint = roadPatternPainter(context, art, repeat, night, { blendPattern, district })
     for (const quad of items) paint(quad)
     paintCircuitEdges?.(context, items)
     if (daylight) lightSurface(context, daylight, tile)
@@ -509,7 +517,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
   const blendPattern = roadBlendPainter(repeat)
   return new CachedBitmapTiles(index, (context, visible, tile) => {
-    const paintRoad = roadPatternPainter(context, art, repeat, night, blendPattern)
+    const paintRoad = roadPatternPainter(context, art, repeat, night, { blendPattern })
     const source = art.bridge
     const structure = source ? { pattern: repeatPattern(context, source), size: source.width } : undefined
     const painter: BridgeBitmapPainter = { context, paintRoad, repeat, environment, night, snow, ...(structure ? { structure } : {}) }
@@ -710,12 +718,12 @@ export function createEditorHillBitmapTiles(geometry: TrackGeometry, night: bool
   return art ? new CoarseTerrainBitmapTiles(terrainTiles(geometry, art, undefined, { part: 'hill', limit, regionalCache, minimumZoom: 0, night, environment }), limit) : undefined
 }
 
-export function createEditorRoadBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, shadowMode: TrackShadowMode): Omit<EnvironmentBitmapLayers, 'terrain'> | undefined {
+export function createEditorRoadBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, shadowMode: TrackShadowMode, zones?: SceneryZones): Omit<EnvironmentBitmapLayers, 'terrain'> | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
   if (!art) return undefined
   const bridge = buildBridgePresentation(geometry, shadowMode)
   return {
-    road: roadTiles(geometry, art, { night, environment }, 'editor'),
+    road: roadTiles(geometry, art, { night, environment }, 'editor', zones),
     bridgeApproach: bridgeTiles(bridge, geometry, art, { environment, night, approach: true }),
     bridgeDeck: bridgeTiles(bridge, geometry, art, { environment, night, approach: false }),
   }
@@ -728,12 +736,12 @@ export interface EnvironmentBitmapLayers {
   readonly bridgeDeck: BakeableBitmapTiles | undefined
 }
 
-export function createMeadowBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, shadowMode: TrackShadowMode = 'terrain'): EnvironmentBitmapLayers | undefined {
+export function createMeadowBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, shadowMode: TrackShadowMode = 'terrain', zones?: SceneryZones): EnvironmentBitmapLayers | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
   if (!art) return undefined
   const bridge = buildBridgePresentation(geometry, shadowMode)
   return {
-    road: roadTiles(geometry, art, { night, environment }, 'overlay'),
+    road: roadTiles(geometry, art, { night, environment }, 'overlay', zones),
     terrain: terrainTiles(geometry, art, undefined, { part: 'all', limit: BITMAP_TILE_LIMIT, regionalCache: undefined, minimumZoom: 0.18, night, environment }),
     bridgeApproach: bridgeTiles(bridge, geometry, art, { environment, night, approach: true }),
     bridgeDeck: bridgeTiles(bridge, geometry, art, { environment, night, approach: false }),
@@ -746,7 +754,7 @@ export interface RaceBitmapLayers extends EnvironmentBitmapLayers {
   readonly bridgeWalls: BakeableBitmapTiles | undefined
 }
 
-export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, surface: SurfaceWeathering = 'none'): RaceBitmapLayers | undefined {
+export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, surface: SurfaceWeathering = 'none', zones?: SceneryZones): RaceBitmapLayers | undefined {
   const loaded = getEnvironmentBitmapArt(environment, night)
   if (!loaded) return undefined
   const snow = surface === 'snow'
@@ -754,7 +762,7 @@ export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, 
   const theme = { environment, night, snow, wet: surface === 'wet' }
   const passes = bridgeRenderPasses(buildBridgePresentation(geometry))
   return {
-    road: roadTiles(geometry, art, theme, 'race'),
+    road: roadTiles(geometry, art, theme, 'race', zones),
     terrain: terrainTiles(geometry, art, theme),
     bridgeApproach: bridgeTiles([...passes.underlay, ...passes.rampApproach], geometry, art, { environment, night, approach: true, complete: true }),
     bridgeDeck: bridgeTiles(passes.deck, geometry, art, { environment, night, approach: false, complete: true, snow }),

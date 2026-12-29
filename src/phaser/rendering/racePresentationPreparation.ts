@@ -1,6 +1,7 @@
 import { discardGroundPreview } from './paintedGroundAtlas'
 import type { TexturePaint } from '@/domain/track/texturePaint'
 import type { SurfaceWeathering } from '@/domain/race/weather'
+import type { SceneryZones } from '@/domain/track/sceneryZones'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -19,6 +20,7 @@ interface GroundPreparation {
   readonly height: number
   readonly lowQuality?: boolean
   readonly paint?: TexturePaint | undefined
+  readonly roadZones?: SceneryZones | undefined
   readonly atlasTextures?: GroundAtlasTextures
 }
 
@@ -54,7 +56,7 @@ function* prepareRacePresentation(
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
   if (ground?.atlasTextures) {
-    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, surface)) {
+    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, { surface, roadZones: ground.roadZones })) {
       void progress
       yield
     }

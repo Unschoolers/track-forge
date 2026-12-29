@@ -1,5 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
+import type { SceneryZones } from '@/domain/track/sceneryZones'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY, WORLD_ELEVATION, type TerrainBrushRadius } from '@/domain/config'
 import type { EditorTool } from '@/domain/editor/editorGeometry'
@@ -17,6 +18,7 @@ export interface EditorRenderState {
   readonly scenery: object
   readonly recoveryCheckpoints?: object
   readonly environmentId: TrackEnvironmentId
+  readonly roadZones?: SceneryZones | undefined
   readonly start: object | undefined
   readonly night: boolean
   readonly grid: boolean
@@ -199,13 +201,14 @@ function worldChanges(previous: EditorRenderState, current: EditorRenderState) {
   const geometryChanged = geometryChangedBetween(previous, current)
   const lightingChanged = previous.night !== current.night
   const environmentChanged = previous.environmentId !== current.environmentId
+  const roadMaterialChanged = previous.roadZones !== current.roadZones
   const sceneryChanged = previous.scenery !== current.scenery || previous.trees !== current.trees
   const toolChanged = previous.tool !== current.tool
   return { geometryChanged, lightingChanged, sceneryChanged, toolChanged,
     world:
       geometryChanged ||
       (previous.roadDrag === true && current.roadDrag !== true) ||
-      environmentChanged || lightingChanged,
+      environmentChanged || lightingChanged || roadMaterialChanged,
     appearance: environmentChanged || sceneryChanged || lightingChanged || (toolChanged && [previous.tool, current.tool].includes('tree')),
   }
 }

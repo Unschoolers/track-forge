@@ -1,5 +1,7 @@
 import type { ZoneItem, ZoneFeature } from './zoneItem'
 import { gridPavement, joinCityPavements } from './streetJoins'
+import { MARINA } from './marinaLayout'
+import { marinaCandidates } from './marinaPlacement'
 import { HABITAT_RULES, meadowHabitat } from './meadowHabitat'
 import { type Frontage, frontageStyle, streetFrontages, HOUSE_STYLES, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
@@ -109,12 +111,13 @@ const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
   'old-town-block': BUILDING,
   'downtown-block': BUILDING,
   'freight-block': BUILDING,
+  'city-marina': { spacing: MARINA.spacing / MARINA.size, surface: 'shore', surfaceReach: 0, rotation: 0, priority: MARINA.priority },
   'city-bench': { spacing: .39, surface: 'land', surfaceReach: .44, rotation: 0, priority: 1, gridAligned: true },
   'city-festival': { spacing: .41, surface: 'land', surfaceReach: .48, rotation: 0, priority: 0, gridAligned: true },
 }
 
 const ALL_ZONE_RULES = [...HABITAT_RULES, ...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
-export const MAX_ZONE_ITEM_SIZE = Math.max(...ALL_ZONE_RULES.map(rule =>
+export const MAX_ZONE_ITEM_SIZE = Math.max(MARINA.size, ...ALL_ZONE_RULES.map(rule =>
   rule.maxSize * (rule.feature === 'crowd' ? MAX_CROWD_GROWTH : 1)))
 
 function maxSpacingRadius(rules: readonly ZoneRule[]): number {
@@ -123,9 +126,9 @@ function maxSpacingRadius(rules: readonly ZoneRule[]): number {
 const MEADOW_MAX_SPACING = maxSpacingRadius([
   ...HABITAT_RULES, ...ZONE_RULES.wetlands, ...ZONE_RULES.spectators,
 ])
-const CITY_MAX_SPACING = maxSpacingRadius([
+const CITY_MAX_SPACING = Math.max(MARINA.spacing, maxSpacingRadius([
   ...ZONE_RULES['city-old-town'], ...ZONE_RULES['city-downtown'], ...ZONE_RULES['city-industrial'], ...ZONE_RULES['city-park'], ...CITY_SPECTATORS,
-])
+]))
 
 interface Candidate extends Vector2 {
   readonly item: ZoneItem
@@ -153,6 +156,10 @@ function locationInCell(cell: ZoneCell, rule: ZoneRule, random: () => number): V
   return { x: anchor(cell.x, random(), aligned), y: anchor(cell.y, random(), aligned) }
 }
 
+function craneLot(feature: ZoneFeature, variant: number, scale: number): boolean {
+  return feature === 'freight-block' && variant === 0 && scale === NEAR_SCALE
+}
+
 function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | undefined {
   if (!lot && !lotAllows(cell, rule)) return undefined
   const salt = Math.imul(cell.x, HASH_X) ^ Math.imul(cell.y, HASH_Y) ^ Math.imul(cell.seed, HASH_SEED)
@@ -168,7 +175,8 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
   const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
   const variant = buildingVariant(cell, feature, lot, random())
   const phase = random()
-  return { x, y, item: { x, y, kind: cell.kind, feature, size, angle, variant, phase }, spacing: size * (rule.spacing ?? spacing), priority: priority + random(), densityRoll }
+  const crane = craneLot(feature, variant, scale)
+  return { x, y, item: { x, y, kind: cell.kind, feature, size, angle, variant, phase, ...(crane && { crane: true }) }, spacing: size * (rule.spacing ?? spacing), priority: priority + random(), densityRoll }
 }
 
 function buildingVariant(cell: ZoneCell, feature: ZoneFeature, lot: Frontage | undefined, roll: number): number {
@@ -201,7 +209,7 @@ function streetSpacing(candidates: Candidate[], nearby: ZonePointIndex<Candidate
     const { feature } = candidate.item
     if (feature.endsWith('-block')) return !rejected.has(candidate)
     const planting = (feature === 'tree' || feature === 'shrub') && candidate.item.kind !== 'city-park'
-    return survivesLocalSpacing(candidate, nearby, maxSpacing, planting ? rejected : undefined)
+    return survivesLocalSpacing(candidate, nearby, maxSpacing, planting || feature === 'city-marina' ? rejected : undefined)
   }
 }
 
@@ -238,9 +246,8 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, sample: Roa
   return candidate
 }
 
-function constrainCandidates(geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId) {
+function constrainCandidates(geometry: TrackGeometry, obstacles: ReturnType<typeof authoredZoneObstacles>) {
   const sampleRoad = zoneRoadLookup(geometry.path)
-  const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
   const terrain = geometry.path.terrainSurface
   return (candidate: Candidate): Candidate | undefined => {
     const { item } = candidate
@@ -313,11 +320,18 @@ function rulesFor(cell: ZoneCell, edge: boolean, city: boolean): readonly ZoneRu
 }
 
 function collectCandidates(
-  index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>, lots: ReturnType<typeof streetLots> | undefined,
+  index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>,
+  lots: ReturnType<typeof streetLots> | undefined, marina: ReturnType<typeof marinaCandidates>,
 ) {
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
+  const add = (candidate: Candidate) => {
+    candidates.push(candidate)
+    nearby.add(candidate)
+  }
   for (const cell of cells) {
+    const harbor = marina?.(cell)
+    if (harbor) add(harbor)
     const edge = isZoneEdge(cell, index)
     const rules = rulesFor(cell, edge, Boolean(lots))
     rules.forEach((rule, ruleIndex) => {
@@ -328,8 +342,7 @@ function collectCandidates(
       if (!candidate) return
       const placed = !lot && rule.gridPeriod
         ? { ...candidate, item: gridPavement(candidate.item, cell, rule.gridPeriod) } : candidate
-      candidates.push(placed)
-      nearby.add(placed)
+      add(placed)
     })
   }
   return { nearby, candidates }
@@ -351,13 +364,15 @@ function createZonePlanner(
   const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
   // A city planting can see a building whose own spacing needs one more ring.
   const spacingReach = city ? winnerReach + winnerReach : winnerReach
-  const constrain = constrainCandidates(geometry, trees, scenery, environmentId)
+  const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
+  const constrain = constrainCandidates(geometry, obstacles)
+  const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
   return (bounds?: WorldBounds): readonly ZoneItem[] => {
     // An item competes only with nearby candidates. Crowd scaling and street joins
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates } = collectCandidates(index, cells, constrain, lots)
+    const { nearby, candidates } = collectCandidates(index, cells, constrain, lots, marina)
     const fits = city ? streetSpacing(candidates, nearby, maxSpacing)
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
     const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && fits(candidate))

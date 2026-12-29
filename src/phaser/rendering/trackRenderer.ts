@@ -5,6 +5,7 @@ import { roadColorsForEnvironment } from '@/presentation/environments/roadMateri
 import { isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import { buildRoadDecorations, type DecorationMark, roadDecorationReplacesStripe } from '@/presentation/roadDecorations'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import {
@@ -14,7 +15,7 @@ import {
   type UpdateRoadRibbonVisibility,
 } from '@/phaser/rendering/roadRibbonRenderer'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
-import type { TrackPoint, Vector2 } from '@/domain/model'
+import type { Track, TrackPoint, Vector2 } from '@/domain/model'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_MARKINGS_DEPTH, type MeadowBitmapRenderer } from '@/phaser/rendering/meadowBitmapRenderer'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
@@ -192,9 +193,14 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  { surface = 'none', points = [] }: { readonly surface?: SurfaceWeathering; readonly points?: readonly TrackPoint[] } = {},
+  { surface = 'none', track }: {
+    readonly surface?: SurfaceWeathering
+    readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance'>
+  } = {},
 ): RaceTrackVisibility | undefined {
-  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, surface)
+  const points = track?.points ?? []
+  const roadZones = track ? activeSceneryZones(track) : undefined
+  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, { surface, roadZones })
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
   // Complete atlas tiles include shoulders, road base and textured fill.
   // Only the untextured fallback needs the original ribbon graphics.

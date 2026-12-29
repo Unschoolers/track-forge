@@ -6,8 +6,10 @@ import type { WorldBounds } from './groundTexture'
 import type { SceneryArtDefinition, SceneryPrimitive } from './types'
 import { getSceneryBitmap, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from './sceneryBitmapArt'
 import { canStandUpright, propOrientation } from './sceneryOrientation'
+import type { SceneryViewProp } from './sceneryView'
+import { sceneryGroundEffectsFor } from './sceneryGroundEffects'
 
-function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], bounds: WorldBounds): Generator<{ prop: SceneryProp; art: SceneryArtDefinition }> {
+function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly SceneryViewProp[], bounds: WorldBounds): Generator<{ prop: SceneryViewProp; art: SceneryArtDefinition }> {
   const scenery = getTrackEnvironment(environmentId).scenery
   for (const prop of props) {
     const art = scenery[prop.kind]
@@ -34,7 +36,7 @@ function translate(shape: SceneryPrimitive, prop: SceneryProp, { rotation, mirro
     : { ...shape, points: shape.points.map(transform) }
 }
 
-export function buildSceneryPresentation(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], lighting: LightingMode, bounds: WorldBounds): readonly SceneryPrimitive[] {
+export function buildSceneryPresentation(environmentId: TrackEnvironmentId, props: readonly SceneryViewProp[], lighting: LightingMode, bounds: WorldBounds): readonly SceneryPrimitive[] {
   const result: SceneryPrimitive[] = []
   for (const { prop, art } of visibleScenery(environmentId, props, bounds)) {
     const orientation = propOrientation(prop, sceneryPropSpriteKind(prop))
@@ -53,36 +55,43 @@ export interface SceneryBitmapSprite extends SceneryOrientation {
   readonly upright: boolean
 }
 
-/** One presentation plan for editor, race and Canvas flyover. Keep the
- * authored radius and existing contact shadow, but replace the body art.
- * Vector art remains a deterministic pre-boot/test fallback. */
+function isContactShadow(shape?: SceneryPrimitive): shape is Extract<SceneryPrimitive, { kind: 'ellipse' }> {
+  return shape?.kind === 'ellipse' && shape.alpha !== undefined && shape.alpha < 1
+}
+
+/** One presentation plan for editor, race and Canvas flyover. Vector shapes
+ * support pre-boot drawing, contact shadows and ground lighting. */
 export function buildSceneryRenderPlan(
-  environmentId: TrackEnvironmentId, props: readonly SceneryProp[],
-  lighting: LightingMode, { bounds, resolveBitmap = getSceneryBitmap, appearanceFor = sceneryPropSpriteKind, isForeground, includeContactShadows = true }: {
+  environmentId: TrackEnvironmentId, props: readonly SceneryViewProp[],
+  lighting: LightingMode, { bounds, resolveBitmap = getSceneryBitmap, appearanceFor = sceneryPropSpriteKind, isForeground, includeContactShadows = true, includeRoofShadows = false }: {
     bounds: WorldBounds
     resolveBitmap?: SceneryBitmapResolver | undefined
     appearanceFor?: ((prop: SceneryProp) => PropSpriteKind) | undefined
     isForeground?: ((kind: SceneryPropKind) => boolean) | undefined
     includeContactShadows?: boolean | undefined
+    includeRoofShadows?: boolean | undefined
   },
 ): { readonly primitives: readonly SceneryPrimitive[]; readonly foregroundPrimitives: readonly SceneryPrimitive[]; readonly sprites: readonly SceneryBitmapSprite[] } {
   const primitives: SceneryPrimitive[] = []
   const foregroundPrimitives: SceneryPrimitive[] = []
   const sprites: SceneryBitmapSprite[] = []
+  const appendGroundEffects = sceneryGroundEffectsFor(lighting, includeRoofShadows)
   for (const { prop, art } of visibleScenery(environmentId, props, bounds)) {
     const frame = appearanceFor(prop)
     const image = resolveBitmap(frame, lighting === 'night')
     const shapes = art[lighting]
     const orientation = propOrientation(prop, frame)
+    const radius = art.radius * sceneryScale(prop)
+    appendGroundEffects?.(primitives, prop, radius, orientation.rotation)
     // Existing art definitions place the soft contact shadow first.
     const shadow = shapes[0]
-    const hasShadow = shadow?.kind === 'ellipse' && shadow.alpha !== undefined && shadow.alpha < 1
+    const hasShadow = isContactShadow(shadow)
     if (!image) {
       appendVectorScenery({ prop, shapes, hasShadow, orientation }, { primitives, foregroundPrimitives }, isForeground, includeContactShadows)
       continue
     }
     if (hasShadow && includeContactShadows) primitives.push(translate(shadow, prop, orientation))
-    sprites.push({ kind: prop.kind, frame, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), ...orientation })
+    sprites.push({ kind: prop.kind, frame, image, x: prop.x, y: prop.y, size: radius + radius, ...orientation })
   }
   return { primitives, foregroundPrimitives, sprites }
 }

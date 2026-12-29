@@ -1,15 +1,24 @@
+import { BOOM } from './harborCrane'
 import type { WorldBounds } from './groundTexture'
 import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from './zonePlacement'
 import { ZONE_STAMP_SCALE, zoneSpriteRotation } from './zoneStamps'
 
 const HALF = 0.5
-const STAMP_REACH = MAX_ZONE_ITEM_SIZE * ZONE_STAMP_SCALE * Math.SQRT1_2
+const STAMP_REACH = MAX_ZONE_ITEM_SIZE * Math.max(ZONE_STAMP_SCALE * Math.SQRT1_2, BOOM.reach + BOOM.margin)
 export const ZONE_CHUNK_SIZE = 256
 
 export function zoneStampBounds(item: ZoneItem): WorldBounds {
   const angle = zoneSpriteRotation(item)
   const extent = item.size * ZONE_STAMP_SCALE * HALF * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)))
-  return { left: item.x - extent, top: item.y - extent, right: item.x + extent, bottom: item.y + extent }
+  const bounds = { left: item.x - extent, top: item.y - extent, right: item.x + extent, bottom: item.y + extent }
+  if (!item.crane) return bounds
+  const x = item.x - Math.sin(angle) * BOOM.reach * item.size
+  const y = item.y + Math.cos(angle) * BOOM.reach * item.size
+  const margin = BOOM.margin * item.size
+  return {
+    left: Math.min(bounds.left, x - margin), top: Math.min(bounds.top, y - margin),
+    right: Math.max(bounds.right, x + margin), bottom: Math.max(bounds.bottom, y + margin),
+  }
 }
 
 export function zoneItemWindow({ left, top, right, bottom }: WorldBounds): WorldBounds {

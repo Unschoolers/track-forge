@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
+import { requireFixture } from '../fixtures/requireFixture'
+import { drawBlockGround } from '@/presentation/environments/blockGround'
+import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { drawDistrict } from '@/presentation/environments/districtArt'
-import { lightDistrictWindows } from '@/presentation/environments/districtSheet'
+import { districtRoof, lightDistrictWindows } from '@/presentation/environments/districtSheet'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
 import { districtSheet, getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
@@ -16,7 +19,7 @@ vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
 }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: () => ({ context: {
-    drawImage: draw, fillRect: vi.fn(),
+    drawImage: draw, scale: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
     save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), fill: vi.fn(),
     translate: vi.fn(), rotate: vi.fn(), ellipse: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
     createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
@@ -44,7 +47,8 @@ describe('Cityscape building sheets', () => {
     for (const [index, args] of buildings.entries()) {
       expect(args.slice(0, 5)).toEqual([districtSheet(night), index % 4 * 256, Math.floor(index / 4) * 256, 256, 256])
       const [, , , , , x, y, width, height] = args
-      expect(x + width / 2).toBe(0)
+      expect(width).toBe(height)
+      expect(Math.abs(x + width / 2)).toBeLessThanOrEqual(11)
       expect(y).toBeGreaterThan(-75)
       expect(y + height).toBeLessThanOrEqual(33)
     }
@@ -107,23 +111,41 @@ describe('Cityscape building sheets', () => {
     expect(terraces).toEqual([0, 4, 5])
   })
 
-  it('lights actual panes and leaves equally amber masonry and roof tiles in shadow', () => {
-    const width = 1024
-    const data = new Uint8ClampedArray(width * width * 4)
-    const offset = (x: number, y: number) => (y * width + x) * 4
-    const window = offset(412, 147)
-    const wall = offset(433, 150)
-    const tile = offset(586, 326)
-    const glass = offset(344, 599)
-    for (const index of [window, wall, tile]) data.set([240, 179, 56, 211], index)
-    data.set([106, 181, 222, 255], glass)
-    lightDistrictWindows({ data, width })
+  it.each([false, true])('illuminates actual skylights without tinting nearby slate or changing alpha (manual=%s)', manual => {
+    const width = manual ? 2048 : 1024
+    const data = new Uint8ClampedArray(1024 * 1024 * 4)
+    const offset = (x: number, y: number) => ((y + (manual ? 256 : 0)) * width + x) * 4
+    const window = offset(117, 65)
+    const tile = offset(117, 110)
+    const frame = offset(119, 65)
+    const glass = manual ? offset(1150, 132) : offset(126, 644)
+    for (const index of [window, tile, glass]) data.set([50, 101, 139, 211], index)
+    data.set([240, 179, 56, 255], frame)
+    data.set([89, 96, 144, 255], 0)
+    lightDistrictWindows({ data, width }, manual)
     expect(data[window]).toBeGreaterThan(230)
     expect(data[window + 3]).toBe(211)
-    expect(data[wall]).toBeLessThan(100)
-    expect(data[tile]).toBeLessThan(100)
-    expect(data[glass]).toBeGreaterThan(200)
-    expect(data[glass + 3]).toBe(255)
-    expect(data[offset(414, 148) + 3]).toBe(0)
+    expect(data[tile]).toBeLessThan(60)
+    expect(data[frame]).toBeLessThan(100)
+    expect(data[glass + 2]).toBeGreaterThan(180)
+    expect(data[glass + 3]).toBe(211)
+    expect(data[offset(120, 65) + 3]).toBe(0)
+    if (manual) expect([...data.slice(0, 4)]).toEqual([89, 96, 144, 255])
+  })
+
+  it.each([0, .64, Math.PI, 4.5])('rotates the footprint but keeps the sun direction at %s radians', angle => {
+    const { context } = createArtCanvas(288)
+    const item = { feature: 'downtown-block', kind: 'city-downtown', angle, size: 100, x: 0, y: 0, phase: 0, variant: 2 } as const
+    drawBlockGround(context, item, false)
+    const lines = vi.mocked(context.lineTo).mock.calls.slice(-10, -8)
+    const [x, y] = requireFixture(lines[0])
+    const [endX, endY] = requireFixture(lines[1])
+    const dx = endX - x
+    const dy = endY - y
+    const tower = districtRoof(item.feature, item.variant)
+    expect(tower.height).toBeGreaterThan(districtRoof('old-town-block', 0).height)
+    const expected = projectSunShadow({ x: 0, y: 0 }, tower.height)
+    expect(dx * Math.cos(angle) - dy * Math.sin(angle)).toBeCloseTo(expected.x)
+    expect(dx * Math.sin(angle) + dy * Math.cos(angle)).toBeCloseTo(expected.y)
   })
 })

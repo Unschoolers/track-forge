@@ -19,6 +19,31 @@ const view = {
 }
 
 describe('editor terrain zoom', () => {
+  it('forwards the painted road districts only on Cityscape commits', () => {
+    const { scene, scheduler } = schedulerFixture()
+    scheduler.destroy()
+    Object.assign(scene, { events: { once: vi.fn(), off: vi.fn() } })
+    const createRoad = vi.spyOn(bitmapLayers, 'createEditorRoadBitmapLayers').mockReturnValue(undefined)
+    const terrain: TerrainMap = { cellSize: 32, cells: [] }
+    const geometry = buildTrackGeometry({ routeKind: 'point-to-point', points: [], terrain })
+    const roadZones = [{ x: 1, y: 1, kind: 'city-industrial', density: 100, seed: 1 }] as const
+    const renderer = createMeadowBitmapRenderer(scene, 'local-ground')
+    try {
+      const settings = { night: false, environment: 'cityscape', roadZones } as const
+      renderer.update(geometry, terrain, '', { ...settings, gestureActive: true })
+      expect(createRoad).not.toHaveBeenCalled()
+      renderer.update(geometry, terrain, '', { ...settings, gestureActive: false })
+      expect(createRoad).toHaveBeenLastCalledWith(geometry, false, 'cityscape', 'local-ground', roadZones)
+      renderer.update(geometry, terrain, '', { ...settings, roadZones: [], gestureActive: false })
+      expect(createRoad).toHaveBeenLastCalledWith(geometry, false, 'cityscape', 'local-ground')
+      renderer.update(geometry, terrain, '', { ...settings, environment: 'grass', gestureActive: false })
+      expect(createRoad).toHaveBeenLastCalledWith(geometry, false, 'grass', 'local-ground')
+    } finally {
+      renderer.destroy()
+      createRoad.mockRestore()
+    }
+  })
+
   it('keeps hill and water textures in a bounded coarse window beyond the detailed tile budget', () => {
     const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt').mockReturnValue({} as bitmapArt.EnvironmentBitmapArt)
     try {

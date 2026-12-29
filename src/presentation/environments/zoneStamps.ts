@@ -1,4 +1,5 @@
 import { plantStreetTree } from './districtLots'
+import { BOOM, drawHarborCrane } from './harborCrane'
 import { drawBlockGround } from './blockGround'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
@@ -120,7 +121,7 @@ function drawBaked(ctx: CanvasRenderingContext2D, feature: BakedFeature, item: S
 
 function stampPixels(feature: ZoneItem['feature']): number {
   if (feature === 'tree' || feature.endsWith('-block')) return STAMP.canopy
-  if (feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
+  if (feature === 'city-marina' || feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
   return STAMP.small
 }
 
@@ -159,13 +160,35 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   return retainStamp(key, paintStamp(item, night, frame, turn * ROTATION_STEP))
 }
 
+// Cache the narrow overhang separately so neighboring warehouses can share
+// their lot stamp even when their shadows point in different local directions.
+const GANTRY = { left: 54, top: 36, width: 108, height: 176, density: 2 }
+export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
+  const key = `crane:${item.angle}:${night}`
+  const { left, top, width, height, density } = GANTRY
+  let stamp = stamps.get(key)
+  if (!stamp) {
+    const { context, canvas } = createArtCanvas(width * density, height * density)
+    context.scale(density, density)
+    context.translate(left, top)
+    drawHarborCrane(context, item.angle, night)
+    stamp = retainStamp(key, canvas)
+  }
+  ctx.save()
+  ctx.translate(item.x, item.y)
+  ctx.rotate(item.angle)
+  ctx.scale(item.size / BOOM.unit, item.size / BOOM.unit)
+  ctx.drawImage(stamp, -left, -top, width, height)
+  ctx.restore()
+}
+
 const PAVING_PIXELS = 80
 const pavingKeys = new WeakMap<ZoneItem, string>()
 
 function pavingKey(item: ZoneItem): string {
   const cached = pavingKeys.get(item)
   if (cached) return cached
-  const key = ['ground', item.feature, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
+  const key = ['ground', item.feature, item.variant, item.angle, item.bend, JSON.stringify(item.frontage)].join(':')
   pavingKeys.set(item, key)
   return key
 }

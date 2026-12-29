@@ -45,9 +45,7 @@ const expectedProps = {
   'kids-room': ['kids-blocks', 'kids-teddy', 'kids-crayons', 'kids-book', 'kids-dinosaur', 'kids-top'],
 } as const
 const directions = {
-  'house-views': { 'city-house': ['rear', 'side', 'east'] },
   'shelter-views': { 'city-bus-stop': ['rear', 'side', 'east'] },
-  'tower-views': { 'city-building': ['rear', 'side', 'east'] },
   'bin-views': { 'city-trash-bin': ['rear', 'side'] },
   'toy-views': { 'kids-teddy': ['rear', 'side'], 'kids-dinosaur': ['rear', 'side'] },
   'block-views': { 'kids-blocks': ['rear', 'side', 'east'] },
@@ -119,6 +117,7 @@ const brush: Coverage[] = brushSets.flatMap(([directory, names]) => GRASS_MATERI
 })))
 
 const terrain: Coverage[] = [
+  { diffuse: 'environments/cityscape/setts.webp', scale: .5, status: 'offline bake', reason: 'Old Town stone street finish' },
   { diffuse: 'environments/terrain/water.webp', scale: .5, status: 'offline bake', reason: 'Current shared water sheet', diffuseLayout: size => validatePolishAtlas('water', ...size) },
   { diffuse: 'environments/terrain/slopes.webp', scale: .5, status: 'offline bake', reason: 'Slope artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('slope', ...size) },
   { diffuse: 'environments/terrain/summits.webp', scale: .5, status: 'offline bake', reason: 'Summit artwork. Use authored geometry for large-scale elevation normals.', diffuseLayout: size => validatePolishAtlas('summit', ...size) },
@@ -166,14 +165,18 @@ function atlasNames() {
 }
 
 const district: Coverage = {
-  diffuse: 'environments/scenery/districts.webp', status: 'offline bake', scale: .5, reason: 'Cityscape district fronts',
+  diffuse: 'environments/scenery/districts.webp', status: 'offline bake', scale: .5, reason: 'Cityscape overhead roofs',
   diffuseLayout: size => expect(size).toEqual([DISTRICT_ATLAS.columns * SCENERY_SPRITE_SIZE, DISTRICT_ATLAS.rows * SCENERY_SPRITE_SIZE]),
 }
 const woodland: Coverage = {
   diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
   diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
 }
-const coverage = [...environments, ...brush, ...terrain, ...sceneryCoverage(), district, woodland]
+// Retain the original elevations in the source archive without loading them at runtime.
+const archived: Coverage[] = ['house-views', 'tower-views'].map(id => ({
+  diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived elevations',
+}))
+const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), district, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 const digest = (path: string) => createHash('sha256').update(readFileSync(join(assets, path))).digest('hex')
 
@@ -202,7 +205,7 @@ describe('world normal map coverage', () => {
     expect(DISTRICT_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(district.diffuse)
     const expected = atlasNames()
     expect(SCENERY_KINDS_BY_ENVIRONMENT).toEqual(expectedProps)
-    expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual(Object.values(directions).flatMap(kinds => Object.keys(kinds)).sort())
+    expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual(['city-house', 'city-building', ...Object.values(directions).flatMap(kinds => Object.keys(kinds))].sort())
     expect(SCENERY_ATLASES.map(atlas => atlas.id).sort()).toEqual([...expected.keys()].sort())
     for (const atlas of SCENERY_ATLASES) {
       expect(atlas.url, atlas.id).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))

@@ -5,7 +5,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from './groundTexture'
 import { createZonePlacement, type ZoneItem } from './zonePlacement'
-import { createZoneStamp, flyoverPaving, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneStamps'
+import { createZoneStamp, drawCraneStamp, flyoverPaving, zoneSpriteRotation, ZONE_STAMP_SCALE } from './zoneStamps'
 
 import { sameZoneWindow, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from './zoneViewBounds'
 
@@ -51,7 +51,9 @@ export function createFlyoverZones(track: Track, geometry: TrackGeometry, night:
       if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, flyoverPaving(item, night))
     }
     for (const { item, bounds: stampBounds } of prepared) {
-      if (intersects(stampBounds, bounds)) drawFlyoverZone(ctx, item, createZoneStamp(item, night, 0))
+      if (!intersects(stampBounds, bounds)) continue
+      drawFlyoverZone(ctx, item, createZoneStamp(item, night, 0))
+      if (item.crane) drawCraneStamp(ctx, item, night)
     }
   }
 }

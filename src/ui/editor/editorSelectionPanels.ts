@@ -11,6 +11,7 @@ import { button, element } from '@/ui/dom'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { resolvedSceneryVariant, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { propOrientation, usesMirroredSide } from '@/presentation/environments/sceneryOrientation'
+import { isOverheadBuilding } from '@/presentation/environments/sceneryView'
 import { sceneryFacing, sceneryAppearance, sceneryVariants } from './sceneryVariants'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 
@@ -88,17 +89,15 @@ function sceneryPanel(state: AppSnapshot, actions: SelectionActions, target: Sce
   const header = element('div', 'scenery-control-header')
   const options = element('div', 'scenery-adjustments')
   header.append(inspectorTitle(state, item, target.index, actions.edit))
-  const orientation = 'kind' in item ? propOrientation(item, sceneryPropSpriteKind(item)) : undefined
-  if (orientation?.upright && 'kind' in item) {
-    if (!usesMirroredSide(item.kind, item.facing)) header.append(flipControl(transform, orientation.mirrored, commit))
-    if (isDirectionalPropKind(item.kind)) {
-      options.append(sceneryFacing(item.kind, item.facing, direction => commit({
-        rotation: angle, scale, ...variant, ...(direction ? { facing: direction } : {}),
-      })))
-    } else panel.dataset.layout = 'scenery-upright'
+  const prop = 'kind' in item ? item : undefined
+  const orientation = prop && propOrientation(prop, sceneryPropSpriteKind(prop))
+  if (prop && orientation?.upright) {
+    if (!usesMirroredSide(prop.kind, prop.facing)) header.append(flipControl(transform, orientation.mirrored, commit))
+    if (!isDirectionalPropKind(prop.kind)) panel.dataset.layout = 'scenery-upright'
   } else {
     options.append(rotationControl(target, angle, rotation => commit({ ...transform, rotation }), actions.previewSceneryRotation))
   }
+  if (prop) addSceneryFacing({ panel, options }, prop, transform, commit)
   const copy = button('Copy', 'scenery-copy', () => actions.copyScenery({ ...item, variant: current }), 'point-insert')
   copy.prepend(editorIcon('copy'))
   copy.setAttribute('aria-label', 'Copy scenery')
@@ -115,6 +114,17 @@ function sceneryPanel(state: AppSnapshot, actions: SelectionActions, target: Sce
   })
   panel.append(header, variants, options)
   return panel
+}
+
+function addSceneryFacing(
+  { panel, options }: { panel: HTMLElement; options: HTMLElement },
+  prop: SceneryProp, { facing, ...transform }: SceneryTransform, commit: (transform: SceneryTransform) => void,
+): void {
+  if (!isDirectionalPropKind(prop.kind)) return
+  if (isOverheadBuilding(prop.kind)) panel.dataset.layout = 'scenery-roof'
+  options.append(sceneryFacing(prop.kind, facing, direction => commit({
+    ...transform, ...(direction ? { facing: direction } : {}),
+  })))
 }
 
 function flipControl(transform: SceneryTransform, mirrored: boolean, commit: (transform: SceneryTransform) => void) {

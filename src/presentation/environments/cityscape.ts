@@ -19,6 +19,17 @@ const rect = (
     color,
   )
 
+const HOUSE = {
+  shadow: 40,
+  planes: [
+    { x: -34, y: -26, w: 68, h: 52, night: 0x493a44, day: 0x8b5046 },
+    { x: -34, y: -26, w: 34, h: 52, night: 0x60454c, day: 0xb97259 },
+    { x: -2, y: -26, w: 4, h: 52, night: 0x70535a, day: 0xc6876d },
+    { x: 14, y: -14, w: 9, h: 10, night: 0x4b5255, day: 0x8a8377 },
+  ],
+}
+const TOWER_SHADOW = 51
+
 export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
   label: 'Cityscape',
   day: {
@@ -62,25 +73,13 @@ export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
       rect(-28, -14, 56, 5, night ? 0x758287 : 0xc4c6b9),
     ]),
     'city-house': art('House', 46, (night) => [
-      // Shadow, walls, pitched roof, and doorway.
-      ellipse(6, 12, 40, { radiusY: 29, color: 0x141a19, alpha: 0.25 }),
-      rect(-32, -25, 64, 50, night ? 0x776b60 : 0xd1c4a5),
-      polygon(
-        [
-          [-36, -18],
-          [0, -36],
-          [36, -18],
-          [36, 10],
-          [0, -5],
-          [-36, 10],
-        ],
-        night ? 0x684a46 : 0xa66556,
-      ),
-      rect(-6, 10, 12, 15, night ? 0x433d38 : 0x806557),
+      // Footprint shadow, roof pitches and chimney in plan view.
+      ellipse(0, 0, HOUSE.shadow, { radiusY: 29, color: 0x141a19, alpha: 0.25 }),
+      ...HOUSE.planes.map(plane => rect(plane.x, plane.y, plane.w, plane.h, night ? plane.night : plane.day)),
     ]),
     'city-building': art('Building', 58, (night) => [
       // Shadow and stepped rooftop layers.
-      ellipse(7, 13, 51, { radiusY: 39, color: 0x141a19, alpha: 0.28 }),
+      ellipse(0, 0, TOWER_SHADOW, { radiusY: 39, color: 0x141a19, alpha: 0.28 }),
       rect(-43, -35, 86, 70, night ? 0x616c70 : 0xb2b4aa),
       rect(-36, -28, 72, 56, night ? 0x45545b : 0x8e9d9b),
       rect(-30, -22, 60, 44, night ? 0x6b7777 : 0xb9c2b8),

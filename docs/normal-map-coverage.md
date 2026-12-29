@@ -12,9 +12,10 @@ npx vitest run tests/presentation/normalMapCoverage.test.ts --maxWorkers=1 --rep
 | Street, dirt and ice in each environment | Runtime | The WebGL wet-road shader uses the environment’s matching three-cell sheet on Medium and High. Dry roads use the diffuse path. |
 | Meadow dry grass, soil and gravel brush | Runtime | The daytime material bake expands each 512 × 512 normal to its matching 1024 × 1024 material once. Editor, race and flyover share the material. Night uses its own palette. |
 | Meadow zones | Shared bake and analytic relief | Trees, shrubs, wildflowers, logs and boulders reuse normal-lit atlas cells. The woodland sheet adds pine and birch crowns, rocky shelves and low ground cover. Reeds, lilies, stones and spectators use analytic slopes and the same world light. [Zone contracts](meadow-zones.md) cover both paths. |
-| Cityscape zones | Shared bake and analytic relief | Districts use a four-by-four sheet with eight homes, four towers and four industrial sites. Shadows follow the world sun. The night sheet preserves amber panes. Benches and flags use procedural relief. |
+| Cityscape zones | Shared bake and analytic relief | Districts use a four-by-four sheet with eight homes, four towers and four industrial sites. Shadows follow the world sun. The night sheet lights skylights. Benches, flags, cranes and piers use procedural artwork. |
 | Base scenery and seasonal trees | Offline bake | Five sheets cover 72 prop variants and 16 seasonal tree frames. |
-| Directional scenery | Offline bake | Six sheets cover 72 alternate views. Relief is calculated separately inside each sprite cell. |
+| Directional scenery | Offline bake | Four active sheets cover 48 alternate views. Two archived elevation sheets remain paired with their offline normals. Relief is calculated separately inside each sprite cell. |
+| Cityscape streets | Offline bake and brush materials | Old Town uses a wrapped stone swatch. Office and dock finishes reuse concrete and service asphalt. Wet road lighting still uses the authored surface. |
 | Terrain | Offline bake | Water, slope, summit, bridge and patch sheets each have four environment cells. Meadow water has its own pair. |
 | Meadow features, shoulders and snow | Offline bake | Sand, patches, road shoulders, snow ground and snow deposits each have a paired map. |
 | Legacy per-environment polish | File only | Four normal sheets match the old polish artwork. The runtime now uses the shared terrain sheets listed above. |

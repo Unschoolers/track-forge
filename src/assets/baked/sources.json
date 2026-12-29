@@ -1,4 +1,9 @@
 {
+  "environments/cityscape/setts.webp": {
+    "baked": "b0ac9b3f137b63d5c87e7d20682c147405d10fae5bd74cfcfddc6d1188da15ed",
+    "normal": "cec99b458b9c765f3e27ffcfc9ea4690412679fa132008ee7dfad21be7855084",
+    "source": "86a71aed30cfdca3995d42e2cc49c6507729813ffbfa183808db1c8f32627412"
+  },
   "environments/meadow/materials.webp": {
     "baked": "aa9296b70c4aa0448e4d08d58c7ba6b43c2beeffbb23e964f245e4ae962b9a66",
     "normal": "f44a1b0dd88f74b0d6d9fc42efc2d7c66f1b18f8179abc68fbd90f1948a9f18a",

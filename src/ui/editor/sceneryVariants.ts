@@ -3,7 +3,8 @@ import type { Tree } from '@/domain/model'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import { propSpriteKind, resolvedSceneryVariant, sceneryThumbnail, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { isUprightFrame, mirroredProp } from '@/presentation/environments/sceneryOrientation'
+import { isUprightFrame, mirroredProp, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
+import { isOverheadBuilding } from '@/presentation/environments/sceneryView'
 import { button, element } from '@/ui/dom'
 import { editorIcon, editorIconButton } from './editorIcons'
 
@@ -29,7 +30,10 @@ function thumbnail({ kind, season, rotation = 0, facing }: Appearance, variant: 
   art.setAttribute('aria-hidden', 'true')
   const frame = kind === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(kind, variant, facing, rotation)
   art.dataset.frame = frame
-  if (kind !== 'tree' && isUprightFrame(kind, frame)) {
+  if (kind !== 'tree' && isOverheadBuilding(kind)) {
+    const angle = sceneryFacingRotation(rotation, facing)
+    if (angle) art.style.rotate = `${angle}deg`
+  } else if (kind !== 'tree' && isUprightFrame(kind, frame)) {
     if (mirroredProp(kind, rotation, facing)) art.classList.add('scenery-mirrored')
   } else if (showRotation) art.style.rotate = `${rotation}deg`
   Object.assign(art.style, sceneryThumbnail(frame))
@@ -64,7 +68,7 @@ export function sceneryVariants(options: VariantPicker): HTMLElement {
 
 function directionLabels(kind: DirectionalPropKind) {
   if (kind === 'city-bus-stop') return { label: 'Open', title: 'Shelter opening direction' }
-  if (kind === 'city-house' || kind === 'city-building') return { label: 'Door', title: 'Front door direction' }
+  if (isOverheadBuilding(kind)) return { label: 'Roof', title: 'Roof orientation' }
   return { label: 'Face', title: 'Facing direction' }
 }
 
@@ -73,9 +77,13 @@ export function sceneryFacing(kind: DirectionalPropKind, facing: SceneryFacing |
   group.setAttribute('role', 'group')
   const { label, title } = directionLabels(kind)
   group.setAttribute('aria-label', title)
-  const camera = editorIconButton('camera', 'scenery-face-camera', 'Always face the camera', () => choose(), 'editor-segmented-button')
-  camera.setAttribute('aria-pressed', String(!facing))
-  group.append(element('span', 'label', label), camera)
+  const roof = isOverheadBuilding(kind)
+  const defaultFacing = editorIconButton(
+    roof ? 'reset' : 'camera', roof ? 'scenery-face-default' : 'scenery-face-camera',
+    roof ? 'Default orientation' : 'Always face the camera', () => choose(), 'editor-segmented-button',
+  )
+  defaultFacing.setAttribute('aria-pressed', String(!facing))
+  group.append(element('span', 'label', label), defaultFacing)
   for (const direction of ['west', 'north', 'south', 'east'] as const) {
     const control = editorIconButton('arrow', `scenery-face-${direction}`, `Face ${direction}`, () => choose(direction), 'editor-segmented-button')
     control.dataset.facing = direction

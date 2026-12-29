@@ -20,9 +20,10 @@ export interface ZoneItem extends Vector2 {
   readonly angle: number
   readonly variant: number
   readonly phase: number
+  readonly crane?: true
   readonly bend?: number
   readonly frontage?: StreetJoins
 }
 
 export type ZoneFeature = HabitatFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
-  | 'old-town-block' | 'downtown-block' | 'freight-block' | 'city-bench' | 'city-festival'
+  | 'old-town-block' | 'downtown-block' | 'freight-block' | 'city-bench' | 'city-festival' | 'city-marina'

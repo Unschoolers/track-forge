@@ -68,6 +68,7 @@ def terrain_sheets() -> tuple[Sheet, ...]:
     terrain = "environments/terrain"
     meadow = "environments/meadow"
     return (
+        detail_sheet("environments/cityscape/setts", 1, 1, (256, 256), 128, .66, True),
         detail_sheet(f"{terrain}/water", 2, 2, (512, 512), 256, .4, True, "wave"),
         detail_sheet(f"{terrain}/slopes", 2, 2, (512, 512), 256, .32, True),
         detail_sheet(f"{terrain}/summits", 2, 2, (512, 512), 256, .33, True),
