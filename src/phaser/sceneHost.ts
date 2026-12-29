@@ -13,7 +13,7 @@ import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnost
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
-import type { GraphicsQuality } from '@/application/ports/storage'
+import { DEFAULT_FRAME_RATE_LIMIT, type GraphicsQuality } from '@/application/ports/storage'
 import type { LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -21,6 +21,7 @@ import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { RacePresentationPreparation } from '@/phaser/rendering/racePresentationPreparation'
+import { FrameLimitedGame } from './frameLimitedGame'
 import { editorGraphicsPixelRatio, graphicsPixelRatio, backingSize } from '@/phaser/rendering/graphicsQuality'
 
 function pixelRatioForMode(mode: AppMode, quality: GraphicsQuality | undefined, devicePixelRatio: number): number {
@@ -30,7 +31,7 @@ function pixelRatioForMode(mode: AppMode, quality: GraphicsQuality | undefined, 
 }
 
 export class PhaserSceneHost implements SceneHost {
-  private game: Phaser.Game | undefined
+  private game: FrameLimitedGame | undefined
   private mode: AppMode = 'home'
   private raceTrackId: string | undefined
   private raceRunId: number | undefined
@@ -67,6 +68,7 @@ export class PhaserSceneHost implements SceneHost {
     this.mode = mode
     if (!this.game) { this.createGame(mode); return }
     const sceneChanged = this.updateRaceIdentity(mode)
+    this.configureRaceRendering(mode, modeChanged || sceneChanged)
     if (modeChanged || sceneChanged) {
       this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
       this.resizeCanvas()
@@ -76,6 +78,15 @@ export class PhaserSceneHost implements SceneHost {
       this.game.scene.stop('RaceScene')
       this.game.scene.start('RaceScene')
     }
+  }
+
+  private configureRaceRendering(mode: AppMode, newScene: boolean): void {
+    const preferences = this.controller.snapshot().preferences
+    this.game?.configureRaceRendering(
+      mode === 'race' ? preferences?.frameRateLimit ?? DEFAULT_FRAME_RATE_LIMIT : undefined,
+      mode === 'race' && preferences?.showFps === true,
+      newScene,
+    )
   }
 
   private updateRaceIdentity(mode: AppMode): boolean {
@@ -96,7 +107,7 @@ export class PhaserSceneHost implements SceneHost {
     this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
     const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
     const editor = new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio)
-    this.game = new Phaser.Game({
+    this.game = new FrameLimitedGame({
       type: Phaser.AUTO,
       parent: this.parent,
       width: initial.width,
@@ -112,7 +123,8 @@ export class PhaserSceneHost implements SceneHost {
           { geometry: this.geometry, editorCamera: () => editor.cameraSnapshot(),
           racePerformance: this.racePerformance,
           frameDiagnostics: this.frameDiagnostics,
-          renderPixelRatio: () => this.renderPixelRatio },
+          renderPixelRatio: () => this.renderPixelRatio,
+          renderFrameSeconds: () => this.game?.presentationSeconds },
         ),
       ],
       input: { activePointers: 3 },
@@ -126,6 +138,7 @@ export class PhaserSceneHost implements SceneHost {
       this.resizeObserver.observe(this.parent)
     }
     window.addEventListener('resize', this.resizeCanvas)
+    this.configureRaceRendering(mode, true)
     this.observeRendering(this.game)
   }
 

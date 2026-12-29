@@ -4,10 +4,12 @@ import { normalizeAvatarPlacements, type AvatarPlacements } from '@/application/
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor } from '@/domain/progression/carPaint'
 import { createPlayerBuilds, migrateLegacyPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
-import type {
-  KeyValueStore,
-  Preferences,
-  PreferencesStore,
+import {
+  DEFAULT_FRAME_RATE_LIMIT,
+  type FrameRateLimit,
+  type KeyValueStore,
+  type Preferences,
+  type PreferencesStore,
 } from '@/application/ports/storage'
 import { audioVolumes, DEFAULT_MUSIC_VOLUME, DEFAULT_SOUND_EFFECTS_VOLUME } from '@/application/audioVolume'
 import {
@@ -29,6 +31,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   dynamicZoomEnabled: true,
   comfortCameraEnabled: false,
   graphicsQuality: 'medium',
+  frameRateLimit: DEFAULT_FRAME_RATE_LIMIT,
   showFps: false,
   showGhost: true,
   steeringLayout: 'drag',
@@ -63,6 +66,10 @@ function readControls(read: (key: string) => string | null): Pick<Preferences, '
   }
 }
 
+function readFrameRateLimit(value: string | null): FrameRateLimit {
+  return value === '30' ? 30 : value === '60' ? 60 : DEFAULT_FRAME_RATE_LIMIT
+}
+
 function volume(value: string | null, fallback: number): number {
   const parsed = value?.trim() ? Number(value) : Number.NaN
   return Number.isFinite(parsed) ? Math.round(Math.max(0, Math.min(100, parsed))) : fallback
@@ -90,7 +97,7 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.playerIdentity, STORAGE_KEYS.displayName, STORAGE_KEYS.creatorId,
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
-  STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
+  STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.frameRateLimit, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
   STORAGE_KEYS.showFps, STORAGE_KEYS.showGhost, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
   STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
 ] as const
@@ -110,7 +117,7 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // New optional settings must not invalidate older authoritative snapshots.
     const optionalKeys: readonly string[] = [
-      STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps,
+      STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.frameRateLimit, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps,
       STORAGE_KEYS.showGhost, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
       STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
     ]
@@ -221,6 +228,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
         DEFAULT_PREFERENCES.hapticsEnabled,
       ),
       graphicsQuality: graphicsQuality === 'low' || graphicsQuality === 'high' ? graphicsQuality : 'medium',
+      frameRateLimit: readFrameRateLimit(read(STORAGE_KEYS.frameRateLimit)),
       showFps: boolean(read(STORAGE_KEYS.showFps), DEFAULT_PREFERENCES.showFps ?? false),
       showGhost: boolean(read(STORAGE_KEYS.showGhost), DEFAULT_PREFERENCES.showGhost ?? true),
       comfortCameraEnabled: read(STORAGE_KEYS.comfortCamera) === '1',
@@ -271,6 +279,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.dynamicZoom]: encodeBoolean(preferences.dynamicZoomEnabled),
       [STORAGE_KEYS.comfortCamera]: encodeBoolean(preferences.comfortCameraEnabled === true),
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
+      [STORAGE_KEYS.frameRateLimit]: String(preferences.frameRateLimit ?? DEFAULT_FRAME_RATE_LIMIT),
       [STORAGE_KEYS.showFps]: encodeBoolean(preferences.showFps === true),
       [STORAGE_KEYS.showGhost]: encodeBoolean(preferences.showGhost !== false),
       [STORAGE_KEYS.reactionLoadout]: JSON.stringify(decodeReactionLoadout(preferences.reactionLoadout) ?? null),

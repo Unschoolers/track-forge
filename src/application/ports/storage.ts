@@ -38,6 +38,10 @@ export type PedalMode = 'auto' | 'manual'
 
 export type GraphicsQuality = 'low' | 'medium' | 'high'
 
+export const FRAME_RATE_LIMITS = [30, 60, 120] as const
+export type FrameRateLimit = typeof FRAME_RATE_LIMITS[number]
+export const DEFAULT_FRAME_RATE_LIMIT: FrameRateLimit = 120
+
 export type SteeringSensitivity = 0.75 | 1 | 1.5
 
 export interface Preferences {
@@ -53,6 +57,8 @@ export interface Preferences {
   readonly dynamicZoomEnabled: boolean
   readonly comfortCameraEnabled?: boolean
   readonly graphicsQuality?: GraphicsQuality
+  /** Device-local rendering cap; does not affect race simulation. */
+  readonly frameRateLimit?: FrameRateLimit
   readonly showFps?: boolean
   readonly showGhost?: boolean
   /** Device-local preferred neon color; absent follows the equipped paint. */

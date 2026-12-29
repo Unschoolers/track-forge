@@ -29,6 +29,7 @@ export const STORAGE_KEYS = {
   dynamicZoom: 'trackforge-dynamic-zoom',
   comfortCamera: 'trackforge-comfort-camera',
   graphicsQuality: 'trackforge-graphics-quality',
+  frameRateLimit: 'trackforge-frame-rate-limit',
   showFps: 'trackforge-show-fps',
   showGhost: 'trackforge-show-ghost',
   reactionLoadout: 'trackforge-reaction-loadout-v1',
