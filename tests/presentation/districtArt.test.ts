@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { requireFixture } from '../fixtures/requireFixture'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { MAX_ZONE_DENSITY, ZONE_CELL_SIZE } from '@/domain/track/sceneryZones'
@@ -6,11 +6,14 @@ import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { drawBlockGround } from '@/presentation/environments/blockGround'
 import { CITY_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
+import { drawCargoStacks } from '@/presentation/environments/cityscape/containers'
+import { drawHouseRoofs } from '@/presentation/environments/cityscape/houseRoofs'
 import { drawDistrict } from '@/presentation/environments/districtArt'
 import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
 import { districtRoof, lightDistrictWindows } from '@/presentation/environments/districtSheet'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
+import { raisedCutout } from '@/presentation/environments/raisedCutout'
 import { drawZonePlantingAccent } from '@/presentation/environments/zoneArtPlanting'
 import { drawCityDetail } from '@/presentation/environments/zoneArtCity'
 import { planZones } from '@/presentation/environments/zonePlacement'
@@ -20,13 +23,17 @@ const { cell, mix, draw, masks } = vi.hoisted(() => {
   const masks: [number, string][][] = []
   return { cell, mix: vi.fn(() => cell), draw: vi.fn(), masks }
 })
-vi.mock('@/presentation/environments/districtPaint', () => ({ mixDistrictCell: mix }))
+vi.mock('@/presentation/environments/districtPaint', async original => ({
+  ...await original<typeof import('@/presentation/environments/districtPaint')>(), mixDistrictCell: mix,
+}))
 vi.mock('@/presentation/environments/zoneArtPlanting', () => ({ drawZonePlantingAccent: vi.fn() }))
+vi.mock('@/presentation/environments/raisedCutout', { spy: true })
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: () => ({ context: {
     drawImage: draw, scale: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
     save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), fill: vi.fn(),
-    translate: vi.fn(), rotate: vi.fn(), ellipse: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+    translate: vi.fn(), rotate: vi.fn(), ellipse: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(),
+    roundRect: vi.fn(), clip: vi.fn(), getTransform: () => ({ a: 1, b: 0 }),
     createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     createLinearGradient: () => {
       const stops: [number, string][] = []
@@ -39,6 +46,9 @@ vi.mock('@/presentation/environments/grassPaintMaterials', () => ({ environmentP
 vi.mock('@/presentation/environments/zoneArtMaterials', () => ({ softArtShadow: vi.fn() }))
 
 describe('Cityscape building sheets', () => {
+  beforeAll(() => vi.stubGlobal('Path2D', class { roundRect = vi.fn() }))
+  afterAll(() => vi.unstubAllGlobals())
+
   it.each([false, true])('samples all 32 local cells and fits the stamp for night=%s', night => {
     const { context } = createArtCanvas(288)
     vi.clearAllMocks()
@@ -88,6 +98,33 @@ describe('Cityscape building sheets', () => {
     expect(mix.mock.calls).toEqual([false, true].flatMap(night =>
       Array.from({ length: 4 }, (_, variant) => [feature, variant, 0, night])))
     expect(draw.mock.calls.filter(([image]) => image === cell)).toHaveLength(8)
+  })
+
+  it.each([
+    ['old-town-block', 4], ['downtown-block', 5], ['freight-block', 1],
+  ] as const)('layers the raised %s fittings over the existing roof in both light settings', (feature, variant) => {
+    const { context } = createArtCanvas(192)
+    for (const night of [false, true]) {
+      vi.clearAllMocks()
+      drawDistrict(context, feature, variant, night)
+      const atlas = draw.mock.calls.findIndex(([image]) => image === cell)
+      const projected = vi.mocked(raisedCutout)
+      expect(atlas).toBeGreaterThanOrEqual(0)
+      expect(projected).toHaveBeenCalled()
+      expect(projected.mock.invocationCallOrder[0]).toBeGreaterThan(requireFixture(draw.mock.invocationCallOrder[atlas]))
+      expect(projected.mock.calls.every(([, height, dark]) => height > 0 && dark === night)).toBe(true)
+    }
+  })
+
+  it.each(['city-bench', 'city-festival'] as const)('paints the %s pad before casting its existing cutout shadow', feature => {
+    const { context } = createArtCanvas(144)
+    vi.clearAllMocks()
+    drawCityDetail(context, feature, 0, true, 0)
+    const atlas = requireFixture(draw.mock.invocationCallOrder[0])
+    const ground = feature === 'city-bench' ? vi.mocked(context.roundRect) : vi.mocked(context.fillRect)
+    expect(ground.mock.invocationCallOrder[0]).toBeLessThan(atlas)
+    expect(raisedCutout).toHaveBeenCalledExactlyOnceWith(context, expect.any(Number), true, expect.any(Function))
+    expect(vi.mocked(raisedCutout).mock.invocationCallOrder[0]).toBeLessThan(atlas)
   })
 
   it('fades the pavement at all four edges without masking the building', () => {
@@ -244,6 +281,29 @@ describe('Cityscape building sheets', () => {
     const approachEdge = vi.mocked(context.lineTo).mock.calls.slice(0, 8)
     expect(approachEdge).toContainEqual([44, 73])
     expect(approachEdge).not.toContainEqual([44, 67])
+  })
+
+  it('lights the new upper pane only when the original home is occupied at night', () => {
+    const { context } = createArtCanvas(192)
+    const painted: string[] = []
+    vi.mocked(context.fillRect).mockImplementation(() => { painted.push(String(context.fillStyle)) })
+    for (const [finish, night, illuminated] of [[0, false, false], [0, true, true], [4, true, false]] as const) {
+      painted.length = 0
+      drawHouseRoofs(context, 1, finish, night)
+      expect(painted.includes('#ffbf59')).toBe(illuminated)
+    }
+  })
+
+  it('adds stacked cargo only to container yards and keeps the tank, truck and boat lots clear', () => {
+    const { context } = createArtCanvas(192)
+    for (let variant = 0; variant < 12; variant++) {
+      vi.clearAllMocks()
+      drawCargoStacks(context, variant, false)
+      const stack = [0, 2, 11].includes(variant)
+      expect(vi.mocked(raisedCutout).mock.calls.length > 1).toBe(stack)
+      expect(vi.mocked(context.fillRect).mock.calls.length > 0).toBe(stack)
+      expect(vi.mocked(context.save).mock.calls.length).toBe(vi.mocked(context.restore).mock.calls.length)
+    }
   })
 
   it('keeps the dark house window, entry and lantern off together', () => {

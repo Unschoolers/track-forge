@@ -1,4 +1,5 @@
 import { TAU } from '@/domain/config'
+import { raisedCutout } from '../raisedCutout'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 
 const SHADOW = { x: 6, y: 7, rx: 58, ry: 56 }
@@ -11,6 +12,7 @@ const WASHER_BEVEL_OFFSET = 4
 const GLASS_DEPTH = -1.5
 const FAINT_EDGE = 'rgba(230,245,255,.48)'
 const TRIM_LINE = .85
+const LIFT = { shell: 4.4, hatch: 3, latch: 2.6, console: 2.3, knob: 2.7, bottle: 6.2, garment: 5 }
 const HATCHES = {
   round: 'M -33 8 A 27 27 0 1 0 21 8 A 27 27 0 1 0 -33 8 Z',
   square: 'M -24 -19 H 12 Q 21 -19 21 -10 V 26 Q 21 34 12 34 H -24 Q -33 34 -33 26 V -10 Q -33 -19 -24 -19 Z',
@@ -30,6 +32,9 @@ const BUBBLES = [
 ]
 const GLASS_REFLECTION = 'M -23 4 Q -17 -10 -4 -9 Q -14 -5 -18 3 L -22 13 Z M -15 22 Q -4 29 5 21 Q 1 27 -7 27 Z'
 const WATER_RIPPLES = 'M -17 5 Q -7 -6 5 0 M -12 14 Q 1 26 10 15 M -10 17 Q -1 23 5 20'
+const HATCH_LATCH = 'M 15 1 Q 19 -1 21 2 L 20 13 Q 18 16 14 13 L 15 10 Q 17 7 15 5 Z'
+const LATCH_SEAM = 'M 17 2 Q 19 2 19 4 L 18 11'
+const LATCH_RELIEF = { x: 18, y: 7, rx: 4, ry: 8 }
 
 interface WasherPlan {
   readonly enamel: string
@@ -51,7 +56,7 @@ const WASHER_PLANS: readonly WasherPlan[] = [
 function paintDrum(ctx: CanvasRenderingContext2D, plan: WasherPlan, night: boolean): void {
   const hatch = new Path2D(HATCHES[plan.hatch])
   ctx.fillStyle = flatArtColor('#566873', night)
-  ctx.fill(hatch)
+  raisedCutout(ctx, LIFT.hatch, night, () => ctx.fill(hatch))
   ctx.lineWidth = TRIM_LINE
   ctx.strokeStyle = FAINT_EDGE
   ctx.stroke(hatch)
@@ -66,6 +71,15 @@ function paintDrum(ctx: CanvasRenderingContext2D, plan: WasherPlan, night: boole
   for (const bubble of BUBBLES) fillArtEllipse(ctx, bubble, night ? '#a5cbd1' : '#d6fff4')
   ctx.fillStyle = night ? 'rgba(153,228,240,.22)' : 'rgba(220,254,249,.43)'
   ctx.fill(new Path2D(GLASS_REFLECTION))
+  paintHatchLatch(ctx, night)
+}
+
+function paintHatchLatch(ctx: CanvasRenderingContext2D, night: boolean): void {
+  ctx.fillStyle = reliefFill(ctx, LATCH_RELIEF, { albedo: '#b8d7d3', finish: 'stone' }, night)
+  raisedCutout(ctx, LIFT.latch, night, () => ctx.fill(new Path2D(HATCH_LATCH)))
+  ctx.strokeStyle = FAINT_EDGE
+  ctx.lineWidth = TRIM_LINE
+  ctx.stroke(new Path2D(LATCH_SEAM))
 }
 
 const CONSOLE = { x: -35, y: -37, width: 57, height: 15, radius: 3 }
@@ -80,7 +94,7 @@ function paintConsole(ctx: CanvasRenderingContext2D, number: string, night: bool
   ctx.beginPath()
   ctx.roundRect(CONSOLE.x, CONSOLE.y, CONSOLE.width, CONSOLE.height, CONSOLE.radius)
   ctx.fillStyle = reliefFill(ctx, SHELL, { albedo: '#5d6883', finish: 'matte' }, night)
-  ctx.fill()
+  raisedCutout(ctx, LIFT.console, night, () => ctx.fill())
   if (night) {
     const glow = ctx.createRadialGradient(CONSOLE_GLOW.x, CONSOLE_GLOW.y, 0, CONSOLE_GLOW.x, CONSOLE_GLOW.y, CONSOLE_GLOW.rx)
     glow.addColorStop(0, 'rgba(108,254,216,.55)')
@@ -97,7 +111,8 @@ function paintConsole(ctx: CanvasRenderingContext2D, number: string, night: bool
   ctx.fillStyle = '#99f3c7'
   ctx.fillText(number, DISPLAY_LABEL.x, DISPLAY_LABEL.y)
   for (const button of BUTTONS) fillArtEllipse(ctx, button, '#a6d0a1')
-  fillArtEllipse(ctx, KNOB, reliefFill(ctx, KNOB, { albedo: '#d2d7cf', finish: 'stone' }, night))
+  const knobColor = reliefFill(ctx, KNOB, { albedo: '#d2d7cf', finish: 'stone' }, night)
+  raisedCutout(ctx, LIFT.knob, night, () => fillArtEllipse(ctx, KNOB, knobColor))
   ctx.strokeStyle = flatArtColor('#283641', night)
   ctx.lineWidth = TRIM_LINE
   ctx.stroke(new Path2D(KNOB_MARK))
@@ -111,9 +126,8 @@ const BOTTLE_LETTERING = { x: 32, y: -17, font: 'bold 3px sans-serif' }
 const BOTTLE_SEAM = 'M 30 -27 Q 31 -31 35 -31 H 40 M 31 -12 Q 36 -10 42 -11'
 
 function paintDetergent(ctx: CanvasRenderingContext2D, pigment: string, night: boolean): void {
-  softArtShadow(ctx, { x: 41, y: -16, rx: 13, ry: 19 }, night, CAST_SHADOW)
   ctx.fillStyle = reliefFill(ctx, BOTTLE, { albedo: pigment, finish: 'skin' }, night)
-  ctx.fill(new Path2D(BOTTLE_FORM))
+  raisedCutout(ctx, LIFT.bottle, night, () => ctx.fill(new Path2D(BOTTLE_FORM)))
   ctx.fillStyle = flatArtColor('#e3eac8', night)
   ctx.fillRect(BOTTLE_CAP.x, BOTTLE_CAP.y, BOTTLE_CAP.width, BOTTLE_CAP.height)
   ctx.fill(new Path2D(BOTTLE_LABEL))
@@ -177,7 +191,7 @@ function paintBasket(ctx: CanvasRenderingContext2D, placement: WasherPlan['baske
   paintWicker(ctx, night)
   for (const garment of BASKET_CLOTH) {
     ctx.fillStyle = reliefFill(ctx, BASKET_RIM, { albedo: garment.color, finish: 'cloth' }, night)
-    ctx.fill(new Path2D(garment.path))
+    raisedCutout(ctx, LIFT.garment, night, () => ctx.fill(new Path2D(garment.path)))
     ctx.strokeStyle = night ? 'rgba(185,204,248,.38)' : 'rgba(255,230,180,.53)'
     ctx.lineWidth = TRIM_LINE
     ctx.stroke(new Path2D(garment.seams))
@@ -215,7 +229,7 @@ function paintWasher(ctx: CanvasRenderingContext2D, plan: WasherPlan, night: boo
   ctx.fill(top)
   ctx.restore()
   ctx.fillStyle = reliefFill(ctx, SHELL, { albedo: plan.enamel, finish: 'stone' }, night)
-  ctx.fill(top)
+  raisedCutout(ctx, LIFT.shell, night, () => ctx.fill(top))
   ctx.strokeStyle = FAINT_EDGE
   ctx.lineWidth = TRIM_LINE
   ctx.stroke(top)

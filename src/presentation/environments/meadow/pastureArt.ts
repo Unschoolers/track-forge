@@ -1,3 +1,4 @@
+import { raisedCutout } from '../raisedCutout'
 import { TAU } from '@/domain/config'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 
@@ -41,7 +42,7 @@ const BALES = [
 ] as const satisfies readonly BaleStyle[]
 
 const COW = {
-  body: { x: -1, y: 4, rx: 16, ry: 11.5 },
+  rise: 2.4, body: { x: -1, y: 4, rx: 16, ry: 11.5 },
   neck: { x: 12, y: 1, rx: 7.2, ry: 6.7 },
   head: { x: 18, y: -1, rx: 6.3, ry: 5.2 },
   muzzle: { x: 22, y: .2, rx: 3.2, ry: 2.8 },
@@ -60,7 +61,7 @@ const PATCH_LOBES = [
   [{ x: -.58, y: -.28, rx: .41, ry: .55 }, { x: .45, y: .42, rx: .58, ry: .43 }],
 ] as const
 const BALE_GEOMETRY = {
-  cylinder: { x: -5, y: 1, rx: 12.5, ry: 9.4 },
+  rise: 3.2, cylinder: { x: -5, y: 1, rx: 12.5, ry: 9.4 },
   cylinderEnd: { x: 7.3, y: 1, rx: 4.4, ry: 9.4 },
   rectangle: { x: -5, y: 2, rx: 12.5, ry: 8.1 },
   layerOffset: { x: 13, y: -8 },
@@ -102,7 +103,8 @@ function cowTail(ctx: CanvasRenderingContext2D, style: CowStyle, night: boolean)
 }
 
 function cowBody(ctx: CanvasRenderingContext2D, style: CowStyle, night: boolean): void {
-  fillArtEllipse(ctx, COW.body, reliefFill(ctx, COW.body, { albedo: style.coat, finish: 'leaf' }, night, COW.depth))
+  const coat = reliefFill(ctx, COW.body, { albedo: style.coat, finish: 'leaf' }, night, COW.depth)
+  raisedCutout(ctx, COW.rise, night, () => fillArtEllipse(ctx, COW.body, coat))
   const marking = flatArtColor(style.marking, night)
   for (const [index, patch] of style.patches.entries()) {
     ctx.save()
@@ -150,7 +152,8 @@ function drawCow(ctx: CanvasRenderingContext2D, style: CowStyle, night: boolean)
 function drawRoundBale(ctx: CanvasRenderingContext2D, x: number, y: number, style: BaleStyle, night: boolean): void {
   const { cylinder, cylinderEnd, tieXs, cylinderDepth, roundTie } = BALE_GEOMETRY
   const body = { ...cylinder, x: cylinder.x + x, y: cylinder.y + y }
-  fillArtEllipse(ctx, body, reliefFill(ctx, body, { albedo: style.straw, finish: 'matte' }, night, cylinderDepth))
+  const straw = reliefFill(ctx, body, { albedo: style.straw, finish: 'matte' }, night, cylinderDepth)
+  raisedCutout(ctx, BALE_GEOMETRY.rise, night, () => fillArtEllipse(ctx, body, straw))
   fillArtEllipse(ctx, { ...cylinderEnd, x: cylinderEnd.x + x, y: cylinderEnd.y + y }, flatArtColor(style.shade, night))
   ctx.strokeStyle = flatArtColor(style.twine, night)
   ctx.lineWidth = .72
@@ -167,7 +170,7 @@ function drawSquareBale(ctx: CanvasRenderingContext2D, x: number, y: number, sty
   ctx.fillStyle = reliefFill(ctx, block, { albedo: style.straw, finish: 'matte' }, night, rectangleDepth)
   ctx.beginPath()
   ctx.roundRect(block.x - block.rx, block.y - block.ry, block.rx * DIAMETER, block.ry * DIAMETER, cornerRadius)
-  ctx.fill()
+  raisedCutout(ctx, BALE_GEOMETRY.rise, night, () => ctx.fill())
   ctx.strokeStyle = flatArtColor(style.twine, night)
   ctx.lineWidth = .68
   for (const tieX of Object.values(squareTieXs)) {

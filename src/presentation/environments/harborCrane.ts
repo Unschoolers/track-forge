@@ -1,3 +1,4 @@
+import { drawContainer } from './cityscape/containers'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 
 // The boom projects beyond the standard lot. The margin includes the
@@ -64,6 +65,45 @@ const NIGHT = {
   glazing: '#608c9a', glassEdge: '#9bb5b7', beacon: '#ffac81',
 } as const
 type Palette = Record<keyof typeof DAY, string>
+// The trolley over the street stays small. The second hoist carries a
+// refrigerated box just inside the portal, within the existing yard stamp.
+const LOAD = { x: -20, y: 4, width: 40, height: 12, finish: 'vermilion' } as const
+const HOIST = {
+  drum: { x: -8, y: -10, width: 16, depth: 11 },
+  housing: { x: -7, y: -9, width: 14, depth: 9 },
+  axle: { x: -4, y: -8, width: 8, depth: 7 },
+  spreader: { x: -17, y: 8, width: 34, depth: 4 },
+  flange: { x: -16.6, y: 8.4, width: 33.2, depth: 2 },
+  pin: { x: -1, y: 5, width: 2, depth: 10 },
+  rib: { x: -3, y: -7, width: .7, depth: 5 },
+  pinOffset: 16, coilPitch: 2, lastCoil: 6, cable: .82, anchor: -6, hinge: 10, head: 4,
+}
+
+function drawHoist(ctx: CanvasRenderingContext2D, palette: Palette, night: boolean): void {
+  const { drum, housing, axle, spreader, flange, pin, rib, pinOffset, coilPitch, lastCoil, cable, anchor, hinge, head } = HOIST
+  drawContainer(ctx, LOAD, night, false)
+  ctx.fillStyle = palette.rim
+  fillPart(ctx, spreader)
+  fillPart(ctx, drum)
+  ctx.fillStyle = palette.yellow
+  fillPart(ctx, flange)
+  fillPart(ctx, housing)
+  ctx.fillStyle = palette.rim
+  fillPart(ctx, axle)
+  ctx.fillStyle = palette.edge
+  for (let offset = 0; offset <= lastCoil; offset += coilPitch) fillPart(ctx, rib, offset)
+  ctx.beginPath()
+  for (const x of [-pinOffset, pinOffset]) {
+    ctx.fillStyle = palette.gold
+    fillPart(ctx, pin, x)
+    ctx.moveTo(x, hinge)
+    ctx.lineTo(Math.sign(x) * head, anchor)
+  }
+  ctx.lineWidth = cable
+  ctx.strokeStyle = palette.rim
+  ctx.stroke()
+}
+
 
 function fillPart(ctx: CanvasRenderingContext2D, { x, y, width, depth }: {
   readonly x: number; readonly y: number; readonly width: number; readonly depth: number
@@ -108,6 +148,8 @@ function drawShadow(ctx: CanvasRenderingContext2D, angle: number, night: boolean
   ctx.lineWidth = 3.8
   ctx.stroke()
   ctx.translate(dx, dy)
+  ctx.fillRect(LOAD.x, LOAD.y, LOAD.width, LOAD.height)
+  fillPart(ctx, HOIST.drum)
   fillPart(ctx, PORTAL.beam)
   fillPart(ctx, CABIN.body)
   fillPart(ctx, TROLLEY.frame)
@@ -239,6 +281,7 @@ export function drawHarborCrane(ctx: CanvasRenderingContext2D, angle: number, ni
   ctx.save()
   drawShadow(ctx, angle, night)
   drawFeet(ctx, palette)
+  drawHoist(ctx, palette, night)
   drawPortal(ctx, palette)
   drawBoom(ctx, palette)
   drawTrolley(ctx, palette)

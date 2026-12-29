@@ -1,3 +1,4 @@
+import { raisedCutout } from '../raisedCutout'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 
 const FORT_SHADOW = { x: 5, y: 8, rx: 58, ry: 55 }
@@ -10,6 +11,7 @@ const STITCH_DASH = [STITCH_LENGTH, STITCH_GAP]
 const ROOF = { x: 0, y: -10, rx: 37, ry: 34 }
 const ROOF_DEPTH = { left: .72, right: 1.04 }
 const ROOF_FOLD_HIGHLIGHT_OFFSET = -1.7
+const LIFT = { pillow: 2.4, roof: 8, flap: 3.5, pennant: 4.5 }
 const PILLOW = { x: 0, y: 0, rx: 15, ry: 10 }
 const PILLOW_SHADOW = { ...PILLOW, x: 3, y: 3, rx: 17, ry: 13 }
 const PILLOW_FORM = 'M -14 -9 Q -9 -8 0 -9 Q 10 -10 14 -9 Q 12 -4 14 8 Q 11 10 5 9 Q -5 7 -14 9 Q -12 4 -14 -9 Z'
@@ -25,6 +27,13 @@ const RIGHT_FLAP = 'M 1 10 L 31 23 L 26 36 Q 12 25 1 10 Z'
 const RIGHT_FLAP_DEPTH = 1.65
 const FLAP_SEAMS = 'M -31 24 L -24 34 Q -11 25 -2 14 M 5 13 Q 16 26 26 34 L 30 24'
 const FRONT_LIGHTS = 'M -29 26 Q -22 28 -13 21 Q -5 21 1 12 Q 9 21 16 23 Q 25 28 29 26'
+const BUNTING = 'M -20 24 Q 1 36 21 24'
+const PENNANT_BUNTING = [
+  { x: -13, y: 27, path: 'M -18 25 L -9 29 L -16 34 Z', color: '#f1ac70' },
+  { x: 0, y: 31, path: 'M -5 30 Q 0 32 5 30 L 1 39 Z', color: '#85bfc1' },
+  { x: 13, y: 27, path: 'M 9 30 L 18 26 L 16 35 Z', color: '#ce91b5' },
+]
+const PENNANT_RELIEF = { rx: 5, ry: 6 }
 const BULB_POINTS = [
   { x: -28, y: 26 }, { x: -20, y: 25 }, { x: -12, y: 21 }, { x: -5, y: 18 },
   { x: 1, y: 12 }, { x: 8, y: 18 }, { x: 16, y: 23 }, { x: 23, y: 26 }, { x: 29, y: 26 },
@@ -84,7 +93,7 @@ export function paintPillow(ctx: CanvasRenderingContext2D, pillow: PillowPlaceme
   ctx.scale(pillow.scale, pillow.scale)
   softArtShadow(ctx, PILLOW_SHADOW, night, CAST_SHADOW)
   ctx.fillStyle = reliefFill(ctx, PILLOW, { albedo: pillow.color, finish: 'cloth' }, night)
-  ctx.fill(new Path2D(PILLOW_FORM))
+  raisedCutout(ctx, LIFT.pillow, night, () => ctx.fill(new Path2D(PILLOW_FORM)))
   ctx.lineWidth = STITCH_WIDTH
   ctx.strokeStyle = night ? 'rgba(185,200,230,.39)' : 'rgba(255,243,191,.81)'
   ctx.stroke(new Path2D(PILLOW_SEAM))
@@ -95,10 +104,10 @@ export function paintPillow(ctx: CanvasRenderingContext2D, pillow: PillowPlaceme
 
 function paintRoofPanel(ctx: CanvasRenderingContext2D, material: FortPlan['palette'], side: string, night: boolean, depth: number): void {
   const path = new Path2D(side)
+  ctx.fillStyle = reliefFill(ctx, ROOF, { albedo: material.cloth, finish: 'cloth' }, night, depth)
+  raisedCutout(ctx, LIFT.roof, night, () => ctx.fill(path))
   ctx.save()
   ctx.clip(path)
-  ctx.fillStyle = reliefFill(ctx, ROOF, { albedo: material.cloth, finish: 'cloth' }, night, depth)
-  ctx.fill(path)
   const stripes = new Path2D(ROOF_STRIPES)
   ctx.strokeStyle = reliefFill(ctx, ROOF, { albedo: material.stripes, finish: 'cloth' }, night, depth)
   ctx.lineWidth = 3.7
@@ -137,15 +146,25 @@ function paintFlaps(ctx: CanvasRenderingContext2D, color: string, night: boolean
   ctx.fillStyle = night ? '#151930' : '#39263a'
   ctx.fill(new Path2D(FLAP_SHADOW))
   ctx.fillStyle = reliefFill(ctx, { x: -18, y: 22, rx: 13, ry: 16 }, { albedo: color, finish: 'cloth' }, night)
-  ctx.fill(new Path2D(LEFT_FLAP))
+  raisedCutout(ctx, LIFT.flap, night, () => ctx.fill(new Path2D(LEFT_FLAP)))
   ctx.fillStyle = reliefFill(ctx, { x: 10, y: 18, rx: 19, ry: 16 }, { albedo: color, finish: 'cloth' }, night, RIGHT_FLAP_DEPTH)
-  ctx.fill(new Path2D(RIGHT_FLAP))
+  raisedCutout(ctx, LIFT.flap, night, () => ctx.fill(new Path2D(RIGHT_FLAP)))
   ctx.lineWidth = STITCH_WIDTH
   ctx.strokeStyle = 'rgba(255,236,204,.7)'
   ctx.setLineDash(STITCH_DASH)
   ctx.stroke(new Path2D(FLAP_SEAMS))
   ctx.setLineDash([])
   for (const pin of PINS) fillArtEllipse(ctx, { ...pin, rx: 1.8, ry: 1.9 }, flatArtColor('#f8c76a', night))
+}
+
+function paintBunting(ctx: CanvasRenderingContext2D, night: boolean): void {
+  ctx.lineWidth = EDGE_WIDTH
+  ctx.strokeStyle = flatArtColor('#e6c8a0', night)
+  ctx.stroke(new Path2D(BUNTING))
+  for (const { x, y, path, color } of PENNANT_BUNTING) {
+    ctx.fillStyle = reliefFill(ctx, { x, y, ...PENNANT_RELIEF }, { albedo: color, finish: 'cloth' }, night)
+    raisedCutout(ctx, LIFT.pennant, night, () => ctx.fill(new Path2D(path)))
+  }
 }
 
 function paintFairyLights(ctx: CanvasRenderingContext2D, night: boolean): void {
@@ -177,6 +196,7 @@ export function drawFort(ctx: CanvasRenderingContext2D, variant: number, night: 
   paintRidge(ctx, night)
   paintFlaps(ctx, plan.palette.flap, night)
   for (const pillow of plan.pillows) paintPillow(ctx, pillow, night)
+  paintBunting(ctx, night)
   paintFairyLights(ctx, night)
   ctx.restore()
 }

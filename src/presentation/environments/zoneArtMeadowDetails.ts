@@ -1,3 +1,4 @@
+import { raisedCutout } from './raisedCutout'
 import { TAU } from '@/domain/config'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
@@ -43,6 +44,7 @@ const ROCK_VEINS = {
   seamBend: { x: 16, y: -17 }, seamTip: { x: 27, y: -17 },
 }
 const ROCK_MOSS = { count: 32, x: -28, y: -21, spreadX: 51, spreadY: 31, radius: .9, radiusJitter: 2.6, flatten: .67, darkEvery: 3 }
+const HALF_RISE = .5
 const BOULDER = {
   seed: 0x7a51, rise: 12, shadow: { rx: 57, ry: 48 }, shadowOpacity: .61,
   variantCenter: 1.5, turnPerVariant: .23, aspectPerVariant: .045, relief: { ...ORIGIN, rx: 42, ry: 32 },
@@ -113,6 +115,7 @@ export function drawZoneBoulder(ctx: CanvasRenderingContext2D, variant: number, 
   ctx.scale(1 - variant * BOULDER.aspectPerVariant, 1 + variant * BOULDER.aspectPerVariant)
   const albedo = STONE_COLORS[variant] ?? STONE_COLORS[0]
   fillArtPolygon(ctx, ROCK_EDGE, flatArtColor('#515c52', night))
-  fillArtPolygon(ctx, ROCK_SURFACE, reliefFill(ctx, BOULDER.relief, { albedo, finish: 'stone' }, night))
+  const paint = reliefFill(ctx, BOULDER.relief, { albedo, finish: 'stone' }, night)
+  raisedCutout(ctx, BOULDER.rise * HALF_RISE, night, () => fillArtPolygon(ctx, ROCK_SURFACE, paint))
   rockVeins(ctx, random, night)
 }

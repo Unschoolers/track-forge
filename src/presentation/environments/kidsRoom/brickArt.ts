@@ -1,4 +1,4 @@
-import { projectSunShadow } from '@/phaser/rendering/lighting'
+import { raisedCutout } from '../raisedCutout'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from '../zoneArtMaterials'
 
 interface Box {
@@ -27,6 +27,7 @@ const STREET_MARK = { start: -35, y: 31, w: 6, h: 1, pitch: 10, end: 37 }
 const PLATE_SHADOW = { x: 5, y: 7, rx: 54, ry: 49 }
 const SHADOW_OPACITY = .48
 const HALF = .5
+const LIFT = { brick: 3.4, beacon: 2.3, truck: 3.3, boom: 9.1, cab: 4.2 }
 
 const SKYLINE = [
   { height: 20, beacon: true, layers: [
@@ -94,13 +95,14 @@ const GATEHOUSE = [
 
 const DISTRICTS = [SKYLINE, FIREHOUSE, WORKSITE, GATEHOUSE]
 
-function plastic(ctx: CanvasRenderingContext2D, layer: BrickLayer, night: boolean): void {
+function plastic(ctx: CanvasRenderingContext2D, layer: BrickLayer, night: boolean, elevation = 0): void {
   const { x, y, w, h, color } = layer
   const top = { x: x + w * HALF, y: y + h * HALF, rx: w * HALF, ry: h * HALF }
   ctx.fillStyle = flatArtColor(EDGE.shade, night)
   ctx.fillRect(x, y + EDGE.thickness, w + EDGE.bevel, h)
   ctx.fillStyle = reliefFill(ctx, top, { albedo: color, finish: 'skin' }, night)
-  ctx.fillRect(x, y, w, h)
+  if (elevation > 0) raisedCutout(ctx, elevation, night, () => ctx.fillRect(x, y, w, h))
+  else ctx.fillRect(x, y, w, h)
   ctx.fillStyle = flatArtColor(EDGE.shine, night)
   ctx.globalAlpha = .32
   ctx.fillRect(x, y, w, EDGE.bevel)
@@ -135,28 +137,14 @@ function drawStreet(ctx: CanvasRenderingContext2D, night: boolean): void {
   for (let x = start; x + w <= end; x += pitch) ctx.fillRect(x, y, w, h)
 }
 
-function towerShadow(ctx: CanvasRenderingContext2D, tower: Tower, night: boolean): void {
-  const { x, y, w, h } = tower.layers[0]
-  const right = x + w
-  const bottom = y + h
-  const cast = projectSunShadow({ x: 0, y: 0 }, tower.height)
-  ctx.fillStyle = night ? 'rgba(4,10,24,.49)' : 'rgba(18,25,35,.38)'
-  ctx.beginPath()
-  ctx.moveTo(x, bottom)
-  ctx.lineTo(x + cast.x, bottom + cast.y)
-  ctx.lineTo(right + cast.x, bottom + cast.y)
-  ctx.lineTo(right + cast.x, y + cast.y)
-  ctx.lineTo(right, y)
-  ctx.lineTo(right, bottom)
-  ctx.closePath()
-  ctx.fill()
-}
-
-const BEACON = { ring: 2.7, center: 1.45, halo: 8, fade: .35 }
+const BEACON = { ring: 2.7, center: 1.45, halo: 8, fade: .35, housing: 4.1 }
 
 function beacon(ctx: CanvasRenderingContext2D, layer: BrickLayer, night: boolean): void {
   const x = layer.x + layer.w * HALF
   const y = layer.y + layer.h * HALF
+  const housing = { x, y, rx: BEACON.housing, ry: BEACON.housing }
+  const metal = reliefFill(ctx, housing, { albedo: '#976f59', finish: 'stone' }, night)
+  raisedCutout(ctx, LIFT.beacon, night, () => fillArtEllipse(ctx, housing, metal))
   if (night) {
     const light = ctx.createRadialGradient(x, y, BEACON.center, x, y, BEACON.halo)
     light.addColorStop(0, 'rgba(255,124,51,.66)')
@@ -169,8 +157,8 @@ function beacon(ctx: CanvasRenderingContext2D, layer: BrickLayer, night: boolean
 }
 
 function drawTower(ctx: CanvasRenderingContext2D, tower: Tower, night: boolean): void {
-  for (const layer of tower.layers) {
-    plastic(ctx, layer, night)
+  for (const [index, layer] of tower.layers.entries()) {
+    plastic(ctx, layer, night, index === 0 ? tower.height : LIFT.brick)
     studGrid(ctx, layer, BRICK_STUD, night)
   }
   const top = tower.layers.at(-1)
@@ -191,7 +179,7 @@ function drawFirehouse(ctx: CanvasRenderingContext2D, night: boolean): void {
     ctx.fillStyle = night ? '#e19762' : '#ffbe71'
     for (let slat = y + step; slat < y + h; slat += step) ctx.fillRect(x + inset, slat, w - inset - inset, 1)
   }
-  plastic(ctx, FIRE_TRUCK, night)
+  plastic(ctx, FIRE_TRUCK, night, LIFT.truck)
   ctx.fillStyle = flatArtColor('#9ed2dd', night)
   ctx.fillRect(TRUCK_WINDOWS.x, TRUCK_WINDOWS.y, TRUCK_WINDOWS.w, TRUCK_WINDOWS.h)
   const ladder = TRUCK_LADDER
@@ -201,35 +189,37 @@ function drawFirehouse(ctx: CanvasRenderingContext2D, night: boolean): void {
   for (let x = ladder.x; x < ladder.x + ladder.w; x += ladder.rungs) ctx.fillRect(x, ladder.y, ladder.h, ladder.lower)
 }
 
-const CRANE = { x: 16, y: -17, angle: -.54, radius: 9, trip: 6 }
+const CRANE = { x: 16, y: -17, angle: -.54, radius: 9 }
 const BOOM = { end: -37, y: -4, w: 48, h: 8, color: '#f1ba48' }
-const BOOM_WEB = { y: 2.6, width: 1.4, pitch: 6, start: -33, end: 8 }
+const BOOM_WEB = { y: 2.6, width: 2.4, gleam: .65, pitch: 6, start: -37, end: 11 }
 const CRANE_CAB = { x: -5, y: -8, w: 11, h: 11, color: '#de9546' }
 
+function drawCraneBoom(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const web = new Path2D()
+  web.rect(BOOM.end, BOOM.y + BOOM_WEB.width * HALF, BOOM.w, BOOM.h - BOOM_WEB.width)
+  for (let i = BOOM_WEB.start; i < BOOM_WEB.end; i += BOOM_WEB.pitch) {
+    web.moveTo(i, BOOM_WEB.y)
+    web.lineTo(i + BOOM_WEB.pitch * HALF, -BOOM_WEB.y)
+    web.lineTo(i + BOOM_WEB.pitch, BOOM_WEB.y)
+  }
+  ctx.strokeStyle = flatArtColor(BOOM.color, night)
+  ctx.lineWidth = BOOM_WEB.width
+  ctx.lineJoin = 'round'
+  raisedCutout(ctx, LIFT.boom, night, () => ctx.stroke(web))
+  ctx.strokeStyle = flatArtColor('#ffe7a1', night)
+  ctx.lineWidth = BOOM_WEB.gleam
+  ctx.stroke(web)
+}
+
 function drawCrane(ctx: CanvasRenderingContext2D, night: boolean): void {
-  const { x, y, radius, angle, trip } = CRANE
+  const { x, y, radius, angle } = CRANE
   const bearing = { x, y, rx: radius, ry: radius }
   fillArtEllipse(ctx, bearing, reliefFill(ctx, bearing, { albedo: '#665e51', finish: 'stone' }, night))
   ctx.save()
-  ctx.translate(x + trip, y + trip)
-  ctx.rotate(angle)
-  ctx.fillStyle = night ? 'rgba(5,11,25,.47)' : 'rgba(24,29,38,.30)'
-  ctx.fillRect(BOOM.end, BOOM.y, BOOM.w, BOOM.h)
-  ctx.restore()
-  ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
-  plastic(ctx, { ...BOOM, x: BOOM.end }, night)
-  ctx.strokeStyle = flatArtColor('#805737', night)
-  ctx.lineWidth = BOOM_WEB.width
-  ctx.beginPath()
-  for (let i = BOOM_WEB.start; i < BOOM_WEB.end; i += BOOM_WEB.pitch) {
-    ctx.moveTo(i, BOOM_WEB.y)
-    ctx.lineTo(i + BOOM_WEB.pitch * HALF, -BOOM_WEB.y)
-    ctx.lineTo(i + BOOM_WEB.pitch, BOOM_WEB.y)
-  }
-  ctx.stroke()
-  plastic(ctx, CRANE_CAB, night)
+  drawCraneBoom(ctx, night)
+  plastic(ctx, CRANE_CAB, night, LIFT.cab)
   beacon(ctx, CRANE_CAB, night)
   ctx.restore()
 }
@@ -244,7 +234,6 @@ export function drawBrickCity(ctx: CanvasRenderingContext2D, variant: number, ni
   plastic(ctx, PLATE, night)
   studGrid(ctx, PLATE, GREEN_STUD, night)
   drawStreet(ctx, night)
-  for (const tower of district) towerShadow(ctx, tower, night)
   for (const tower of district) drawTower(ctx, tower, night)
   if (variant === FIREHOUSE_VARIANT) drawFirehouse(ctx, night)
   if (variant === WORKSITE_VARIANT) drawCrane(ctx, night)

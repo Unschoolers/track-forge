@@ -256,6 +256,43 @@ definition in the owning environment's `zones.ts`, including:
 New road-decoration IDs also require a separate saved-track compatibility
 review. This contract changes neither the track codec nor the physics inputs.
 
+### Layered cutouts
+
+Build depth inside a stamp. Paint the ground or contact patch first. Use
+`raisedCutout(ctx, height, night, paint)` for a solid roof plane, a leaf cluster
+or another isolated silhouette, then add highlights. Canvas casts a shadow for
+each paint operation, so keep seams and trim outside the callback. Height is in
+local drawing units. The helper accounts for canvas scale and shortens the
+projection at night. Small details turn with the finished stamp. Keep long
+ground shadows in the world-aligned pass.
+
+- Meadow crowns use the lit woodland sheet. Dark Forest grades the understory
+  before adding the smaller sunlit or moonlit branches. City trees use smaller
+  crowns over their grates.
+- Work in the original 192 px district cell. Match the upper hips and wings in
+  `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
+  Old Town and Meadow cottages share the painter. Keep the tower pool,
+  helipad, bridge and radio mast open when editing `cityscape/towerRoofs.ts`.
+- In the freight yard, paint the stacks over the ground-level boxes. Keep
+  the crane load behind the portal, inside the existing crane stamp. The
+  cantilever over the road must stay open. Only the lot-specific crane pass
+  knows the world heading for the boom and load shadows.
+- Work in the original 256 px Desert cell. The Strip uses
+  `desert/resortRoofs.ts` for upper floors, inlay and domes. Paint the neon
+  and signs last. Other Desert lots use `desert/lotRelief.ts` to raise
+  individual regions of the base art. Use one technique per lot so a buried
+  surface never gets sampled and shaded a second time.
+- Layer the Kids’ Room silhouettes inside their existing landmark bounds.
+  Keep spectator pennants in the existing poses so animation reuses the same
+  sheet and frame count.
+
+Retain the stamp size, cache key and placement footprint. Check the day and
+night atlas at game scale for clipped edges, then inspect the full course for
+road clearance. Compare identical signed tracks and grids with
+`qa/scene-check/run.mjs --view race --measure`. Steady-state WebGL counts
+help catch extra draws and uploads. Verify sustained 120 Hz separately on the
+target device while driving, including cold chunk boundaries.
+
 ### Zone artwork is not manual prop artwork
 
 A zone's automatic objects must not use any manually placeable prop sprite

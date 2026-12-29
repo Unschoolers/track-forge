@@ -1,3 +1,4 @@
+import { raisedCutout } from './raisedCutout'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import type { HabitatFeature } from './meadowHabitat'
 import { SCENERY_SPRITE_SIZE, WOODLAND_ATLAS, woodlandSheet } from './sceneryBitmapArt'
@@ -12,6 +13,11 @@ const FORM = {
   pine: { row: 0, height: 26, width: 99, depth: 99, shade: .76, border: [fern, log, fern, fern] },
   birch: { row: 1, height: 17, width: 98, depth: 93, shade: .6, border: [daisies, fern, lupines, daisies] },
   outcrop: { row: 2, height: 8, width: 106, depth: 82, shade: .83, border: [fern, daisies, fern, lupines] },
+}
+const SHELF = {
+  outcrop: { x: -24, y: 13, w: 78, h: 65, rise: 4 },
+  pine: { x: -13, y: -9, w: 88, h: 86, rise: 7 },
+  birch: { x: 19, y: -12, w: 78, h: 73, rise: 5 },
 }
 const FLOOR = { row: 3, size: 39, side: 37, drift: 11, y: 24, contact: { x: 0, y: 3, rx: 61, ry: 60 } }
 
@@ -51,7 +57,12 @@ export function drawHabitat(ctx: CanvasRenderingContext2D, feature: HabitatFeatu
   understory(ctx, feature, variant)
   softArtShadow(ctx, FLOOR.contact, night, shade)
   ctx.globalCompositeOperation = 'source-over'
-  cell(ctx, row, variant, width, depth)
+  const shelf = SHELF[feature]
+  ctx.save()
+  ctx.translate(shelf.x, shelf.y)
+  cell(ctx, row, (variant + 1) % WOODLAND_ATLAS.columns, shelf.w, shelf.h)
+  ctx.restore()
+  raisedCutout(ctx, shelf.rise, night, () => cell(ctx, row, variant, width, depth))
   if (night) {
     ctx.globalCompositeOperation = 'source-atop'
     ctx.fillStyle = 'rgba(5,22,41,.60)'

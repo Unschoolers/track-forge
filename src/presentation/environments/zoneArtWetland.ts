@@ -1,3 +1,4 @@
+import { raisedCutout } from './raisedCutout'
 import { TAU } from '@/domain/config'
 import { createGroundTileRandom } from './groundTexture'
 import { fillArtEllipse, flatArtColor, reliefFill, softArtShadow } from './zoneArtMaterials'
@@ -61,7 +62,7 @@ const REED_BLADE = {
 }
 const CATTAIL = {
   stem: { bend: .27, height: .73, tip: 1.9 },
-  head: { drop: .9, lean: .6 },
+  rise: 3.7, head: { drop: .9, lean: .6 },
   tips: [{ x: -.27, y: -1.26 }, { x: .30, y: -1.1 }],
 }
 const REED_SHADOW = { x: 4, y: 2.1, width: .55, height: .21, alpha: .46 }
@@ -100,7 +101,8 @@ function cattail(ctx: CanvasRenderingContext2D, x: number, y: number, style: Ree
   ctx.translate(x, y + head.drop)
   ctx.rotate(Math.atan2(x * head.lean, -y))
   const pod = { x: 0, y: 0, rx: 1.55, ry: 3.85 }
-  fillArtEllipse(ctx, pod, reliefFill(ctx, pod, { albedo: style.head, finish: 'matte' }, night))
+  const seed = reliefFill(ctx, pod, { albedo: style.head, finish: 'matte' }, night)
+  raisedCutout(ctx, CATTAIL.rise, night, () => fillArtEllipse(ctx, pod, seed))
   fillArtEllipse(ctx, { x: -.55, y: -1.23, rx: .46, ry: 1.53 }, flatArtColor('#a6895e', night))
   ctx.restore()
 }
@@ -185,7 +187,7 @@ const LILY_VEINS = {
   curve: { angleX: .18, angleY: .2, x: .46, y: .38 },
   tip: { x: .89, y: .65 },
 }
-const LILY_FLOWER = { x: -.2, y: -.16, relief: .66, innerTurn: .62, innerPetalTurn: -.55, shadowOpacity: .42 }
+const LILY_FLOWER = { scale: 1.43, rise: 1.75, x: -.2, y: -.16, relief: .66, innerTurn: .62, innerPetalTurn: -.55, shadowOpacity: .42 }
 const OUTER_PETALS = { count: 9, spread: 2.15, width: 1.08, height: 2.2 }
 const BLUSH_PETALS = { count: 7, spread: 1.65, width: .83, height: 1.72 }
 const INNER_PETALS = { count: 5, spread: 1.08, width: .62, height: 1.26 }
@@ -232,9 +234,10 @@ function petalRing(ctx: CanvasRenderingContext2D, ring: typeof OUTER_PETALS, tin
 function lilyBloom(ctx: CanvasRenderingContext2D, radius: number, style: LilyStyle, night: boolean): void {
   ctx.save()
   ctx.translate(radius * LILY_FLOWER.x, radius * LILY_FLOWER.y)
+  ctx.scale(LILY_FLOWER.scale, LILY_FLOWER.scale)
   softArtShadow(ctx, { x: 2, y: 2.5, rx: 6.4, ry: 5 }, night, LILY_FLOWER.shadowOpacity)
   petalRing(ctx, OUTER_PETALS, '#fff8ed', 0, night)
-  petalRing(ctx, BLUSH_PETALS, style.bloom, LILY_FLOWER.innerTurn, night)
+  raisedCutout(ctx, LILY_FLOWER.rise, night, () => petalRing(ctx, BLUSH_PETALS, style.bloom, LILY_FLOWER.innerTurn, night))
   petalRing(ctx, INNER_PETALS, '#fff2e3', LILY_FLOWER.innerTurn * LILY_FLOWER.innerPetalTurn, night)
   fillArtEllipse(ctx, { x: -.18, y: -.18, rx: 1.28, ry: 1.12 }, flatArtColor('#d99b33', night))
   fillArtEllipse(ctx, { x: -.51, y: -.63, rx: .61, ry: .47 }, flatArtColor('#ffdc75', night))

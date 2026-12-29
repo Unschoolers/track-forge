@@ -11,7 +11,8 @@ import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
 import { bedroomZoneBitmap, bedroomZoneCell, type BedroomZoneFeature, isBedroomZoneFeature } from './sceneryBitmapArt'
-import { drawRushBed, meadowLight } from './meadow/planting'
+import { crownCells, type CrownSpecies, drawDarkCrown } from './meadow/woodlandCrown'
+import { drawRushBed } from './meadow/planting'
 import { drawZoneArt, type ZoneArtFeature } from './zoneArt'
 import { drawZonePlanting, type PlantingFeature } from './zoneArtPlanting'
 import { drawZoneBoulder, drawZoneLog } from './zoneArtMeadowDetails'
@@ -30,7 +31,6 @@ const STAMP = { size: 150, half: 75, subject: 100, center: 50, small: 144, large
 const PREVIEW = { size: 80, offset: -20, width: 120 }
 const HALF = 0.5
 const CANOPY_SHADE = { core: 8, edge: 72, falloff: .62 }
-const TINT = { x: 30, y: 42, midpoint: .55, reach: 110 }
 const CACHE_BYTES = 10_485_760 // 10 MiB
 const PIXEL_BYTES = 4
 const stamps = new Map<string, HTMLCanvasElement>()
@@ -51,11 +51,11 @@ function isZonePlanting(feature: ZoneFeature): feature is Planting {
 
 type Stamp = Pick<ZoneItem, 'kind' | 'feature' | 'variant' | 'angle' | 'finish' | 'rally'>
 
-function drawFoliageShade(ctx: CanvasRenderingContext2D, dark: boolean): void {
+function drawFoliageShade(ctx: CanvasRenderingContext2D): void {
   const { core, edge, falloff } = CANOPY_SHADE
   const shade = ctx.createRadialGradient(0, 0, core, 0, 0, edge)
-  shade.addColorStop(0, dark ? 'rgba(0,20,27,.94)' : 'rgba(23,41,6,.75)')
-  shade.addColorStop(falloff, dark ? 'rgba(2,33,34,.69)' : 'rgba(21,47,12,.34)')
+  shade.addColorStop(0, 'rgba(23,41,6,.75)')
+  shade.addColorStop(falloff, 'rgba(21,47,12,.34)')
   shade.addColorStop(1, 'rgba(5,28,24,0)')
   ctx.fillStyle = shade
   ctx.fillRect(-edge, -edge, edge + edge, edge + edge)
@@ -88,17 +88,6 @@ function drawScree(ctx: CanvasRenderingContext2D, variant: number, night: boolea
   ctx.restore()
 }
 
-function coolCanopy(ctx: CanvasRenderingContext2D): void {
-  const { x, y, reach, midpoint } = TINT
-  const tint = ctx.createLinearGradient(-x, -y, x, y)
-  tint.addColorStop(0, 'rgba(2,49,61,.29)')
-  tint.addColorStop(midpoint, 'rgba(1,44,55,.56)')
-  tint.addColorStop(1, 'rgba(4,21,38,.78)')
-  ctx.globalCompositeOperation = 'source-atop'
-  ctx.fillStyle = tint
-  ctx.fillRect(-reach, -reach, reach + reach, reach + reach)
-}
-
 function drawToyCutout(ctx: CanvasRenderingContext2D, art: HTMLCanvasElement, rotation: number): void {
   ctx.save()
   ctx.rotate(rotation)
@@ -107,6 +96,7 @@ function drawToyCutout(ctx: CanvasRenderingContext2D, art: HTMLCanvasElement, ro
 }
 
 export function zoneStampBitmapCells(feature: ZoneFeature) {
+  if (crown(feature)) return crownCells(feature)
   return isBedroomZoneFeature(feature) ? SCENERY_VARIANTS.map(variant => bedroomZoneCell(feature, variant)) : []
 }
 
@@ -133,8 +123,12 @@ function stampPixels(feature: ZoneItem['feature']): number {
   return STAMP.small
 }
 
+function crown(feature: ZoneFeature): feature is CrownSpecies {
+  return woodland(feature) || feature === 'tree' || feature === 'shrub'
+}
+
 export function zoneSpriteRotation(item: Stamp): number {
-  if (isKidsZoneFeature(item.feature)) return 0
+  if (isKidsZoneFeature(item.feature) || (item.kind === 'dark-forest' && crown(item.feature))) return 0
   // Hold long cast shadows in world space. Rotate small details in the compositor.
   switch (item.feature) {
     case 'tree': case 'boulder': case 'log':
@@ -144,30 +138,16 @@ export function zoneSpriteRotation(item: Stamp): number {
 }
 
 const LEDGE_DUST = .29
-const FIREFLIES = [
-  { x: -44, y: 23, halo: 9 }, { x: 38, y: -35, halo: 7 },
-] as const
 
 function dressWoodland(ctx: CanvasRenderingContext2D, item: Stamp, night: boolean): void {
-  const dark = item.kind === 'dark-forest'
   ctx.globalCompositeOperation = 'destination-over'
   if (item.feature === 'outcrop') {
     ctx.globalAlpha = LEDGE_DUST
     drawScree(ctx, item.variant, night)
-    return
-  }
-  drawFoliageShade(ctx, dark)
-  if (!dark) return
-  ctx.globalCompositeOperation = 'source-atop'
-  ctx.globalAlpha = HALF
-  coolCanopy(ctx)
-  ctx.globalAlpha = 1
-  ctx.globalCompositeOperation = 'source-over'
-  const fly = FIREFLIES[item.variant]
-  if (night && fly) meadowLight(ctx, fly.x, fly.y, fly.halo, false)
+  } else drawFoliageShade(ctx)
 }
 
-function woodland(feature: ZoneItem['feature']): boolean {
+function woodland(feature: ZoneFeature): feature is 'pine' | 'birch' {
   return feature === 'pine' || feature === 'birch'
 }
 
@@ -181,7 +161,9 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
   const { feature } = item
-  if (isBedroomZoneFeature(feature)) drawBedroomToy(context, { ...item, feature }, night, rotation)
+  if (item.kind === 'dark-forest' && crown(feature)) {
+    drawDarkCrown(context, feature, item.variant, night, rotation)
+  } else if (isBedroomZoneFeature(feature)) drawBedroomToy(context, { ...item, feature }, night, rotation)
   else if (isKidsZoneFeature(feature)) drawZoneToy(context, { ...item, feature }, night, rotation)
   else if (isZonePlanting(feature)) drawPlanting(context, { ...item, feature }, night, rotation)
   else paintOtherStamp(context, { ...item, feature }, night, frame, rotation)

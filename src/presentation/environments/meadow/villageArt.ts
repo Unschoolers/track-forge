@@ -1,3 +1,6 @@
+import { DISTRICT_CELL } from '../districtCatalog'
+import { drawHouseRoofs } from '../cityscape/houseRoofs'
+import { raisedCutout } from '../raisedCutout'
 import { mixDistrictCell } from '../districtPaint'
 import { createGroundTileRandom } from '../groundTexture'
 import { fillArtEllipse, flatArtColor, softArtShadow } from '../zoneArtMaterials'
@@ -15,7 +18,7 @@ const BEDS = { width: 11, start: -20, depth: 47, inset: 2, pitch: 8, size: 10, h
 export const COTTAGE_ROOF_WIDTH = 88
 const HOME = { x: -COTTAGE_ROOF_WIDTH * HALF, y: -52, width: COTTAGE_ROOF_WIDTH, door: 32, gate: 49, approach: 73, halfPath: 6, side: 45, fade: .85 }
 const LOT = { x: 0, y: 0, rx: 69, ry: 70, shade: .49 }
-const EAVES = { x: 4, y: -2, rx: 54, ry: 54, shade: .96 }
+const EAVES = { rise: 9, treeRise: 7, x: 4, y: -2, rx: 54, ry: 54, shade: .96 }
 const GARDEN = { seed: 0x7a7d, rear: -39, end: 28, gap: 16, spread: 6, size: 18, tree: 48, corner: 38 }
 const RAIL = { start: 10, post: 3.3, pitch: 11, length: 34, width: 2, lamp: 3.8, glow: 2.4, halo: 11 }
 const SIDES = [-1, 1]
@@ -107,8 +110,14 @@ export function drawCottage(ctx: Context, variant: number, finish: number, night
   gardenPath(ctx, night)
   garden(ctx, variant, night)
   softArtShadow(ctx, EAVES, night, EAVES.shade)
-  const roof = mixDistrictCell('old-town-block', (ROOFS[variant] ?? ROOFS[0]).cell, finish, night)
-  ctx.drawImage(roof, HOME.x, HOME.y, HOME.width, HOME.width)
-  const tree = (ROOFS[variant] ?? ROOFS[0]).tree
-  plant(ctx, tree, night, { x: (variant % SIDES.length ? 1 : -1) * GARDEN.corner, y: GARDEN.rear, size: GARDEN.tree })
+  const { cell, tree } = ROOFS[variant] ?? ROOFS[0]
+  const roof = mixDistrictCell('old-town-block', cell, finish, night)
+  raisedCutout(ctx, EAVES.rise, night, () => ctx.drawImage(roof, HOME.x, HOME.y, HOME.width, HOME.width))
+  ctx.save()
+  ctx.translate(HOME.x, HOME.y)
+  ctx.scale(HOME.width / DISTRICT_CELL, HOME.width / DISTRICT_CELL)
+  drawHouseRoofs(ctx, cell, finish, night)
+  ctx.restore()
+  const x = (variant % SIDES.length ? 1 : -1) * GARDEN.corner
+  raisedCutout(ctx, EAVES.treeRise, night, () => plant(ctx, tree, night, { x, y: GARDEN.rear, size: GARDEN.tree }))
 }

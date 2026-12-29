@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { requireFixture } from '../fixtures/requireFixture'
 import { paintHarborLighter, paintHarborTug } from '@/presentation/environments/harborVessels'
 import { MARINA } from '@/presentation/environments/marinaLayout'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
@@ -14,6 +15,7 @@ const { context, paints, rectangles } = vi.hoisted(() => {
     fill: vi.fn(() => paints.push(context.fillStyle)),
     save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(),
     beginPath: vi.fn(), ellipse: vi.fn(), moveTo: vi.fn(), quadraticCurveTo: vi.fn(),
+    getTransform: () => ({ a: 1, b: 0 }),
     stroke: vi.fn(), createLinearGradient: gradient, createRadialGradient: gradient,
     fillRect: vi.fn((...area: Parameters<CanvasRenderingContext2D['fillRect']>) => rectangles.push({ color: context.fillStyle, area })),
   }
@@ -58,6 +60,20 @@ it('paints the working vessels’ red and green markers only at night', () => {
   paints.length = 0
   render(2, true)
   expect(paints.filter(paint => markers.includes(paint))).toEqual([...markers, ...markers])
+})
+
+it.each([false, true])('keeps the working lift inside the pier head for night=%s', night => {
+  const isLift = ({ color }: typeof rectangles[number]) => color === (night ? '#866b43' : '#bb8e40')
+  render(0, night)
+  expect(rectangles.filter(isLift)).toEqual([])
+  render(2, night)
+  const lifts = rectangles.filter(isLift)
+  expect(lifts).toHaveLength(1)
+  const [x, y, width, height] = requireFixture(lifts[0]).area
+  expect(x).toBeGreaterThanOrEqual(MARINA.head.x)
+  expect(y).toBeGreaterThanOrEqual(MARINA.head.y)
+  expect(x + width).toBeLessThanOrEqual(MARINA.head.x + MARINA.head.width)
+  expect(y + height).toBeLessThanOrEqual(MARINA.head.y + MARINA.head.height)
 })
 
 it('bakes paired navigation lamps and bounded broken reflections only at night', () => {

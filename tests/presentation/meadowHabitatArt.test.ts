@@ -10,7 +10,7 @@ vi.mock('@/presentation/environments/sceneryBitmapArt', async original => ({
 }))
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: () => ({ context: {
-    translate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    getTransform: () => ({ a: 1, b: 0 }), translate: vi.fn(), scale: vi.fn(), save: vi.fn(), restore: vi.fn(),
     drawImage: draw, fillRect: ink, createRadialGradient: () => ({ addColorStop: vi.fn() }),
     beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(),
   } }),

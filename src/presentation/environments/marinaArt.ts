@@ -2,6 +2,7 @@ import { TAU } from '@/domain/config'
 import { createGroundTileRandom } from './groundTexture'
 import { paintHarborLighter, paintHarborTug } from './harborVessels'
 import { MARINA } from './marinaLayout'
+import { raisedCutout } from './raisedCutout'
 import { fillArtEllipse, softArtShadow } from './zoneArtMaterials'
 
 interface Rect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -51,6 +52,7 @@ const YACHT = {
   beam: 10, hullHighlight: .45, glassHighlight: .48,
 }
 const CABIN = {
+  rise: 2.8,
   base: { x: -7.6, y: -11, width: 15.2, height: 23.5 },
   gradient: { startX: -6, startY: -3, endX: 6, endY: 8 },
   roof: { x: -5.6, y: -3, width: 11.2, height: 9.3, shortHeight: 5.5 },
@@ -69,6 +71,13 @@ const WORKING_PIER = {
   stripe: { x: -12.2, y: 39.7, width: 24.4, height: .65 },
   chips: [{ x: -8.6, y: 39.7, width: 2.1, height: .65 }, { x: -.8, y: 39.7, width: 2.8, height: .65 }],
   coil: { x: 2.7, y: 23.6, rx: 1.75, ry: 1.4, innerRx: .8, innerRy: .65, width: .5 },
+}
+const LIFT = {
+  footOffset: 9, y: 34.6, footSize: 2.4, rise: 3.5,
+  beam: { x: -10.2, y: 33.8, width: 20.4, height: 1.9 },
+  rail: { x: -9.8, y: 33.9, width: 19.6, height: .55 },
+  trolley: { x: -2, y: 33.1, width: 4, height: 3.2 },
+  drum: { x: -1, y: 33.3, width: 2, height: 2.4 },
 }
 const HULL_OUTLINE = `M 0 -28
   C -6 -24 -9.8 -18 -10 -8
@@ -181,8 +190,10 @@ function paintCabin(ctx: CanvasRenderingContext2D, accent: string, short: boolea
   glass.addColorStop(YACHT.glassHighlight, night ? '#1a415f' : '#3d798d')
   glass.addColorStop(1, '#122a46')
   const outline = new Path2D(CABIN_OUTLINE)
-  ctx.fillStyle = glass
-  ctx.fill(outline)
+  raisedCutout(ctx, CABIN.rise, night, () => {
+    ctx.fillStyle = glass
+    ctx.fill(outline)
+  })
   ctx.strokeStyle = night ? '#a1b5bf' : '#f0f5ec'
   ctx.lineWidth = .76
   ctx.stroke(outline)
@@ -225,6 +236,23 @@ function paintMoorings(ctx: CanvasRenderingContext2D, night: boolean): void {
     ctx.fillStyle = night ? '#999592' : '#acb4b0'
     ctx.fillRect(left + CLEAT.inset, top, CLEAT.width - CLEAT.inset - CLEAT.inset, CLEAT.grit)
   }
+}
+
+function paintPierLift(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const { footOffset, y, footSize, rise, beam, rail, trolley, drum } = LIFT
+  const half = footSize * HALF
+  ctx.fillStyle = night ? '#33393d' : '#535657'
+  for (const x of [-footOffset, footOffset]) ctx.fillRect(x - half, y - half, footSize, footSize)
+  raisedCutout(ctx, rise, night, () => {
+    ctx.fillStyle = night ? '#866b43' : '#bb8e40'
+    box(ctx, beam)
+  })
+  ctx.fillStyle = night ? '#bba16c' : '#e8c878'
+  box(ctx, rail)
+  ctx.fillStyle = night ? '#363e46' : '#595a51'
+  box(ctx, trolley)
+  ctx.fillStyle = night ? '#77818a' : '#adb0a3'
+  box(ctx, drum)
 }
 
 function paintWaterLight(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
@@ -282,13 +310,15 @@ function paintHeadSignals(ctx: CanvasRenderingContext2D, night: boolean): void {
 /** A single water-facing stamp for the dock and its berthed boats. */
 export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const berths = BERTHS[variant] ?? BERTHS[0]
+  const working = berths.some(Boolean)
   paintWaterLight(ctx, variant, night)
   if (night) paintSignalSpill(ctx)
   paintDock(ctx, variant, night)
-  if (berths[0] || berths[1]) paintWorkingPier(ctx, night)
+  if (working) paintWorkingPier(ctx, night)
   paintMoorings(ctx, night)
   const accent = ACCENTS[variant] ?? ACCENTS[0]
   for (const [index, boat] of MARINA.hulls.entries()) paintBoat(ctx, boat, berths[index] ?? null, accent, night)
+  if (working) paintPierLift(ctx, night)
   paintLamps(ctx, night)
   paintHeadSignals(ctx, night)
 }

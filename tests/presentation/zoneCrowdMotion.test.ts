@@ -16,7 +16,7 @@ const { canvasContext, calls } = vi.hoisted(() => {
   const gradient = () => ({ addColorStop: noop })
   const canvasContext = {
     translate: record('translate'), rotate: record('rotate'), scale: record('scale'), ellipse: record('ellipse'),
-    save: noop, restore: noop, beginPath: noop, moveTo: noop, lineTo: noop, quadraticCurveTo: noop,
+    getTransform: () => ({ a: 1, b: 0 }), closePath: noop, save: noop, restore: noop, beginPath: noop, moveTo: noop, lineTo: noop, quadraticCurveTo: noop,
     fill: noop, stroke: noop, setLineDash: noop, createLinearGradient: gradient, createRadialGradient: gradient, globalAlpha: 1,
   }
   return { canvasContext, calls }

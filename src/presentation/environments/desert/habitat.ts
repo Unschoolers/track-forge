@@ -1,5 +1,6 @@
 import { TAU } from '@/domain/config'
 import { createGroundTileRandom } from '../groundTexture'
+import { raisedCutout } from '../raisedCutout'
 
 interface Point { readonly x: number; readonly y: number }
 interface GroundPatch extends Point { readonly rx: number; readonly ry: number; readonly angle: number }
@@ -15,13 +16,17 @@ const EARTH_MID_ALPHA = .43
 const MESA = {
   seed: 0x618d4, width: 88, height: 80, x: -2, y: -4, skew: .52,
   scree: { count: 41, reach: 42, inner: .48, long: 2.8, small: .42, opacity: .2, breadth: .61 },
-  strata: { shift: 3.4, expansion: .035 },
+  strata: { shift: 3.4, expansion: .035, benchHeight: 2.4, capHeight: 4.5 },
   cleft: { width: .89, lip: .44, offset: .81, drift: 10, twist: .28 },
-  bench: { x: 0, y: 8, width: 88, height: 52 },
+  bench: { x: 7, y: 11, width: 88, height: 58 },
+  spurs: [{ x: -34, y: 12, width: 31, height: 25 }, { x: 30, y: 26, width: 25, height: 18 }],
 }
 const OASIS = {
   seed: 0xc81ea, lightSeed: 0x20176, width: 59, height: 59, x: 1, y: -3, skew: .65,
-  young: { x: -19, y: 10, width: 21, height: 23 },
+  young: { x: -22, y: 11, width: 28, height: 25, heightAboveGround: 4 },
+  sapling: { x: 18, y: 12, width: 30, height: 27, heightAboveGround: 5.5 },
+  mainHeight: 11,
+  newGrowth: { x: -1, y: -4, width: 27, height: 28, turn: -.41, heightAboveGround: 2.6 },
   understory: { groups: 5, blades: 6, spread: .21, near: 14, range: 11, reach: 7, width: 1.55, bed: 3.9 },
   bloom: { count: 7, near: 23, range: 6, size: 1.24 },
   glint: { count: 7, near: 10, range: 24, halfWidth: 1.9, line: .59 },
@@ -183,11 +188,13 @@ function mesaScree(ctx: Context, random: () => number, palette: StonePalette): v
   ctx.globalAlpha = 1
 }
 
-function mesa(ctx: Context, image: HTMLCanvasElement, random: () => number, palette: StonePalette): void {
+function mesa(ctx: Context, image: HTMLCanvasElement, random: () => number, night: boolean): void {
+  const palette = night ? STONE.night : STONE.day
   ctx.rotate((random() - HALF) * MESA.skew)
+  for (const spur of MESA.spurs) drawCutout(ctx, image, spur)
   mesaStrata(ctx, image, palette)
-  drawCutout(ctx, image, MESA.bench)
-  drawCutout(ctx, image, MESA)
+  raisedCutout(ctx, MESA.strata.benchHeight, night, () => drawCutout(ctx, image, MESA.bench))
+  raisedCutout(ctx, MESA.strata.capHeight, night, () => drawCutout(ctx, image, MESA))
   exposeCutout(ctx, palette.shade)
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
@@ -274,11 +281,22 @@ function oasisFireflies(ctx: Context, random: () => number): void {
   }
 }
 
+function palmCrowns(ctx: Context, image: HTMLCanvasElement, night: boolean): void {
+  for (const palm of [OASIS.young, OASIS.sapling]) {
+    raisedCutout(ctx, palm.heightAboveGround, night, () => drawCutout(ctx, image, palm))
+  }
+  raisedCutout(ctx, OASIS.mainHeight, night, () => drawCutout(ctx, image, OASIS))
+  ctx.save()
+  ctx.rotate(OASIS.newGrowth.turn)
+  raisedCutout(ctx, OASIS.newGrowth.heightAboveGround, night, () => drawCutout(ctx, image, OASIS.newGrowth))
+  ctx.restore()
+}
+
 function oasis(ctx: Context, image: HTMLCanvasElement, random: () => number, moonlight: (() => number) | undefined): void {
-  const palette = moonlight ? FOLIAGE.night : FOLIAGE.day
+  const night = moonlight !== undefined
+  const palette = night ? FOLIAGE.night : FOLIAGE.day
   ctx.rotate((random() - HALF) * OASIS.skew)
-  drawCutout(ctx, image, OASIS.young)
-  drawCutout(ctx, image, OASIS)
+  palmCrowns(ctx, image, night)
   exposeCutout(ctx, palette.shade)
   if (moonlight) oasisMoonlight(ctx, moonlight)
   ctx.globalCompositeOperation = 'destination-over'
@@ -302,7 +320,7 @@ export function desertHabitat(ctx: Context, feature: Habitat, variant: number, n
   ctx.save()
   if (feature === 'mesa') {
     const random = createGroundTileRandom(variant, MESA.seed)
-    mesa(ctx, image, random, night ? STONE.night : STONE.day)
+    mesa(ctx, image, random, night)
   } else {
     const moonlight = night ? createGroundTileRandom(variant, OASIS.lightSeed) : undefined
     oasis(ctx, image, createGroundTileRandom(variant, OASIS.seed), moonlight)

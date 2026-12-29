@@ -1,3 +1,4 @@
+import { raisedCutout } from '../raisedCutout'
 import { TAU } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import { createGroundTileRandom } from '../groundTexture'
@@ -66,7 +67,7 @@ const KERB = {
 } as const
 
 const AWNING = {
-  width: 26.4, depth: 14.4, height: 20, corner: 1, stripe: 3.3, pitch: 6.6, ridge: .24, fold: .76,
+  rise: 3.8, width: 26.4, depth: 14.4, height: 20, corner: 1, stripe: 3.3, pitch: 6.6, ridge: .24, fold: .76,
   hem: 2, seam: .55, shadow: { x: 2, y: 3, rx: 17, ry: 14, alpha: .82 },
   fabric: ['#fff4cc51', '#fff4cc12', '#432c1e18', '#36292071'],
   duskFabric: ['#a5d6cc28', '#a5d6cc09', '#141e2e22', '#15152490'],
@@ -187,9 +188,9 @@ function awning(ctx: Context, color: string, night: boolean): void {
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(x, y, width, depth + hem, corner)
-  ctx.clip()
   ctx.fillStyle = flatArtColor(LINEN, night)
-  ctx.fillRect(x, y, width, depth + hem)
+  raisedCutout(ctx, AWNING.rise, night, () => ctx.fill())
+  ctx.clip()
   ctx.fillStyle = flatArtColor(color, night)
   for (let left = x; left < -x; left += pitch) {
     ctx.fillRect(left, y, stripe, depth + hem)
