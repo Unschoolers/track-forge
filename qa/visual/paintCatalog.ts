@@ -1,3 +1,4 @@
+import { DESERT_SHEETS, OUTPOST_PALETTE, outpostPigment, paintOutpost } from '@/presentation/environments/desert/sheets'
 import { DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
 import { districtPigment, paintDistrictPixels } from '@/presentation/environments/districtPaint'
 import { CITY_SHEETS, type CitySheetFeature } from '@/presentation/environments/districtSheet'
@@ -46,6 +47,7 @@ const fixedTerrain = [
     ...fixedFiles([`${theme}/roads`], FULL, { columns: 3, rows: 1 }),
   ]),
   ...fixedFiles(['meadow/dry-grass', 'meadow/gravel', 'meadow/soil', 'cityscape/brick-paving', 'cityscape/concrete', 'cityscape/service-asphalt'], HALF),
+  ...fixedFiles(['desert/sandstone', 'desert/oasis', 'desert/terrazzo'], HALF),
   ...fixedFiles(['kids-room/hardwood', 'kids-room/knitted-wool', 'kids-room/quilt'], HALF, { columns: 1, rows: 1, cell: 512 }),
   ...fixedFiles(['shoulders'], HALF, { columns: 8, rows: 1 }, true),
   ...fixedFiles(['meadow/patches', 'meadow/materials', 'terrain/bridges', 'terrain/patches'], FULL, FOUR, true),
@@ -70,6 +72,9 @@ const fixedScenery: PaintAsset[] = [
   ...[WOODLAND_ATLAS, BEDROOM_ATLAS].map(({ id, url, columns, rows }) => ({
     path: `scenery/${id}.webp`, baked: url, normal: HALF, policy: FIXED,
     grid: { columns, rows, cell: SCENERY_SPRITE_SIZE },
+  })),
+  ...[DESERT_SHEETS.habitat, DESERT_SHEETS.strip].map(sheet => ({
+    path: `scenery/${sheet.id}.webp`, baked: sheet.url, grid: sheet, policy: FIXED, normal: HALF,
   })),
 ]
 
@@ -103,5 +108,15 @@ const districtAssets = {
   'city-festival': district('city-festival'),
 } satisfies Record<CitySheetFeature, PaintAsset>
 
-export const PAINT_ASSETS: readonly PaintAsset[] = [...fixedTerrain, ...fixedScenery, plush, ...Object.values(districtAssets)]
+const outposts: PaintAsset = {
+  feature: 'desert-outposts', path: 'scenery/desert-outposts.webp', baked: DESERT_SHEETS.outposts.url,
+  grid: DESERT_SHEETS.outposts, normal: HALF,
+  policy: {
+    mode: 'magenta', finishCount: OUTPOST_PALETTE.length,
+    name: (_, finish) => outpostPigment(finish).name,
+    apply: (pixels, _, finish) => paintOutpost(pixels, finish),
+  },
+}
+
+export const PAINT_ASSETS: readonly PaintAsset[] = [...fixedTerrain, ...fixedScenery, plush, ...Object.values(districtAssets), outposts]
 export const PAINT_FEATURES = new Set(PAINT_ASSETS.flatMap(asset => asset.feature ? [asset.feature] : []))

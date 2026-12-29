@@ -4,6 +4,7 @@ import { normalizeEditorPresentation } from '@/application/editor/editorCommandP
 import { reduceEditorUi } from '@/application/editor/editorUiReducer'
 import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { splitStage } from '../fixtures/splitStage'
 
 const initial: EditorUiState = {
@@ -17,9 +18,9 @@ const edit = (
   state: EditorUiState, command: Parameters<typeof reduceEditorUi>[1],
 ) => reduceEditorUi(state, command, 'grass')
 
-const editorSnapshot = (editorUi: EditorUiState): AppSnapshot => ({
+const editorSnapshot = (editorUi: EditorUiState, environmentId: TrackEnvironmentId = 'grass'): AppSnapshot => ({
   mode: 'editor', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: splitStage(),
-  editor: createEditorState(), editorUi,
+  editor: createEditorState([], [], undefined, undefined, { environmentId }), editorUi,
   preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
   scoresByTrack: {}, notice: null,
 })
@@ -57,17 +58,22 @@ describe('editor chrome transitions', () => {
     expect(edit(paintTool, { type: 'set-editor-surface', surface: 'mixed' })).toMatchObject({ tool: 'paint', surface: 'mixed' })
   })
 
-  it('keeps the brush separate from terrain and exits the tool outside Grass', () => {
+  it.each(['grass', 'cityscape', 'desert', 'kids-room'] as const)('keeps the texture tool and its own brush when switching to %s', environmentId => {
     const brush = { material: 2, radius: 112, opacity: .65 } as const
     const active = edit(initial, { type: 'set-editor-tool', tool: 'texture' })
     const state = edit(active, { type: 'set-editor-texture', brush })
     expect(state).toEqual({ ...active, textureBrush: brush })
-    const before = editorSnapshot(state)
+    const before = editorSnapshot(state, environmentId === 'grass' ? 'kids-room' : 'grass')
     const next = normalizeEditorPresentation(before, {
-      ...before, editor: { ...before.editor, environmentId: 'desert' },
+      ...before, editor: { ...before.editor, environmentId },
     })
-    expect(next.editorUi.tool).toBe('draw')
-    expect(next.editorUi.terrainBrush).toBe(initial.terrainBrush)
+    expect(next.editorUi).toEqual(state)
+  })
+
+  it('disables the texture tool when opening a read-only track', () => {
+    const before = editorSnapshot(edit(initial, { type: 'set-editor-tool', tool: 'texture' }))
+    const preview = { ...before, currentTrack: { ...splitStage(), origin: 'imported' as const } }
+    expect(normalizeEditorPresentation(before, preview).editorUi.tool).toBe('pan')
   })
 
   it('keeps the decoration independent from the construction and surface brushes', () => {

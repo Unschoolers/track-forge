@@ -1,11 +1,11 @@
 # Normal-map lighting
 
 See [coverage by material](normal-map-coverage.md) for runtime bindings and
-intentional exceptions. The world set has 50 normal maps. Four ground maps,
-four wet road maps and nine brush materials use runtime lighting. Four legacy
-polish sheets are retained for tooling. The other 29 sheets use offline lighting.
+intentional exceptions. The world set has 56 normal maps. Four ground maps,
+four wet road maps and twelve brush materials use runtime lighting. Four legacy
+polish sheets are retained for tooling. The other 32 sheets use offline lighting.
 
-Use `node qa/visual/paint-review.mjs` for the [combined paint and lighting review](environment-authoring.md#paint-and-lighting-in-one-review). It checks the environment subset in Chromium, including all brush materials. The two weather maps are covered by the Python world check below.
+Use `node qa/visual/paint-review.mjs` for the [combined paint and lighting review](environment-authoring.md#paint-and-lighting-in-one-review). It checks the environment sheets and all brush materials in Chromium. The Python world check below covers both weather maps.
 
 ## Rebuild and verify
 

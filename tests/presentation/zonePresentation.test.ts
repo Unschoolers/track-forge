@@ -4,6 +4,7 @@ import { asTrackId } from '@/domain/model'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
+import { DESERT_FEATURES, isDesertFeature } from '@/presentation/environments/desert/catalog'
 import { DISTRICT_COUNTS } from '@/presentation/environments/districtCatalog'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createFlyoverZones, prepareSceneryZones } from '@/presentation/environments/zonePresentation'
@@ -40,6 +41,7 @@ const cells = Array.from({ length: 64 }, (_, index) => ({
 
 // Keep this list exhaustive. New art must join the normal-map audit or supply analytic relief.
 const coverage = {
+  casino: 'desert', frontier: 'desert', hangar: 'desert', roadhouse: 'desert', paddock: 'desert', mesa: 'desert', palm: 'desert',
   pine: 'woodland', birch: 'woodland', outcrop: 'woodland',
   tree: 'shared', flowers: 'grass', log: 'grass', shrub: 'grass', boulder: 'grass',
   lilies: 'analytic', reeds: 'analytic', stones: 'analytic', crowd: 'analytic',
@@ -48,7 +50,7 @@ const coverage = {
   'kids-sock': 'bedroom', 'kids-bricks': 'bedroom', 'kids-pillow': 'bedroom', 'kids-yarn': 'bedroom',
   'kids-teddy': 'bedroom', 'kids-blocks': 'bedroom', 'kids-dinosaur': 'bedroom',
   'kids-crayons': 'kids-room', 'kids-book': 'kids-room', 'kids-top': 'kids-room',
-} as const satisfies Record<ZoneItem['feature'], 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic' | 'bedroom' | 'kids-room'>
+} as const satisfies Record<ZoneItem['feature'], 'desert' | 'shared' | 'grass' | 'districts' | 'woodland' | 'analytic' | 'bedroom' | 'kids-room'>
 const variantCounts: Partial<Record<ZoneItem['feature'], number>> = DISTRICT_COUNTS
 
 function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: number): void {
@@ -58,7 +60,7 @@ function checkLighting(feature: ZoneItem['feature'], kind: ZoneKind, variant: nu
   const day = createZoneStamp(request, false, 0)
   expect(createZoneStamp(request, false, 0)).toBe(day)
   expect(createZoneStamp(request, true, 0)).not.toBe(day)
-  if (type === 'analytic' || type === 'districts' || type === 'woodland') {
+  if (type === 'analytic' || type === 'districts' || type === 'woodland' || type === 'desert') {
     expect(drawZoneArt).toHaveBeenNthCalledWith(1, context, { feature, variant, finish: 0 }, 0, false)
     expect(drawZoneArt).toHaveBeenNthCalledWith(2, context, { feature, variant, finish: 0 }, 0, true)
     expect(getSceneryBitmap).not.toHaveBeenCalled()
@@ -82,7 +84,7 @@ describe('zone presentation contracts', () => {
   it('binds every zone variant to audited relief in daylight and at night', () => {
     const features = Object.keys(coverage).filter((feature): feature is ZoneItem['feature'] => feature in coverage)
     for (const feature of features) {
-      const variants = variantCounts[feature] ?? 4
+      const variants = isDesertFeature(feature) ? DESERT_FEATURES[feature].count : variantCounts[feature] ?? 4
       for (let variant = 0; variant < variants; variant++) checkLighting(feature, 'forest', variant)
     }
     checkLighting('tree', 'dark-forest', 3)

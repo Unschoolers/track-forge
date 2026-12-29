@@ -313,6 +313,26 @@ describe('race flyover renderer', () => {
     expect(frame.colors).not.toContain(palette.road)
   })
 
+  it('prepares the Strip lights and palm planters once for the whole night flyover', () => {
+    const sheet = vi.spyOn(sceneryArt, 'desertSheet').mockReturnValue(document.createElement('img'))
+    const track = {
+      ...createStarterTrack(asTrackId('flyover-promenade'), 1), environmentId: 'desert', trees: [], routeKind: 'point-to-point',
+      points: [0, 2_000].map(x => ({ x, y: 16, surface: 'street' as const })),
+      desertAppearance: { sceneryZones: Array.from({ length: 58 }, (_, x) => ({
+        x, y: 2, kind: 'desert-strip' as const, density: 1, seed: 0,
+      })) },
+    } as const
+    const geometry = new TrackGeometryService().get(track)
+    const draw = createRaceFlyoverRenderer(geometry, track, 'night')
+    expect(sheet).toHaveBeenCalledWith('habitat')
+    const prepared = sheet.mock.calls.length
+    expect(prepared).toBeLessThanOrEqual(8)
+    const frame = canvas()
+    for (const elapsedSeconds of [0, 1, 2]) draw(frame.ctx, 320, 150, { elapsedSeconds, car: 'blue', ghost: true })
+    expect(sheet).toHaveBeenCalledTimes(prepared)
+    expect(frame.colors).toContain('#302843')
+  })
+
   it.each(['day', 'night'] as const)('colors paved Cityscape flyover sections by the painted district in %s', (lighting) => {
     const base = createStarterTrack(asTrackId('flyover-district-roads'), 1)
     const track = {

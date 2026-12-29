@@ -1,3 +1,4 @@
+import { isDesertFeature } from './desert/catalog'
 import { plantStreetTree } from './districtLots'
 import { BOOM, drawHarborCrane } from './harborCrane'
 import { drawBlockGround } from './blockGround'
@@ -158,8 +159,8 @@ function drawToy(ctx: CanvasRenderingContext2D, feature: KidsZoneFeature, item: 
 }
 
 function stampPixels(feature: ZoneItem['feature']): number {
-  if (feature === 'tree') return STAMP.canopy
-  if (feature.endsWith('-block')) return STAMP.large
+  if (feature === 'tree' || feature === 'casino') return STAMP.canopy
+  if (feature.endsWith('-block') || isDesertFeature(feature)) return STAMP.large
   if (feature === 'city-marina' || feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
   return STAMP.small
 }

@@ -1,6 +1,6 @@
 import type { DistrictStrips } from './districtRoadPaint'
 import * as terrainArt from './bakedTerrainArt'
-import { environmentPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from './grassPaintMaterials'
+import { environmentPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from './grassPaintMaterials'
 import daylightUrl from '@/assets/environments/daylight.webp?url&no-inline'
 import { daylightArt, lightGround, type DaylightArt } from './daylightArt'
 import type { SurfaceId } from '@/domain/model'
@@ -289,7 +289,7 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
     loadTerrainSheets(), loadImage(terrainArt.snow), loadImage(terrainArt.snowGround), loadImage(terrainArt.setts),
-    loadGrassPaintMaterials(loadImage), loadCityPaintMaterials(loadImage), loadKidsRoomPaintMaterials(loadImage),
+    loadGrassPaintMaterials(loadImage), loadCityPaintMaterials(loadImage), loadDesertPaintMaterials(loadImage), loadKidsRoomPaintMaterials(loadImage),
   ]).then(([materials, patches, light, shoulders, meadowGround, desertGround, cityGround, kidsGround,
     meadowRoad, desertRoad, cityRoad, kidsRoad, terrain, snow, snowGround, stone]) => {
     loadSnowArt(snow, snowGround)

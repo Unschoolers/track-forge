@@ -9,23 +9,44 @@ export interface EnvironmentAppearance {
   readonly sceneryZones?: SceneryZones
 }
 
-interface AppearanceSource extends EnvironmentAppearance {
+/** Independent cosmetics, preserved while other environments are active. */
+export const NESTED_APPEARANCE_KEYS = ['cityscapeAppearance', 'desertAppearance', 'kidsRoomAppearance'] as const
+export type NestedAppearanceLayers = Readonly<Partial<Record<typeof NESTED_APPEARANCE_KEYS[number], EnvironmentAppearance>>>
+
+/** Project only the nested artwork, in the same key order for saves and snapshots. */
+export function nestedAppearances(
+  source: NestedAppearanceLayers,
+  project: (layer: EnvironmentAppearance) => EnvironmentAppearance | undefined = layer => layer,
+): NestedAppearanceLayers {
+  const layers: Partial<Record<keyof NestedAppearanceLayers, EnvironmentAppearance>> = {}
+  for (const key of NESTED_APPEARANCE_KEYS) {
+    const layer = source[key]
+    const result = layer && project(layer)
+    if (result) layers[key] = result
+  }
+  return layers
+}
+
+interface AppearanceSource extends EnvironmentAppearance, NestedAppearanceLayers {
   readonly environmentId?: TrackEnvironmentId
-  readonly cityscapeAppearance?: EnvironmentAppearance
-  readonly kidsRoomAppearance?: EnvironmentAppearance
 }
 
 const EMPTY_TEXTURE: TexturePaint = []
 const EMPTY_ZONES: SceneryZones = []
 
-function visibleAppearance(source: AppearanceSource): EnvironmentAppearance | undefined {
-  switch (source.environmentId) {
-    case undefined:
-    case 'grass': return source
-    case 'cityscape': return source.cityscapeAppearance
-    case 'kids-room': return source.kidsRoomAppearance
+export function appearanceLayerKey(environmentId: TrackEnvironmentId | undefined): keyof NestedAppearanceLayers | undefined {
+  switch (environmentId) {
+    case 'cityscape': return 'cityscapeAppearance'
+    case 'desert': return 'desertAppearance'
+    case 'kids-room': return 'kidsRoomAppearance'
     default: return undefined
   }
+}
+
+function visibleAppearance(source: AppearanceSource): EnvironmentAppearance | undefined {
+  if (source.environmentId === undefined || source.environmentId === 'grass') return source
+  const key = appearanceLayerKey(source.environmentId)
+  return key && source[key]
 }
 
 /** The returned empty arrays have stable references for change-aware renderers. */
@@ -38,7 +59,7 @@ export function activeSceneryZones(source: AppearanceSource): SceneryZones {
 }
 
 /** A track export omits a layer when both cosmetic grids are empty. */
-export function nonEmptyEnvironmentAppearance(appearance: EnvironmentAppearance | undefined): EnvironmentAppearance | undefined {
+export function nonEmptyAppearance(appearance: EnvironmentAppearance | undefined): EnvironmentAppearance | undefined {
   if (!appearance) return
   const { texturePaint, sceneryZones } = appearance
   if (!texturePaint?.length && !sceneryZones?.length) return

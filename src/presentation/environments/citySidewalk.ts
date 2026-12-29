@@ -1,3 +1,4 @@
+import { paintPromenade, promenadeFixture } from './desert/promenade'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import { type SceneryZones, ZONE_CELL_SIZE, ZONE_CELL_HALF_SIZE, type ZoneKind } from '@/domain/track/sceneryZones'
@@ -16,7 +17,8 @@ const RIGHT_START = 3
 const RIGHT_END = 2
 const SIDES = [[0, 1], [RIGHT_START, RIGHT_END]] as const
 const APRON = { fence: 18, textureScale: .5, stripe: 3.8, wear: 4.6, repeat: 16, tread: 9.5, rut: 2.8 }
-const FURNITURE = { tree: 19, lamp: 16 }
+type Furniture = Fixture | 'neon' | 'palm'
+const FURNITURE = { tree: 19, lamp: 16, neon: 12, palm: 14 }
 type Side = (typeof SIDES)[number]
 const SLAB = { joint: .74, course: 10, lip: 1.4, trim: 2.2, overlap: .8, length: 12 }
 const PATINA = ['#2e20172a', '#fff9ea0b', '#39465418', '#1b1e250d', '#fff2bd0b', '#4e3f3421', '#39465418'] as const
@@ -24,6 +26,7 @@ const MATERIAL = {
   'city-old-town': ['#b9ab96', '#434451'],
   'city-downtown': ['#a2abae', '#394458'],
   'city-industrial': ['#5f6060', '#293343'],
+  'desert-strip': ['#d7a985', '#302843'],
   'city-park': ['#aca889', '#414b4d'],
   spectators: ['#b19c89', '#494154'],
 } as const
@@ -57,7 +60,7 @@ function extend(edge: Vector2, center: Vector2, width: number): Vector2 {
   return { x: edge.x + (edge.x - center.x) * width / CURB, y: edge.y + (edge.y - center.y) * width / CURB }
 }
 
-const widthOf = (kind: Paving) => kind === 'city-downtown' ? DOWNTOWN_WALK_WIDTH : CITY_WALK_WIDTH
+const widthOf = (kind: Paving) => kind === 'city-downtown' || kind === 'desert-strip' ? DOWNTOWN_WALK_WIDTH : CITY_WALK_WIDTH
 type Band = (inner: number, outer: number, color: string | CanvasPattern) => void
 interface Paint { night: boolean; asphalt: () => CanvasPattern }
 
@@ -82,6 +85,10 @@ function paintSide(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, [a, b]: 
     return
   }
   const { night } = paint
+  if (kind === 'desert-strip') {
+    paintPromenade(band, quad.from.distance, night, MATERIAL[kind][night ? 1 : 0])
+    return
+  }
   const width = widthOf(kind)
   const { joint, course, lip, trim, overlap, length } = SLAB
   const seam = night ? '#1b2837' : '#766d60'
@@ -121,19 +128,26 @@ function overview(index: ZoneCellIndex, quad: WalkSegment, night: boolean) {
     if (!kind) return []
     const from = quad.edge[a], to = quad.edge[b]
     return [{
-      fill: MATERIAL[kind][night ? 1 : 0],
-      points: [from, to, extend(to, quad.to, widthOf(kind)), extend(from, quad.from, widthOf(kind))],
+      kind, fill: MATERIAL[kind][night ? 1 : 0],
+      points: [from, to, extend(to, quad.to, widthOf(kind)), extend(from, quad.from, widthOf(kind))] as const,
     }]
   })
 }
 
-function fixture(path: RoadPath, quad: RoadRibbonQuad, side: Side, kind: Paving | undefined): Fixture | undefined {
-  if (kind !== 'city-downtown' && kind !== 'city-industrial') return
+function fixture(path: RoadPath, quad: RoadRibbonQuad, side: Side, kind: Paving | undefined): Furniture | undefined {
+  if (kind !== 'city-downtown' && kind !== 'city-industrial' && kind !== 'desert-strip') return
   const span = streetSpan(path, quad.from, side[0] === 0)
-  return span && streetFixture(span, kind === 'city-industrial')
+  const detail = span && streetFixture(span, kind === 'city-industrial')
+  if (kind !== 'desert-strip') return detail
+  if (detail === 'tree') return 'palm'
+  if (detail === 'lamp') return 'neon'
 }
 
-function dress(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, [a, b]: Side, kind: Fixture, night: boolean): void {
+function dress(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, [a, b]: Side, kind: Furniture, night: boolean): void {
+  if (kind === 'palm' || kind === 'neon') {
+    promenadeFixture(ctx, extend(quad.edge[a], quad.from, FURNITURE[kind]), kind, quad.from.distance, night)
+    return
+  }
   if (kind === 'tree' || kind === 'lamp') {
     boulevardFixture(ctx, extend(quad.edge[a], quad.from, FURNITURE[kind]), kind, night)
     return
@@ -156,7 +170,7 @@ function streetPaint(ctx: CanvasRenderingContext2D, night: boolean, road: HTMLCa
 export function citySidewalks(zones?: SceneryZones, path?: RoadPath) {
   if (!zones?.length) return
   const index = zoneCellIndex(zones)
-  const cache = new WeakMap<RoadRibbonQuad, { materials: Edges; fixtures: (Fixture | undefined)[] }>()
+  const cache = new WeakMap<RoadRibbonQuad, { materials: Edges; fixtures: (Furniture | undefined)[] }>()
   const edges = (quad: RoadRibbonQuad) => {
     const known = cache.get(quad)
     if (known) return known

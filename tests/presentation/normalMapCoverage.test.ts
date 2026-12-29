@@ -15,7 +15,8 @@ import * as groundSun from '@/phaser/rendering/groundSunBake'
 import { RaceSun } from '@/phaser/rendering/raceSun'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
-import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
+import { DESERT_SHEETS } from '@/presentation/environments/desert/sheets'
+import { environmentPaintMaterial, grassPaintMaterial, loadCityPaintMaterials, loadDesertPaintMaterials, loadGrassPaintMaterials, loadKidsRoomPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
 import { CITY_DETAIL_ATLASES, DISTRICT_ATLASES } from '@/presentation/environments/districtSheet'
 import * as terrainArt from '@/presentation/environments/bakedTerrainArt'
 import { GROUND_ART_SIZE } from '@/presentation/environments/meadowBitmapArt'
@@ -38,6 +39,7 @@ const environmentDirectories = {
 } as const satisfies Record<TrackEnvironmentId, string>
 const brushTextures = { 0: 'dry-grass', 1: 'soil', 2: 'gravel' } as const satisfies Record<GrassMaterial, string>
 const cityTextures = { 0: 'concrete', 1: 'brick-paving', 2: 'service-asphalt' } as const satisfies Record<GrassMaterial, string>
+const desertTextures = { 0: 'sandstone', 1: 'oasis', 2: 'terrazzo' } as const satisfies Record<GrassMaterial, string>
 const kidsRoomTextures = { 0: 'hardwood', 1: 'knitted-wool', 2: 'quilt' } as const satisfies Record<GrassMaterial, string>
 const expectedProps = {
   grass: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log'],
@@ -110,6 +112,7 @@ const environments: Coverage[] = Object.values(environmentDirectories).flatMap(d
 const brushSets = [
   { directory: 'meadow', names: brushTextures, environment: 'grass', load: loadGrassPaintMaterials, size: GROUND_ART_SIZE },
   { directory: 'cityscape', names: cityTextures, environment: 'cityscape', load: loadCityPaintMaterials, size: GROUND_ART_SIZE },
+  { directory: 'desert', names: desertTextures, environment: 'desert', load: loadDesertPaintMaterials, size: GROUND_ART_SIZE },
   { directory: 'kids-room', names: kidsRoomTextures, environment: 'kids-room', load: loadKidsRoomPaintMaterials, size: 512 },
 ] as const
 const brush: Coverage[] = brushSets.flatMap(({ directory, names, size }) => GRASS_MATERIALS.map(({ id }) => ({
@@ -185,7 +188,13 @@ const bedroom: Coverage[] = bedroomAtlases.map(({ id, columns, rows }) => ({
 const archived: Coverage[] = archivedDirectionSheets.map(id => ({
   diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived directional views',
 }))
-const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland, ...bedroom]
+const desertAtlases = Object.values(DESERT_SHEETS)
+const desert: Coverage[] = desertAtlases.map(sheet => ({
+  diffuse: `environments/scenery/${sheet.id}.webp`, status: 'offline bake', scale: .5, reason: 'Desert zone atlas',
+  diffuseLayout: size => expect(size).toEqual([sheet.columns * sheet.cell, sheet.rows * sheet.cell]),
+}))
+
+const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), ...district, ...cityDetails, woodland, ...bedroom, ...desert]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
 
 describe('world normal map coverage', () => {
@@ -254,9 +263,10 @@ describe('world normal map coverage', () => {
     }
   })
 
-  it('binds the woodland and bedroom zone atlases to their offline normal bakes', () => {
+  it('binds the woodland, bedroom and desert zone atlases to their offline normal bakes', () => {
     expect(WOODLAND_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(woodland.diffuse)
     expect(bedroomAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(bedroom.map(entry => entry.diffuse))
+    expect(desertAtlases.map(atlas => atlas.url.split('/baked/')[1]?.split('?')[0])).toEqual(desert.map(entry => entry.diffuse))
   })
 
   it.each(coverage)('$status · $diffuse', entry => {

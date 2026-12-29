@@ -1,4 +1,3 @@
-import { textureMaterialsForEnvironment } from '@/domain/track/texturePaint'
 import { filterStaticWorldTexture } from './staticWorldFiltering'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { paintWetGround } from '@/presentation/environments/wetGroundArt'
@@ -15,7 +14,7 @@ import { ATLAS_GUTTER, drawAtlasTile, registerRaceAtlasFrames, type RaceAtlasTex
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { SNOW_REPEAT_WORLD_SIZE } from '@/presentation/environments/snowGround'
 import { raceTileVisibility } from './raceTileVisibility'
-import type { TexturePaint } from '@/domain/track/texturePaint'
+import { textureMaterialsForEnvironment, type TexturePaint } from '@/domain/track/texturePaint'
 import { discardGroundPreview, preparePaintedGround, takePaintedGround, type PaintedGroundAtlas } from './paintedGroundAtlas'
 import { GroundPaintRenderer } from './groundPaintRenderer'
 

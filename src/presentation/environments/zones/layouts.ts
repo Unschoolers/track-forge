@@ -9,6 +9,7 @@ interface FeatureLayout {
   readonly rotation: number
   readonly priority: number
   readonly gridAligned?: boolean
+  readonly squareLot?: boolean
 }
 
 const FULL_ROTATION_RANGE = Math.PI
@@ -33,7 +34,17 @@ export function isKidsZoneFeature(feature: ZoneFeature): feature is KidsZoneFeat
 }
 
 const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
+// Use the circumscribed circle for the neighbor lookup, then test the
+// rotated square before rejecting a neighboring Desert lot.
+const DESERT_LOT = { ...BUILDING, spacing: Math.SQRT1_2, squareLot: true }
 export const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
+  casino: DESERT_LOT,
+  roadhouse: DESERT_LOT,
+  frontier: DESERT_LOT,
+  hangar: DESERT_LOT,
+  paddock: { ...DESERT_LOT, priority: 1 },
+  mesa: { spacing: .37, surface: 'land', surfaceReach: .47, rotation: FULL_ROTATION_RANGE, priority: 3 },
+  palm: { spacing: .29, surface: 'land', surfaceReach: .17, rotation: FULL_ROTATION_RANGE, priority: 2 },
   ...TOY_FOOTPRINTS,
   pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
   birch: { spacing: .21, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },

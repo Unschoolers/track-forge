@@ -2,9 +2,11 @@
 
 import Phaser from 'phaser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PAINT_GRID, type TextureChunk } from '@/domain/track/texturePaint'
+import { activeTexturePaint } from '@/domain/track/environmentAppearance'
+import { PAINT_GRID, PAINT_SAMPLES, type TextureChunk } from '@/domain/track/texturePaint'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
+import * as paintMaterials from '@/presentation/environments/grassPaintMaterials'
 import * as paintArt from '@/presentation/environments/texturePaint'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -28,14 +30,17 @@ function sprite(x: number, y: number, texture: string) {
   }
 }
 
-function setup() {
+function setup({ drawMaterials = false } = {}) {
   const clearRect = vi.fn<CanvasRenderingContext2D['clearRect']>()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
   vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockImplementation(function (this: HTMLCanvasElement) {
-    const context: Pick<CanvasRenderingContext2D, 'canvas' | 'clearRect'> = { canvas: this, clearRect }
-    return context
+    return {
+      canvas: this, clearRect, save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      drawImage: vi.fn(), fillRect: vi.fn(), putImageData: vi.fn(),
+    }
   })
-  const paint = vi.spyOn(paintArt, 'paintTextureChunk').mockImplementation(() => {})
+  const paint = vi.spyOn(paintArt, 'paintTextureChunk')
+  if (!drawMaterials) paint.mockImplementation(() => {})
   const textures = new Map<string, { update: ReturnType<typeof vi.fn> }>()
   const scene = {
     textures: {
@@ -62,7 +67,10 @@ function setup() {
 }
 
 describe('painted ground rendering', () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
 
   it('keeps painted ground world-aligned, under the grid and visible on overview fallback without repainting when panned', () => {
     const { renderer, paint, sprites } = setup()
@@ -94,6 +102,45 @@ describe('painted ground rendering', () => {
     expect(paint).toHaveBeenLastCalledWith(expect.anything(), data[0], expect.any(Number), false, { paint: data, environment: 'cityscape' })
   })
 
+  it('renders a negative tile coordinate in all four palettes and restores Meadow on switch', () => {
+    vi.stubGlobal('ImageData', class {
+      readonly data: Uint8ClampedArray
+      constructor(readonly width: number, readonly height: number) {
+        this.data = new Uint8ClampedArray(width * height * 4)
+      }
+    })
+    const material = vi.spyOn(paintMaterials, 'environmentPaintMaterial').mockReturnValue(document.createElement('canvas'))
+    const { renderer, sprites } = setup({ drawMaterials: true })
+    const tile = chunk(-1)
+    const appearance = {
+      texturePaint: [tile],
+      cityscapeAppearance: { texturePaint: [{ ...tile, data: 'f'.repeat(PAINT_SAMPLES) }] },
+      desertAppearance: { texturePaint: [{ ...tile, data: 'Pfv'.repeat(PAINT_SAMPLES).slice(0, PAINT_SAMPLES) }] },
+      kidsRoomAppearance: { texturePaint: [{ ...tile, data: 'v'.repeat(PAINT_SAMPLES) }] },
+    }
+
+    renderer.render(view, false, 'grass', true, activeTexturePaint(appearance))
+    const meadow = requireFixture(sprites().at(-1))
+    renderer.render(view, true, 'desert', true, activeTexturePaint({ ...appearance, environmentId: 'desert' }))
+    const desert = requireFixture(sprites().at(-1))
+    expect(meadow.destroy).toHaveBeenCalledOnce()
+    expect(desert).toMatchObject({ x: -256, y: 0, visible: true })
+
+    renderer.render(view, false, 'cityscape', true, activeTexturePaint({ ...appearance, environmentId: 'cityscape' }))
+    const city = requireFixture(sprites().at(-1))
+    expect(desert.destroy).toHaveBeenCalledOnce()
+    renderer.render(view, false, 'kids-room', true, activeTexturePaint({ ...appearance, environmentId: 'kids-room' }))
+    const room = requireFixture(sprites().at(-1))
+    expect(city.destroy).toHaveBeenCalledOnce()
+    expect(room).toMatchObject({ x: -256, y: 0, visible: true })
+    renderer.render(view, false, 'grass', true, activeTexturePaint(appearance))
+    expect(room.destroy).toHaveBeenCalledOnce()
+    expect(material.mock.calls).toEqual([
+      [0, true, 'grass'], [0, false, 'desert'], [1, false, 'desert'], [2, false, 'desert'],
+      [1, true, 'cityscape'], [2, true, 'kids-room'], [0, true, 'grass'],
+    ])
+  })
+
   it('refreshes changed tiles and facing borders, reuses their textures and releases erased and hidden paint', () => {
     const { renderer, paint, sprites, textures, clearRect } = setup()
     const first = chunk(-1)
@@ -120,8 +167,10 @@ describe('painted ground rendering', () => {
 
     renderer.render(view, true, 'grass', true, [second, third])
     expect(firstSprite?.destroy).toHaveBeenCalledOnce()
+    expect(textures.has(requireFixture(firstSprite).texture)).toBe(false)
     expect(paint.mock.calls.slice(-2).map(([, tile, , night]) => [tile, night])).toEqual([[second, true], [third, true]])
-    renderer.render(view, true, 'desert', true, [second, third])
+    const room = { environmentId: 'kids-room', texturePaint: [second, third] } as const
+    renderer.render(view, true, room.environmentId, true, activeTexturePaint(room))
     expect(secondSprite?.destroy).toHaveBeenCalledOnce()
     expect(thirdSprite?.destroy).toHaveBeenCalledOnce()
     expect([...textures.keys()].some(key => key.startsWith('trackforge-painted-ground-'))).toBe(false)

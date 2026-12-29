@@ -1,3 +1,4 @@
+import type { DesertFeature } from './desert/catalog'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { SCENERY_KINDS_BY_ENVIRONMENT } from '@/domain/track/trackEnvironment'
@@ -37,5 +38,5 @@ export interface ZoneItem extends Vector2 {
 
 export type KidsZoneFeature = (typeof SCENERY_KINDS_BY_ENVIRONMENT)['kids-room'][number] | BedroomZoneFeature
 
-export type ZoneFeature = KidsZoneFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
+export type ZoneFeature = KidsZoneFeature | DesertFeature | HabitatFeature | DistrictFeature | 'tree' | 'shrub' | 'flowers' | 'log' | 'boulder' | 'stones' | 'reeds' | 'lilies' | 'crowd'
   | 'city-bench' | 'city-festival' | 'city-marina'

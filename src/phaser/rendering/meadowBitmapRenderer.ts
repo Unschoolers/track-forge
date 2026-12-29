@@ -1,3 +1,4 @@
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import type { RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import type Phaser from 'phaser'
 import type { TerrainMap } from '@/domain/model'
@@ -657,8 +658,9 @@ function createEditorRoadLayers(scene: Phaser.Scene, scheduler: BitmapTileUpload
     roadLayersSuspended = false
   }
   const reconcileRoadLayers = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, roadZones: SceneryZones | undefined): void => {
-    const layers = environment === 'cityscape' && roadZones?.length
-      ? createEditorRoadBitmapLayers(geometry, night, environment, shadowMode, roadZones)
+    const roadside = roadsideZones(environment, roadZones)
+    const layers = roadside
+      ? createEditorRoadBitmapLayers(geometry, night, environment, shadowMode, roadside)
       : createEditorRoadBitmapLayers(geometry, night, environment, shadowMode)
     const next = new Map<string, BitmapTileRenderer>()
     const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {

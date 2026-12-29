@@ -17,15 +17,19 @@ export interface ZoneBrush {
 
 export const DEFAULT_ZONE_BRUSH: ZoneBrush = { kind: 'forest', radius: 112, density: 80, seed: 0 }
 const DEFAULT_CITY_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'city-old-town' }
-
+const DEFAULT_DESERT_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'desert-canyon' }
 const DEFAULT_ROOM_ZONE_BRUSH: ZoneBrush = { ...DEFAULT_ZONE_BRUSH, kind: 'kids-laundry' }
-const DEFAULT_BRUSHES = {
-  grass: DEFAULT_ZONE_BRUSH, desert: DEFAULT_ZONE_BRUSH, cityscape: DEFAULT_CITY_ZONE_BRUSH, 'kids-room': DEFAULT_ROOM_ZONE_BRUSH,
+const ENVIRONMENT_ZONE_BRUSHES: Readonly<Record<TrackEnvironmentId, ZoneBrush>> = {
+  grass: DEFAULT_ZONE_BRUSH,
+  cityscape: DEFAULT_CITY_ZONE_BRUSH,
+  desert: DEFAULT_DESERT_ZONE_BRUSH,
+  'kids-room': DEFAULT_ROOM_ZONE_BRUSH,
 }
+const DEFAULT_ZONE_BRUSHES = Object.values(ENVIRONMENT_ZONE_BRUSHES)
 
 export function zoneBrushForEnvironment(brush: ZoneBrush | undefined, environment: TrackEnvironmentId): ZoneBrush {
-  const defaultBrush = DEFAULT_BRUSHES[environment]
-  if (!brush || brush === DEFAULT_ZONE_BRUSH || brush === DEFAULT_CITY_ZONE_BRUSH || brush === DEFAULT_ROOM_ZONE_BRUSH) return defaultBrush
+  const defaultBrush = ENVIRONMENT_ZONE_BRUSHES[environment]
+  if (!brush || DEFAULT_ZONE_BRUSHES.includes(brush)) return defaultBrush
   if (brush.kind === 'erase' || zoneKindsForEnvironment(environment).includes(brush.kind)) return brush
   return { ...brush, kind: defaultBrush.kind }
 }

@@ -27,6 +27,7 @@ import { unpackStoredCourse } from './splitStorage'
 import { decodeTexturePaint } from './texturePaintCodec'
 import { decodeSceneryZones } from './sceneryZonesCodec'
 import type { EnvironmentAppearance } from './environmentAppearance'
+import type { TrackEnvironmentId } from './trackEnvironmentId'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
@@ -429,7 +430,7 @@ function withRoadSceneryAppearance(track: Track, raw: Record<string, unknown> | 
   return { ...track, points, trees, ...(splits ? { splits } : {}), ...(scenery ? { scenery } : {}) }
 }
 
-function decodeEnvironmentAppearance(value: unknown, environment: 'grass' | 'cityscape' | 'kids-room'): EnvironmentAppearance | undefined {
+function decodeEnvironmentAppearance(value: unknown, environment: TrackEnvironmentId): EnvironmentAppearance | undefined {
   const raw = object(value)
   const texturePaint = decodeTexturePaint(raw?.texturePaint)
   const sceneryZones = decodeSceneryZones(raw?.sceneryZones, environment)
@@ -442,12 +443,14 @@ export function withTrackAppearance(track: Track, source: unknown): Track {
   const styled = withRoadSceneryAppearance(track, raw)
   const meadow = decodeEnvironmentAppearance(raw, 'grass')
   const cityscapeAppearance = decodeEnvironmentAppearance(raw?.cityscapeAppearance, 'cityscape')
+  const desertAppearance = decodeEnvironmentAppearance(raw?.desertAppearance, 'desert')
   const kidsRoomAppearance = decodeEnvironmentAppearance(raw?.kidsRoomAppearance, 'kids-room')
-  if (!meadow && !cityscapeAppearance && !kidsRoomAppearance) return styled
+  if (!meadow && !cityscapeAppearance && !desertAppearance && !kidsRoomAppearance) return styled
   return {
     ...styled,
     ...meadow,
     ...(cityscapeAppearance ? { cityscapeAppearance } : {}),
+    ...(desertAppearance ? { desertAppearance } : {}),
     ...(kidsRoomAppearance ? { kidsRoomAppearance } : {}),
   }
 }

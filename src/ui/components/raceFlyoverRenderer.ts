@@ -1,3 +1,5 @@
+import { overviewPromenade } from '@/presentation/environments/desert/promenade'
+import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
@@ -689,16 +691,20 @@ function drawFlyoverEdgePaint(
 }
 
 function prepareWalks(sections: readonly FlyoverRoadSection[], ribbon: readonly RoadRibbonSample[], walks: NonNullable<FlyoverRoadTheme['walks']>, night: boolean) {
+  const promenade = overviewPromenade(night)
   return sections.flatMap(section => {
     const from = ribbon[section.start], to = ribbon[section.end]
     if (!from || !to) return []
     const edge = [from.edgeLeft, to.edgeLeft, to.edgeRight, from.edgeRight] as const
     const strips = walks.overview({ from: from.center, to: to.center, edge }, night)
-    return strips.length ? [{ section, strips }] : []
+    if (!strips.length) return []
+    const fixtures = strips.flatMap(strip => strip.kind === 'desert-strip'
+      ? promenade(from.center.distance, to.center.distance, strip.points) : [])
+    return [{ section, strips, fixtures }]
   })
 }
 
-function drawWalks(ctx: CanvasRenderingContext2D, walks: ReturnType<typeof prepareWalks>, visible: (x: number, y: number) => boolean, land?: Path2D) {
+function drawWalks(ctx: CanvasRenderingContext2D, walks: ReturnType<typeof prepareWalks>, decorated: ReturnType<typeof prepareWalks>, visible: (x: number, y: number) => boolean, land?: Path2D) {
   if (!walks.length) return
   ctx.save()
   if (land) ctx.clip(land, 'evenodd')
@@ -711,6 +717,10 @@ function drawWalks(ctx: CanvasRenderingContext2D, walks: ReturnType<typeof prepa
       ctx.fill()
     }
   }
+  for (const { section, fixtures } of decorated) {
+    if (!isRoadSectionVisible(section, visible)) continue
+    for (const { image, x, y } of fixtures) ctx.drawImage(image, x, y)
+  }
   ctx.restore()
 }
 
@@ -718,10 +728,10 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
   const points = track.points
   const path = geometry.path
   const bitmap = environment === 'kids-room' ? createKidsRoomFlyoverRoadTiles(geometry, night) : undefined
-  const zones = environment === 'cityscape' ? activeSceneryZones(track) : undefined
+  const zones = roadsideZones(environment, activeSceneryZones(track))
   const theme: FlyoverRoadTheme = {
     environment, night,
-    roadStyles: districtRoadStyles(zones), walks: citySidewalks(zones),
+    roadStyles: districtRoadStyles(environment === 'cityscape' ? zones : undefined), walks: citySidewalks(zones),
     edgeStrips: usesCircuitEdgePaint(environment) ? circuitEdgeStrips(path) : undefined,
     junctionMask: junctionMarkingMask(path),
     splitMouths: circuitEdgePaintMouths(path),
@@ -739,6 +749,7 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
     return prepareFlyoverRoad(arm, theme, budget, index === 0 ? geometry.ribbon : undefined, index === 0 ? hidden : undefined)
   })
   const walks = roads.flatMap(road => road.walks)
+  const decorated = walks.filter(walk => walk.fixtures.length)
   const land = walks.length ? shoulderLandClip(geometry, DOWNTOWN_WALK_WIDTH) : undefined
   const fills = roads.flatMap(road => road.fills)
   const stripes = roads.flatMap(road => road.stripes)
@@ -752,7 +763,7 @@ function createFlyoverRoadPainter(geometry: TrackGeometry, track: Track, environ
     if (bitmap && tiles?.length) {
       for (const tile of tiles) ctx.drawImage(bitmap.image(tile), tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
     } else {
-      drawWalks(ctx, walks, visible, land)
+      drawWalks(ctx, walks, decorated, visible, land)
       drawFlyoverRoadBase(ctx, fills, visible)
       drawFlyoverEdgePaint(ctx, edges, visible, night)
     }

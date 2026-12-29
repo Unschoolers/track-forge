@@ -1,3 +1,4 @@
+import { NESTED_APPEARANCE_KEYS, nestedAppearances } from '@/domain/track/environmentAppearance'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import type { InboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import { matchesLocalChallengeCourse, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from './challengeCourseIdentity'
@@ -33,15 +34,13 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   const selected = { ...canonical, trees: source.trees, scenery: source.scenery ?? [] }
   delete selected.texturePaint
   delete selected.sceneryZones
-  delete selected.cityscapeAppearance
-  delete selected.kidsRoomAppearance
+  for (const key of NESTED_APPEARANCE_KEYS) delete selected[key]
   delete selected.signedChallengeSource
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
     ...(source.texturePaint ? { texturePaint: source.texturePaint } : {}),
     ...(source.sceneryZones ? { sceneryZones: source.sceneryZones } : {}),
-    ...(source.cityscapeAppearance ? { cityscapeAppearance: source.cityscapeAppearance } : {}),
-    ...(source.kidsRoomAppearance ? { kidsRoomAppearance: source.kidsRoomAppearance } : {}),
+    ...nestedAppearances(source),
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
 }
 

@@ -54,8 +54,8 @@ def world_sheets() -> tuple[Sheet, ...]:
                   (0.3, 1.4, 0.3 if environment == "kids-room" else 0.7, 0.9),
                   (True, True, False, True)),
         ))
-    return (*sheets, *grass_paint_sheets(), *city_brush_sheets(), *kids_room_paint_sheets(),
-            *terrain_sheets(), *scenery_sheets())
+    return (*sheets, *grass_paint_sheets(), *city_brush_sheets(), *desert_brush_sheets(),
+            *kids_room_paint_sheets(), *terrain_sheets(), *scenery_sheets())
 
 
 def detail_sheet(source: str, columns: int, rows: int, source_cell: tuple[int, int],
@@ -92,6 +92,7 @@ def scenery_sheets() -> tuple[Sheet, ...]:
         ("old-town", 4, 3, .34), ("downtown", 4, 2, .34), ("docks", 4, 3, .34),
         ("park", 4, 1, .34), ("festival", 4, 1, .34),
         ("woodland", 4, 4, .58),
+        ("desert-habitat", 4, 4, .58), ("desert-strip", 4, 2, .34), ("desert-outposts", 4, 6, .34),
         ("kids-room", 8, 3, .4), ("bedroom", 4, 4, .4), ("plush", 4, 1, .4), ("shared", 8, 2, .58),
         ("house-views", 4, 3, .34), ("shelter-views", 4, 3, .34), ("tower-views", 4, 3, .34),
         ("bin-views", 4, 2, .34),
@@ -120,6 +121,11 @@ def city_brush_sheets() -> tuple[Sheet, ...]:
     return tuple(Sheet(f"environments/cityscape/{name}.webp", 1, 1, 512,
                        (strength,), (True,))
                  for name, strength in (("concrete", 1.0), ("brick-paving", 1.25), ("service-asphalt", .9)))
+
+
+def desert_brush_sheets() -> tuple[Sheet, ...]:
+    return tuple(Sheet(f"environments/desert/{name}.webp", 1, 1, 512, (strength,), (True,))
+                 for name, strength in (("sandstone", 1.35), ("oasis", 1.15), ("terrazzo", .8)))
 
 
 def kids_room_paint_sheets() -> tuple[Sheet, ...]:

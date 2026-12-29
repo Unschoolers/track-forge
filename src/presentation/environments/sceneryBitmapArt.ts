@@ -1,3 +1,4 @@
+import { DESERT_SHEETS } from './desert/sheets'
 import { CITY_SHEETS, lightDistrictWindows, type CitySheetFeature } from './districtSheet'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } from '@/domain/track/trackEnvironment'
 import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
@@ -155,7 +156,9 @@ function tintSceneryAtlas(image: HTMLImageElement, id: string): HTMLCanvasElemen
   return canvas
 }
 
-function loadAtlas(atlas: AtlasDefinition | (typeof CITY_SHEETS)[keyof typeof CITY_SHEETS] | typeof WOODLAND_ATLAS | typeof BEDROOM_ATLAS | typeof PLUSH_ATLAS): Promise<HTMLImageElement> {
+const ARTWORK_SHEETS = [...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), ...Object.values(DESERT_SHEETS), WOODLAND_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS]
+
+function loadAtlas(atlas: (typeof ARTWORK_SHEETS)[number]): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => {
@@ -175,9 +178,16 @@ function loadAtlas(atlas: AtlasDefinition | (typeof CITY_SHEETS)[keyof typeof CI
  * the small compressed sheets once, but allocate tinted sheets and crops
  * only when a consumer actually uses them. */
 export function loadSceneryBitmapArt(): Promise<void> {
-  loading ??= Promise.all([...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), WOODLAND_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS].map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
+  loading ??= Promise.all(ARTWORK_SHEETS.map(async atlas => [atlas.id, await loadAtlas(atlas)] as const))
     .then(entries => { artwork = new Map(entries) })
   return loading
+}
+
+export function desertSheet(feature: keyof typeof DESERT_SHEETS): HTMLImageElement {
+  const { id } = DESERT_SHEETS[feature]
+  const sheet = artwork?.get(id)
+  if (!sheet) throw new Error('Desert artwork requires the loaded scenery atlas')
+  return sheet
 }
 
 export function woodlandSheet(): HTMLImageElement {

@@ -2,6 +2,7 @@ import { textureMaterialsForEnvironment, type GrassMaterial } from '@/domain/tra
 import { bakeGroundSun, DEFAULT_GROUND_SUN } from '@/phaser/rendering/groundSunBake'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { CITY_PAINT } from './cityscape/paint'
+import { DESERT_PAINT } from './desert/paint'
 import { KIDS_ROOM_PAINT } from './kidsRoom/paint'
 import { MEADOW_PAINT } from './meadow/paint'
 import type { PaintSources } from './types'
@@ -15,7 +16,7 @@ interface Material {
 const palettes = {
   grass: { sources: MEADOW_PAINT, loaded: new Map<GrassMaterial, Material>() },
   cityscape: { sources: CITY_PAINT, loaded: new Map<GrassMaterial, Material>() },
-  desert: undefined,
+  desert: { sources: DESERT_PAINT, loaded: new Map<GrassMaterial, Material>() },
   'kids-room': { sources: KIDS_ROOM_PAINT, loaded: new Map<GrassMaterial, Material>() },
 } satisfies Record<TrackEnvironmentId, { sources: PaintSources; loaded: Map<GrassMaterial, Material> } | undefined>
 
@@ -37,6 +38,10 @@ export function loadGrassPaintMaterials(loadImage: LoadImage): Promise<void> {
 
 export function loadCityPaintMaterials(loadImage: LoadImage): Promise<void> {
   return loadMaterials(loadImage, 'cityscape')
+}
+
+export function loadDesertPaintMaterials(loadImage: LoadImage): Promise<void> {
+  return loadMaterials(loadImage, 'desert')
 }
 
 export function loadKidsRoomPaintMaterials(loadImage: LoadImage): Promise<void> {

@@ -38,6 +38,15 @@ const EXAMPLES: Readonly<Record<ZoneKind, Example>> = {
     additionalFeatures: ['city-marina'],
   },
   'city-park': { strokes: [{ radius: 106, points: [{ x: -453, y: 325 }, { x: -324, y: 345 }] }] },
+  'desert-canyon': { strokes: [{ radius: 112, points: [{ x: -540, y: -64 }, { x: -342, y: -49 }] }] },
+  'desert-oasis': { strokes: [{ radius: 96, points: [{ x: -55, y: -70 }, { x: 148, y: -69 }] }], additionalFeatures: ['reeds'] },
+  'desert-route': { strokes: [{ radius: 110, points: [{ x: 585, y: -185 }, { x: 610, y: 48 }] }] },
+  'desert-ghost': { strokes: [{ radius: 100, points: [{ x: -478, y: 321 }, { x: -321, y: 331 }] }] },
+  'desert-strip': { strokes: [
+    { radius: 60, points: [{ x: -238, y: 12 }, { x: -94, y: -3 }] },
+    { radius: 64, points: [{ x: -164, y: 222 }, { x: 24, y: 212 }] },
+  ] },
+  'desert-area': { strokes: [{ radius: 110, points: [{ x: -104, y: -394 }, { x: 234, y: -392 }] }] },
 }
 const FESTIVAL: Example = {
   strokes: [{ radius: 72, seed: 5, points: [{ x: -110, y: 279 }, { x: 370, y: 251 }] }],
@@ -48,15 +57,25 @@ const TOY_FANS: Example = {
   strokes: [{ radius: 82, seed: 17, points: [{ x: -78, y: 214 }, { x: 441, y: 253 }] }],
 }
 
-function spectatorExample(environment: TrackEnvironmentId): Example {
-  if (environment === 'kids-room') return TOY_FANS
-  return environment === 'cityscape' ? FESTIVAL : EXAMPLES.spectators
+const DESERT_SPECTATORS: Example = {
+  strokes: [
+    { radius: 68, points: [{ x: 171, y: 262 }, { x: 375, y: 250 }] },
+    { radius: 55, points: [{ x: 535, y: 243 }, { x: 595, y: 287 }] },
+  ],
+  additionalFeatures: ['paddock'],
+}
+
+const SPECTATOR_EXAMPLES: Readonly<Record<TrackEnvironmentId, Example>> = {
+  grass: EXAMPLES.spectators,
+  cityscape: FESTIVAL,
+  desert: DESERT_SPECTATORS,
+  'kids-room': TOY_FANS,
 }
 
 /** Every brush must place its preview feature in its own zone on the imported course. */
 export function zoneExamples(environment: TrackEnvironmentId, kinds: readonly ZoneKind[]) {
   return kinds.map(kind => {
-    const example = kind === 'spectators' ? spectatorExample(environment) : EXAMPLES[kind]
+    const example = kind === 'spectators' ? SPECTATOR_EXAMPLES[environment] : EXAMPLES[kind]
     const required = [zoneDefinition(environment, kind).thumbnail, ...(example.additionalFeatures ?? [])]
     const strokes = example.strokes.map(({ radius, points, seed = DEFAULT_SEED }) =>
       ({ kind, radius, density: MAX_ZONE_DENSITY, seed, points: points.map(({ x, y }) => [x, y]) }))

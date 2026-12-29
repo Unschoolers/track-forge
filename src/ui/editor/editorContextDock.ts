@@ -388,13 +388,20 @@ function appendSceneryChoices(dock: HTMLElement, state: Pick<AppSnapshot, 'edito
   dock.append(createContextRow(group), row)
 }
 
+const TEXTURE_SHORT_LABELS: Readonly<Record<string, string>> = {
+  'Weathered asphalt': 'Asphalt',
+  'Red sandstone': 'Red rock',
+  'Oasis grass': 'Oasis',
+  'Casino terrazzo': 'Terrazzo',
+}
+
 function appendTextureControls(
   dock: HTMLElement, environment: TrackEnvironmentId, brush: TextureBrush = DEFAULT_TEXTURE_BRUSH, select: (brush: TextureBrush) => void,
 ) {
   dock.classList.add('texture-brush')
   const tools = [...textureMaterialsForEnvironment(environment), { id: ERASE_TEXTURE, label: 'Erase' } as const]
   const choices = tools.map(({ id, label }) => ({
-    value: id, label: label === 'Weathered asphalt' ? 'Asphalt' : label,
+    value: id, label: TEXTURE_SHORT_LABELS[label] ?? label,
     ariaLabel: label, title: label,
     artwork: id === ERASE_TEXTURE ? editorIcon('erase') : textureSwatch(id, environment),
     action: `texture-material-${id}`, pressed: brush.material === id,
