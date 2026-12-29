@@ -1,3 +1,4 @@
+import { isRoomLandmark, ROOM_LANDMARKS, type RoomLandmark } from './kidsRoom/landmarks'
 import { drawPasture } from './meadow/pastureArt'
 import { drawFruitTree } from './meadow/orchardArt'
 import { drawMarket } from './meadow/marketArt'
@@ -17,7 +18,7 @@ import { drawCityDetail } from './zoneArtCity'
 import { drawZoneCrowd } from './zoneArtCrowd'
 import { drawZoneLilies, drawZoneReeds, drawZoneStones } from './zoneArtWetland'
 
-export type ZoneArtFeature = MeadowFieldFeature | DesertFeature | HabitatFeature | 'reeds' | 'lilies' | 'crowd' | 'stones'
+export type ZoneArtFeature = RoomLandmark | MeadowFieldFeature | DesertFeature | HabitatFeature | 'reeds' | 'lilies' | 'crowd' | 'stones'
   | DistrictFeature | 'city-bench' | 'city-festival' | 'city-marina'
 
 interface ZoneArtwork {
@@ -48,8 +49,9 @@ export function drawZoneArt(ctx: CanvasRenderingContext2D, { feature, variant, f
   ctx.restore()
 }
 
-function drawRegionalArt(ctx: CanvasRenderingContext2D, feature: DesertFeature | HabitatFeature | MeadowFieldFeature, variant: number, finish: number, night: boolean): void {
-  if (feature === 'cow' || feature === 'hay-bale') drawPasture(ctx, feature, variant, night)
+function drawRegionalArt(ctx: CanvasRenderingContext2D, feature: RoomLandmark | DesertFeature | HabitatFeature | MeadowFieldFeature, variant: number, finish: number, night: boolean): void {
+  if (isRoomLandmark(feature)) ROOM_LANDMARKS[feature](ctx, variant, night)
+  else if (feature === 'cow' || feature === 'hay-bale') drawPasture(ctx, feature, variant, night)
   else if (feature === 'farmstead') drawFarmstead(ctx, variant, night)
   else if (feature === 'market') drawMarket(ctx, variant, night)
   else if (feature === 'hedgerow') drawHedgerow(ctx, variant, night)

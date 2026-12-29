@@ -5,6 +5,7 @@ import type { TerrainMap, Vector2 } from '@/domain/model'
 import { MAX_ZONE_CELLS, MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_SIZE, ZONE_WORLD_LIMIT } from '@/domain/track/sceneryZones'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { DISTRICT_COUNTS, DISTRICT_FINISHES } from '@/presentation/environments/districtCatalog'
+import { lotsOverlap } from '@/presentation/environments/desert/lotSpacing'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -484,20 +485,73 @@ it('rejects zones from other themes while allowing shared spectators', () => {
 })
 
 it.each([
-  ['kids-laundry', ['kids-sock', 'kids-yarn']],
-  ['kids-cozy', ['kids-pillow', 'kids-teddy', 'kids-yarn']],
-  ['kids-bricks', ['kids-blocks', 'kids-bricks']],
-  ['kids-crafts', ['kids-book', 'kids-crayons']],
-  ['kids-toys', ['kids-blocks', 'kids-dinosaur', 'kids-top']],
-  ['kids-bedtime', ['kids-book', 'kids-pillow', 'kids-teddy']],
+  ['kids-laundry', ['kids-sock', 'kids-yarn', 'wash-station']],
+  ['kids-cozy', ['kids-pillow', 'kids-teddy', 'kids-yarn', 'blanket-fort']],
+  ['kids-bricks', ['kids-blocks', 'kids-bricks', 'brick-tower']],
+  ['kids-crafts', ['kids-book', 'kids-crayons', 'art-pad']],
+  ['kids-toys', ['kids-blocks', 'kids-dinosaur', 'kids-top', 'toy-depot']],
+  ['kids-bedtime', ['kids-book', 'kids-pillow', 'kids-teddy', 'bed-frame']],
 ] as const)('places the %s toys on land with stable artwork and footprints', (kind, expected) => {
   const cells = grid(kind, -18, -19, 36, 38)
   const items = planZones(cells, straight, [], [], 'kids-room')
-  expect(features(items)).toEqual(expected)
+  const cutoutCells = cells.filter(cell => cell.x % 4 !== 0 && cell.x % 6 !== 0 && cell.y % 4 !== 0 && cell.y % 6 !== 0)
+  const samples = planZones(cutoutCells, straight, [], [], 'kids-room')
+  expect(features(samples)).toEqual(expected.toSorted())
   expect(planZones(cells.toReversed(), straight, [], [], 'kids-room')).toEqual(items)
-  expect(items.every(item => Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * .85)).toBe(true)
-  expect(items.every(item => item.feature !== 'kids-blocks' || item.variant !== 2)).toBe(true)
-  if (kind === 'kids-crafts') expect(items.some(item => item.feature === 'kids-crayons' && item.variant === 3)).toBe(true)
+  expect(samples.filter(item => item.feature.startsWith('kids-')).every(item =>
+    Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * .85)).toBe(true)
+  expect(samples.filter(item => !item.feature.startsWith('kids-')).every(item =>
+    Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * Math.SQRT1_2)).toBe(true)
+  expect(samples.every(item => item.feature !== 'kids-blocks' || item.variant !== 2)).toBe(true)
+  if (kind === 'kids-crafts') expect(samples.some(item => item.feature === 'kids-crayons' && item.variant === 3)).toBe(true)
+})
+
+it('places compact and large square room landmarks with road frontage and disjoint lots', () => {
+  const kinds = ['kids-laundry', 'kids-cozy', 'kids-bricks', 'kids-crafts', 'kids-toys', 'kids-bedtime'] as const
+  const compact = kinds.map(kind => planZones(grid(kind, 4, 4, 1, 1), empty, [], [], 'kids-room'))
+  const large = kinds.map(kind => planZones(grid(kind, 6, 6, 1, 1), empty, [], [], 'kids-room'))
+  const frontage = kinds.map(kind => planZones(grid(kind, -36, -22, 72, 44), straight, [], [], 'kids-room'))
+  const landmarkFeatures = ['wash-station', 'blanket-fort', 'brick-tower', 'art-pad', 'toy-depot', 'bed-frame']
+  const landmarks = [...compact, ...large].flat().filter(item => landmarkFeatures.includes(item.feature))
+  const roadLandmarks = frontage.flatMap(items => items.filter(item => landmarkFeatures.includes(item.feature)))
+  expect(new Set(landmarks.map(item => item.feature))).toEqual(new Set([
+    'wash-station', 'blanket-fort', 'brick-tower', 'art-pad', 'toy-depot', 'bed-frame',
+  ]))
+  expect(compact.every(items => items.some(item => item.size >= 115 && item.size <= 120))).toBe(true)
+  expect(large.every(items => items.some(item => item.size >= 166 && item.size <= 178))).toBe(true)
+  const road = zoneRoadLookup(straight.path)
+  for (const item of roadLandmarks) {
+    const sample = road(item)
+    const roadAngle = Math.atan2(sample.gradient.x, -sample.gradient.y)
+    if (Number.isFinite(sample.distance)) expect(Math.sin(item.angle - roadAngle)).toBeCloseTo(0, 6)
+    expect(Math.abs(item.y)).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + item.size * Math.SQRT1_2)
+  }
+  for (const items of [...compact, ...large, ...frontage]) {
+    const blocks = items.filter(item => landmarkFeatures.includes(item.feature))
+    for (const [index, item] of blocks.entries()) {
+      expect(blocks.slice(index + 1).every(other => !lotsOverlap(item, other))).toBe(true)
+    }
+  }
+})
+
+it('keeps room landmark placements identical in bounded windows and clear of water and manual obstacles', () => {
+  const cells = grid('kids-cozy', -24, -18, 48, 36)
+  const waterCells = grid('kids-cozy', -7, -4, 14, 8).map(({ x, y }) => ({ column: x, row: y, kind: 'water' as const }))
+  const geometry = buildTrackGeometry({ points: [], terrain: { cellSize: ZONE_CELL_SIZE, cells: waterCells } })
+  const manual = { x: 310, y: 220, kind: 'kids-dinosaur', scale: 1.5 }
+  const placement = createZonePlacement(cells, geometry, [], [manual], 'kids-room')
+  const items = placement.all().filter(item => ['blanket-fort', 'kids-teddy', 'kids-pillow'].includes(item.feature))
+  expect(items.length).toBeGreaterThan(0)
+  expect(items.every(item => geometry.path.terrainSurface.materialAt(item) !== 'water')).toBe(true)
+  expect(items.every(item => distance(item, manual) >= 49 * Math.SQRT2 * manual.scale + item.size *
+    (item.feature === 'blanket-fort' ? Math.SQRT1_2 : .85))).toBe(true)
+  for (const bounds of [
+    { left: -384, top: -288, right: 384, bottom: 288 },
+    { left: -192, top: -144, right: 192, bottom: 144 },
+  ]) {
+    expect(placement.itemsIn(bounds)).toEqual(placement.all().filter(({ x, y }) =>
+      x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom))
+  }
 })
 
 it('keeps bedroom artwork clear of spilled juice and large manual toys across placement windows', () => {
@@ -512,7 +566,9 @@ it('keeps bedroom artwork clear of spilled juice and large manual toys across pl
   const items = placement.all()
   expect(items.length).toBeLessThan(planZones(cells, geometry, [], [], 'kids-room').length)
   expect(items.every(item => geometry.path.terrainSurface.materialAt(item) !== 'water')).toBe(true)
-  expect(items.every(item => distance(item, dinosaur) >= 49 * Math.SQRT2 * dinosaur.scale + item.size * .85)).toBe(true)
+  expect(items.every(item => distance(item, dinosaur) >= 49 * Math.SQRT2 * dinosaur.scale + item.size *
+    (['wash-station', 'blanket-fort', 'brick-tower', 'art-pad', 'toy-depot', 'bed-frame'].includes(item.feature)
+      ? Math.SQRT1_2 : .85))).toBe(true)
   const bounds = { left: -380, right: 340, top: -255, bottom: 200 }
   expect(placement.itemsIn(bounds)).toEqual(items.filter(({ x, y }) =>
     x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom))
@@ -521,17 +577,26 @@ it('keeps bedroom artwork clear of spilled juice and large manual toys across pl
 it('places varied plush species and finishes and turns the toy audience toward the road', () => {
   const cells = grid('spectators', -22, -8, 44, 16)
   const items = planZones(cells, straight, [], [], 'kids-room')
+  const samples = Array.from({ length: 8 }, (_, seed) => planZones(
+    cells.map(cell => ({ ...cell, seed: seed + 1 })), straight, [], [], 'kids-room',
+  )).flat()
   expect(planZones(cells, empty, [], [], 'kids-room')).toEqual([])
-  expect(features(items)).toEqual(['kids-dinosaur', 'kids-teddy'])
+  expect(features(samples)).toEqual(['kids-dinosaur', 'kids-teddy', 'toy-stand'])
   expect(items.some(item => item.y > 0)).toBe(true)
   expect(items.some(item => item.y < 0)).toBe(true)
   for (const item of items) {
-    expect(Math.abs(item.y)).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + item.size * .85)
+    const footprint = item.feature === 'toy-stand' ? Math.SQRT1_2 : .85
+    expect(Math.abs(item.y)).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + item.size * footprint)
     expect(Math.abs(item.y)).toBeLessThanOrEqual(131)
-    expect(Math.cos(item.angle)).toBeCloseTo(-Math.sign(item.y))
+    if (item.feature !== 'toy-stand') expect(Math.cos(item.angle)).toBeCloseTo(-Math.sign(item.y))
   }
-  const plush = items.filter(item => item.feature === 'kids-teddy')
-  expect(new Set(plush.map(item => item.variant)).size).toBe(4)
+  const stands = items.filter(item => item.feature === 'toy-stand')
+  expect(stands.length).toBeGreaterThan(0)
+  for (const stand of stands) {
+    const road = zoneRoadLookup(straight.path)(stand)
+    expect(stand.angle).toBeCloseTo(Math.atan2(road.gradient.x, -road.gradient.y), 6)
+  }
+  const plush = samples.filter(item => item.feature === 'kids-teddy')
   for (const variant of [0, 1, 2, 3]) {
     expect(new Set(plush.filter(item => item.variant === variant).map(item => item.finish)).size).toBeGreaterThan(1)
   }

@@ -71,7 +71,7 @@ describe('environment zone controls', () => {
   it('selects each Kids’ Room zone without changing the brush settings', () => {
     const { dock, click, zone } = zoneDock(DEFAULT_ZONE_BRUSH, { editor: { environmentId: 'kids-room' } })
     expect([...dock.querySelectorAll('.zone-kinds button')].map(kind => kind.getAttribute('aria-label'))).toEqual([
-      'Laundry Pile', 'Cozy Corner', 'Building Blocks', 'Arts & Crafts', 'Toy Box', 'Bedtime', 'Toy Spectators', 'Erase zones',
+      'Laundry Room', 'Pillow Fort', 'Brick City', 'Art Desk', 'Toy Railway', 'Under the Bed', 'Toy Grandstand', 'Erase zones',
     ])
     for (const kind of ['kids-laundry', 'kids-cozy', 'kids-bricks', 'kids-crafts', 'kids-toys', 'kids-bedtime', 'spectators', 'erase']) {
       click(`zone-kind-${kind}`)

@@ -1,3 +1,4 @@
+import { isRoomLandmark } from './kidsRoom/landmarks'
 import { isDesertFeature } from './desert/catalog'
 import { plantStreetTree } from './districtLots'
 import { BOOM, drawHarborCrane } from './harborCrane'
@@ -178,7 +179,7 @@ function drawToy(ctx: CanvasRenderingContext2D, feature: KidsZoneFeature, item: 
 const LARGE_STAMPS = new Set<ZoneItem['feature']>(['cottage', 'market', 'farmstead', 'city-marina', 'crowd', 'boulder', 'pine', 'birch', 'outcrop'])
 
 function stampPixels(feature: ZoneItem['feature']): number {
-  if (feature === 'tree' || feature === 'casino') return STAMP.canopy
+  if (feature === 'tree' || feature === 'casino' || isRoomLandmark(feature)) return STAMP.canopy
   if (LARGE_STAMPS.has(feature) || feature.endsWith('-block') || isDesertFeature(feature)) return STAMP.large
   return STAMP.small
 }

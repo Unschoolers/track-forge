@@ -4,10 +4,10 @@ A Kids’ Room circuit starts on royal-blue carpet. Use **Textures** to lay hard
 
 ## Build a lap
 
-1. Paint hardwood around the grid. Brush Laundry Pile outside the first bend and leave some carpet exposed.
-2. Use wool through the middle section. Place Cozy Corner in a wide pocket and Arts & Crafts around the entrance to the climb.
-3. Raise a broad strip with the existing terrain tools. Level one has ruled paper with layered page edges and crayon doodles. Level two has a walnut tabletop. Give Building Blocks space on the summit.
-4. Return on a quilt past Bedtime and put Toy Spectators alongside a straight. Select a connected zone to tune its density or use the shuffle control when painting another patch.
+1. Paint hardwood around the grid. Sweep Laundry Room across the first turn. Widen the stroke outside the bend to make space for washing machines and baskets.
+2. Use wool through the middle section. Run Pillow Fort down one side and Toy Railway along the other. Paint Art Desk at the foot of the climb.
+3. Raise a broad strip with the existing terrain tools. Level one has ruled paper with layered page edges and crayon doodles. Level two has a walnut tabletop. Give Brick City space on the summit.
+4. Return on a quilt past Under the Bed and put Toy Grandstand alongside a straight. Select a connected zone to tune its density or use the shuffle control when painting another patch.
 
 Elevation follows the terrain the builder draws. Painting a texture or a zone never creates a hill. The editor overview and flyover simplify terrain while the race uses the full page and tabletop materials.
 
@@ -19,17 +19,23 @@ Elevation follows the terrain the builder draws. Painting a texture or a zone ne
 
 Bridge decks retain their opaque surfaces. All three surface IDs, grip, elevation and collision rules are unchanged.
 
-## Scenery
+## Places along the road
 
-| Brush | Generated decorations |
-| --- | --- |
-| Laundry Pile | Oversized knitted socks and yarn balls |
-| Cozy Corner | Plush animals, pillows and yarn |
-| Building Blocks | Studded brick builds and wooden blocks |
-| Arts & Crafts | Crayons and picture books |
-| Toy Box | Dinosaurs, spinning tops and wooden blocks |
-| Bedtime | Pillows, books and plush animals |
-| Toy Spectators | Plush animals and dinosaurs facing the road |
+Zones dress both the verges and the room beyond them. Brush along a single verge for an asymmetric stretch. A stroke through the center can reach both sides. Nearer verge paint takes priority. Bridges and jumps retain their original construction, and the edge treatment stops at the juice. Density and shuffle change the surrounding builds while the roadside stays continuous.
+
+| Brush | Saved ID | At the wheel | Beyond the curb |
+| --- | --- | --- | --- |
+| Laundry Room | Mint tile, grates and bubbles | Glazed washroom floor, hot and cold hoses, suds, pegged laundry and rows of washers |
+| Pillow Fort | Piped cushions and warm bulbs | Quilted panels, draped fabric, light strings, pennants and pitched blankets |
+| Brick City | Studded blocks and a concrete curb | Miniature streets, crossings, plazas, towers and a lifting crane over a construction site |
+| Art Desk | A ruler and crayon trails on ruled paper | Taped drawings on a shared wooden worktop with pencils and spilled paints |
+| Toy Railway | Wooden sleepers, rails and signals | A passing loop, sidings, platforms and a steam train with freight wagons |
+| Under the Bed | Timber posts and bands of slatted shade | A scalloped valance, crossbeams, night stars and eyes in the shadows |
+| Toy Grandstand | Checkered barriers and floodlights | Curved tiers of toy fans, stairs, a concourse and lighting rigs |
+
+The room is drawn in world coordinates. Narrow strokes retain frontage placement and compact builds following the road. In a broad area, cells with at least ten contiguous cells of the same kind along both axes use the room plan. Large structures have dedicated sites clear of the room’s main features. Reserved space stays open when a hand-placed obstacle displaces a building. Tents can span 262 world units against an 87-unit road. The crane boom spans 450 world units. The grandstand keeps a road-facing front row.
+
+Each scene has a 768 × 512 source panel. The origin, scale and addresses in `kidsRoom/floorPlan.ts` align the repeated artwork and building sites across positive and negative tile coordinates. Check the interior, perimeter and both sides of the zero axes when moving sites. The zones remain optional scenery. Low density lets more of the underlying texture show through. The normal texture brush still paints hardwood, wool and quilt independently.
 
 The existing six manual prop IDs still represent obstacles. Their overhead frames rotate with the world. The plush slot uses a bear, rabbit, kitten and puppy. Zone plush use the same silhouettes with six keyed finishes. Only the shaded mask in the source image is magenta. Four brick builds use regular stud spacing and aligned top faces.
 
@@ -39,7 +45,9 @@ Zone items are decorative. Placement respects the road, water and hand-placed ob
 
 The optional `kidsRoomAppearance` contains `texturePaint` and `sceneryZones`. Slot 0 is hardwood, 1 wool and 2 quilt. The existing chunk and signed row codecs apply. Meadow retains the root fields. Cityscape uses `cityscapeAppearance` and Desert uses `desertAppearance`. The editor snapshots and saves all three nested layers in a stable order. Changing themes hides inactive layers. Clearing or exporting empty layers omits them. There is no automatic painting or migration. Preserve the original before editing a decorated track with a client that predates this field.
 
-Ground and paint use the same world-aligned night tile variant. Stars are drawn during tile creation. Plush recoloring occurs when caching a sprite. Road strips and hill swatches are prepared outside the frame loop. The manual, bedroom and plush atlases use the normal-map and paint checks in [environment authoring](environment-authoring.md).
+Ground and paint use the same world-aligned night tile variant. Stars are drawn during tile creation. Plush recoloring occurs when caching a sprite. Roadside patterns are baked into the shared road tiles. Their editor cache keys include nearby zone bands and shoreline changes. The same bounded stamp cache holds toys and buildings. The paper and walnut rims follow the existing terrain contours in the baked hill tiles. Snow keeps its own surface treatment. The manual, bedroom and plush atlases use the normal-map and paint checks in [environment authoring](environment-authoring.md).
+
+The room backgrounds and landmarks share the existing static scenery chunks and their 22 MiB budget. Only active Kids’ Room zones create a scene plan. The renderer bakes even a painted tile with no standalone buildings. The mask clears the full road, branches, bridge decks and authored terrain, preserving water, hill rims and route markings. A one-cell border keeps rounded corners and binding consistent across tiles. The last day or night panel per used kind is reused across edits, up to seven panels (10.5 MiB of uncompressed RGBA). The flyover reuses visible tile canvases under a separate 3,145,728-pixel target. No new sprites update while driving.
 
 During a race the padded camera window keeps nearby lamp batches and zone textures resident. The renderer checks those candidates against the rotated camera before submitting sprites, including the complete light pool and its fixture. A turn can reveal the same sprites immediately. Headlight shadows retain all 32 strips and only build a mesh when a car actually blocks a ray.
 

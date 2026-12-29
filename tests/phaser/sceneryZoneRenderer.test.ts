@@ -15,7 +15,7 @@ import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import * as presentation from '@/presentation/environments/zonePresentation'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
-import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
+import { createZonePlacement, MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
 const { canvasContext, createStamp, drawArt, outpostMotion, tilePixels } = vi.hoisted(() => ({
@@ -507,6 +507,32 @@ it.each(['placement', 'tiles', 'bulbs', 'complete'])('hands off the exact Strip 
   expect(textures.create).toHaveBeenCalledTimes(uploads)
   renderer?.destroy()
   expect(textures.remove).toHaveBeenCalledTimes(uploads)
+})
+
+it('retains a painted Kids’ Room tile without landmarks through the race preview', () => {
+  const { scene, textures } = rendererFixture()
+  const track: Track = {
+    ...createStarterTrack(asTrackId('room'), 0), environmentId: 'kids-room',
+    kidsRoomAppearance: { sceneryZones: [{ x: 1, y: 1, kind: 'kids-cozy', density: 100, seed: 1 }] },
+  }
+  const geometry = buildTrackGeometry(track)
+  const paint = vi.fn()
+  const room = { bounds: { left: 0, top: 0, right: 256, bottom: 256 }, signature: 'room', paint }
+  const prepare = vi.spyOn(presentation, 'prepareSceneryZones').mockReturnValueOnce({
+    ...createZonePlacement([], geometry, [], []), scenes: () => new Map([['0:0', room]]),
+  })
+  try {
+    const preview = raceZonePreview(scene, { track, geometry, night: true, animate: true })
+    for (const _step of preview.prepare()) { /* Complete the preview before Start. */ }
+    const renderer = raceZones(scene, track, geometry, true, true)
+    expect(paint).toHaveBeenCalledOnce()
+    expect(textures.create).toHaveBeenCalledOnce()
+    expect(tilePixels).not.toHaveBeenCalled()
+    renderer?.destroy()
+    expect(textures.remove).toHaveBeenCalledOnce()
+  } finally {
+    prepare.mockRestore()
+  }
 })
 
 it('reuses the completed Desert layout across rematches but invalidates edits and new geometry', () => {

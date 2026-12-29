@@ -2,11 +2,11 @@ import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
-import type { ZoneItem, ZonePlacement } from '@/presentation/environments/zonePlacement'
+import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { LEGACY_ZONE_CELLS, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track } from '@/domain/model'
-import { prepareSceneryZones } from '@/presentation/environments/zonePresentation'
+import { prepareSceneryZones, type PreparedSceneryZones } from '@/presentation/environments/zonePresentation'
 import { SceneryZoneRenderer, type ZoneScene } from './sceneryZoneRenderer'
 import { zoneRaceCoverage } from './sceneryZoneRaceCoverage'
 
@@ -36,24 +36,24 @@ interface DesertLayout {
 // key cannot extend the geometry's lifetime. Lighting affects only the bake.
 let desertLayout = new WeakMap<TrackGeometry, DesertLayout>()
 
-function* raceItems(track: Track, geometry: TrackGeometry, zones: SceneryZones, window?: WorldBounds) {
+function* raceLayout(track: Track, geometry: TrackGeometry, zones: SceneryZones, window?: WorldBounds) {
   const reusable = track.environmentId === 'desert' && zones.length <= LEGACY_ZONE_CELLS
   const { trees, scenery } = track
   const cached = reusable ? desertLayout.get(geometry) : undefined
-  if (cached?.zones === zones && cached.trees === trees && cached.scenery === scenery) return cached.items
+  if (cached?.zones === zones && cached.trees === trees && cached.scenery === scenery) return { items: cached.items, scenes: undefined }
   const placement = prepareSceneryZones(track, geometry, zones)
-  if (!placement) return []
+  if (!placement) return
   const items = yield* placement.steps(window)
   if (reusable) desertLayout = new WeakMap([[geometry, { zones, trees, scenery, items }]])
-  return items
+  return { items, scenes: placement.scenes }
 }
 
 function* bakeZones(renderer: SceneryZoneRenderer, { track, geometry, night, animate }: RaceZoneSource) {
   const zones = activeSceneryZones(track)
   const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
-  const items = yield* raceItems(track, geometry, zones, coverage?.placementWindow)
-  if (!items.length) return false
-  yield* renderer.prepare(items, night, animate, coverage)
+  const layout = yield* raceLayout(track, geometry, zones, coverage?.placementWindow)
+  if (!layout || (!layout.items.length && !layout.scenes)) return false
+  yield* renderer.prepare(layout.items, night, animate, coverage, layout.scenes)
   return true
 }
 
@@ -124,7 +124,7 @@ export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometr
 export class EditorZoneLayer {
   private rendered: SceneryZones | undefined
   private renderer: SceneryZoneRenderer | undefined
-  private placement: ZonePlacement | undefined
+  private placement: PreparedSceneryZones | undefined
 
   constructor(private readonly scene: Phaser.Scene, private readonly geometry: () => TrackGeometry) {}
 
