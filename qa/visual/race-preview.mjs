@@ -1,3 +1,4 @@
+import { visualCacheDirectory, withVisualResources } from './resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -33,7 +34,7 @@ const USAGE = [
   '  --out PATH                   new output folder (qa/results/race-preview/<time>)',
   '  --baseline DIR               reuse saved scenario, match actual track position',
   '  --batch PATH                 named race or editor cases, one report per id',
-  '  --workers N                  parallel preview limit (1–8, default up to 2)',
+  '  --workers N                  parallel preview limit (1–8, default 1)',
   '  --url URL                    reuse loopback Vite server',
   '  --software                   request SwiftShader',
   'Open index.html in the output folder. Existing folders are never overwritten.',
@@ -168,7 +169,7 @@ export async function loadOptions(args) {
 }
 
 async function startServer() {
-  const server = await createServer({ root: ROOT, server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null }, logLevel: 'warn' })
+  const server = await createServer({ root: ROOT, cacheDir: visualCacheDirectory(ROOT), server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null }, logLevel: 'warn' })
   try {
     await server.listen()
     const address = server.httpServer?.address()
@@ -229,8 +230,9 @@ async function run(options) {
   try {
     const local = options.url ? { url: options.url } : await startServer()
     server = local.server
-    const session = { url: local.url, revision: server ? sourceRevision() : null, workers: options.workers ?? 1 }
-    if (options.jobs) await captureBatch(options, session)
+    const workers = options.jobs ? workerCount(options.jobs, options.workers) : 1
+    const session = { url: local.url, revision: server ? sourceRevision() : null, workers }
+    if (options.jobs) await captureBatch({ ...options, workers }, session)
     else await captureCase(options, session)
     console.log(`Race preview saved: ${resolve(options.output, 'index.html')}`)
   } catch (error) {
@@ -244,7 +246,7 @@ async function run(options) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = await loadOptions(process.argv.slice(PROCESS_ARGUMENTS))
-    if (options) await run(options)
+    if (options) await withVisualResources(options.output, () => run(options))
     else console.log(USAGE)
   } catch (error) {
     console.error(error.message)

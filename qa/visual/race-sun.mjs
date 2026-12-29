@@ -1,3 +1,4 @@
+import { withVisualResources } from './resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { enterTrackForge } from '../enter-game.mjs'
@@ -5,15 +6,17 @@ import { selectRaceLighting } from '../browser/race-lighting.mjs'
 import { selectRaceMode } from '../browser/race-choice.mjs'
 
 const output = 'race-sun-capture'
-await mkdir(output, { recursive: true })
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
-try {
-  for (const [name, search] of [['baseline', '?qa&raceSun=0'], ['normal-mapped', '?qa']]) {
-    await captureRaceSun(browser, name, search)
+await withVisualResources(output, async () => {
+  await mkdir(output, { recursive: true })
+  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
+  try {
+    for (const [name, search] of [['baseline', '?qa&raceSun=0'], ['normal-mapped', '?qa']]) {
+      await captureRaceSun(browser, name, search)
+    }
+  } finally {
+    await browser.close()
   }
-} finally {
-  await browser.close()
-}
+})
 
 async function captureRaceSun(browser, name, search) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1 })

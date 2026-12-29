@@ -1,3 +1,4 @@
+import { visualCacheDirectory, withVisualResources } from './resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -130,7 +131,7 @@ export async function writeAtlasInBrowser(browser, origin, output, environment) 
 
 async function run(output, environment) {
   const server = await createServer({
-    root: fileURLToPath(ROOT), publicDir: false, logLevel: 'warn', appType: 'mpa',
+    root: fileURLToPath(ROOT), cacheDir: visualCacheDirectory(fileURLToPath(ROOT)), publicDir: false, logLevel: 'warn', appType: 'mpa',
     server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   })
@@ -150,7 +151,8 @@ if (import.meta.main) {
   else {
     try {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
-      await run(resolve(values.out ?? fileURLToPath(new URL(`qa/results/atlas/${timestamp}`, ROOT))), values.environment)
+      const output = resolve(values.out ?? fileURLToPath(new URL(`qa/results/atlas/${timestamp}`, ROOT)))
+      await withVisualResources(output, () => run(output, values.environment))
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error))
       process.exitCode = 1

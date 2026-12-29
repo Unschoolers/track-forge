@@ -1,3 +1,4 @@
+import { visualCacheDirectory, withVisualResources } from '../visual/resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -59,7 +60,7 @@ function sourceRevision(repo) {
 
 export async function startLocalServer(repo) {
   const server = await createServer({
-    root: repo,
+    root: repo, cacheDir: visualCacheDirectory(repo),
     server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false, watch: null, forwardConsole: false },
     logLevel: 'warn',
   })
@@ -131,7 +132,7 @@ async function run(options) {
 if (import.meta.main) {
   try {
     const options = parseOptions(process.argv.slice(ARGUMENTS))
-    if (options) await run(options)
+    if (options) await withVisualResources(options.output, () => run(options))
     else console.log(HELP)
   } catch (error) {
     console.error(error.message)

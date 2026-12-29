@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 import { isWeatherId, WEATHER_IDS } from '../../src/domain/race/weather.ts'
 import { startLocalServer } from '../scene-check/run.mjs'
 import { environmentCourse } from './environment-course.mjs'
+import { withVisualResources } from './resource-guard.mjs'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const PAGE = '/qa/visual/course-renderer.html'
@@ -164,7 +165,7 @@ async function run(config) {
 if (import.meta.main) {
   try {
     const config = options()
-    if (config) await run(config)
+    if (config) await withVisualResources(config.out, () => run(config))
     else console.log(HELP)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))

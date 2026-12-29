@@ -1,3 +1,4 @@
+import { withVisualResources } from './resource-guard.mjs'
 import { chromium } from '@playwright/test'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -69,7 +70,8 @@ if (import.meta.main) {
   else {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
     try {
-      await review(values.track ?? [], resolve(values.out ?? join(ROOT, 'qa/results/paint-review', timestamp)))
+      const output = resolve(values.out ?? join(ROOT, 'qa/results/paint-review', timestamp))
+      await withVisualResources(output, () => review(values.track ?? [], output))
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error))
       process.exitCode = 1

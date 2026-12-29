@@ -8,6 +8,7 @@ import { writeAtlasInBrowser } from './atlas.mjs'
 import { capturePlan, captureReview, digest } from './district-review-captures.mjs'
 import { environmentCourse } from './environment-course.mjs'
 import { loadReviewRuntime, prepareReviewCourse } from './review-course.mjs'
+import { withVisualResources } from './resource-guard.mjs'
 
 export { checkReviewCaptures } from './district-review-captures.mjs'
 
@@ -160,6 +161,12 @@ function matrixGallery(entries) {
 }
 
 export async function runReview(options) {
+  // One lease covers the entire matrix, including atlas and scene captures.
+  if (options.recipeOnly) return prepareAndCapture(options)
+  return withVisualResources(options.output, () => prepareAndCapture(options))
+}
+
+async function prepareAndCapture(options) {
   await mkdir(dirname(options.output), { recursive: true })
   await mkdir(options.output)
   const local = await startLocalServer(ROOT)

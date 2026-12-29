@@ -304,10 +304,45 @@ matching IDs. Editor cases do not accept race baselines.
 ]
 ```
 
-The default cap is two workers. `--workers` accepts 1 through 8, capped by case
-count, allotted CPUs and available memory. HD cases reserve more memory. On a
-shared host, lower the limit to leave room for other browsers. Parallel jobs
-omit CPU timing. Use `--workers 1` on an idle host for timing comparisons.
+The default is one worker. `--workers` accepts 1 through 8 for an explicit
+opt-in on a roomy host, capped by case count, allotted CPUs and available
+memory. HD cases reserve more memory. Parallel jobs omit CPU timing. Use
+`--workers 1` on an idle host for timing comparisons.
+
+### Shared-host visual QA admission
+
+The scene-check, district, course-renderer, atlas, paint, menu, race-preview
+and race-sun CLI captures share `qa/visual/resource-guard.mjs`. On Linux they acquire a single
+per-user file lease with util-linux `flock` **before** starting Vite or
+Chromium. The kernel releases the lease if the runner exits or crashes; the
+empty lock file is not a stale lease and must not be deleted. A waiting job
+fails with an actionable message after 120 seconds instead of starting another
+browser. The capture then checks at least 3 GiB available RAM, 512 MiB free
+temporary storage, and 512 MiB free space on the output filesystem. These are
+conservative admission floors, not runtime guarantees. Other platforms run
+the resource check and default to one batch worker, without a cross-process
+lease. Recipe-only district reviews do not launch Chromium and remain exempt.
+
+Use one verified clone and lightweight worktrees for independent branches.
+Where the lockfiles and runtime versions match, reuse one read-only dependency
+installation per lockfile rather than duplicating `node_modules`. Guarded
+local Vite servers use a separate ignored `qa/results/.vite-cache` per
+worktree instead of writing into the dependency tree. Do not run
+full builds or compiler scans alongside screenshot batches on a constrained
+host. Prefer a disk-backed checkout/output over RAM-backed `/tmp`; set `TMPDIR`
+to a disk-backed directory with adequate free space when available. Reuse the
+existing single-browser gallery sessions and close contexts after each case;
+race-preview intentionally recycles its browser per case for crash isolation
+and texture-memory reclamation. Do not delete another task's artifacts or
+checkout; remove only completed task-owned scratch and redundant generated
+reports after publishing needed evidence. If admission fails, release resources
+or move the task to a roomy CI runner rather than blindly retrying Chromium.
+
+This guards the local visual CLI, not every arbitrary Playwright process.
+Keep direct browser smoke tests and resource-heavy compiler runs serialized
+with local visual captures. Existing CI shards remain independently scheduled.
+Run `node --test qa/visual/resource-guard.test.mjs` to verify the admission and
+Linux lease contract without launching Chromium.
 
 ## Drive directly from a draft
 
