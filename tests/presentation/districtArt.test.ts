@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { requireFixture } from '../fixtures/requireFixture'
+import { ROAD_GEOMETRY } from '@/domain/config'
+import { MAX_ZONE_DENSITY, ZONE_CELL_SIZE } from '@/domain/track/sceneryZones'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { drawBlockGround } from '@/presentation/environments/blockGround'
+import { CITY_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { drawDistrict } from '@/presentation/environments/districtArt'
 import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
@@ -9,6 +13,7 @@ import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import { environmentPaintMaterial } from '@/presentation/environments/grassPaintMaterials'
 import { getSceneryBitmap } from '@/presentation/environments/sceneryBitmapArt'
 import { drawCityDetail } from '@/presentation/environments/zoneArtCity'
+import { planZones } from '@/presentation/environments/zonePlacement'
 
 const { cell, mix, draw, masks } = vi.hoisted(() => {
   const cell = {}
@@ -190,6 +195,119 @@ describe('Cityscape building sheets', () => {
       lightVariant(variant)
       for (const position of spots) expect(data[position]).toBeLessThan(60)
     }
+  })
+
+  it('reserves the oval cast shadow for the glass atrium in the local atlas', () => {
+    const { context } = createArtCanvas(288)
+    const item = { kind: 'city-downtown', feature: 'downtown-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 1 } as const
+    drawBlockGround(context, item, false)
+    expect(context.ellipse).toHaveBeenCalled()
+    vi.clearAllMocks()
+    drawBlockGround(context, { ...item, kind: 'city-industrial', feature: 'freight-block', variant: 9 }, false)
+    drawBlockGround(context, { ...item, kind: 'city-old-town', feature: 'old-town-block', variant: 9 }, false)
+    expect(context.ellipse).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['city-old-town', 'old-town-block', true],
+    ['city-downtown', 'downtown-block', true],
+    ['city-industrial', 'freight-block', false],
+  ] as const)('connects only front-row residential and office lots in %s to the curb', (kind, feature, paved) => {
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: -900, y: 0, surface: 'street' }, { x: 900, y: 0, surface: 'street' }],
+      terrain: { cellSize: ZONE_CELL_SIZE, cells: [] },
+    })
+    const cells = Array.from({ length: 16 * 32 }, (_, i) => ({
+      x: i % 32 - 16, y: Math.floor(i / 32), kind, seed: 73, density: MAX_ZONE_DENSITY,
+    }))
+    const blocks = planZones(cells, geometry, [], [], 'cityscape').filter(item => item.feature === feature)
+    const front = blocks.filter(item => item.y < 200)
+    const back = blocks.filter(item => item.y > 200)
+    expect(front.length).toBeGreaterThan(0)
+    expect(back.length).toBeGreaterThan(0)
+    expect(back.every(item => item.curbAccess === undefined)).toBe(true)
+    const curbBack = ROAD_GEOMETRY.edgeWidth / 2 + CITY_WALK_WIDTH
+    for (const block of front) {
+      if (paved) {
+        const end = block.y - requireFixture(block.curbAccess) * block.size / 100
+        expect(end).toBeLessThan(curbBack)
+        expect(end).toBeGreaterThan(curbBack - 3)
+      } else expect(block.curbAccess).toBeUndefined()
+    }
+  })
+
+  it('starts the curb approach at the offset house steps and extends the side drive separately', () => {
+    const { context } = createArtCanvas(288)
+    drawBlockGround(context, {
+      kind: 'city-old-town', feature: 'old-town-block', angle: 0, size: 100, x: 0, y: 0,
+      phase: 0, variant: 3, bend: .2, curbAccess: 67,
+    }, false)
+    expect(vi.mocked(context.moveTo).mock.calls.slice(0, 2)).toEqual([[-21, 30], [18, 27]])
+    const approachEdge = vi.mocked(context.lineTo).mock.calls.slice(0, 8)
+    expect(approachEdge).toContainEqual([44, 73])
+    expect(approachEdge).not.toContainEqual([44, 67])
+  })
+
+  it('keeps the dark house window, entry and lantern off together', () => {
+    const { context } = createArtCanvas(288)
+    const home = { kind: 'city-old-town', feature: 'old-town-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 1, finish: 4 } as const
+    const colors: string[] = []
+    vi.mocked(context.createRadialGradient).mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    drawBlockGround(context, home, true)
+    drawDistrict(context, home.feature, home.variant, true, home.finish)
+    expect(colors).not.toContain('#ffb259cc')
+    expect(colors).not.toContain('#ffac4cbc')
+    const data = new Uint8ClampedArray(DISTRICT_CELL * DISTRICT_CELL * 4)
+    const window = localPixel(78, 109)
+    data.set([50, 101, 139, 211], window)
+    const lit = data.slice()
+    lightDistrictWindows({ data, width: DISTRICT_CELL }, home.feature, home.variant, false)
+    lightDistrictWindows({ data: lit, width: DISTRICT_CELL }, home.feature, home.variant)
+    expect(lit[window]).toBeGreaterThan(230)
+    expect(data[window]).toBeLessThan(60)
+    expect(data[window + 3]).toBe(211)
+  })
+
+  it('bakes complementary tower neon with matching street spill and leaves the helipad clear', () => {
+    const { context } = createArtCanvas(288)
+    const item = { kind: 'city-downtown', feature: 'downtown-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 4 } as const
+    let colors: string[] = []
+    vi.mocked(context.stroke).mockImplementation(() => { colors.push(String(context.strokeStyle)) })
+    vi.mocked(context.createRadialGradient).mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    for (const finish of [0, 1]) {
+      const tint = finish ? '#0aeaff' : '#ff1879'
+      colors = []
+      drawDistrict(context, item.feature, item.variant, false, finish)
+      drawBlockGround(context, { ...item, finish }, false)
+      expect(colors.every(color => !color.startsWith(tint))).toBe(true)
+      drawDistrict(context, item.feature, item.variant, true, finish)
+      expect(colors).toContain(`${tint}d9`)
+      drawBlockGround(context, { ...item, finish }, true)
+      expect(colors).toContain(`${tint}dc`)
+    }
+    colors = []
+    drawDistrict(context, item.feature, 2, true, 0)
+    expect(colors).not.toContain('#fffaff')
+  })
+
+  it('puts gate lights at open and mixed industrial ends only, with a crossing at the shared edge', () => {
+    const { context } = createArtCanvas(288)
+    const item = { kind: 'city-industrial', feature: 'freight-block', angle: 0, size: 100, x: 0, y: 0, phase: 0, variant: 0 } as const
+    const colors: string[] = []
+    vi.mocked(context.stroke).mockImplementation(() => { colors.push(String(context.strokeStyle)) })
+    vi.mocked(context.createRadialGradient).mockImplementation(() => ({ addColorStop: (_at, color) => colors.push(color) }))
+    drawBlockGround(context, item, false)
+    expect(colors).not.toContain('#ff3446c9')
+    const frontage = { leftNeighbor: 'freight-block', rightNeighbor: 'old-town-block' } as const
+    drawBlockGround(context, { ...item, frontage }, true)
+    expect(colors).not.toContain('#ff3446c9')
+    expect(colors).toContain('#24f5bdc9')
+    expect(colors).toContain('#8974559e')
+    colors.length = 0
+    drawBlockGround(context, item, true)
+    expect(colors).toContain('#ff3446c9')
+    expect(colors).not.toContain('#8974559e')
   })
 
   it.each([0, .64, Math.PI, 4.5])('rotates the footprint but keeps the sun direction at %s radians', angle => {

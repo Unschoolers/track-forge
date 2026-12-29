@@ -1,3 +1,4 @@
+import { drawDistrictNeon } from './districtNeon'
 import { dressFrontage } from './streetFittings'
 import { drawDistrictLot } from './districtLots'
 import { districtRoof, type DistrictFeature } from './districtSheet'
@@ -15,4 +16,5 @@ export function drawDistrict(ctx: CanvasRenderingContext2D, feature: DistrictFea
   softArtShadow(ctx, { x, y, rx: radius, ry: radius }, night, CONTACT.alpha)
   ctx.drawImage(mixDistrictCell(feature, cell, finish, night), x - side * HALF, y - side * HALF, side, side)
   dressFrontage(ctx, feature, variant, night, finish)
+  if (night) drawDistrictNeon(ctx, feature, variant, finish)
 }

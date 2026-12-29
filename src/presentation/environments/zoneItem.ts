@@ -3,15 +3,19 @@ import type { ZoneKind } from '@/domain/track/sceneryZones'
 import type { DistrictFeature } from './districtCatalog'
 import type { HabitatFeature } from './meadowHabitat'
 
+export const CURB_ACCESS = { unit: 100, maxDepth: 73, overlap: 2 }
+
 export interface StreetSection extends Vector2 {
   readonly nx: number
   readonly ny: number
 }
 
 interface StreetJoins {
-  readonly grid?: Vector2 & { readonly span: number }
+  readonly grid?: Vector2 & { readonly span: number; readonly period: number }
   readonly left?: StreetSection
   readonly right?: StreetSection
+  readonly leftNeighbor?: DistrictFeature
+  readonly rightNeighbor?: DistrictFeature
 }
 
 export interface ZoneItem extends Vector2 {
@@ -24,6 +28,8 @@ export interface ZoneItem extends Vector2 {
   readonly phase: number
   readonly crane?: true
   readonly bend?: number
+  /** Depth of the curb-side walk in the block's normalized stamp coordinates. */
+  readonly curbAccess?: number
   readonly frontage?: StreetJoins
 }
 

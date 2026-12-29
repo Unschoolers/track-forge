@@ -3,23 +3,28 @@ import { zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WORLD_LIGHTING, projectSunShadow } from '@/phaser/rendering/lighting'
-import { drawHarborCrane } from '@/presentation/environments/harborCrane'
+import { BOOM, drawHarborCrane } from '@/presentation/environments/harborCrane'
+import { drawCraneStamp } from '@/presentation/environments/zoneStamps'
 import { requireFixture } from '../fixtures/requireFixture'
 
 function craneCanvas() {
+  const paints: string[] = []
   const drawing = {
     beginPath: vi.fn(), stroke: vi.fn(), save: vi.fn(), restore: vi.fn(),
     moveTo: vi.fn<CanvasRenderingContext2D['moveTo']>(),
     lineTo: vi.fn<CanvasRenderingContext2D['lineTo']>(),
-    fillRect: vi.fn<CanvasRenderingContext2D['fillRect']>(),
+    fillRect: vi.fn(function (this: { fillStyle: string }, ..._area: Parameters<CanvasRenderingContext2D['fillRect']>) {
+      paints.push(this.fillStyle)
+    }),
     translate: vi.fn<CanvasRenderingContext2D['translate']>(),
-    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
-    lineWidth: 1,
+    createRadialGradient: vi.fn((..._coordinates: Parameters<CanvasRenderingContext2D['createRadialGradient']>) => ({ addColorStop: vi.fn() })),
+    rotate: vi.fn(), scale: vi.fn(), drawImage: vi.fn(),
+    lineWidth: 1, fillStyle: '',
   }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
   vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockReturnValue(drawing)
   const context = requireFixture(document.createElement('canvas').getContext('2d'))
-  return { context, drawing }
+  return { context, drawing, paints }
 }
 
 describe('overhead harbor crane', () => {
@@ -62,6 +67,25 @@ describe('overhead harbor crane', () => {
     const [left, right] = drawing.createRadialGradient.mock.results
     expect(left?.value.addColorStop).toHaveBeenCalledWith(0, expect.stringMatching(/^#ff/))
     expect(right?.value.addColorStop).toHaveBeenCalledWith(0, expect.stringMatching(/^#ff/))
+  })
+
+  it('bakes the navigation pin and service strip at night and rotates the crane stamp as one layer', () => {
+    const { context, drawing, paints } = craneCanvas()
+    const item = { x: 4, y: 8, angle: 1.23, kind: 'city-industrial', feature: 'freight-block', size: 96, variant: 0, phase: 0 } as const
+    const lights = ['#e94759', '#fff0d3', '#7cd2c5']
+    drawCraneStamp(context, item, false)
+    expect(paints.filter(paint => lights.includes(paint))).toEqual([])
+    drawCraneStamp(context, item, true)
+    expect(paints).toEqual(expect.arrayContaining(lights))
+    expect(drawing.createRadialGradient).toHaveBeenCalledTimes(3)
+    const [x, y, , , , radius] = requireFixture(drawing.createRadialGradient.mock.calls.at(-1))
+    expect(x).toBe(0)
+    expect(Math.abs(y - BOOM.reach * BOOM.unit)).toBeLessThan(1)
+    expect(radius).toBeLessThanOrEqual(3)
+    drawCraneStamp(context, item, true)
+    expect(drawing.rotate.mock.calls).toEqual([[item.angle], [item.angle], [item.angle]])
+    expect(drawing.drawImage).toHaveBeenCalledTimes(3)
+    expect(drawing.createRadialGradient).toHaveBeenCalledTimes(3)
   })
 })
 

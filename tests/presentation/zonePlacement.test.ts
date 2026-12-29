@@ -318,7 +318,21 @@ it('clears roads, shorelines and manual city footprints without erasing the unde
   const manualRadius = 58 * manual.scale
   expect(protectedItems).not.toEqual(base)
   const outside = (item: ZoneItem) => distance(item, manual) > 280
-  expect(protectedItems.filter(outside)).toEqual(base.filter(outside))
+  // The manual prop changes which lot survives near the edge. The existing
+  // lot on the same back street gains a join without moving or changing style.
+  const blockAt = (item: ZoneItem, column: number) => {
+    const { x, y } = cellOf(item)
+    return item.feature === 'downtown-block' && x === column && y === -8
+  }
+  const gridEnd = requireFixture(base.find(item => blockAt(item, 12)))
+  const newNeighbor = requireFixture(protectedItems.find(item => blockAt(item, 8)))
+  expect(outside(gridEnd)).toBe(true)
+  expect(gridEnd.frontage?.leftNeighbor).toBeUndefined()
+  expect(newNeighbor.frontage?.rightNeighbor).toBe('downtown-block')
+  const expected = base.filter(outside).map(item => item === gridEnd
+    ? { ...item, frontage: { ...item.frontage, leftNeighbor: 'downtown-block' } }
+    : item)
+  expect(protectedItems.filter(outside)).toEqual(expected)
   expect(protectedItems.every(item => distance(item, manual) >= manualRadius + item.size * Math.SQRT1_2)).toBe(true)
   expect(protectedItems.every(item => pond.path.terrainSurface.materialAt(item) !== 'water')).toBe(true)
   expect(protectedItems.every(item => Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * Math.SQRT1_2)).toBe(true)
