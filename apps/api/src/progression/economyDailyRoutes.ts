@@ -25,9 +25,9 @@ registerHttp('trackForgeEconomyDaily', {
   route: 'trackforge/diagnostics/economy-daily', authLevel: 'function', methods: ['GET'], handler: economyDailyHandler,
 })
 
-function registerProjection(name: string, project: typeof projectEconomy) {
+function registerProjection(name: string, schedule: string, project: typeof projectEconomy) {
   registerTimer(name, {
-    schedule: '0 */5 * * * *',
+    schedule,
     handler: async () => {
       if (process.env.TRACKFORGE_ENABLED !== 'true') return
       const config = getConfig()
@@ -36,9 +36,9 @@ function registerProjection(name: string, project: typeof projectEconomy) {
   })
 }
 
-registerProjection('trackForgeProjectEconomyDaily', projectEconomy)
-registerProjection('trackForgeProjectShopStock', projectShopStock)
-registerProjection('trackForgeProjectActivityDaily', projectActivity)
+registerProjection('trackForgeProjectEconomyDaily', '0 5 * * * *', projectEconomy)
+registerProjection('trackForgeProjectShopStock', '0 20 * * * *', projectShopStock)
+registerProjection('trackForgeProjectActivityDaily', '0 10 * * * *', projectActivity)
 
 registerTimer('trackForgeProjectSeason', {
   schedule: '0 23 * * * *',
@@ -53,7 +53,7 @@ registerTimer('trackForgeProjectSeason', {
 })
 
 registerTimer('trackForgeProjectCupAnalytics', {
-  schedule: '0 2,17,32,47 * * * *',
+  schedule: '0 50 * * * *',
   handler: async () => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') return
     await projectCupAnalytics(getConfig(), Date.now())
