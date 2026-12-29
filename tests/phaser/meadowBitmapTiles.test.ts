@@ -39,12 +39,18 @@ function recordingRoadCanvas() {
 }
 
 describe('shared editor and race road painting', () => {
-  it.each(['grass', 'desert', 'cityscape', 'kids-room'] as const)(
+  it.each(['grass', 'desert', 'cityscape', 'kids-room', 'park sidewalk'] as const)(
     'bakes the same base, swatch and marking commands for a %s stage in editor and race',
-    (environment) => {
+    (scene) => {
+      // At night only the sidewalk reaches the next tile. The painted
+      // park sits at the first row of lots, well behind the curb.
+      const night = scene === 'park sidewalk'
+      const environment = scene === 'park sidewalk' ? 'cityscape' : scene
+      const zones = night ? [{ x: 4, y: 10, kind: 'city-park' as const, density: 1, seed: 8 }] : undefined
+      const y = night ? 202 : 128
       const geometry = buildTrackGeometry({
         routeKind: 'point-to-point',
-        points: [{ x: 80, y: 128, surface: 'street' }, { x: 180, y: 128, surface: 'street' }],
+        points: [{ x: 80, y, surface: 'street' }, { x: 180, y, surface: 'street' }],
         terrain: EMPTY_TERRAIN,
       })
       const swatch = () => {
@@ -61,14 +67,15 @@ describe('shared editor and race road painting', () => {
       const flyoverCanvas = recordingRoadCanvas()
       const create = vi.spyOn(bitmapArt, 'createArtCanvas').mockImplementation(recordingRoadCanvas)
       try {
-        const editor = requireFixture(createEditorRoadBitmapLayers(geometry, false, environment, 'local-ground'))
-        const race = requireFixture(createRaceBitmapLayers(geometry, false, environment))
-        const flyover = environment === 'kids-room' ? requireFixture(createKidsRoomFlyoverRoadTiles(geometry, false)) : undefined
+        const editor = requireFixture(createEditorRoadBitmapLayers(geometry, night, environment, 'local-ground', zones))
+        const race = requireFixture(createRaceBitmapLayers(geometry, night, environment, 'none', zones))
+        const flyover = environment === 'kids-room' ? requireFixture(createKidsRoomFlyoverRoadTiles(geometry, night)) : undefined
         create.mockReturnValueOnce(editorCanvas).mockReturnValueOnce(raceCanvas).mockReturnValueOnce(flyoverCanvas)
-        const tile = requireFixture(editor.road.all().find(item => item.x === 0 && item.y === 0))
+        const tile = requireFixture(editor.road.all().find(item => item.x === 0 && item.y === Number(night)))
         editor.road.bake(tile, 256)
         race.road.bake(tile, 256)
         expect(editorCanvas.commands).toEqual(raceCanvas.commands)
+        if (zones) expect(editorCanvas.commands.some(([cmd, , py]) => cmd === 'line' && Number(py) > 256)).toBe(true)
         expect(editorCanvas.commands.some(([kind]) => kind === 'pattern')).toBe(true)
         expect(editorCanvas.commands.some(([kind, fill]) => kind === 'fill' && fill === circuitEdgePaintColor(false)))
           .toBe(environment === 'grass' || environment === 'desert')

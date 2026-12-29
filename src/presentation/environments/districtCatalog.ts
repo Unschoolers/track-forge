@@ -9,3 +9,11 @@ const CRANE_LOTS = { 0: true, 7: true, 11: true }
 export function freightVariantFitsCrane(variant: number): boolean {
   return Object.hasOwn(CRANE_LOTS, variant)
 }
+
+// Stable occupancy for a few of the residential finishes. The shop and
+// cafe terraces always keep their entrance lights on.
+const HOME = { cycle: 5, courtyard: 4, terrace: 5, laundry: 10 }
+export function houseLightsOn(variant: number, finish: number): boolean {
+  if (!variant || variant === HOME.courtyard || variant === HOME.terrace || variant === HOME.laundry) return true
+  return (variant + finish) % HOME.cycle !== 0
+}

@@ -87,8 +87,9 @@ function lightPaintAtNight(ctx: CanvasRenderingContext2D, chunk: TextureChunk, s
 }
 
 function drawMaterial(
-  layer: CanvasRenderingContext2D, chunk: TextureChunk, id: GrassMaterial, size: number, environment: TrackEnvironmentId, night: boolean,
+  layer: CanvasRenderingContext2D, chunk: TextureChunk, id: GrassMaterial, environment: TrackEnvironmentId, night: boolean,
 ): void {
+  const size = layer.canvas.width
   const material = environmentPaintMaterial(id, !night, environment)
   // Opaque City images cover the entire clip. Avoid an extra clear for each layer.
   layer.globalCompositeOperation = environment === 'cityscape' ? 'source-over' : 'copy'
@@ -119,7 +120,7 @@ export function paintTextureChunk(
     layer.beginPath()
     layer.rect(x, y, width, height)
     layer.clip()
-    drawMaterial(layer, chunk, id, size, environment, night)
+    drawMaterial(layer, chunk, id, environment, night)
     layer.globalCompositeOperation = 'destination-in'
     const pad = size * MASK_PADDING / MASK_GRID
     layer.drawImage(mask.canvas, -pad, -pad, size + BORDER_SIDES * pad, size + BORDER_SIDES * pad)

@@ -133,6 +133,8 @@ Button steering uses twice the previous height (capped at 40% of the small viewp
 
 ## Fast art and scene checks
 
+If Chromium reports a crashed target on a memory-constrained Linux runner, compare the host’s `oom_kill` counter in `/proc/vmstat` before and after the capture. Check `MemAvailable` and `Shmem` in `/proc/meminfo`. A RAM-backed checkout and dependency caches compete with the renderer. Use disk-backed scratch space and run captures separately from typechecks and builds. Keep the viewport and graphics quality fixed when comparing results. The host counter includes other processes, and JavaScript heap size excludes graphics surfaces.
+
 Use Node 26, the repo dependencies and Playwright Chromium. Set `TRACKFORGE_CHROMIUM_EXECUTABLE` or `CHROMIUM_PATH` to use another local Chromium. Results go into new ignored folders under `qa/results/` by default. These commands use local code and temporary browser profiles. No QA assets or telemetry ship in the game.
 
 | What to check | Command |

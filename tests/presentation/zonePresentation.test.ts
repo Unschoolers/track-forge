@@ -128,6 +128,9 @@ describe('zone presentation contracts', () => {
     const joined = flyoverPaving({ ...item, frontage }, false)
     expect(joined).not.toBe(first)
     expect(flyoverPaving({ ...item, frontage, x: 123 }, false)).toBe(joined)
+    const crossing = { ...frontage, rightNeighbor: 'freight-block' } as const
+    expect(flyoverPaving({ ...item, frontage: crossing }, false)).not.toBe(joined)
+    expect(flyoverPaving({ ...item, finish: 4 }, true)).not.toBe(flyoverPaving(item, true))
   })
 
   it('selects only the active district layer for editor and flyover', () => {

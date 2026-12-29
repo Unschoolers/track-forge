@@ -19,7 +19,7 @@ const NOMINAL_REPEAT = 256
 const BASE_EDGE = (ROAD_GEOMETRY.edgeWidth - ROAD_GEOMETRY.surfaceWidth) / SIDES.length
 
 /** Build the inverse shoreline once per track, preserving islands and holes. */
-export function shoulderLandClip(geometry: TrackGeometry): Path2D | undefined {
+export function shoulderLandClip(geometry: TrackGeometry, verge = WIDTH - BASE_EDGE): Path2D | undefined {
   const water = geometry.path.terrainSurface.contours.filter(contour => contour.kind === 'water')
   if (!water.length || !geometry.ribbon.length) return undefined
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
@@ -29,7 +29,7 @@ export function shoulderLandClip(geometry: TrackGeometry): Path2D | undefined {
     top = Math.min(top, center.y)
     bottom = Math.max(bottom, center.y)
   }
-  const margin = ROAD_GEOMETRY.surfaceWidth / SIDES.length + WIDTH
+  const margin = ROAD_GEOMETRY.edgeWidth / SIDES.length + verge
   const clip = new Path2D()
   clip.rect(left - margin, top - margin, right - left + margin * SIDES.length, bottom - top + margin * SIDES.length)
   for (const { points } of water) {

@@ -1,6 +1,6 @@
 import { houseSteps } from './houseDetails'
 import { TAU } from '@/domain/config'
-import { ORIGINAL_DISTRICT_COUNTS, type DistrictFeature } from './districtCatalog'
+import { houseLightsOn, ORIGINAL_DISTRICT_COUNTS, type DistrictFeature } from './districtCatalog'
 import { softArtShadow } from './zoneArtMaterials'
 
 const HALF = .5
@@ -97,8 +97,10 @@ function lantern(ctx: CanvasRenderingContext2D, variant: number, night: boolean,
   ctx.translate(!original && right ? -x : x, y - finish % offsets)
   softArtShadow(ctx, shade, night, alpha)
   disc(ctx, cap, '#303a38')
-  if (night) glow(ctx, LIGHT.halo, LIGHT.brass)
-  disc(ctx, lens, night ? '#fff8d7' : '#dfb366')
+  const lit = night && houseLightsOn(variant, finish)
+  const warm = (variant + finish) % offsets
+  if (lit) glow(ctx, warm ? LIGHT.halo : LIGHT.narrow, warm ? LIGHT.brass : LIGHT.work)
+  disc(ctx, lens, lit ? '#fff8d7' : night ? '#454950' : '#dfb366')
 }
 
 const ENTRY = { span: 25, y: 28, depth: 4, inset: 1.3, wing: 32, length: 8, bollard: 2 }
