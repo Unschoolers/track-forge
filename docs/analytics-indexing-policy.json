@@ -3,9 +3,6 @@
   "automatic": true,
   "includedPaths": [
     {
-      "path": "/id/?"
-    },
-    {
       "path": "/projection/?"
     }
   ],
