@@ -51,6 +51,7 @@ type ZoneSample = { readonly label: string; readonly specimens: readonly ZoneSpe
 
 const HALF = .5
 const BLOCK_SIZE = 116
+const DESERT_SAMPLE = { outpost: 172, paddock: 146 }
 const FOREST_SAMPLE = { birch: 76, pine: 100, outcrop: 92 }
 function specimens(feature: ZoneItem['feature'], names: readonly string[], size = BLOCK_SIZE): ZoneSpecimen[] {
   return names.map((label, variant) => ({ label, feature, variant, size }))
@@ -130,10 +131,10 @@ const ZONE_SAMPLES = {
   ] },
   'desert-canyon': { label: 'Red Canyon', specimens: desertSpecimens('mesa', 'Mesa', 96) },
   'desert-oasis': { label: 'Oasis', specimens: desertSpecimens('palm', 'Palm', 68) },
-  'desert-route': { label: 'Route 66', specimens: desertSpecimens('roadhouse', 'Roadhouse', 116) },
-  'desert-ghost': { label: 'Ghost Town', specimens: desertSpecimens('frontier', 'Frontier', 112) },
+  'desert-route': { label: 'Route 66', specimens: desertSpecimens('roadhouse', 'Roadhouse', DESERT_SAMPLE.outpost) },
+  'desert-ghost': { label: 'Ghost Town', specimens: desertSpecimens('frontier', 'Frontier', DESERT_SAMPLE.outpost) },
   'desert-strip': { label: 'Casino Strip', specimens: desertSpecimens('casino', 'Casino', 176) },
-  'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', 116) },
+  'desert-area': { label: 'Area 51', specimens: desertSpecimens('hangar', 'Hangar', DESERT_SAMPLE.outpost) },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
 const ROOM_SAMPLES = { compact: 117, large: 172, stand: 96, variants: 4 }
@@ -150,7 +151,7 @@ function roomLandmarkRows(): AtlasRow[] {
 
 const MARINA_SAMPLE = specimens('city-marina', ['Empty berth', 'Tug', 'Lighter and tug', 'Tug and lighter'], MARINA.size)
 const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
-const DESERT_PADDOCK_SAMPLE = desertSpecimens('paddock', 'Paddock', 92)
+const DESERT_PADDOCK_SAMPLE = desertSpecimens('paddock', 'Paddock', DESERT_SAMPLE.paddock)
 const MATERIAL_DAB_RADIUS = 112
 const MATERIAL_PREVIEW_RESOLUTION = 512
 

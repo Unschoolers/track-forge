@@ -14,6 +14,12 @@ export function isDesertFeature(feature: string): feature is DesertFeature {
   return Object.hasOwn(DESERT_FEATURES, feature)
 }
 
+export type Outpost = Extract<DesertFeature, 'roadhouse' | 'hangar' | 'frontier' | 'paddock'>
+
+export function isOutpost(feature: string): feature is Outpost {
+  return isDesertFeature(feature) && DESERT_FEATURES[feature].sheet === 'outposts'
+}
+
 export const RESORTS = [
   'Grand Wheelagio', 'Wheel of Misfortune', 'Caesars Parking', 'The Mirage',
   'Brake Even', 'The Last Resort', 'Snake Eyes', 'Drift Palace',
@@ -28,13 +34,21 @@ const SPECIALS = { hangar: [COW_ABDUCTION_VARIANT, SAUCER_CRASH_VARIANT], fronti
 const SPECIAL_RATE = .09
 const FRONTAGE_GROUPS = 2
 
+// Alternate the saloon with secondary plots on the street. Off-street
+// plots still choose freely from all three ordinary variants.
+function frontierVariant(ordinary: number, parity?: number) {
+  if (parity === undefined) return ordinary === STILL_WAITING_VARIANT ? ordinary + 1 : ordinary
+  if (parity === 0) return 0
+  return ordinary === 0 ? 1 : DESERT_FEATURES.frontier.count - 1
+}
+
 export function desertVariant(feature: DesertFeature, roll: number, parity?: number): number {
   const { count } = DESERT_FEATURES[feature]
   if (feature === 'frontier' || feature === 'hangar') {
     const rare = SPECIALS[feature]
     if (roll < SPECIAL_RATE) return rare[Math.floor(roll * rare.length / SPECIAL_RATE)] ?? rare[0]
     const ordinary = Math.floor((roll - SPECIAL_RATE) * (count - rare.length) / (1 - SPECIAL_RATE))
-    return feature === 'frontier' && ordinary === rare[0] ? ordinary + 1 : ordinary
+    return feature === 'frontier' ? frontierVariant(ordinary, parity) : ordinary
   }
   if (parity === undefined) return Math.floor(roll * count)
   return Math.floor(roll * count / FRONTAGE_GROUPS) * FRONTAGE_GROUPS + parity

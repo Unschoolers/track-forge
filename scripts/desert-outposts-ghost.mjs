@@ -1,10 +1,11 @@
 import {
   barrels, car, chalk, floodlight, glass, ground, line, linear, oval, palettes, polygon, rect, round,
-  scatter, shrubs, sign, smear, text, tires, vent,
+  scatter, shrubs, sign, smear, tires, vent,
 } from './desert-outposts-art.mjs'
-import { canopy, concrete, fence, flat, pitched } from './desert-outposts-structures.mjs'
+import { concrete, fence, flat, pitched } from './desert-outposts-structures.mjs'
+import ghostGeometry from './desert-outposts-ghost.json' with { type: 'json' }
 
-const sepia = ['#bd9c6e', '#4f3629']
+const sepia = ['#c9a370', '#563a26', '#f9e4b4']
 
 function ghostGround(ctx, random, width = 73) {
   ground(ctx, random, '#bd8c63')
@@ -14,53 +15,83 @@ function ghostGround(ctx, random, width = 73) {
   shrubs(ctx, [[40, 131], [46, 179], [195, 60], [198, 99], [204, 153], [194, 207], [59, 71], [53, 193]], random)
 }
 
-function dryTimbers(ctx, x, y, count) {
+function boardwalk(ctx, [x, y, count, depth], random) {
+  const timber = ['#a97b52', '#8c613e', '#b68a5c', '#714b33']
+  const plank = { spacing: 5, width: 4.1, jitter: 4, halfJitter: 2, missingEvery: 11, missingAt: 7 }
+  const grain = { width: 0.8, topInset: 3, bottomInset: 2 }
+  const shadowDepth = 0.55
+  const shadowY = y + depth * shadowDepth
+  line(ctx, [[x, shadowY], [x + count * plank.spacing, shadowY]], '#51392d8b', depth + 1)
   for (let index = 0; index < count; index += 1) {
-    const left = x + index * 4
-    line(ctx, [[left + 1, y + 1], [left + 1, y + 13]], '#453127', 3.5)
-    line(ctx, [[left, y], [left, y + 12]], '#ad815a', 2.4)
-    line(ctx, [[left - 0.6, y + 2], [left - 0.6, y + 9]], '#d1a36d', 0.7)
+    if (index % plank.missingEvery === plank.missingAt) continue
+    const left = x + index * plank.spacing
+    const offset = random() * plank.jitter - plank.halfJitter
+    line(ctx, [[left, y + offset], [left + offset, y + depth]], timber[index % timber.length], plank.width)
+    line(ctx, [[left - 1, y + grain.topInset], [left + offset - 1, y + depth - grain.bottomInset]], '#e7bb8277', grain.width)
   }
+}
+
+function well(ctx, x, y) {
+  smear(ctx, [x + 5, y + 7, 25, 22], '#4a342b93')
+  oval(ctx, [x, y, 17, 17], '#725540')
+  oval(ctx, [x, y, 15, 15], '#c6a780')
+  oval(ctx, [x, y, 10, 10], '#4a382f')
+  oval(ctx, [x, y, 6, 6], '#655c52')
+  for (const [dx, dy] of ghostGeometry.wellCapstones) {
+    oval(ctx, [x + dx, y + dy, 3.3, 2.5], '#d2b48c')
+  }
+  line(ctx, [[x - 13, y - 5], [x + 13, y - 5]], '#6d4e34', 3)
+}
+
+function cart(ctx, x, y) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(-0.32)
+  smear(ctx, [0, 3, 23, 15], '#51382c85')
+  round(ctx, [-14, -8, 23, 17], 2, '#5f422f')
+  rect(ctx, [-13, -6, 21, 13], '#9e704b')
+  for (const top of [-4, 1, 5]) line(ctx, [[-13, top], [8, top]], '#d5a875', 0.7)
+  for (const top of [-10, 10]) line(ctx, [[-6, top], [4, top]], '#493a30', 2.7)
+  line(ctx, [[5, -6], [20, -4]], '#8a6544', 2.3)
+  line(ctx, [[5, 6], [20, 4]], '#8a6544', 2.3)
+  ctx.restore()
 }
 
 function saloon(ctx, random) {
   ghostGround(ctx, random)
-  fence(ctx, [[50, 159], [51, 119], [46, 111], [55, 83], [66, 68], [174, 66], [195, 93], [201, 162]])
-  concrete(ctx, [59, 143, 133, 18], random)
-  pitched(ctx, [61, 63, 133, 84], palettes.wood, random)
-  pitched(ctx, [71, 75, 65, 70], palettes.plum, random, 0.39)
-  canopy(ctx, [58, 142, 138, 17], palettes.wood, random)
-  sign(ctx, [72, 110, 112, 29], 'DEAD END|SALOON', sepia, 'serif')
-  glass(ctx, [82, 82, 22, 8])
-  glass(ctx, [151, 80, 24, 8], false)
-  vent(ctx, [171, 96, 12, 12])
-  barrels(ctx, [[70, 167], [66, 173], [184, 168], [189, 175, '#857b64']])
-  dryTimbers(ctx, 153, 168, 5)
-  car(ctx, [91, 190, -0.18], ['#899576', '#624e43'], 'wreck')
-  scatter(ctx, [70, 175, 128, 24], random, ['#5a3f2d52', '#e6be8975'], 90)
+  fence(ctx, [[50, 156], [51, 119], [46, 111], [55, 83], [66, 68], [174, 66], [195, 93], [201, 149]])
+  ctx.save()
+  ctx.translate(126, 103)
+  ctx.rotate(-0.065)
+  pitched(ctx, [-70, -42, 132, 85], palettes.wood, random)
+  pitched(ctx, [-52, -56, 67, 70], palettes.plum, random, 0.39)
+  boardwalk(ctx, [-71, 47, 27, 16], random)
+  sign(ctx, [-51, 13, 95, 26], 'DEAD END|SALOON', sepia, 'serif')
+  vent(ctx, [44, -20, 11, 14])
+  ctx.restore()
+  barrels(ctx, [[57, 170], [64, 174]])
+  cart(ctx, 80, 190)
+  well(ctx, 176, 181)
 }
 
 const wrecks = [
-  [[71, 104, -0.23], ['#b17f58', '#825447']],
-  [[125, 101, 0.17], ['#b05e48', '#714338']],
-  [[173, 107, 0.25], ['#98826d', '#625248']],
-  [[81, 142, 0.16], ['#b35b4e', '#783d35']],
-  [[135, 141, -0.14], ['#8d9877', '#626449']],
-  [[181, 149, 0.32], ['#bd9569', '#836344']],
-  [[68, 181, -0.31], ['#7f9393', '#556365']],
-  [[106, 181, 0.17], ['#9c718d', '#624c55']],
+  [[75, 111, -0.42], ['#b88358', '#825447']],
+  [[171, 106, 0.3], ['#b05e48', '#714338']],
+  [[80, 157, 0.16], ['#a65e4e', '#783d35']],
+  [[168, 153, -0.14], ['#8d9877', '#626449']],
 ]
 
 function graveyard(ctx, random) {
   ghostGround(ctx, random)
   fence(ctx, [[43, 186], [46, 89], [59, 67], [176, 64], [201, 80], [207, 117], [204, 182], [169, 201]])
-  flat(ctx, [70, 60, 114, 28], palettes.plum, random)
-  sign(ctx, [84, 67, 86, 14], 'RUST IN PEACE', sepia, 'serif')
+  boardwalk(ctx, [72, 84, 24, 9], random)
+  flat(ctx, [65, 56, 124, 28], palettes.plum, random)
+  sign(ctx, [77, 62, 100, 16], 'RUST IN PEACE', sepia, 'serif')
   for (const [position, color] of wrecks) car(ctx, position, color, 'wreck')
   for (const [x, y] of [[70, 122], [153, 122], [157, 167], [54, 155], [91, 111], [179, 174]]) {
     smear(ctx, [x, y, 12, 6], '#4a3a307c', -0.25)
   }
-  tires(ctx, [[185, 186, 6], [194, 181, 5], [199, 190, 4], [49, 103, 5], [47, 119, 4], [68, 91, 4]])
+  tires(ctx, [[185, 186, 7], [195, 181, 6], [47, 122, 6]])
   barrels(ctx, [[169, 188], [159, 188, '#7a7770']])
   shrubs(ctx, [[128, 122], [167, 90], [156, 190], [55, 168], [99, 157], [182, 126]], random)
   floodlight(ctx, 188, 84)
@@ -69,21 +100,21 @@ function graveyard(ctx, random) {
 function skeleton(ctx, x, y) {
   ctx.save()
   ctx.translate(x, y)
-  ctx.rotate(-0.3)
-  smear(ctx, [3, 0, 21, 12], '#4b362b92')
+  const pose = { angle: -0.3, scale: 1.63 }
+  ctx.rotate(pose.angle)
+  ctx.scale(pose.scale, pose.scale)
+  const anatomy = ghostGeometry.skeleton
+  smear(ctx, anatomy.shadow, '#4b362b92')
   const bone = '#dbcba5'
-  line(ctx, [[-10, 1], [9, 1]], '#b8a580', 2.3)
-  line(ctx, [[-7, -4], [-2, -10], [4, -10]], bone, 1.65)
-  line(ctx, [[-7, 5], [-1, 9], [4, 8]], bone, 1.65)
-  line(ctx, [[4, -2], [10, -5], [18, -3]], bone, 1.65)
-  line(ctx, [[4, 3], [10, 6], [19, 6]], bone, 1.65)
-  for (let left = -7; left < 3; left += 2.2) {
-    line(ctx, [[left, -4.5], [left + 1.7, 1], [left, 5.3]], bone, 0.9)
+  line(ctx, anatomy.spine, '#b8a580', anatomy.spineWidth)
+  for (const limb of [...anatomy.arms, ...anatomy.legs]) line(ctx, limb, bone, anatomy.limbWidth)
+  const ribs = { left: -7, right: 3, spacing: 2.2, top: -4.5, bottom: 5.3, bend: 1.7, width: 0.9 }
+  for (let left = ribs.left; left < ribs.right; left += ribs.spacing) {
+    line(ctx, [[left, ribs.top], [left + ribs.bend, 1], [left, ribs.bottom]], bone, ribs.width)
   }
-  oval(ctx, [-12, 1, 4.6, 4.6], '#e6d5ab')
-  oval(ctx, [-14, -0.5, 1.25, 1.25], '#5b493e')
-  oval(ctx, [-13.8, 2.8, 1.25, 1.25], '#5b493e')
-  rect(ctx, [-9, -1, 1.8, 4], '#ceb894')
+  oval(ctx, anatomy.skull, '#e6d5ab')
+  for (const eye of anatomy.eyeSockets) oval(ctx, eye, '#5b493e')
+  rect(ctx, anatomy.jaw, '#ceb894')
   ctx.restore()
 }
 
@@ -93,12 +124,15 @@ function stillWaiting(ctx, random) {
   round(ctx, [48, 135, 151, 38], 3.4, '#a58a70')
   scatter(ctx, [51, 136, 146, 39], random, ['#ddd0a885', '#59433765'], 310)
   pitched(ctx, [67, 83, 118, 57], palettes.plum, random, 0.43)
-  sign(ctx, [82, 102, 86, 24], 'STILL WAITING|BUS STOP', sepia)
+  sign(ctx, [75, 98, 102, 31], 'STILL WAITING|BUS STOP', sepia)
   glass(ctx, [72, 87, 18, 5])
   glass(ctx, [163, 87, 15, 5])
-  round(ctx, [98, 145, 47, 14], 2, '#513b31')
-  for (const y of [147, 151, 155]) rect(ctx, [100, y, 43, 2.2], '#ae7b53')
-  skeleton(ctx, 122, 151)
+  round(ctx, [91, 143, 62, 25], 2, '#513b31')
+  const slats = { start: 146, end: 164, spacing: 6, x: 93, width: 58, height: 2.7 }
+  for (let y = slats.start; y <= slats.end; y += slats.spacing) {
+    rect(ctx, [slats.x, y, slats.width, slats.height], '#ae7b53')
+  }
+  skeleton(ctx, 121, 154)
   round(ctx, [58, 155, 13, 11], 1.3, '#5f4f42')
   line(ctx, [[54, 173], [196, 173]], '#dac394', 1.3)
   line(ctx, [[105, 174], [97, 220]], '#ae907563', 2)
@@ -114,12 +148,17 @@ function tankLid(ctx, x, y, random) {
   oval(ctx, [x, y, radius + 2, radius + 2], '#6c4637')
   oval(ctx, [x, y, radius, radius], linear(ctx, [x - 40, y - 40, x + 40, y + 39],
     ['#d587c6', '#b155a5', '#934387', '#713367']))
-  for (let index = 0; index < 32; index += 1) {
-    const angle = index * Math.PI / 16
+  const seams = { count: 32, halfTurns: 16, start: 9, end: 39, highlightOffset: 0.9 }
+  for (let index = 0; index < seams.count; index += 1) {
+    const angle = index * Math.PI / seams.halfTurns
     const dx = Math.cos(angle)
     const dy = Math.sin(angle)
-    line(ctx, [[x + dx * 9, y + dy * 9], [x + dx * 39, y + dy * 39]], '#54274bb0', 0.85)
-    line(ctx, [[x + dx * 9 - 0.9, y + dy * 9 - 0.9], [x + dx * 39 - 0.9, y + dy * 39 - 0.9]], '#e7a5c0ba', 0.75)
+    const { start, end, highlightOffset } = seams
+    const seamWidth = 0.85
+    const highlightWidth = 0.75
+    line(ctx, [[x + dx * start, y + dy * start], [x + dx * end, y + dy * end]], '#54274bb0', seamWidth)
+    line(ctx, [[x + dx * start - highlightOffset, y + dy * start - highlightOffset],
+      [x + dx * end - highlightOffset, y + dy * end - highlightOffset]], '#e7a5c0ba', highlightWidth)
   }
   ctx.save()
   ctx.beginPath()
@@ -146,9 +185,11 @@ function tower(ctx, random) {
   tankLid(ctx, 114, 107, random)
   sign(ctx, [83, 116, 62, 22], 'LAST DROP|WATER CO.', sepia, 'serif')
   pitched(ctx, [138, 156, 36, 27], palettes.wood, random)
-  dryTimbers(ctx, 70, 169, 4)
+  cart(ctx, 75, 182)
   barrels(ctx, [[86, 161], [99, 171], [183, 168, '#747763']])
-  text(ctx, '1912', [111, 93, 8, 30], chalk, 'serif')
+  const emblem = ghostGeometry.tankEmblem
+  polygon(ctx, emblem.drop, chalk)
+  line(ctx, emblem.contour, '#a17d68', emblem.contourWidth)
   floodlight(ctx, 153, 142)
   polygon(ctx, [[139, 184], [142, 189], [137, 189]], '#5d5147')
 }

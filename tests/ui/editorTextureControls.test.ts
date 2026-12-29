@@ -21,14 +21,15 @@ describe('texture tool', () => {
     const editor = createEditorState()
     for (const environmentId of ['grass', 'cityscape', 'kids-room', 'desert'] as const) {
       const palette = createEditorToolPalette({ editorUi, editor: { ...editor, environmentId } }, { tool: vi.fn() })
-      expect(palette.querySelector('[data-tool="texture"]')).not.toBeNull()
+      expect(palette.querySelector('[data-tool="texture"]')?.getAttribute('aria-label')).toBe('Paint ground textures')
+      expect(palette.querySelector('[data-tool="zone"]')?.getAttribute('aria-label')).toBe('Place scenery zones')
       expect(palette.querySelector('[data-tool="terrain"]')).toBeTruthy()
     }
   })
 
   it.each([
     { environmentId: 'cityscape', full: ['Concrete', 'Old stone', 'Weathered asphalt', 'Erase'], short: ['Concrete', 'Old stone', 'Asphalt', 'Erase'] },
-    { environmentId: 'desert', full: ['Red sandstone', 'Oasis grass', 'Casino terrazzo', 'Erase'], short: ['Red rock', 'Oasis', 'Terrazzo', 'Erase'] },
+    { environmentId: 'desert', full: ['Red sandstone', 'Oasis grass', 'Casino terrazzo', 'Erase'], short: ['Red rock', 'Grass', 'Terrazzo', 'Erase'] },
   ] as const)('$environmentId uses compact texture labels and retains the full accessible names', ({ environmentId, full, short }) => {
     const texture = vi.fn()
     const dock = createEditorContextDock({ editorUi, editor: { ...createEditorState(), environmentId } }, {

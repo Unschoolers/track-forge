@@ -699,7 +699,7 @@ function prepareWalks(sections: readonly FlyoverRoadSection[], ribbon: readonly 
     const strips = walks.overview({ from: from.center, to: to.center, edge }, night)
     if (!strips.length) return []
     const fixtures = strips.flatMap(strip => strip.kind === 'desert-strip'
-      ? promenade(from.center.distance, to.center.distance, strip.points) : [])
+      ? promenade(section.a.distance, section.b.distance, strip.points, strip.litAt) : [])
     return [{ section, strips, fixtures }]
   })
 }

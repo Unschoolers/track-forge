@@ -1,4 +1,6 @@
-export const lamp = '#ffdc85'
+import layout from './desert-outposts-art.json' with { type: 'json' }
+
+export const lamp = '#b7aa82'
 export const chalk = '#ebd9b9'
 
 export const palettes = {
@@ -147,24 +149,30 @@ function asphaltWear(ctx, [x, y, w, h], random) {
   smear(ctx, [x + w * 0.21, y + h * 0.96, w * 0.19, 7], '#c39e7570', 0.12)
 }
 
-export function asphalt(ctx, box, random, way = 128) {
+export function asphalt(ctx, box, random) {
+  const way = 128
   const [x, y, w, h] = box
   smear(ctx, [x + w * 0.53, y + h * 0.57, w * 0.56, h * 0.56], '#8e765455')
-  round(ctx, box, 9, linear(ctx, [x, y, x + w * 0.35, y + h], ['#938575', '#7e7169', '#6f625a']))
+  round(ctx, box, layout.asphalt.cornerRadius, linear(ctx, [x, y, x + w * layout.asphalt.gradientRun, y + h], ['#8d8377', '#76716a', '#655e58']))
   polygon(ctx, [[way - 18, y + h - 5], [way + 13, y + h - 5], [way + 31, 232], [way - 31, 232]],
     linear(ctx, [0, y + h - 7, 0, 232], ['#77695f', '#6c5c53c8', '#86705d05']))
   scatter(ctx, [x + 5, y + 4, w - 10, h - 8], random, ['#daceab35', '#2d262670', '#2d262643'], 720)
   asphaltCuts(ctx, box, random)
   asphaltWear(ctx, box, random)
+  for (const { points, width } of layout.asphalt.leftCracks) {
+    line(ctx, points.map(([offset, depth]) => [x + offset, y + h * depth]), '#413832ab', width)
+  }
+  const rightCrack = layout.asphalt.bottomRightCrack.map(([dx, dy]) => [x + w - dx, y + h - dy])
+  line(ctx, rightCrack, '#413832ab', layout.asphalt.bottomRightCrackWidth)
   line(ctx, [[way - 18, y + h - 3], [way - 28, 226]], '#dbb38b45')
   line(ctx, [[way + 15, y + h - 3], [way + 28, 226]], '#dbb38b45')
 }
 
 export function parking(ctx, [x, y, count], color = '#d1b88ba9') {
   for (let space = 0; space <= count; space += 1) {
-    const left = x + space * 22
-    line(ctx, [[left, y], [left, y + 34]], color, 1.35)
-    line(ctx, [[left + 1, y], [left + 19, y]], color, 1.1)
+    const left = x + space * layout.parking.spacePitch
+    line(ctx, [[left, y], [left, y + layout.parking.spaceDepth]], color, layout.parking.sideStripeWidth)
+    line(ctx, [[left + 1, y], [left + layout.parking.frontStripeLength, y]], color, layout.parking.frontStripeWidth)
     line(ctx, [[left, y + 8], [left, y + 10]], '#75675e', 1.4)
   }
 }
@@ -192,11 +200,10 @@ export function sign(ctx, [x, y, w, h], label, colors = ['#bd9765', '#493233'], 
   rect(ctx, [x + w - 4, y + h - 3, 1, 1], '#a78c6e')
 }
 
-export function glass(ctx, [x, y, w, h], glow = true) {
+export function glass(ctx, [x, y, w, h]) {
   rect(ctx, [x - 1, y - 1, w + 2, h + 2], '#302828')
   rect(ctx, [x, y, w, h], linear(ctx, [x, y, x + w, y + h], ['#8db1af', '#5b777b', '#293c40']))
   polygon(ctx, [[x + 1, y + 1], [x + w * 0.66, y + 1], [x + w * 0.32, y + h], [x, y + h]], '#d9dcac55')
-  if (glow) rect(ctx, [x + 1, y + 1, w - 2, 1.9], lamp)
   rect(ctx, [x - 1, y + h, w + 2, 1], '#d1b091')
 }
 
@@ -219,25 +226,35 @@ export function tires(ctx, points) {
   }
 }
 
+function rustPanel(ctx, seed) {
+  const { rustArea, rustFlecks, missingPanel, bodyScratch, bodyScratchWidth } = layout.car
+  scatter(ctx, rustArea, rng(seed), ['#6e3c28c8', '#c17c4cce'], rustFlecks)
+  polygon(ctx, missingPanel, '#3b302a')
+  line(ctx, bodyScratch, '#ead39c91', bodyScratchWidth)
+}
+
 export function car(ctx, [x, y, angle = 0], colors = ['#e5b35f', '#ae732f'], condition = 'parked') {
   const [body, shade] = colors
+  const shape = layout.car
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
-  smear(ctx, [2, 3, 22, 12], '#222023b0')
-  for (const wheel of [[-10, -8], [10, -8], [-10, 7], [10, 7]]) round(ctx, [...wheel, 5, 2.5], 0.7, '#252526')
-  round(ctx, [-18, -8, 36, 16], 4, shade)
-  round(ctx, [-17, -7.6, 33, 14.1], 3.4, body)
-  line(ctx, [[-13, -6.5], [13, -6.5]], '#ffdfad80', 0.9)
-  polygon(ctx, [[-10, -6], [4, -6.6], [9, -4], [9, 4.5], [4, 6], [-10, 5]], '#34444a')
-  polygon(ctx, [[-8, -5.1], [3, -5.9], [5, -3.1], [5, 3.2], [3, 5], [-8, 4.3]], '#8ba29b91')
-  rect(ctx, [-7, -4.5, 9, 8.5], body)
-  line(ctx, [[-5, -4.7], [2, -4.7]], '#f9dcad96', 0.8)
-  rect(ctx, [-17, -4.5, 1.5, 3], '#a4372d')
-  rect(ctx, [-17, 2.6, 1.5, 3], '#a4372d')
-  rect(ctx, [15.5, -5, 1.4, 3], '#f3ddb7')
-  rect(ctx, [15.5, 2.6, 1.4, 3], '#f3ddb7')
-  if (condition === 'wreck') scatter(ctx, [-15, -6, 31, 12], rng(x + y), ['#694033ac', '#af7849b9'], 42)
+  ctx.scale(...shape.scale)
+  smear(ctx, shape.shadow, '#222023b0')
+  for (const wheel of shape.wheels) round(ctx, wheel, shape.wheelRadius, '#252526')
+  round(ctx, shape.underbody, shape.underbodyRadius, shade)
+  round(ctx, shape.shell, shape.shellRadius, linear(ctx, shape.shellGradient, [body, body, shade]))
+  for (const fin of shape.tailFins) polygon(ctx, fin, body)
+  line(ctx, shape.rearBumper, '#c3b8a3', shape.rearBumperWidth)
+  line(ctx, shape.frontBumper, '#cec6b4', shape.frontBumperWidth)
+  line(ctx, shape.fenderTrim, '#ffdfad80', shape.fenderTrimWidth)
+  polygon(ctx, shape.windows, '#34444a')
+  polygon(ctx, shape.windowReflection, '#8ba29b91')
+  rect(ctx, shape.roof, body)
+  line(ctx, shape.roofTrim, '#f9dcad96', shape.roofTrimWidth)
+  for (const light of shape.tailLights) rect(ctx, light, '#a4372d')
+  for (const light of shape.headLights) rect(ctx, light, '#f3ddb7')
+  if (condition === 'wreck') rustPanel(ctx, x + y)
   ctx.restore()
 }
 

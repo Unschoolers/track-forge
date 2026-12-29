@@ -8,26 +8,35 @@ import { zoneRaceCoverage } from '@/phaser/rendering/sceneryZoneRaceCoverage'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
-import { chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds } from '@/phaser/rendering/sceneryZoneRendererChunks'
+import { CHUNK_TEXTURE_BUDGET, chooseZoneChunkDivisor, planZoneChunks, zoneChunkTextureBounds, zoneChunkTextureBytes } from '@/phaser/rendering/sceneryZoneRendererChunks'
 import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
 import { EditorZoneLayer, raceZonePreview, raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
+import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
 import { MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, drawArt } = vi.hoisted(() => ({
+const { canvasContext, createStamp, drawArt, outpostMotion } = vi.hoisted(() => ({
   canvasContext: {
     createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
     arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
   createStamp: vi.fn(() => ({})),
   drawArt: vi.fn(),
+  outpostMotion: vi.fn(),
 }))
 
 vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
   createArtCanvas: (width: number, height: number) => ({ canvas: { width, height }, context: canvasContext }),
 }))
+vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => {
+  const sheet = { width: 1024, height: 1024 }
+  return { ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(), desertSheet: () => sheet }
+})
 vi.mock('@/presentation/environments/zoneArt', () => ({ drawZoneArt: drawArt }))
+vi.mock('@/presentation/environments/desert/outpostLighting', async importOriginal => ({
+  ...await importOriginal<typeof import('@/presentation/environments/desert/outpostLighting')>(), outpostMotion,
+}))
 vi.mock('@/presentation/environments/zoneStamps', () => ({
   ZONE_STAMP_SCALE: 1.5,
   createZoneStamp: createStamp,
@@ -90,6 +99,23 @@ it('clips crossing artwork into adjacent signed chunks without allocating empty 
 function dispersedTrees(count: number): ZoneItem[] {
   return Array.from({ length: count }, (_, index) => ({ ...fern, x: index * 512 + 128, size: 108, feature: 'tree' }))
 }
+
+it('retains finer Desert lettering without expanding the tile budget or changing other environments', () => {
+  const items = dispersedTrees(240)
+  const hotels = items.map(item => ({ ...item, kind: 'desert-strip', feature: 'casino' } as const))
+  const chunks = planZoneChunks(hotels)
+  const divisor = chooseZoneChunkDivisor(chunks)
+  expect(chooseZoneChunkDivisor(planZoneChunks(items))).toBe(2)
+  expect(divisor).toBe(8 / 7)
+  const bytes = [...chunks.values()].reduce((sum, chunk) => sum + zoneChunkTextureBytes(chunk, divisor), 0)
+  expect(bytes).toBeLessThanOrEqual(CHUNK_TEXTURE_BUDGET)
+})
+
+it('includes the far lip of an outpost driveway even across a tile line', () => {
+  const station: ZoneItem = { ...fern, x: 128, y: 166, kind: 'desert-route', feature: 'roadhouse', size: 100, curbAccess: 94 }
+  expect(planZoneChunks([station]).get('0:1')?.bounds.bottom).toBeGreaterThanOrEqual(260)
+  expect(planZoneChunks([{ ...station, curbAccess: 71 }]).has('0:1')).toBe(false)
+})
 
 it('reduces texture resolution for dispersed legacy-cap scenery', () => {
   const chunks = planZoneChunks(dispersedTrees(LEGACY_ZONE_CELLS))
@@ -344,6 +370,55 @@ it.each([[false, true], [true, false]])('keeps a static casino with night=%s and
   renderer.update(360)
   expect(createStamp).toHaveBeenCalledWith(casino, night, 0)
   expect(images.every(image => image.setFrame.mock.calls.length === 0)).toBe(true)
+})
+
+const outpost: ZoneItem = { ...fern, kind: 'desert-route', feature: 'roadhouse', size: 110 }
+
+it('packs all outpost variants and shared fan poses into one compact night atlas', () => {
+  const districts = [
+    { feature: 'roadhouse', kind: 'desert-route' },
+    { feature: 'frontier', kind: 'desert-ghost' },
+    { feature: 'hangar', kind: 'desert-area' },
+    { feature: 'paddock', kind: 'spectators' },
+  ] as const
+  const variants = districts.flatMap(district => Array.from(
+    { length: DESERT_FEATURES[district.feature].count },
+    (_, variant) => ({ ...outpost, ...district, variant }),
+  ))
+  const { render, textures, renderer, images } = rendererFixture()
+  render([...variants, { ...outpost, phase: 0.5 }, crowd], true, true)
+
+  expect(textures.create).toHaveBeenCalledTimes(2)
+  expect(textures.create).toHaveBeenCalledWith(expect.stringMatching(/:motion$/), { width: 972, height: 486 })
+  expect(outpostMotion).toHaveBeenCalledTimes(96)
+  expect(drawArt).toHaveBeenCalledTimes(4)
+  for (const item of variants) {
+    expect(createStamp).toHaveBeenCalledWith(item, true, 0)
+    for (const frame of [0, 1, 2, 3]) {
+      expect(outpostMotion).toHaveBeenCalledWith(canvasContext, item.feature, item.variant, frame)
+    }
+  }
+
+  renderer.update(180)
+  for (const key of ['roadhouse:0:1', 'frontier:0:1', 'hangar:0:1', 'paddock:0:1', 'crowd:0:1']) {
+    expect(images.some(image => image.setFrame.mock.calls.some(([frame]) => frame === key))).toBe(true)
+  }
+  expect(outpostMotion).toHaveBeenCalledTimes(96)
+  expect(textures.create).toHaveBeenCalledTimes(2)
+  renderer.destroy()
+})
+
+it.each([[false, true], [true, false]])('keeps outposts static with night=%s and motion=%s', (night, motion) => {
+  const { render, renderer, textures, images } = rendererFixture()
+  render([outpost], night, motion)
+  renderer.update(360)
+
+  expect(createStamp).toHaveBeenCalledExactlyOnceWith(outpost, night, 0)
+  expect(textures.create).toHaveBeenCalledOnce()
+  expect(outpostMotion).not.toHaveBeenCalled()
+  expect(images).toHaveLength(1)
+  expect(images[0]?.setFrame).not.toHaveBeenCalled()
+  renderer.destroy()
 })
 
 function stripFixture() {

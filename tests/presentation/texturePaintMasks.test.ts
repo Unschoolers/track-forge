@@ -55,18 +55,35 @@ it('averages alternating materials and preserves authored opacity in opaque and 
   }
 })
 
-it('keeps independent coverage for all three materials at a fully painted junction', () => {
+it.each(['grass', 'desert'] as const)('keeps independent %s coverage for all three materials at a fully painted junction', environment => {
   const mixed = tile(-2, 1, (x, y) => {
     if (y < PAINT_GRID / 2) return OPAQUE_GRAVEL
     return x < PAINT_GRID / 2 ? OPAQUE_DRY : OPAQUE_SOIL
   })
-  const masks = coverage(mixed, [mixed])
+  const masks = coverage(mixed, [mixed], environment)
 
   expect(materialAlphas(masks, MID, MID).every(value => value > 0)).toBe(true)
   for (let y = MID - 6; y <= MID + 6; y++) {
     for (let x = MID - 6; x <= MID + 6; x++) {
       expect(materialAlphas(masks, x, y).reduce((sum, value) => sum + value, 0)).toBe(255)
     }
+  }
+})
+
+it('softens the Desert paint-to-sand ramp while preserving the painted interior', () => {
+  const edge = tile(-2, 1, x => x < PAINT_GRID / 2 ? 'A' : OPAQUE_DRY)
+  const grass = coverage(edge, [edge], 'grass')
+  const desert = coverage(edge, [edge], 'desert')
+  const sample = (masks: Masks, x: number) => alpha(masks, 0, x, MID)
+  const crossSection = Array.from({ length: 13 }, (_, x) => sample(desert, MID + x - 6))
+
+  expect(sample(desert, MID - 3)).toBeGreaterThan(sample(grass, MID - 3))
+  expect(sample(desert, MID + 2)).toBeLessThan(sample(grass, MID + 2))
+  expect(crossSection).toEqual(crossSection.toSorted((a, b) => a - b))
+  expect(crossSection[0]).toBe(0)
+  expect(crossSection.at(-1)).toBe(255)
+  for (const environment of ['cityscape', 'kids-room'] as const) {
+    expect(coverage(edge, [edge], environment)).toEqual(grass)
   }
 })
 
@@ -104,16 +121,16 @@ it.each(['vertical', 'horizontal'])('varies parallel %s edges with both world co
   expect(profile(coverage(first, paint.toReversed()))).toEqual(firstEdge)
 })
 
-it('shares exact overlapping samples along signed edges and at a four-tile corner', () => {
+it.each(['grass', 'desert'] as const)('shares exact %s samples along signed edges and at a four-tile corner', environment => {
   const upperLeft = tile(-1, -1, OPAQUE_DRY)
   const upperRight = tile(0, -1, OPAQUE_SOIL)
   const lowerLeft = tile(-1, 0, OPAQUE_GRAVEL)
   const lowerRight = tile(0, 0, HALF_DRY)
   const paint = [upperLeft, upperRight, lowerLeft, lowerRight]
-  const ul = coverage(upperLeft, paint)
-  const ur = coverage(upperRight, paint.toReversed())
-  const ll = coverage(lowerLeft, paint)
-  const lr = coverage(lowerRight, paint)
+  const ul = coverage(upperLeft, paint, environment)
+  const ur = coverage(upperRight, paint.toReversed(), environment)
+  const ll = coverage(lowerLeft, paint, environment)
+  const lr = coverage(lowerRight, paint, environment)
 
   for (let gutter = 0; gutter < 2 * MASK_PADDING; gutter++) {
     for (let line = 0; line < MASK_SIDE; line++) {
@@ -125,14 +142,14 @@ it('shares exact overlapping samples along signed edges and at a four-tile corne
   expect(materialAlphas(lr, MASK_PADDING, MASK_PADDING).every(value => value > 0)).toBe(true)
 })
 
-it('keeps all shared corner samples aligned when one of the four signed tiles is missing', () => {
+it.each(['grass', 'desert'] as const)('keeps %s corner samples aligned when one of the four signed tiles is missing', environment => {
   const northwest = tile(-1, -2, (x, y) => x + y < PAINT_GRID ? OPAQUE_SOIL : OPAQUE_DRY)
   const northeast = tile(0, -2, (x, y) => x < y ? OPAQUE_GRAVEL : HALF_DRY)
   const southwest = tile(-1, -1, (x, y) => x < y ? OPAQUE_DRY : OPAQUE_SOIL)
   const paint = [northwest, northeast, southwest]
-  const nw = coverage(northwest, paint)
-  const ne = coverage(northeast, paint)
-  const sw = coverage(southwest, paint)
+  const nw = coverage(northwest, paint, environment)
+  const ne = coverage(northeast, paint, environment)
+  const sw = coverage(southwest, paint, environment)
 
   for (let gutter = 0; gutter < 2 * MASK_PADDING; gutter++) {
     for (let line = MASK_GRID - 4; line < MASK_SIDE; line++) {

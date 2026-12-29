@@ -1,47 +1,30 @@
 import {
-  asphalt, barrels, car, chalk, cone, floodlight, glass, ground, lamp, line, linear, oval, palettes, polygon,
+  barrels, car, chalk, cone, floodlight, ground, lamp, line, linear, oval, palettes, polygon,
   rect, round, scatter, shrubs, sign, smear, text, tires, vent,
 } from './desert-outposts-art.mjs'
-import { badge, chevrons, concrete, flat, tent } from './desert-outposts-structures.mjs'
+import { badge, tent } from './desert-outposts-structures.mjs'
+import layout from './desert-outposts-rally.json' with { type: 'json' }
 
-const teams = [
-  {
-    id: '07', name: 'DUST DEVILS', palette: ['#d99658', '#9e5940', '#733e30'], emblem: 'bolt',
-    truck: [113, 89, 0], tent: [58, 124, 70, 48], spare: [148, 122, 45, 39], car: [170, 173, 0],
-    lights: [[49, 129], [205, 149]], paint: ['#e0a654', '#9b5239'],
-  },
-  {
-    id: '28', name: 'DRY LAKE', palette: ['#9fbfb5', '#598a83', '#446b69'], emblem: 'wave',
-    truck: [167, 111, Math.PI / 2], tent: [58, 79, 70, 52], spare: [63, 139, 57, 34], car: [141, 179, 0.1],
-    lights: [[49, 109], [210, 151]], paint: ['#83a89a', '#567a78'],
-  },
-  {
-    id: '14', name: 'SAND SHIFT', palette: ['#d3ba8b', '#b19251', '#7d653e'], emblem: 'peak',
-    truck: [88, 103, -Math.PI / 2], tent: [119, 78, 67, 51], spare: [134, 139, 53, 33], car: [87, 185, -0.16],
-    lights: [[52, 140], [202, 111]], paint: ['#c5ad70', '#8d733d'],
-  },
-  {
-    id: '63', name: 'NIGHT OWLS', palette: ['#a6a69b', '#6e797c', '#485459'], emblem: 'crescent',
-    truck: [138, 118, Math.PI], tent: [115, 62, 68, 40], spare: [51, 117, 42, 50], car: [153, 178, -0.07],
-    lights: [[50, 102], [209, 123], [210, 169]], paint: ['#a5a09a', '#626669'],
-  },
-]
-
-const emblemShapes = {
-  bolt: [[-2, -7], [5, -7], [1, -1], [6, -1], [-4, 8], [-2, 2], [-6, 2]],
-  wave: [[-7, 3], [-3, -2], [0, -1], [4, -5], [7, -2], [4, 3], [0, 2], [-4, 6]],
-  peak: [[-8, 5], [-3, -4], [0, 0], [3, -7], [8, 5], [4, 5], [3, 1], [1, 5]],
-}
+const HALFWAY = 0.5
+const quarterTurn = Math.PI * HALFWAY
 
 function emblem(ctx, x, y, team) {
-  badge(ctx, [x, y, 10.5], ['#e0c28f', team.palette[2]])
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(...layout.emblem.scale)
+  emblemMark(ctx, team)
+  ctx.restore()
+}
+
+function emblemMark(ctx, team) {
+  badge(ctx, layout.emblem.badge, ['#f7d69b', team.palette[2]])
   if (team.emblem === 'crescent') {
-    oval(ctx, [x - 1, y, 6, 6], chalk)
-    oval(ctx, [x + 2, y - 1.7, 5, 5], team.palette[2])
-    oval(ctx, [x + 4.7, y + 3.4, 1.1, 1.1], lamp)
+    oval(ctx, layout.emblem.crescentLight, chalk)
+    oval(ctx, layout.emblem.crescentCutout, team.palette[2])
+    oval(ctx, layout.emblem.crescentStar, lamp)
     return
   }
-  polygon(ctx, emblemShapes[team.emblem].map(([dx, dy]) => [x + dx, y + dy]), chalk)
+  polygon(ctx, layout.emblem.shapes[team.emblem], chalk)
 }
 
 function truckCab(ctx, colors) {
@@ -58,10 +41,11 @@ function truckCab(ctx, colors) {
 }
 
 function serviceTruck(ctx, team, random) {
-  const [x, y, turn] = team.truck
+  const { position: [x, y], quarterTurns } = team.truck
   ctx.save()
   ctx.translate(x, y)
-  ctx.rotate(turn)
+  ctx.rotate(quarterTurns * quarterTurn)
+  ctx.scale(...layout.van.scale)
   smear(ctx, [5, 6, 63, 24], '#2b28278e')
   round(ctx, [-43, -12, 94, 24], 3, '#403635')
   round(ctx, [-42, -11, 70, 22], 2.2, '#837967')
@@ -71,30 +55,65 @@ function serviceTruck(ctx, team, random) {
   scatter(ctx, [-40, -9, 65, 17], random, ['#e6ddc090', '#584b4265'], 250)
   rect(ctx, [-40, -8, 64, 2.5], team.palette[0])
   rect(ctx, [-40, 6, 64, 2.5], team.palette[1])
-  sign(ctx, [-28, -5, 48, 10], team.name, ['#d7c6a2', team.palette[2]])
-  vent(ctx, [-38, -4, 7, 8])
+  sign(ctx, layout.van.nameplate, team.name, ['#d7c6a2', team.palette[2]])
+  vent(ctx, layout.van.vent)
   truckCab(ctx, team.palette)
   ctx.restore()
 }
 
-function rally(ctx, random, team) {
-  ground(ctx, random, '#be8e65')
-  asphalt(ctx, [42, 79, 173, 127], random, 131)
-  concrete(ctx, [59, 94, 136, 78], random)
-  shrubs(ctx, [[37, 148], [52, 188], [72, 204], [208, 91], [217, 144], [202, 200], [46, 72]], random)
-  flat(ctx, team.spare, palettes[team.id === '63' ? 'blue' : 'olive'], random, 3)
-  vent(ctx, [team.spare[0] + 7, team.spare[1] + 6, 14, 10])
-  glass(ctx, [team.spare[0] + 7, team.spare[1] + 19, 17, 5])
-  serviceTruck(ctx, team, random)
-  tent(ctx, team.tent, palettes.enamel, random, team.palette[1])
-  emblem(ctx, team.tent[0] + team.tent[2] * 0.5, team.tent[1] + team.tent[3] * 0.43, team)
-  car(ctx, team.car, team.paint)
-  text(ctx, team.id, [team.car[0] - 2, team.car[1], 6.3, 11])
-  for (const [x, y] of team.lights) floodlight(ctx, x, y, true)
-  barrels(ctx, [[57, 172, '#9a7048'], [64, 179, '#7b7668']])
-  tires(ctx, [[196, 153, 5], [205, 157, 4], [192, 160, 3.5]])
-  for (const [x, y] of [[189, 177], [194, 184], [192, 193], [97, 192]]) cone(ctx, x, y)
-  chevrons(ctx, [107, 190, 48, 5], '#d5b17a')
+function dirtPad(ctx, random) {
+  const dirt = layout.dirt
+  smear(ctx, dirt.halo, '#99715382')
+  const compacted = ctx.createRadialGradient(...dirt.gradient)
+  compacted.addColorStop(0, '#a8815fdd')
+  compacted.addColorStop(dirt.gradientMidpoint, '#9c785ba5')
+  compacted.addColorStop(1, '#89694e00')
+  polygon(ctx, dirt.perimeter, compacted)
+  scatter(ctx, dirt.grit, random, ['#dfb68e78', '#523b2c45', '#e9c1975b'], dirt.flecks)
+  for (const { points, color, width } of dirt.tracks) line(ctx, points, color, width)
 }
 
-export const rallyCamp = teams.map(team => (ctx, random) => rally(ctx, random, team))
+function spareBay(ctx, [x, y, w, h], colors) {
+  const bay = layout.spareBay
+  const sides = 2
+  const { matInset, shadowOffset } = bay
+  smear(ctx, [x + w / sides + shadowOffset, y + h / sides + shadowOffset, w * bay.shadowWidth, h * bay.shadowHeight], '#50413690')
+  round(ctx, [x, y, w, h], bay.rimRadius, '#564c44')
+  round(ctx, [x + matInset, y + matInset, w - sides * matInset, h - sides * matInset], bay.matRadius, '#837869')
+  tires(ctx, bay.tires.map(([dx, dy, radius]) => [x + dx, y + dy, radius]))
+  const box = bay.case
+  round(ctx, [x + w - box.rightOffset, y + box.topOffset, box.width, h - box.verticalInset], box.radius, colors[1])
+  line(ctx, box.trim.map(([dx, dy]) => [x + w - dx, y + dy]), '#e4c99a', box.trimWidth)
+}
+
+function firePit(ctx, x, y) {
+  const pit = layout.firePit
+  const [shadowX, shadowY, ...shadowRadii] = pit.shadow
+  oval(ctx, [x + shadowX, y + shadowY, ...shadowRadii], '#604a3a')
+  oval(ctx, [x, y, ...pit.rimRadii], '#b4a28a')
+  oval(ctx, [x, y, ...pit.insideRadii], '#4e3c33')
+  for (const { endpoints, color } of pit.logs) {
+    line(ctx, endpoints.map(([dx, dy]) => [x + dx, y + dy]), color, pit.logWidth)
+  }
+  oval(ctx, [x, y, ...pit.emberRadii], '#bb7354')
+}
+
+function rally(ctx, random, team) {
+  const props = layout.props
+  ground(ctx, random, '#be8e65')
+  dirtPad(ctx, random)
+  shrubs(ctx, props.shrubs, random)
+  spareBay(ctx, team.spare, team.palette)
+  serviceTruck(ctx, team, random)
+  tent(ctx, team.tent, palettes.enamel, random, team.palette[1])
+  emblem(ctx, team.tent[0] + team.tent[2] * layout.emblem.tentX, team.tent[1] + team.tent[3] * layout.emblem.tentY, team)
+  car(ctx, team.car, team.paint)
+  const { xOffset, size, maxWidth } = props.carNumber
+  text(ctx, team.id, [team.car[0] - xOffset, team.car[1], size, maxWidth])
+  for (const [x, y] of team.lights) floodlight(ctx, x, y, true)
+  firePit(ctx, ...team.fire)
+  barrels(ctx, props.barrels)
+  for (const [x, y] of props.cones) cone(ctx, x, y)
+}
+
+export const rallyCamp = layout.teams.map(team => (ctx, random) => rally(ctx, random, team))

@@ -1,3 +1,4 @@
+import { castReach } from './desert/relief'
 import { lotsOverlap } from './desert/lotSpacing'
 import { DESERT_FEATURES, desertVariant, isDesertFeature } from './desert/catalog'
 import { CURB_ACCESS, type ZoneItem, type ZoneFeature } from './zoneItem'
@@ -10,7 +11,7 @@ import { PLUSH_FINISHES } from './kidsRoom/plushPaint'
 import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
 import { FEATURE_LAYOUTS, isKidsZoneFeature } from './zones/layouts'
 import type { ZoneDefinitions, ZoneRule } from './zones/types'
-import { CITY_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
+import { CITY_WALK_WIDTH, DOWNTOWN_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
@@ -256,6 +257,14 @@ function curbAccess(item: ZoneItem, road: DistanceSample): number | undefined {
   return depth <= CURB_ACCESS.maxDepth ? depth : undefined
 }
 
+// Forward is local +Y. Tuck the driveway below the shoulder or just inside
+// the back edge of the Strip promenade. Rear lots have no driveway.
+function desertEntrance(item: ZoneItem, distanceToCenter: number): number | undefined {
+  const inset = item.feature === 'casino' ? DOWNTOWN_WALK_WIDTH - CURB_ACCESS.overlap : -CURB_ACCESS.overlap
+  const depth = (distanceToCenter - ROAD_GEOMETRY.edgeWidth * HALF - inset) * CURB_ACCESS.unit / item.size
+  return depth <= CURB_ACCESS.unit + CURB_ACCESS.overlap + CURB_ACCESS.overlap ? depth : undefined
+}
+
 function orientCandidate(candidate: Candidate, road: DistanceSample, sample: RoadSample): Candidate {
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
@@ -265,6 +274,11 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, sample: Roa
       ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample),
       ...(access !== undefined && { curbAccess: access }),
     } }
+  }
+  if (isDesertFeature(item.feature) && FEATURE_LAYOUTS[item.feature].squareLot) {
+    const depth = desertEntrance(item, road.distance)
+    const angle = orientCityFeature(item, road)
+    return { ...candidate, item: { ...item, angle, ...(depth !== undefined && { curbAccess: depth }) } }
   }
   if (FEATURE_LAYOUTS[item.feature].gridAligned || isToySpectator(item)) return { ...candidate, item: { ...item, angle: orientCityFeature(item, road) } }
   return candidate
@@ -314,6 +328,38 @@ function fitSpectators(
     }
     const larger = { ...item, size: item.size * scale }
     return constrain({ ...candidate, item: larger })?.item ?? item
+  })
+}
+
+const BED_REACH = .53
+function habitat(item: ZoneItem) {
+  return item.feature === 'mesa' || (item.feature === 'palm' && item.kind === 'desert-oasis')
+}
+
+// Each side covers the same point, weighted by the size of its stamp. The
+// outermost edge stays inside the same clearance used by constrainCandidates.
+function dressDesert(items: ZoneItem[], winners: readonly Candidate[], geometry: TrackGeometry): ZoneItem[] {
+  const beds = new ZonePointIndex<ZoneItem>()
+  let largest = 0
+  for (const { item } of winners) {
+    if (!habitat(item)) continue
+    beds.add(item)
+    largest = Math.max(largest, item.size)
+  }
+  return items.map(item => {
+    if (item.feature === 'crowd') return { ...item, rally: true }
+    if (!isDesertFeature(item.feature)) return item
+    const cast = castReach(item, geometry.path.terrainSurface)
+    if (!habitat(item)) return { ...item, cast }
+    const desertLinks: Vector2[] = []
+    for (const other of beds.nearby(item, (item.size + largest) * BED_REACH)) {
+      if (other === item || other.kind !== item.kind) continue
+      const span = item.size + other.size
+      if (distance(item, other) > span * BED_REACH) continue
+      const scale = CURB_ACCESS.unit / span
+      desertLinks.push({ x: (other.x - item.x) * scale, y: (other.y - item.y) * scale })
+    }
+    return { ...item, cast, ...(desertLinks.length && { desertLinks }) }
   })
 }
 
@@ -418,6 +464,7 @@ function createZonePlanner(
     }
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
     const items = fitSpectators(visible, winners, constrain, geometry, maxSpacing).sort(comparePaintOrder)
+    if (environmentId === 'desert') return dressDesert(items, winners, geometry)
     return city ? joinCityPavements(items, winners) : items
   }
 }

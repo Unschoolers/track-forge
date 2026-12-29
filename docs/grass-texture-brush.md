@@ -126,6 +126,6 @@ existing atlas. Check a wide parking area and a three-way join at race zoom.
 
 ### Desert textures
 
-The Desert dock shows **Red rock**, **Oasis** and **Terrazzo**. Their full names are Red sandstone, Oasis grass and Casino terrazzo. Use the first two to soften the transition from open sand into the canyon or a palm grove. Paint terrazzo between the Strip and its plazas. These swatches change the ground under the road and preserve the original street, dirt and ice surfaces. Each material has a 1024 px tile and a 512 px normal map.
+The Desert dock shows **Red rock**, **Grass** and **Terrazzo**. Their full names are Red sandstone, Oasis grass and Casino terrazzo. Use the first two to soften the transition from open sand into the canyon or a palm grove. Paint terrazzo between the Strip and its plazas. These swatches change the ground under the road and preserve the original street, dirt and ice surfaces. Each material has a 1024 px tile and a 512 px normal map.
 
 The editor saves this paint only in `desertAppearance.texturePaint`. A track without Desert edits needs no conversion. See [Desert zones](meadow-zones.md#desert-zones) for placement, lighting and review.

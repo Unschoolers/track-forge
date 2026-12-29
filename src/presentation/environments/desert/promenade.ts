@@ -1,5 +1,8 @@
 import { createArtCanvas } from '../meadowBitmapArt'
 import type { Vector2 } from '@/domain/model'
+import { ZONE_CELL_SIZE, type ZoneCell } from '@/domain/track/sceneryZones'
+import type { ZoneCellIndex } from '@/domain/track/zoneCellIndex'
+import { smoothMaterialWeight } from '../roadSurfaceBlend'
 import { desertSheet } from '../sceneryBitmapArt'
 import { DOWNTOWN_WALK_WIDTH } from '../streetFrontages'
 import { DESERT_FEATURES } from './catalog'
@@ -10,6 +13,65 @@ const PAVING = { overlap: .8, border: 2.5, inner: 5.5, inlay: .85, period: 28, s
 const LIGHT = { reach: 18, interval: 99, lens: 2.1, core: 1.2, base: 3, planter: 8 }
 const PALM = { width: 29, half: 14.5 }
 const ACCENTS = ['#1bdbff', '#ff368d', '#ffa73e', '#a275ff'] as const
+const TAPER_REACH = ZONE_CELL_SIZE
+const AXIS_EPSILON = 1e-8
+type CrossSection = { center: Vector2, normal: Vector2 }
+
+function probe({ center, normal }: CrossSection, offset: number): Vector2 {
+  return { x: center.x + offset * normal.x, y: center.y + offset * normal.y }
+}
+
+export function insidePromenade(index: ZoneCellIndex, section: CrossSection, offsets: readonly number[]): boolean {
+  return offsets.some(offset => {
+    const { x, y } = probe(section, offset)
+    return index.kindAt(Math.floor(x / ZONE_CELL_SIZE), Math.floor(y / ZONE_CELL_SIZE)) === 'desert-strip'
+  })
+}
+
+function axisSpan(point: number, direction: number, cell: number): readonly [number, number] {
+  const start = cell * ZONE_CELL_SIZE
+  const end = start + ZONE_CELL_SIZE
+  if (Math.abs(direction) < AXIS_EPSILON) {
+    return point >= start && point < end ? [-Infinity, Infinity] : [Infinity, -Infinity]
+  }
+  const a = (start - point) / direction
+  const b = (end - point) / direction
+  return [Math.min(a, b), Math.max(a, b)]
+}
+
+/** Nearest point inside a painted cell along the road at this lateral probe. */
+function longitudinalDistance(point: Vector2, tangent: Vector2, cell: ZoneCell): number {
+  const [ax, bx] = axisSpan(point.x, tangent.x, cell.x)
+  const [ay, by] = axisSpan(point.y, tangent.y, cell.y)
+  const start = Math.max(ax, ay)
+  const end = Math.min(bx, by)
+  return start <= end ? Math.max(start, -end, 0) : Infinity
+}
+
+function nearProbes(index: ZoneCellIndex, section: CrossSection, offsets: readonly number[]) {
+  const first = probe(section, Math.min(...offsets))
+  const last = probe(section, Math.max(...offsets))
+  return index.inBounds({
+    left: Math.min(first.x, last.x) - TAPER_REACH, right: Math.max(first.x, last.x) + TAPER_REACH,
+    top: Math.min(first.y, last.y) - TAPER_REACH, bottom: Math.max(first.y, last.y) + TAPER_REACH,
+  })
+}
+
+/** Keep the painted width and taper through one cell along the same side of the road. */
+export function promenadeCoverage(index: ZoneCellIndex, section: CrossSection, offsets: readonly number[]): number {
+  if (insidePromenade(index, section, offsets)) return 1
+  const { x, y } = section.normal
+  const length = Math.hypot(x, y)
+  if (!length) return 0
+  const tangent = { x: -y / length, y: x / length }
+  let closest = TAPER_REACH
+  for (const cell of nearProbes(index, section, offsets)) {
+    if (cell.kind !== 'desert-strip') continue
+    for (const offset of offsets) closest = Math.min(closest, longitudinalDistance(probe(section, offset), tangent, cell))
+  }
+  return smoothMaterialWeight(1 - closest / TAPER_REACH)
+}
+
 type Context = CanvasRenderingContext2D
 type Band = (inner: number, outer: number, color: string) => void
 
@@ -77,10 +139,11 @@ export function overviewPromenade(night: boolean) {
     stamps.set(key, canvas)
     return canvas
   }
-  return (start: number, end: number, [a, b, c, d]: Edge) => {
+  return (start: number, end: number, [a, b, c, d]: Edge, litAt?: (fraction: number) => boolean) => {
     const fixtures = []
     for (let i = Math.ceil(start / STEP); i * STEP < end; i++) {
       const t = (i * STEP - start) / (end - start)
+      if (litAt && !litAt(t)) continue
       fixtures.push({
         image: stamp(i),
         x: ((a.x + d.x) * (1 - t) + (b.x + c.x) * t) * HALF - LIGHT.reach,

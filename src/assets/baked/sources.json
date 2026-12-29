@@ -40,9 +40,9 @@
     "source": "e3c511d14de13c3193aa618823eb2c114f6f84c8420362f81a123116785dd6c5"
   },
   "environments/scenery/desert-outposts.webp": {
-    "baked": "990ffa823c3cc91c40ab4182e0d75b0a9fb2cc67ea51da0cfe0c29277cd377a1",
-    "normal": "271a29600aae4ef25eea0a54ad94b3d9a865fa7b596c2cc72da98f77ae2fa655",
-    "source": "52f984ff88e38b5d632b9c5adf51b6c7fcca4dcb17daf877e94b1a047322bdac"
+    "baked": "60ddeac50a97856a101e38ffc43061ff4c7b3af3d4d1dec91ee133a675fe3689",
+    "normal": "38917d1de66f58e04c9caa2a98c1e9aa8fbf306aa518bc914c666bbb1c0d3ef2",
+    "source": "385b5a74ff0f6ae3ec0998c97e8f30839aef1fc77cfad798931ffb3c6afa6b0a"
   },
   "environments/scenery/desert-strip.webp": {
     "baked": "ef01100fb78870b57719e925d8ba58aba4750b82ce07a43bc7662db64ef5637e",
