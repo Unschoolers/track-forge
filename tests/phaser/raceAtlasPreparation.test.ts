@@ -75,6 +75,24 @@ describe('race atlas preparation', () => {
     expect(images.map(tile => tile.visible)).toEqual([false, true])
     expect(renderer?.coverage().slice(0, 3)).toEqual([1, 1, 2])
     expect(bind).not.toHaveBeenCalled()
+
+    // Keep the first slot, then move the second tile into it. Mutating the
+    // same bounds object must not suppress a real change of tile coordinates.
+    window.right = 255
+    renderer?.render(view, window)
+    expect(images.map(tile => tile.visible)).toEqual([true, false])
+    expect(bind).not.toHaveBeenCalled()
+    window.left = 256
+    window.right = 511
+    renderer?.render({ ...view, centerX: 384 }, window)
+    expect(bind).toHaveBeenCalledOnce()
+    expect(bind).toHaveBeenCalledWith(expect.any(String), '1')
+    expect(images.map(tile => tile.visible)).toEqual([true, false])
+
+    // An overview wider than the normal grid budget still finds sparse tiles.
+    renderer?.render({ ...view, width: 900_000 }, { ...window, left: -400_000, right: 400_000 })
+    expect(images.map(tile => tile.visible)).toEqual([true, true])
+    expect(renderer?.coverage().slice(0, 3)).toEqual([2, 2, 2])
     renderer?.destroy()
   })
 

@@ -124,16 +124,14 @@ export function groupRaceAtlasFrames<T extends { readonly texture: string }>(fra
 class AtlasLayer {
   readonly frames = new Map<string, AtlasFrame>()
   private readonly images: Phaser.GameObjects.Image[] = []
-  private bound = 0
+  private bound: readonly AtlasFrame[] = []
   private visible = 0
-  private signature = ''
 
   constructor(private readonly scene: Phaser.Scene, private readonly depth: number, private readonly wet: boolean) {}
 
-  render(bounds: WorldBounds, inView: (x: number, y: number) => boolean): void {
-    this.bindWindow(bounds)
+  render(inView: (x: number, y: number) => boolean): void {
     this.visible = 0
-    for (let i = 0; i < this.bound; i++) {
+    for (let i = 0; i < this.bound.length; i++) {
       const image = this.images[i]
       if (!image) continue
       const visible = inView(image.x, image.y)
@@ -142,20 +140,23 @@ class AtlasLayer {
     }
   }
 
-  private bindWindow(bounds: WorldBounds): void {
-    const left = Math.floor(bounds.left / GROUND_TILE_SIZE)
-    const top = Math.floor(bounds.top / GROUND_TILE_SIZE)
-    const right = Math.floor(bounds.right / GROUND_TILE_SIZE)
-    const bottom = Math.floor(bounds.bottom / GROUND_TILE_SIZE)
-    const signature = `${left}:${top}:${right}:${bottom}`
-    if (this.signature === signature) return
-    const tiles = visibleGroundTiles(bounds, 768)
-    const frames = tiles.length ? tiles.flatMap(tile => {
-      const frame = this.frames.get(tileKey(tile))
-      return frame ? [frame] : []
-    }) : Array.from(this.frames.values()).filter(({ tile }) =>
-      tile.x >= left && tile.x <= right && tile.y >= top && tile.y <= bottom)
-    groupRaceAtlasFrames(frames).forEach(({ tile, texture, frame }, i) => {
+  bindWindow(keys: readonly string[], window: WorldBounds): void {
+    const frames: AtlasFrame[] = []
+    if (keys.length) {
+      for (const key of keys) {
+        const frame = this.frames.get(key)
+        if (frame) frames.push(frame)
+      }
+    } else {
+      // Very wide views use the sparse atlas instead of enumerating an unbounded grid.
+      for (const frame of this.frames.values()) {
+        const { x, y } = frame.tile
+        if (x >= window.left && x <= window.right && y >= window.top && y <= window.bottom) frames.push(frame)
+      }
+    }
+    groupRaceAtlasFrames(frames).forEach((entry, i) => {
+      if (this.bound[i] === entry) return
+      const { tile, texture, frame } = entry
       let image = this.images[i]
       if (!image) {
         image = this.scene.add.image(0, 0, texture, frame).setOrigin(0).setDepth(this.depth)
@@ -169,17 +170,33 @@ class AtlasLayer {
       image.setPosition(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
         .setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE)
     })
-    for (let i = frames.length; i < this.bound; i++) this.images[i]?.setVisible(false)
-    this.bound = frames.length
-    this.signature = signature
+    for (let i = frames.length; i < this.bound.length; i++) this.images[i]?.setVisible(false)
+    this.bound = frames
   }
 
   coverage(): readonly number[] { return [this.visible, this.visible, this.frames.size] }
   destroy(): void {
     for (const image of this.images) image.destroy()
     this.images.length = 0
+    this.bound = []
     this.frames.clear()
   }
+}
+
+const MAX_WINDOW_TILES = 768
+
+/** All depths share the same padded tile grid. Visibility still follows every camera pose. */
+function bindAtlasWindow(layers: readonly AtlasLayer[], bounds: WorldBounds, previous?: WorldBounds): WorldBounds {
+  const left = Math.floor(bounds.left / GROUND_TILE_SIZE)
+  const top = Math.floor(bounds.top / GROUND_TILE_SIZE)
+  const right = Math.floor(bounds.right / GROUND_TILE_SIZE)
+  const bottom = Math.floor(bounds.bottom / GROUND_TILE_SIZE)
+  if (previous && previous.left === left && previous.top === top &&
+      previous.right === right && previous.bottom === bottom) return previous
+  const window = { left, top, right, bottom }
+  const keys = visibleGroundTiles(bounds, MAX_WINDOW_TILES).map(tileKey)
+  for (const layer of layers) layer.bindWindow(keys, window)
+  return window
 }
 
 export type RaceAtlasTextureManager = Pick<Phaser.Textures.TextureManager, 'create' | 'addSpriteSheet' | 'remove'>
@@ -362,6 +379,8 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
     if (!layer) throw new Error(`Invalid race atlas layer: ${frame.layer}`)
     layer.frames.set(tileKey(frame.tile), frame)
   }
+  const activeLayers = layers.filter(layer => layer.frames.size > 0)
+  let tileWindow: WorldBounds | undefined
   job.users++
   let destroyed = false
   const destroy = () => {
@@ -377,7 +396,8 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
     render(view: GroundViewport, bounds = groundViewportBounds(view)) {
       if (destroyed) return
       const inView = raceTileVisibility(view, GROUND_TILE_SIZE)
-      for (const layer of layers) layer.render(bounds, inView)
+      tileWindow = bindAtlasWindow(activeLayers, bounds, tileWindow)
+      for (const layer of activeLayers) layer.render(inView)
     },
     warmVisible() { /* All texture pages are already resident. */ },
     // Preserve the diagnostic's four material groups; bridge walls belong
