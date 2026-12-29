@@ -6,9 +6,8 @@ import type { ZoneItem } from '@/presentation/environments/zoneItem'
 import { zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { projectSunShadow } from './lighting'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
-import type { ZoneScene } from './sceneryZoneRenderer'
+import type { ZoneScene, ZoneSprite } from './zoneRenderTypes'
 
-type Image = ReturnType<ZoneScene['add']['image']>
 const HALF = .5
 const CRANE_DEPTH_OFFSET = .375
 const BASE_DEPTH = WORLD_RENDER_DEPTH.environmentScenery + CRANE_DEPTH_OFFSET
@@ -29,14 +28,14 @@ function register(scene: ZoneScene, key: string, night: boolean): void {
 
 class DockCrane {
   private readonly pose = new CranePose()
-  private readonly parts: Image[] = []
-  private readonly shadow: Image
-  private readonly cargo: Image
-  private readonly cables: Image
-  private readonly spreader: Image
-  private readonly beam: Image
-  private readonly trolley: Image
-  private readonly boom: Image
+  private readonly parts: ZoneSprite[] = []
+  private readonly shadow: ZoneSprite
+  private readonly cargo: ZoneSprite
+  private readonly cables: ZoneSprite
+  private readonly spreader: ZoneSprite
+  private readonly beam: ZoneSprite
+  private readonly trolley: ZoneSprite
+  private readonly boom: ZoneSprite
   private readonly scale: number
   private readonly cosine: number
   private readonly sine: number
@@ -94,7 +93,7 @@ class DockCrane {
     this.moveLoad()
   }
 
-  private position(sprite: Image, x: number, y: number, height: number): void {
+  private position(sprite: ZoneSprite, x: number, y: number, height: number): void {
     sprite.setPosition(
       this.item.x + x * this.cosine - y * this.sine + this.dx * height,
       this.item.y + x * this.sine + y * this.cosine + this.dy * height,

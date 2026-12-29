@@ -7,7 +7,8 @@ import { LEGACY_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/tra
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track, Tree } from '@/domain/model'
 import { prepareSceneryZones, type PreparedSceneryZones } from '@/presentation/environments/zonePresentation'
-import { SceneryZoneRenderer, type ZoneScene } from './sceneryZoneRenderer'
+import { SceneryZoneRenderer } from './sceneryZoneRenderer'
+import type { ZoneScene } from './zoneRenderTypes'
 import { zoneRaceCoverage } from './sceneryZoneRaceCoverage'
 
 interface RaceZoneSource {

@@ -1,7 +1,5 @@
-import { DockCranes } from './dockCranes'
 import { isOutpost } from '@/presentation/environments/desert/catalog'
 import { outpostFocus, outpostMotion } from '@/presentation/environments/desert/outpostLighting'
-import type Phaser from 'phaser'
 import { ZONE_WORLD_LIMIT, zoneCellKey } from '@/domain/track/sceneryZones'
 import type { GroundViewport, WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
@@ -12,6 +10,8 @@ import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import type { PreparedSceneryZones } from '@/presentation/environments/zonePresentation'
 import { zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 import { sameZoneWindow, ZONE_CHUNK_SIZE, zoneChunkWindow, zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
+import { DockCranes } from './dockCranes'
+import type { ZoneCamera, ZoneScene, ZoneSprite } from './zoneRenderTypes'
 import { terrainChunkVisible } from './raceTerrainChunks'
 import { raceBoundsVisibility } from './raceTileVisibility'
 import { packMotionSheet } from './zoneMotionAtlas'
@@ -38,34 +38,6 @@ const MOTION_DEPTH_OFFSET = 0.125
 const MOTION_DEPTH_BASE = WORLD_RENDER_DEPTH.environmentScenery + MOTION_DEPTH_OFFSET
 const HALF = 0.5
 let nextRenderer = 0
-
-type ZoneCamera = Pick<Phaser.Cameras.Scene2D.Camera, 'scrollX' | 'scrollY' | 'width' | 'height' | 'zoom'>
-
-interface ZoneSprite {
-  readonly visible: boolean
-  setTexture(key: string, frame: string): ZoneSprite
-  setPosition(x: number, y: number): ZoneSprite
-  setVisible(visible: boolean): ZoneSprite
-  setDisplaySize(width: number, height: number): ZoneSprite
-  setRotation(rotation: number): ZoneSprite
-  setDepth(depth: number): ZoneSprite
-  setFrame(frame: string, updateSize: boolean, updateOrigin: boolean): unknown
-  destroy(): void
-}
-
-interface ZoneFrame {
-  setTrim(...args: Parameters<Phaser.Textures.Frame['setTrim']>): void
-}
-
-interface ZoneTexture {
-  add(...args: Parameters<Phaser.Textures.Texture['add']>): ZoneFrame | null
-}
-
-export interface ZoneScene {
-  readonly cameras: { readonly main: ZoneCamera }
-  readonly add: { image(x: number, y: number, key: string, frame: string): ZoneSprite }
-  readonly textures: { create(key: string, canvas: HTMLCanvasElement): ZoneTexture | null; remove(key: string): unknown }
-}
 
 interface ChunkImage {
   readonly key: string
