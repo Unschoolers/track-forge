@@ -263,6 +263,35 @@ Navigable destinations use a shared 44px Back arrow before the title, in the top
 
 Tune has one explicit Save action. Successful persistence updates the saved baseline and retains the active tab and selected car; failure keeps the draft and exposes the error. Leaving a dirty draft offers Keep editing, Discard changes, or Save and leave. Appearance and Racers use their existing immediate persistence operations, including neon selection, without redundant Done/Save controls. Cloud status remains authoritative. The post-race Garage combines saving and starting a rematch in one action. Back from paint collection/history returns to its parent before leaving Garage. Component and application tests cover these contracts; no new browser automation is required. Rollback reverts this PR without changing stored preference formats.
 
+### Menu previews
+
+Run `npm run dev` and open `/qa/visual/menus/` on that server. Choose a screen or use Previous and Next. All five frames switch together and Vite applies CSS edits live. Use `/qa/visual/menus/#garage-tune` to share a local starting state. **Actual size** opens `/qa/visual/menus/?single#garage-tune` at the browser viewport for touch, scrolling and inspector checks.
+
+| Preset | CSS pixels |
+| --- | --- |
+| `phone` | 390 × 844 |
+| `phone-landscape` | 844 × 390 |
+| `tablet` | 820 × 1180 |
+| `tablet-landscape` | 1180 × 820 |
+| `desktop` | 1440 × 900 |
+
+For batch review, install the project's Playwright Chromium once with `npx playwright install chromium` or set `TRACKFORGE_CHROMIUM_EXECUTABLE`. The runner starts and shuts down its own local Vite server.
+
+```sh
+npm run qa:menus -- --list
+npm run qa:menus -- --screens library,workshop,race-setup --devices phone-landscape,tablet --out qa/results/iteration
+npm run qa:menus -- --screens options-controls,garage-appearance --devices compact,compact-landscape
+npm run qa:menus
+```
+
+With no filters the runner captures every registered state on all five presets. The optional `compact` and `compact-landscape` sizes are 320 × 568 and 568 × 320. Open `qa/results/menus/index.html` to compare the captures or select any thumbnail for the full image. Use a separate output directory for each baseline you want to keep. The images and `metrics.json` stay in ignored QA output.
+
+The visible count uses control center hit tests. Clipping warnings check bounds through scrollable ancestors. Inspect the images for wrapping, collisions, and artwork placement. Counts can include disabled controls. Device cutouts, browser chrome, GPU timing and native dialogs require device checks.
+
+This development entry mounts game menu factories with a fixed event date, local fixture accounts and tracks, and the existing Liquid Glass adapters. It does not boot a race, contact account services, or submit purchases. Live gameplay and editor backdrops are omitted. Use the picker for navigation. A fixture can exercise local tabs and disclosures while actions that leave the screen can be inert. To add a preview, register its factory in the appropriate group under `qa/visual/menus/`, use `onDispose` for resources, and update the overlay coverage test for any new `AppOverlay` type. Run `node --test qa/visual/menus/report.test.mjs` and `npx vitest run tests/ui/menuPreviews.test.ts`.
+
+On large screens, use available width for more tracks, racer cards and avatar choices. Keep map and setup controls together, retain a continuous Career reward path, and place progress beside quest or reward lists when both fit. Short landscape layouts share available rows between the header and actions. Keep scrolling local to the content and protect the existing optical panel limits.
+
 ### Mobile menu foundations
 
 Use ice-blue fill and a visible edge for selected navigation choices. Primary actions stay orange, actionable quest rewards use gold, and redeemed progress uses green with explicit status text. Track Library, Setup, Garage, Cups, Nearby and Quests use destination-specific static gradients above the session image. Home and boot keep their session artwork. Never source optics from a live track preview.

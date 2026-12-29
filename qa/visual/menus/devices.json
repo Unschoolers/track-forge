@@ -1,0 +1,7 @@
+{
+  "phone": { "width": 390, "height": 844 },
+  "phone-landscape": { "width": 844, "height": 390 },
+  "tablet": { "width": 820, "height": 1180 },
+  "tablet-landscape": { "width": 1180, "height": 820 },
+  "desktop": { "width": 1440, "height": 900 }
+}

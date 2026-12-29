@@ -3,14 +3,15 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import { DISTRICT_COUNTS, DISTRICT_FINISHES, freightVariantFitsCrane } from './districtCatalog'
 import type { CitySheetFeature } from './districtSheet'
 import { gridPavement, joinCityPavements } from './streetJoins'
-import { MARINA } from './marinaLayout'
 import { marinaCandidates } from './marinaPlacement'
-import { HABITAT_RULES, meadowHabitat } from './meadowHabitat'
+import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
+import { FEATURE_LAYOUTS } from './zones/layouts'
+import type { ZoneDefinitions, ZoneRule } from './zones/types'
 import { CITY_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
-  MAX_ZONE_DENSITY, type SceneryZones, ZONE_CELL_SIZE, zoneCellKey, type ZoneCell, type ZoneKind,
+  MAX_ZONE_DENSITY, type SceneryZones, ZONE_CELL_SIZE, zoneCellKey, type ZoneCell,
 } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { DistanceSample } from '@/domain/terrain/terrainDistanceLookup'
@@ -19,31 +20,12 @@ import { createGroundTileRandom, type WorldBounds } from './groundTexture'
 import { zoneCellIndex, type ZoneCellIndex } from '@/domain/track/zoneCellIndex'
 import {
   allowsZoneSurface, authoredZoneObstacles, CROWD_ROAD_LIMIT, nearZoneShore, overlapsAuthoredZoneObstacle,
-  ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup, type ZoneSurface,
+  ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup,
 } from './zonePlacementConstraints'
 
+export { MAX_ZONE_ITEM_SIZE } from './zones'
 export type { ZoneItem } from './zoneItem'
 
-interface ZoneRule {
-  readonly feature: ZoneFeature
-  readonly chance: number
-  readonly edgeChance?: number
-  readonly minSize: number
-  readonly maxSize: number
-  readonly spacing?: number
-  readonly gridPeriod?: number
-}
-
-interface FeatureLayout {
-  readonly spacing: number
-  readonly surface: ZoneSurface
-  readonly surfaceReach: number
-  readonly rotation: number
-  readonly priority: number
-  readonly gridAligned?: boolean
-}
-
-const FULL_ROTATION_RANGE = Math.PI
 const CELL_INSET = 2
 const CELL_INTERIOR = ZONE_CELL_SIZE - CELL_INSET - CELL_INSET
 const ATLAS_VARIANTS = 4
@@ -53,7 +35,6 @@ const HASH_SEED = 83_492_791
 const DISTRICT_HASH_MIX = 0x45d9f3b
 const DISTRICT_HASH_SHIFT = 16
 const CROWD_ART_RADIUS = 0.44
-const MAX_CROWD_GROWTH = 1.28
 const OPEN_WATER_DENSITY = 0.25
 const HALF = 0.5
 const GRID_START = 311
@@ -62,81 +43,10 @@ const NEAR_SCALE = .81
 const CITY_ANCHOR_JITTER = 3
 const FINISH_NEIGHBORHOOD_CELLS = 12
 const FRONTAGE_SHAPE_GROUPS = 2
-const BLOCK_PERIOD = 4
 const EMPTY_PLAN: readonly ZoneItem[] = []
 const CARDINAL_CELLS: readonly Vector2[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]
 
 const LEDGE_ANGLE = .39
-const ZONE_RULES = {
-  wetlands: [
-    { feature: 'reeds', chance: 0.94, minSize: 32, maxSize: 56 },
-    { feature: 'lilies', chance: 0.63, minSize: 24, maxSize: 42 },
-  ],
-  spectators: [{ feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 }],
-  'city-old-town': [
-    { feature: 'old-town-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: BLOCK_PERIOD },
-    { feature: 'tree', chance: .48, edgeChance: .38, minSize: 56, maxSize: 88 },
-    { feature: 'shrub', chance: .24, edgeChance: .31, minSize: 18, maxSize: 30 },
-  ],
-  'city-downtown': [
-    { feature: 'downtown-block', chance: 1, minSize: 113, maxSize: 120, gridPeriod: BLOCK_PERIOD },
-    { feature: 'tree', chance: .38, edgeChance: .29, minSize: 50, maxSize: 76 },
-    { feature: 'shrub', chance: .14, edgeChance: .22, minSize: 18, maxSize: 30 },
-  ],
-  'city-industrial': [
-    { feature: 'freight-block', chance: 1, minSize: 114, maxSize: 120, gridPeriod: BLOCK_PERIOD },
-    { feature: 'shrub', chance: .045, edgeChance: .09, minSize: 18, maxSize: 30 },
-  ],
-  'city-park': [
-    { feature: 'tree', chance: .72, edgeChance: .39, minSize: 74, maxSize: 106 },
-    { feature: 'city-bench', chance: .49, edgeChance: .69, minSize: 41, maxSize: 56 },
-    { feature: 'shrub', chance: .44, edgeChance: .61, minSize: 28, maxSize: 38 },
-    { feature: 'flowers', chance: .23, minSize: 24, maxSize: 35 },
-  ],
-} as const satisfies Partial<Record<ZoneKind, readonly ZoneRule[]>>
-
-const CITY_SPECTATORS: readonly ZoneRule[] = [
-  ...ZONE_RULES.spectators,
-  { feature: 'city-festival', chance: .38, minSize: 38, maxSize: 52 },
-]
-
-// Spacing represents the occupied ground footprint. Canopies and low plants can
-// interleave without putting trunks, roots or rock bases on the same point.
-const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
-const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
-  pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
-  birch: { spacing: .21, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },
-  outcrop: { spacing: .16, surface: 'land', surfaceReach: .46, rotation: .12, priority: 3 },
-  tree: { spacing: 0.24, surface: 'land', surfaceReach: 0.13, rotation: 0.28, priority: 2 },
-  shrub: { spacing: 0.24, surface: 'land', surfaceReach: 0.29, rotation: 0.52, priority: 1 },
-  flowers: { spacing: 0.18, surface: 'land', surfaceReach: 0.30, rotation: 0.7, priority: 0 },
-  log: { spacing: 0.23, surface: 'land', surfaceReach: 0.37, rotation: FULL_ROTATION_RANGE, priority: 1 },
-  boulder: { spacing: 0.36, surface: 'land', surfaceReach: 0.38, rotation: FULL_ROTATION_RANGE, priority: 2 },
-  stones: { spacing: 0.22, surface: 'land', surfaceReach: 0.34, rotation: FULL_ROTATION_RANGE, priority: 0 },
-  reeds: { spacing: 0.32, surface: 'shore', surfaceReach: 0, rotation: 0.66, priority: 1 },
-  lilies: { spacing: 0.34, surface: 'water', surfaceReach: 0.50, rotation: FULL_ROTATION_RANGE, priority: 1 },
-  crowd: { spacing: 0.53, surface: 'land', surfaceReach: 0.58, rotation: 0, priority: 2 },
-  'old-town-block': BUILDING,
-  'downtown-block': BUILDING,
-  'freight-block': BUILDING,
-  'city-marina': { spacing: MARINA.spacing / MARINA.size, surface: 'shore', surfaceReach: 0, rotation: 0, priority: MARINA.priority },
-  'city-bench': { spacing: .39, surface: 'land', surfaceReach: .44, rotation: 0, priority: 1, gridAligned: true },
-  'city-festival': { spacing: .41, surface: 'land', surfaceReach: .48, rotation: 0, priority: 0, gridAligned: true },
-}
-
-const ALL_ZONE_RULES = [...HABITAT_RULES, ...Object.values(ZONE_RULES).flat(), ...CITY_SPECTATORS]
-export const MAX_ZONE_ITEM_SIZE = Math.max(MARINA.size, ...ALL_ZONE_RULES.map(rule =>
-  rule.maxSize * (rule.feature === 'crowd' ? MAX_CROWD_GROWTH : 1)))
-
-function maxSpacingRadius(rules: readonly ZoneRule[]): number {
-  return Math.max(...rules.map(rule => rule.maxSize * FEATURE_LAYOUTS[rule.feature].spacing))
-}
-const MEADOW_MAX_SPACING = maxSpacingRadius([
-  ...HABITAT_RULES, ...ZONE_RULES.wetlands, ...ZONE_RULES.spectators,
-])
-const CITY_MAX_SPACING = Math.max(MARINA.spacing, maxSpacingRadius([
-  ...ZONE_RULES['city-old-town'], ...ZONE_RULES['city-downtown'], ...ZONE_RULES['city-industrial'], ...ZONE_RULES['city-park'], ...CITY_SPECTATORS,
-]))
 
 interface Candidate extends Vector2 {
   readonly item: ZoneItem
@@ -366,15 +276,15 @@ function streetLots(geometry: TrackGeometry) {
   }
 }
 
-function rulesFor(cell: ZoneCell, edge: boolean, city: boolean): readonly ZoneRule[] {
-  if (city && cell.kind === 'spectators') return CITY_SPECTATORS
-  if (cell.kind === 'forest' || cell.kind === 'dark-forest' || cell.kind === 'rocky') return meadowHabitat(cell, edge)
-  return ZONE_RULES[cell.kind]
+interface PlacementContext {
+  readonly definitions: ZoneDefinitions
+  readonly lots: ReturnType<typeof streetLots> | undefined
+  readonly marina: ReturnType<typeof marinaCandidates>
 }
 
 function collectCandidates(
   index: ZoneCellIndex, cells: Iterable<ZoneCell>, constrain: ReturnType<typeof constrainCandidates>,
-  lots: ReturnType<typeof streetLots> | undefined, marina: ReturnType<typeof marinaCandidates>,
+  { definitions, lots, marina }: PlacementContext,
 ) {
   const nearby = new ZonePointIndex<Candidate>()
   const candidates: Candidate[] = []
@@ -383,10 +293,12 @@ function collectCandidates(
     nearby.add(candidate)
   }
   for (const cell of cells) {
+    const zone = definitions[cell.kind]
+    if (!zone) continue
     const harbor = marina?.(cell)
     if (harbor) add(harbor)
     const edge = isZoneEdge(cell, index)
-    const rules = rulesFor(cell, edge, Boolean(lots))
+    const rules = zone.select ? zone.select(cell, edge) : zone.rules
     rules.forEach((rule, ruleIndex) => {
       const lot = rule.gridPeriod && lots ? lots(cell) : undefined
       if (lot === false) return
@@ -409,10 +321,11 @@ export interface ZonePlacement {
 function createZonePlanner(
   zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId,
 ) {
+  const catalog = ZONE_CATALOGS[environmentId]
+  if (!catalog) return () => EMPTY_PLAN
+  const { definitions, streets: city, maxSpacing } = catalog
   const index = zoneCellIndex(zones)
-  const city = environmentId === 'cityscape'
   const lots = city ? streetLots(geometry) : undefined
-  const maxSpacing = city ? CITY_MAX_SPACING : MEADOW_MAX_SPACING
   const winnerReach = maxSpacing + maxSpacing
   const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
   // A city planting can see a building whose own spacing needs one more ring.
@@ -420,12 +333,13 @@ function createZonePlanner(
   const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
   const constrain = constrainCandidates(geometry, obstacles)
   const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
+  const context = { definitions, lots, marina }
   return (bounds?: WorldBounds): readonly ZoneItem[] => {
     // An item competes only with nearby candidates. Crowd scaling and street joins
     // query nearby winners, whose own placement needs a second margin.
     const winnerBounds = bounds && outset(bounds, neighborReach)
     const cells = winnerBounds ? index.inBounds(outset(winnerBounds, spacingReach)) : index.cells
-    const { nearby, candidates } = collectCandidates(index, cells, constrain, lots, marina)
+    const { nearby, candidates } = collectCandidates(index, cells, constrain, context)
     const fits = city ? streetSpacing(candidates, nearby, maxSpacing)
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, maxSpacing)
     const winners = candidates.filter(candidate => inside(candidate, winnerBounds) && fits(candidate))

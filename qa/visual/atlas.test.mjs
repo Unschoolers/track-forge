@@ -38,3 +38,20 @@ test('flags frozen poses, broken loops and missing lighting changes', () => {
   assert.match(issues, /did not loop/)
   assert.match(issues, /four distinct poses/)
 })
+
+test('checks full-bleed world materials for transparency and duplicate texture or prop variants', () => {
+  const row = {
+    label: 'Desert road', distinct: true,
+    lighting: ['day', 'night'].map(mode => ({ mode, strips: ['street', 'dirt', 'ice'].map(label => ({
+      label, opaque: true,
+      frames: [{ visiblePixels: 16, opaquePixels: 16, source: { width: 4, height: 4 }, edgeInset: 0, pixelHash: mode + label }],
+    })) })),
+  }
+  const report = { sections: [{ rows: [row] }], scaleReference: { visiblePixels: 10 } }
+  assert.deepEqual(atlasIssues(report), [])
+  row.lighting[0].strips[1].frames[0].opaquePixels--
+  row.lighting[1].strips[2].frames[0].pixelHash = 'nightstreet'
+  const failures = atlasIssues(report).join('\n')
+  assert.match(failures, /Desert road .*day .*dirt, .*transparent/)
+  assert.match(failures, /Desert road .*night .*duplicate/)
+})

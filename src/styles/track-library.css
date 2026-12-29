@@ -77,7 +77,7 @@
 :is(.track-library-modal, .editor-menu-modal, .track-name-modal) .track-card-tag-save { min-height: 44px; }
 .track-library-modal .track-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   align-content: start;
   gap: .75rem;
 }
@@ -109,7 +109,7 @@
 .track-library-modal .track-card.selected { border-color: #ff925c; box-shadow: inset 0 0 0 1px #ff925c66; }
 .track-library-modal .track-card-select {
   display: grid;
-  grid-template-columns: minmax(5rem, .9fr) minmax(0, 1.1fr);
+  grid-template-columns: minmax(4rem, 34%) minmax(0, 1fr);
   align-items: stretch;
   width: 100%;
   min-width: 0;
@@ -152,6 +152,7 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  white-space: normal;
   line-height: 1.18;
   font-size: clamp(.9rem, 2.6vw, 1.15rem);
   font-weight: 850;
@@ -248,6 +249,17 @@
 .track-library-modal .track-card-menu .track-icon-action.danger { color: #ffabb2; }
 .track-library-modal .track-card-menu .track-icon-action:focus-visible { outline: 2px solid var(--menu-accent); }
 .track-library-modal .empty-state { color: var(--menu-muted); }
+@media (min-width: 701px) {
+  .track-library-modal:not(.track-market-modal) .track-card-select { align-items: center; padding: .45rem; }
+  .track-library-modal:not(.track-market-modal) .track-preview { padding: .25rem; }
+  .track-library-modal:not(.track-market-modal) .track-card-copy { padding: .25rem; }
+  .track-library-modal .track-card:has(.track-card-overflow) .track-card-name { padding-right: 2.2rem; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .track-library-modal:not(.track-market-modal) :is(.modal-header, .modal-body, .modal-footer) { padding-block: .35rem; }
+  .track-library-modal .track-library-content { gap: .4rem; }
+  .track-library-modal:not(.track-market-modal) .track-card { min-height: 7.25rem; }
+}
 @media (max-width: 700px) {
   .track-library-modal .track-library-toolbar { grid-template-columns: minmax(0, 1fr) auto 44px 44px; gap: .25rem; }
   .track-library-modal .track-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
@@ -281,8 +293,9 @@
   .track-library-modal .track-library-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 380px) {
-  .track-library-modal .modal-body { padding-inline: .4rem; }
-  .track-library-modal .track-library-toolbar { padding: .25rem; }
+  .track-library-modal .modal-body { padding-inline: .4rem; scrollbar-gutter: auto; }
+  .track-library-modal .track-library-toolbar { padding: .25rem; column-gap: .15rem; }
+  .track-library-modal .track-library-filter { display: grid; grid-template-columns: 44px minmax(44px, 1fr) minmax(max-content, 1.35fr) 44px; }
   .track-library-filter [data-action='library-filter-favorites'] { font-size: 0; flex: 0 0 44px; }
   .track-library-filter [data-action='library-filter-favorites']::before { content: '☆'; font-size: 1.3rem; }
   .track-library-filter [data-action='library-filter-favorites'].active::before { content: '★'; }

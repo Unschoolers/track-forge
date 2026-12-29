@@ -232,3 +232,13 @@
   padding: .8rem .4rem;
   cursor: pointer;
 }
+
+@media (min-width: 760px) {
+  .editor-menu-modal .modal-card:has(.editor-menu-settings) { width: min(55rem, 100%); }
+  .editor-menu-modal .editor-menu-content:has(.editor-menu-settings) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem 1.2rem; align-content: start;
+  }
+  .editor-menu-content > .editor-menu-settings { grid-area: 1 / 2 / 5 / 3; align-content: start; }
+  .editor-menu-content > .editor-track-tags { grid-column: 2; grid-row: 5; }
+  .editor-menu-content > [data-action='editor-home'] { grid-column: 1; }
+}

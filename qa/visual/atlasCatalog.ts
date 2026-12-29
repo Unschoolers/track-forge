@@ -1,10 +1,11 @@
 import { TextureStroke } from '@/domain/editor/textureBrush'
-import { CITY_ZONE_KINDS, ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
-import { CITY_TEXTURE_MATERIALS, PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
+import { ZONE_KINDS, type ZoneKind } from '@/domain/track/sceneryZones'
+import { PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { SceneryZoneRenderer } from '@/phaser/rendering/sceneryZoneRenderer'
 import { GRASS_SCENERY } from '@/presentation/environments/grass'
 import { loadCityPaintMaterials } from '@/presentation/environments/grassPaintMaterials'
-import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
+import { MARINA } from '@/presentation/environments/marinaLayout'
+import { createArtCanvas, loadEnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryBitmap, loadSceneryBitmapArt, propSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { paintTextureChunk } from '@/presentation/environments/texturePaint'
 import { ZONE_ANIMATION_FRAMES } from '@/presentation/environments/zoneMotion'
@@ -12,6 +13,9 @@ import type { ZoneItem } from '@/presentation/environments/zonePlacement'
 import { createZoneStamp, ZONE_STAMP_SCALE } from '@/presentation/environments/zoneStamps'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { vehicleSkinBounds, vehicleSkinUrl } from '@/presentation/vehicleBitmapArt'
+
+import { environmentContract } from './environmentContract'
+import { environmentRows } from './environmentAtlas'
 
 export interface Frame {
   readonly canvas: HTMLCanvasElement
@@ -22,11 +26,13 @@ export interface Frame {
 export interface AtlasStrip {
   readonly label: string
   readonly frames: readonly Frame[]
+  readonly opaque?: boolean
   readonly repeats?: boolean
   readonly minimumSolidWorldArea?: number
 }
 
 export interface AtlasRow {
+  readonly distinct?: boolean
   readonly label: string
   readonly day: readonly AtlasStrip[]
   readonly night: readonly AtlasStrip[]
@@ -89,6 +95,7 @@ const ZONE_SAMPLES = {
   ] },
 } as const satisfies Record<Exclude<ZoneKind, 'spectators'>, ZoneSample>
 
+const MARINA_SAMPLE = specimens('city-marina', ['Empty berth', 'Tug', 'Lighter and tug', 'Tug and lighter'], MARINA.size)
 const CITY_FESTIVAL_SAMPLE = specimens('city-festival', ['Chequered', 'Service stall', 'Striped', 'Flag trim'], FESTIVAL_SAMPLE_SIZE)
 const MATERIAL_DAB_RADIUS = 112
 const MATERIAL_PREVIEW_RESOLUTION = 512
@@ -217,37 +224,57 @@ async function scaleCar(): Promise<Frame> {
   return { canvas, worldWidth: bounds.width * VEHICLE_VISUAL_SCALE, worldHeight: bounds.height * VEHICLE_VISUAL_SCALE }
 }
 
-function materialPreview(id: GrassMaterial, label: string, night: boolean): AtlasStrip {
+type Catalog = ReturnType<typeof environmentContract>
+
+function materialPreview(environment: Catalog['environment'], id: GrassMaterial, label: string, night: boolean): AtlasStrip {
   const stroke = new TextureStroke({ material: id, radius: MATERIAL_DAB_RADIUS, opacity: 1 }, [])
   const center = PAINT_TILE_SIZE * HALF
   if (stroke.add({ x: center, y: center })) throw new Error('Could not sample material brush')
   const paint = requireValue(stroke.preview(), 'Missing material preview paint')
   const tile = requireValue(paint[0], 'Missing material preview tile')
   const { canvas, context } = createArtCanvas(MATERIAL_PREVIEW_RESOLUTION)
-  paintTextureChunk(context, tile, MATERIAL_PREVIEW_RESOLUTION, night, { paint, environment: 'cityscape' })
+  paintTextureChunk(context, tile, MATERIAL_PREVIEW_RESOLUTION, night, { paint, environment })
   return { label, frames: [square(canvas, PAINT_TILE_SIZE)] }
 }
 
-function cityMaterialRows(): AtlasRow[] {
-  return CITY_TEXTURE_MATERIALS.map(({ id, label }) => ({
-    label, day: [materialPreview(id, label, false)], night: [materialPreview(id, label, true)],
+function materialRows({ environment, materials }: Catalog): AtlasRow[] {
+  return materials.map(({ id, label }) => ({
+    label, day: [materialPreview(environment, id, label, false)], night: [materialPreview(environment, id, label, true)],
   }))
 }
 
-export async function loadAtlasCatalog(): Promise<{ readonly groups: readonly AtlasGroup[]; readonly car: Frame }> {
-  const [, car] = await Promise.all([loadSceneryBitmapArt(), scaleCar(), loadCityPaintMaterials(loadImage)])
+function spectatorGroup(): AtlasGroup {
   const dayCrowds = crowdStrips(false)
   const nightCrowds = crowdStrips(true)
+  return { label: 'Spectators', rows: dayCrowds.map((day, index) => ({
+    label: day.label, day: [day], night: [requireValue(nightCrowds[index], `Missing night variant for ${day.label}`)],
+  })) }
+}
+
+function zoneRows({ zones, environment }: Catalog) {
+  const rows = staticZoneRows(zones)
+  if (environment === 'cityscape') {
+    rows.push({ label: 'Harbor', day: zoneStrips('city-industrial', MARINA_SAMPLE, false), night: zoneStrips('city-industrial', MARINA_SAMPLE, true) })
+    rows.push({ label: 'Race festival', day: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, false), night: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, true) })
+  }
+  return rows
+}
+
+export async function loadAtlasCatalog(id?: string): Promise<{ readonly groups: readonly AtlasGroup[]; readonly car: Frame }> {
+  const contract = id === undefined ? undefined : environmentContract(id)
+  const [, car] = await Promise.all([loadSceneryBitmapArt(), scaleCar(), contract ? loadEnvironmentBitmapArt() : loadCityPaintMaterials(loadImage)])
+  if (contract) {
+    const rows = [...environmentRows(contract), ...materialRows(contract), ...zoneRows(contract)]
+    const groups: AtlasGroup[] = [{ label: contract.environment, rows }]
+    if (contract.zones.includes('spectators')) groups.push(spectatorGroup())
+    return { car, groups }
+  }
+  const city = environmentContract('cityscape')
   return { car, groups: [
     { label: 'Meadow zones', rows: staticZoneRows(ZONE_KINDS) },
-    { label: 'City materials', city: true, rows: cityMaterialRows() },
-    { label: 'City districts', city: true, rows: [
-      ...staticZoneRows(CITY_ZONE_KINDS),
-      { label: 'Race festival', day: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, false), night: zoneStrips('spectators', CITY_FESTIVAL_SAMPLE, true) },
-    ] },
-    { label: 'Spectators', rows: dayCrowds.map((day, index) => ({
-      label: day.label, day: [day], night: [requireValue(nightCrowds[index], `Missing night variant for ${day.label}`)],
-    })) },
+    { label: 'City materials', city: true, rows: materialRows(city) },
+    { label: 'City districts', city: true, rows: zoneRows(city) },
+    spectatorGroup(),
     { label: 'Placed scenery', rows: [{ label: 'Meadow props', day: placedScenery(false), night: placedScenery(true) }] },
   ] }
 }

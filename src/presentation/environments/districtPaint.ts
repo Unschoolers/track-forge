@@ -1,21 +1,20 @@
-import { isMagentaPaint } from '../paintKey'
+import { paintKeyedPixels, type Pigment } from './keyedPaint'
 import { DISTRICT_CELL, houseLightsOn } from './districtCatalog'
 import { CITY_SHEETS, type CitySheetFeature, lightDistrictWindows } from './districtSheet'
 import { districtSheet } from './sceneryBitmapArt'
 
 // Coefficients restore the keyed pigment over the shaded, weathered base.
 // High values are allowed on sunlit tile ridges and reflective metal.
-interface Pigment { red: number; green: number; blue: number }
-const CLAY: Pigment = { red: 1.03, green: .34, blue: .1 }
-const SLATE: Pigment = { red: .21, green: .37, blue: .57 }
-const COPPER: Pigment = { red: .1, green: .55, blue: .49 }
-const OCHRE: Pigment = { red: 1, green: .64, blue: .17 }
-const RUST: Pigment = { red: .93, green: .22, blue: .12 }
-const MOSS: Pigment = { red: .29, green: .45, blue: .23 }
-const ZINC: Pigment = { red: .48, green: .52, blue: .57 }
-const IVORY: Pigment = { red: .86, green: .78, blue: .58 }
-const MARINE: Pigment = { red: .08, green: .41, blue: .54 }
-const TIMBER: Pigment = { red: .89, green: .52, blue: .22 }
+const CLAY: Pigment = { name: 'Clay', red: 1.03, green: .34, blue: .1 }
+const SLATE: Pigment = { name: 'Slate', red: .21, green: .37, blue: .57 }
+const COPPER: Pigment = { name: 'Copper', red: .1, green: .55, blue: .49 }
+const OCHRE: Pigment = { name: 'Ochre', red: 1, green: .64, blue: .17 }
+const RUST: Pigment = { name: 'Rust', red: .93, green: .22, blue: .12 }
+const MOSS: Pigment = { name: 'Moss', red: .29, green: .45, blue: .23 }
+const ZINC: Pigment = { name: 'Zinc', red: .48, green: .52, blue: .57 }
+const IVORY: Pigment = { name: 'Ivory', red: .86, green: .78, blue: .58 }
+const MARINE: Pigment = { name: 'Marine', red: .08, green: .41, blue: .54 }
+const TIMBER: Pigment = { name: 'Timber', red: .89, green: .52, blue: .22 }
 const PALETTES = {
   'city-bench': [TIMBER, COPPER, MOSS, CLAY, MARINE, OCHRE],
   'city-festival': [RUST, MARINE, OCHRE, COPPER, SLATE, CLAY],
@@ -23,17 +22,14 @@ const PALETTES = {
   'downtown-block': [IVORY, MARINE, COPPER, ZINC, OCHRE, SLATE],
   'freight-block': [MARINE, RUST, OCHRE, COPPER, SLATE, IVORY],
 } satisfies Record<CitySheetFeature, readonly Pigment[]>
-const STRIDE = 4
-const BLUE = 2
 const STACKS = Object.values({ red: 36, blue: 63, center: 104, end: 151 })
 const FINISH_PAIR = 2
-const HALF = .5
 const CONTAINER_YARD = 0
 const PATINA = 2
 const ZINC_TANK = 3
 const AGED_ROOFS = { mansard: 1, gable: 6 }
 
-function districtPigment(feature: CitySheetFeature, variant: number, finish: number): Pigment {
+export function districtPigment(feature: CitySheetFeature, variant: number, finish: number): Pigment {
   if (feature === 'old-town-block' && (variant === AGED_ROOFS.mansard || variant === AGED_ROOFS.gable)) return finish % FINISH_PAIR ? SLATE : ZINC
   if (feature === 'old-town-block' && variant === PATINA) return finish % FINISH_PAIR ? COPPER : MOSS
   if (feature === 'freight-block' && variant === ZINC_TANK) return finish % FINISH_PAIR ? IVORY : ZINC
@@ -56,18 +52,7 @@ const CARGO = PALETTES['freight-block'].map((_, finish) => cargoColors(finish))
 export function paintDistrictPixels(data: Uint8ClampedArray, feature: CitySheetFeature, variant: number, finish: number): void {
   const color = districtPigment(feature, variant, finish)
   const bays = feature === 'freight-block' && variant === CONTAINER_YARD ? CARGO[finish] : undefined
-  for (let i = 0; i < data.length; i += STRIDE) {
-    const red = data[i] ?? 0, green = data[i + 1] ?? 0, blue = data[i + BLUE] ?? 0
-    // WebP blends the key into nearby stone at the edge of a paint panel.
-    // Only consume the pink component there, keeping warm rust and blue glass.
-    const fringe = Math.min(red, blue) - green
-    if (fringe <= 0) continue
-    const pigment = bays?.[i / STRIDE % DISTRICT_CELL] ?? color
-    const range = isMagentaPaint(red, green, blue) ? (red + blue) * HALF - green : fringe
-    data[i] = green + range * pigment.red
-    data[i + 1] = green + range * pigment.green
-    data[i + BLUE] = green + range * pigment.blue
-  }
+  paintKeyedPixels(data, color, bays)
 }
 
 const swatches = new Map<number, CanvasRenderingContext2D>()

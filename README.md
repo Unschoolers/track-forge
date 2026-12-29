@@ -23,6 +23,12 @@ npm run dev
 
 Open the URL printed by Vite, normally <http://localhost:5173>.
 
+### Preview menus
+
+Open `/qa/visual/menus/` on the Vite server to compare a menu across five screen sizes.
+Run `npm run qa:menus -- --screens library,garage-tune` to save a focused screenshot report.
+See [Menu previews](docs/menu-design-system.md#menu-previews) for the screen list, sizes and review workflow.
+
 ## Controls
 
 See [Paired road splitters](docs/road-splitters.md) for drawing, joining and editing a second road.

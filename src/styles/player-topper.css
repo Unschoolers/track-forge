@@ -90,3 +90,11 @@
 }
 #app .topper-selection-modal .topper-icons .topper-choice { border-radius: 1rem; }
 .topper-preview + .topper-choices { padding-top: .45rem; }
+
+@media (min-width: 720px) {
+  .topper-selection-modal .modal-card { width: min(60rem, 100%); }
+  .topper-selection-modal .modal-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+  .topper-selection-modal .topper-preview { position: sticky; top: 0; }
+  .topper-selection-modal .topper-preview + .topper-choices { padding-top: 0; }
+  .topper-selection-modal .name-error { grid-column: 1 / -1; }
+}
