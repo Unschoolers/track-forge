@@ -273,10 +273,20 @@ ground shadows in the world-aligned pass.
   `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
   Old Town and Meadow cottages share the painter. Keep the tower pool,
   helipad, bridge and radio mast open when editing `cityscape/towerRoofs.ts`.
-- In the freight yard, paint the stacks over the ground-level boxes. Keep
-  the crane load behind the portal, inside the existing crane stamp. The
-  cantilever over the road must stay open. Only the lot-specific crane pass
-  knows the world heading for the boom and load shadows.
+- In the freight yard, keep the cantilever over the road open. The working
+  area stays behind the portal. The editor, Low quality and reduced motion
+  use the complete still crane. In animated races, bake only the fixed
+  supports, loading beds and ground shadows into the yard. Both versions
+  share the same placement and heading.
+  - Keep the two stacks aligned with `YARD` in `craneMotion.ts`. Check the
+    grip, lift, traverse and release in both directions. The same striped
+    container must stay on its stack until the spreader locks again.
+  - Paint moving parts once in the shared 256 × 256 sheet in `craneArt.ts`.
+    Each visible crane uses seven sprites. The boom and rail shift with the
+    camera by at most 3.5% of the lot width. The seated load and feet stay
+    fixed. Check the moving load shadow against the world lighting.
+  - Sample race time plus the existing placement phase. Driving back into
+    view must resume the transfer without restarting it or repainting tiles.
 - Work in the original 256 px Desert cell. The Strip uses
   `desert/resortRoofs.ts` for upper floors, inlay and domes. Paint the neon
   and signs last. Other Desert lots use `desert/lotRelief.ts` to raise
