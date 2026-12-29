@@ -351,7 +351,7 @@ describe('BitmapTileRenderer', () => {
     scheduler.destroy()
   })
 
-  it('reveals the entire editor terrain window only after all required tiles are resident', () => {
+  it.each([false, true])('reveals a complete window and retains visible terrain on pan only when configured (%s)', retainVisibleTerrain => {
     const { scheduler, scene, frame } = schedulerFixture()
     const images: { visible: boolean }[] = []
     Object.assign(scene, {
@@ -363,7 +363,7 @@ describe('BitmapTileRenderer', () => {
             setOrigin: () => image,
             setDepth: () => image,
             setVisible: (visible: boolean) => { image.visible = visible; return image },
-            destroy: () => undefined,
+            setDisplaySize: () => image, destroy: () => undefined,
           }
           images.push(image)
           return image
@@ -372,11 +372,11 @@ describe('BitmapTileRenderer', () => {
     })
     let tileOffset = 0
     const renderer = new BitmapTileRenderer(scene, scheduler, {
-      visible: () => Array.from({ length: 2 }, (_, x) => ({
-        x: x + tileOffset, y: 0, variant: 0,
+      visible: (currentView: typeof view) => Array.from({ length: 2 }, (_, x) => ({
+        x: x + tileOffset, y: 0, variant: 0, worldSize: currentView.zoom < 0.18 ? 512 : 256,
       })),
       image: () => ({} as HTMLCanvasElement),
-    }, { depth: 0, layerOrder: 1, tileLimit: 48, coherentWindow: true })
+    }, { depth: 0, layerOrder: 1, tileLimit: 48, coherentWindow: true, retainVisibleTerrain })
     renderer.render(view)
     frame()
     frame()
@@ -392,7 +392,7 @@ describe('BitmapTileRenderer', () => {
     tileOffset = 1
     renderer.render({ ...view, centerX: view.centerX + 4096 })
     expect(renderer.hasReadyWindow()).toBe(false)
-    expect(images.every(image => !image.visible)).toBe(true)
+    expect(images.filter(image => image.visible)).toHaveLength(retainVisibleTerrain ? 1 : 0)
     frame()
     frame()
     expect(images).toHaveLength(3)
@@ -402,6 +402,14 @@ describe('BitmapTileRenderer', () => {
     expect(renderer.hasReadyWindow()).toBe(true)
     expect(images.filter(image => image.visible)).toHaveLength(2)
     expect(images).toHaveLength(3)
+    // A different LOD must never overlap previously visible terrain.
+    renderer.render({ ...view, zoom: 0.1 })
+    expect(renderer.hasReadyWindow()).toBe(false)
+    expect(images.every(image => !image.visible)).toBe(true)
+    scheduler.warmVisible()
+    expect(renderer.hasReadyWindow()).toBe(true)
+    expect(images.slice(0, 3).every(image => !image.visible)).toBe(true)
+    expect(images.filter(image => image.visible)).toHaveLength(2)
     renderer.setSuspended(true)
     expect(renderer.hasReadyWindow()).toBe(false)
     renderer.destroy()
@@ -602,7 +610,7 @@ describe('editor water cache lifecycle', () => {
       all: () => [],
       bake: () => ({} as HTMLCanvasElement),
     })
-    const water = source(true)
+    const water = { ...source(true), tileContentKey: () => 'same water' }
     const empty = source(false)
     const createWater = vi.spyOn(bitmapLayers, 'createEditorWaterBitmapTiles').mockReturnValue(water)
     const createRoad = vi.spyOn(bitmapLayers, 'createEditorRoadBitmapLayers').mockReturnValue({
@@ -675,6 +683,27 @@ describe('editor water cache lifecycle', () => {
         expect(nextHill.image).toHaveBeenCalledTimes(1)
         expect(createWater).toHaveBeenLastCalledWith(expect.anything(), false, environment, 24)
         expect(createHill).toHaveBeenLastCalledWith(expect.anything(), false, environment, 24)
+
+        // A terrain brush changes the map identity. Preserve exact matching
+        // GPU tiles, even across the suspended gesture and its subsequent commit.
+        const edited: TerrainMap = { ...mixed, cells: [...mixed.cells, { column: 2, row: 0, kind: 'hill', level: 2 }] }
+        const waterAfterPaint = { ...water, image: vi.fn(() => ({} as HTMLCanvasElement)) }
+        const hillAfterPaint = hillSource(false)
+        createWater.mockReturnValue(waterAfterPaint)
+        createHill.mockReturnValue(hillAfterPaint)
+        const beforePaint = uploaded.mock.calls.length
+        const removedBeforePaint = removed.mock.calls.length
+        renderer.update(geometry(), edited, 'painted-level-two', { gestureActive: true, night: false, environment })
+        renderer.render(view)
+        renderer.warmVisible()
+        expect(removed).toHaveBeenCalledTimes(removedBeforePaint)
+        renderer.update(geometry(), edited, 'painted-level-two', { gestureActive: false, night: false, environment })
+        renderer.render(view)
+        renderer.warmVisible()
+        expect(uploaded).toHaveBeenCalledTimes(beforePaint + 1)
+        expect(removed).toHaveBeenCalledTimes(removedBeforePaint + 1)
+        expect(hillAfterPaint.image).toHaveBeenCalledTimes(1)
+        expect(waterAfterPaint.image).not.toHaveBeenCalled()
       } finally {
         createHill.mockRestore()
       }
