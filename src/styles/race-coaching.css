@@ -1,0 +1,46 @@
+/* Static course art and tabular timing inside the existing results sheet. */
+.race-coaching, .setup-gap { --gain: #68ebbf; --loss: #ffa377; }
+.race-coaching { display: grid; align-items: center; gap: 8px; min-width: 0; }
+.race-coaching [data-tone='ahead'], .setup-gap [data-tone='ahead'] { color: var(--gain); }
+.race-coaching [data-tone='behind'], .setup-gap [data-tone='behind'] { color: var(--loss); }
+.sector-art { min-width: 0; }
+.sector-map { width: 100%; height: clamp(154px, 29vh, 286px); display: block; color: var(--menu-muted); }
+.sector-map > path:first-child { stroke-width: 4; stroke-dasharray: 3 6; }
+.sector-map-line { stroke-width: 5; stroke: currentColor; }
+.sector-map-line.selected { stroke-width: 7; }
+.sector-map-highlight { stroke: var(--menu-ink); stroke-width: 12; }
+.sector-map-marker { stroke: var(--menu-ink); stroke-width: 13; }
+.sector-map-marker.sector-end { stroke: var(--menu-accent); }
+.sector-details { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.sector-nav, .sector-times { display: grid; align-items: center; text-align: center; gap: 4px; }
+.sector-nav { grid-template-columns: auto minmax(0, 1fr) auto; }
+.sector-nav .modal-close { width: 44px; height: 44px; font-size: 24px; }
+.sector-title { margin: 0; display: grid; gap: 3px; }
+.sector-title strong { font: italic 800 clamp(18px, 5vw, 23px)/1.1 'Track Forge Title', system-ui, sans-serif; }
+.sector-lap, .sector-time span, .sector-note, .setup-comparison p {
+  color: var(--menu-muted);
+  font: 600 12px/1.25 var(--menu-mono);
+}
+.sector-times { align-items: end; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 12px; }
+.sector-time { display: grid; gap: 4px; font: 750 clamp(12px, 3.4vw, 15px)/1.2 var(--menu-mono); font-variant-numeric: tabular-nums; }
+.sector-highlights { display: flex; gap: 8px; }
+.sector-highlights:empty { display: none; }
+.results-modal .sector-highlights .button { flex: 1; display: grid; min-height: 54px; gap: 3px; padding: 6px; font-size: 13px; }
+.sector-highlights strong { font: 750 16px/1.1 var(--menu-mono); }
+.sector-highlights span { color: var(--menu-ink); }
+.sector-note, .setup-gap { text-align: center; }
+.setup-gap, .setup-comparison p { margin: 0; }
+.setup-gap { font: 650 14px/1.25 var(--menu-mono); }
+.setup-comparison { display: grid; gap: 6px; font-variant-numeric: tabular-nums; }
+.setup-comparison div { display: flex; justify-content: space-between; align-items: center; }
+@media (min-width: 540px) {
+  .results-modal .result-sheet:has(.race-coaching) { width: min(100%, 51rem); }
+  .race-coaching { grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 22px; }
+  .sector-map { height: clamp(180px, 35vh, 290px); }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  .sector-map { height: 146px; }
+  .sector-details { gap: 6px; }
+  .sector-times { padding-top: 6px; }
+  .setup-gap { order: -2; }
+}

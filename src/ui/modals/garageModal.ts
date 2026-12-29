@@ -917,7 +917,8 @@ function updateGarage(context: GarageContext): void {
   const shop = state.shop ? garageShopAppearance(state) : undefined
   const equipped = shop || mode.resultRematch || state.activeTab === 'paint' ? garageEquippedAppearance(state) : undefined
   const shopArt = updateGarageShopArtwork(context, shop, equipped)
-  tuning.update(state.selected, state.draft[state.selected], remaining(state.selected))
+  const car = state.selected
+  tuning.update({ car, draft: state.draft[car], saved: state.saved[car], available: remaining(car) })
   const edits = CAR_IDS.filter(changed).length
   updateGarageCollection(context)
   updateGarageReactions(context)

@@ -27,12 +27,12 @@ function insideSplit(path: RoadPath, index: number): boolean {
   return path.splits?.some(split => index >= split.entryIndex && index <= split.exitIndex) ?? false
 }
 
-function safeSpawn(path: RoadPath, index: number, reversed: boolean): EditorTestDriveSpawn | null {
+export function safeSpawn(path: RoadPath, index: number, reversed: boolean, minimumRemaining = MINIMUM_EDITOR_SPRINT_LENGTH): EditorTestDriveSpawn | null {
   if (!Number.isInteger(index)) return null
   const sample = path.points[index]
   if (!sample || !isSafeRoadRecoverySample(path, index)) return null
   if (path.closed && insideSplit(path, index)) return null
-  if (!path.closed && path.totalLength - sample.distance < MINIMUM_EDITOR_SPRINT_LENGTH) return null
+  if (!path.closed && path.totalLength - sample.distance < minimumRemaining) return null
   const tangent = tangentAt(path, index)
   const direction = path.closed && reversed ? -1 : 1
   return { x: sample.x, y: sample.y, index, angle: Math.atan2(tangent.y * direction, tangent.x * direction) }
@@ -125,16 +125,22 @@ function prepareCheckpoints(track: Track, compiled: TrackGeometry, selectedStart
 export function placeEditorTestDrivePlayer(state: RaceState, setup: RaceSetup): RaceState {
   const index = setup.editorTestDriveStartIndex
   if (!setup.editorTestDrive || index === undefined) return state
+  const placed = placePracticePlayer(state, index)
+  const { path } = state
+  // On open drafts ignore gates behind the chosen start.
+  return path.closed ? placed : { ...placed, timingGates: (state.timingGates ?? []).filter(gate => sprintGateSupportsStart(path, gate, index)) }
+}
+
+export function placePracticePlayer(state: RaceState, index: number, nextSector?: number): RaceState {
   const { path } = state
   const sample = path.points[index]
-  const spawn = safeSpawn(path, index, state.reversed)
+  const spawn = safeSpawn(path, index, state.reversed, nextSector ? 0 : MINIMUM_EDITOR_SPRINT_LENGTH)
   const player = state.vehicles.find(vehicle => vehicle.player)
   if (!sample || !spawn || !player) throw new Error('Editor test drive start position is unavailable.')
   const surface = path.roadSurface.at(index, spawn)
-  const placed = { ...player, x: spawn.x, y: spawn.y, angle: spawn.angle, pathIndex: index, pathDistance: sample.distance,
+  const placed = { ...player, nextSector: nextSector ?? player.nextSector, x: spawn.x, y: spawn.y, angle: spawn.angle, pathIndex: index, pathDistance: sample.distance,
     lane: 0, gridApproach: false, lastRoadContactIndex: index, recoveryCheckpoint: index, z: surface.height,
     structureRunId: surface.structureRunId, currentSurface: sample.surface }
   // Open route recovery compares absolute sample indices, so its startPathIndex stays at zero.
-  return { ...state, vehicles: [placed], cameraHints: { ...state.cameraHints, target: { x: spawn.x, y: spawn.y }, roadAngle: spawn.angle },
-    ...(!path.closed ? { timingGates: (state.timingGates ?? []).filter(gate => sprintGateSupportsStart(path, gate, index)) } : {}) }
+  return { ...state, vehicles: [placed], cameraHints: { ...state.cameraHints, target: { x: spawn.x, y: spawn.y }, roadAngle: spawn.angle } }
 }

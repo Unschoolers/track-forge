@@ -9,7 +9,7 @@ import { coreMenus } from './core'
 import { showGallery } from './gallery'
 
 const raceOverlays = new Set([
-  'pause', 'results', 'race-details', 'nearby-pause', 'nearby-leave', 'nearby-results', 'nearby-standings',
+  'pause', 'results', 'race-details', 'race-analysis', 'training-results', 'sector-practice', 'sector-result', 'nearby-pause', 'nearby-leave', 'nearby-results', 'nearby-standings',
   'cup-round-result', 'cup-practice-result', 'cup-results',
 ])
 

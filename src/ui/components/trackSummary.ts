@@ -127,7 +127,7 @@ export function createTrackOutline(path: PreviewPath): SVGSVGElement {
   return svg
 }
 
-function previewRouteData(points: readonly PreviewPoint[], closed: boolean): string {
+export function previewRouteData(points: readonly PreviewPoint[], closed: boolean): string {
   return `${points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')}${closed ? ' Z' : ''}`
 }
 
@@ -149,7 +149,7 @@ function previewViewBox(points: readonly PreviewPoint[]): string {
   return `${minX - padding} ${minY - padding} ${width + padding * 2} ${height + padding * 2}`
 }
 
-function createPreviewPath(data: string): SVGPathElement {
+export function createPreviewPath(data: string): SVGPathElement {
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   path.setAttribute('d', data)
   path.setAttribute('fill', 'none')

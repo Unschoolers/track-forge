@@ -3,7 +3,7 @@ import { enforceFriendChallengeSetup } from './friendChallengeSetup'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import type { GhostAppearance } from '@/domain/race/ghostAppearance'
 import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
-import { isRaceLapCount, RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
+import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import type { NearbyVehiclePose } from '@/application/multiplayer/nearbyPoseSync'
 import type { RaceVehicleFinish } from '@/application/multiplayer/nearbyRaceLineup'
 import { createPlayerTuning, resolvePlayerTuning } from '@/domain/race/playerTuning'
@@ -37,7 +37,7 @@ import {
   type GhostSetup,
   type GhostStore,
 } from '@/application/race/ghostReplay'
-import { ghostPlaybackSplits } from './ghostPlaybackSplits'
+import { ghostReference, raceCoaching, type RaceCoaching } from './raceCoaching'
 import { LapTiming } from '@/application/race/lapTiming'
 import { GhostRecording } from '@/application/race/ghostRecording'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
@@ -49,12 +49,14 @@ import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 import { validSetup, type ReplaySetup } from '@/domain/race/replayContract'
 import { ProofCapture, type ProofCaptureResult } from '@/application/race/proofCapture'
+import { finishSector, placeSectorPlayer } from './sectorPractice'
 import { placeEditorTestDrivePlayer } from './editorTestDrive'
 
-import { isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
+import { cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
 export type { RaceMode, RaceSetup, RaceSplit, RaceTelemetry, RaceStanding, RaceResult, RaceSessionSnapshot } from './raceSessionTypes'
 
 export interface RaceSessionPort {
+  coaching?(): RaceCoaching | undefined
   ghostSetups?(track: Track): readonly GhostSetup[]
   ghostAvailability?(track: Track, setup: RaceSetup): GhostAvailability
   ghostTime?(track: Track, setup: RaceSetup): number | null
@@ -160,18 +162,6 @@ function oneRunForOpenRoute(track: Track, setup: RaceSetup): RaceSetup {
   return track.routeKind === 'point-to-point' && setup.laps !== 1 ? { ...setup, laps: 1 } : setup
 }
 
-function cupTrainingSetup(setup: RaceSetup): RaceSetup {
-  if (!setup.cupTraining) return setup
-  if (setup.cupPractice || isRaceTestDrive(setup) || !isRaceLapCount(setup.laps)) {
-    throw new Error('Invalid Cup Training setup.')
-  }
-  return { ...setup, mode: 'time-trial' }
-}
-
-function isTrainingOrTestDrive(setup: RaceSetup): boolean {
-  return Boolean(setup.cupTraining || isRaceTestDrive(setup))
-}
-
 function resolvedRaceSetup(track: Track, setup: RaceSetup, routeKind: RouteKind, ghost: GhostRun | null): RaceSetup & { mode: RaceMode } {
   let mode = setup.mode ?? 'normal'
   if (mode === 'ghost' && !ghost) mode = routeKind === 'point-to-point' ? 'time-trial' : 'normal'
@@ -180,6 +170,10 @@ function resolvedRaceSetup(track: Track, setup: RaceSetup, routeKind: RouteKind,
 
 function externalTarget(track: Track, setup: RaceSetup): boolean {
   return Boolean(track.inboxChallengeOrigin) || setup.ghostOpponent === 'creator'
+}
+
+function landingImpact(before: RaceState['vehicles'][number] | undefined, after: RaceState['vehicles'][number] | undefined): number {
+  return before && after && !before.grounded && after.grounded ? after.landingIntensity : 0
 }
 
 export class RaceSession implements RaceSessionPort {
@@ -296,7 +290,8 @@ export class RaceSession implements RaceSessionPort {
       resolvedMode: RaceMode; nearby: boolean; boostPractice: boolean; previousTiming: LapTiming | undefined
     },
   ): RaceState {
-    const created = placeEditorTestDrivePlayer(this.createBaseRace(track, setup, routeKind), setup)
+    const base = this.createBaseRace(track, setup, routeKind)
+    const created = setup.sectorPractice ? placeSectorPlayer(base, setup.sectorPractice.gate) : placeEditorTestDrivePlayer(base, setup)
     this.timing = this.createRunLapTiming(created, setup, previousTiming)
     if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) {
       return setup.difficulty === 'hard' ? { ...created, aiProfileOverrides: HARD_RIVAL_PROFILES } : created
@@ -325,17 +320,15 @@ export class RaceSession implements RaceSessionPort {
     })
   }
 
-  private ghostReference(created: RaceState, expectedSplits: number): readonly number[] | undefined {
-    if (!this.bestGhost) return undefined
-    const recorded = this.bestGhost.splits
-    return recorded?.length === expectedSplits ? recorded : ghostPlaybackSplits(created, this.bestGhost)
+  coaching(): RaceCoaching | undefined {
+    return raceCoaching(this.current, this.bestGhost, this.ghostOrigin, this.timing.target)
   }
 
   private createRunLapTiming(created: RaceState, setup: RaceSetup, previousTiming: LapTiming | undefined): LapTiming {
     const gatesPerLap = (created.timingGates?.length ?? 0) + 1
     const expectedSplits = setup.laps * gatesPerLap
     const showGhost = setup.mode === 'ghost' || setup.showBestGhost || setup.weeklyGhost != null
-    const reference = showGhost ? this.ghostReference(created, expectedSplits) : undefined
+    const reference = showGhost ? ghostReference(created, this.bestGhost, expectedSplits) : undefined
     const timing = new LapTiming(
       reference?.length === expectedSplits ? reference : undefined,
       gatesPerLap,
@@ -756,8 +749,7 @@ export class RaceSession implements RaceSessionPort {
     if (before && player && player.lap === before.lap && player.nextSector < before.nextSector) this.timing.abandonLap(player.lap)
   }
 
-  private stepOneRaceTick(state: RaceState, input: DriverInput, nearby: RaceSessionDependencies['nearby']): RaceTickResult {
-    const before = state.vehicles.find((vehicle) => vehicle.player)
+  private advanceEngine(state: RaceState, input: DriverInput): ReturnType<RaceStep> {
     const next = this.proofCapture
       ? stepRaceTick(state, { tick: state.tick + 1, controls: { player: { steering: input.steering, throttle: input.throttle, braking: input.braking } } }, this.proofCapture.random)
       : this.step(state, input, RACE_TICK_SECONDS, this.dependencies.random)
@@ -766,6 +758,13 @@ export class RaceSession implements RaceSessionPort {
     this.presentationDiscontinuities = new Set(next.events.flatMap((event) =>
       event.type === 'vehicle-recovered' ? [event.vehicleId] : [],
     ))
+    const practice = this.current.setup?.sectorPractice
+    return practice ? { ...next, state: finishSector(next.state, practice.gate, next.events) } : next
+  }
+
+  private stepOneRaceTick(state: RaceState, input: DriverInput, nearby: RaceSessionDependencies['nearby']): RaceTickResult {
+    const before = state.vehicles.find((vehicle) => vehicle.player)
+    const next = this.advanceEngine(state, input)
     state = next.state
     const player = state.vehicles.find((vehicle) => vehicle.player)
     this.invalidateTrainingWaterFinish(next.events)
@@ -774,7 +773,7 @@ export class RaceSession implements RaceSessionPort {
     const nearbyFinishTime = this.processPlayerEvents(next, state, before, player, nearby)
     this.diagnostics?.record(state, next.events, input)
     if (player && state.phase !== 'finished') this.recording?.sample(player, state.elapsed)
-    const peakLanding = before && player && !before.grounded && player.grounded ? player.landingIntensity : 0
+    const peakLanding = landingImpact(before, player)
     this.remainder = Math.max(0, this.remainder - RACE_TICK_SECONDS)
     return { state, events: next.events, boostIgnited, peakLanding, nearbyFinishTime }
   }

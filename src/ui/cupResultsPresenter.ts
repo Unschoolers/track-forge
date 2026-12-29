@@ -21,8 +21,8 @@ import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/compone
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { carSwapAvailable, garageRematchAvailable, personalRematch } from '@/application/race/raceSetup'
-import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
+import { allowsSectorPractice, carSwapAvailable, garageRematchAvailable, personalRematch } from '@/application/race/raceSetup'
+import { createResultsModal, createCupFinalModal, createSectorResult } from '@/ui/modals/resultsModal'
 import { updateStandings } from '@/ui/components/scoreboard'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { CarId, Track, CreatorGhostChallenge } from '@/domain/model'
@@ -315,8 +315,14 @@ export class CupResultsPresenter {
 
   private buildResults(state: AppSnapshot, snapshot: RaceSessionSnapshot, result: RaceResult): HTMLElement {
     const { setup } = snapshot
+    if (setup?.sectorPractice) return createSectorResult(result, setup.sectorPractice.gate, {
+      retry: () => this.controller.dispatch({ type: 'restart-race' }),
+      fullRace: () => this.controller.dispatch({ type: 'return-to-full-race' }),
+      home: () => this.controller.dispatch({ type: 'go-home' }),
+    })
     if (setup?.cupTraining) return createResultsModal(result, {
       training: snapshot.telemetry,
+      ...this.raceAnalysisActions(state, snapshot),
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
     })
@@ -340,13 +346,23 @@ export class CupResultsPresenter {
     return this.renderSoloResultsOverlay(state, snapshot, result)
   }
 
-  private renderSoloResultsOverlay(state: AppSnapshot, { track, setup }: RaceSessionSnapshot, result: RaceResult): HTMLElement {
+  private raceAnalysisActions(state: AppSnapshot, snapshot: RaceSessionSnapshot) {
+    const practiceSector = allowsSectorPractice(state, snapshot)
+      ? (gate: number) => this.controller.dispatch({ type: 'practice-sector', gate }) : undefined
+    const trainingComparison = snapshot.setup?.cupTraining && state.overlay.type === 'results'
+      ? state.overlay.trainingSetupComparison : undefined
+    return { coaching: this.runtime.raceSession.coaching?.(), practiceSector, trainingComparison }
+  }
+
+  private renderSoloResultsOverlay(state: AppSnapshot, snapshot: RaceSessionSnapshot, result: RaceResult): HTMLElement {
+    const { track, setup } = snapshot
     if (setup?.skinTrial) return createResultsModal(result, { skinTrial: true,
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       home: () => this.controller.dispatch({ type: 'go-home' }) })
     const friendChallenge = Boolean(track && setup?.mode === 'ghost' && this.inboxReply.matches(track))
     const modal = createResultsModal(result, {
       friendChallenge,
+      ...this.raceAnalysisActions(state, snapshot),
       onChallengeSent: () => this.completeFriendChallenge(result),
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.ports.exportRaceDiagnostics() } : undefined,
@@ -377,20 +393,22 @@ export class CupResultsPresenter {
       changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
       swap: this.swapAction(state),
-      garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
-        ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
+      garage: this.garageAction(state, snapshot),
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
     this.appendMasteryResult(modal, state)
-    const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
-    if (standings && result.rivalsFinishing) {
-      let previous = result
-      this.ports.setCleanup(this.runtime.raceSession.subscribe(({ result: next }) => {
-        if (!next || next === previous) return
-        previous = next
-        updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
-      }))
-    }
+    this.watchFinishingRivals(modal, result, state.preferences.displayName)
     return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
+  }
+
+  private watchFinishingRivals(modal: HTMLElement, result: RaceResult, displayName: string | undefined): void {
+    const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
+    if (!standings || !result.rivalsFinishing) return
+    let previous = result
+    this.ports.setCleanup(this.runtime.raceSession.subscribe(({ result: next }) => {
+      if (!next || next === previous) return
+      previous = next
+      updateStandings(standings, next.standings, next.rivalsFinishing, displayName)
+    }))
   }
 
   private swapAction(state: AppSnapshot) {
@@ -398,6 +416,11 @@ export class CupResultsPresenter {
     if (state.rankedRun || state.cup || !race.setup || !carSwapAvailable(race)) return undefined
     return { car: race.setup.car, appearances: raceShopAppearances(state), masteredCars: trackMastery(state.career, race.track ?? null)?.winningCars,
       select: (car: CarId) => this.controller.dispatch({ type: 'swap-car-and-retry', car }) }
+  }
+
+  private garageAction(state: AppSnapshot, snapshot: RaceSessionSnapshot): (() => void) | undefined {
+    if (state.rankedRun || state.cup || !garageRematchAvailable(snapshot)) return undefined
+    return () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' })
   }
 
   private appendMasteryResult(modal: HTMLElement, state: AppSnapshot): void {

@@ -87,3 +87,11 @@ The authenticated inventory response advertises rankedRacingAllowed only when th
 ## Verified ghost hardening — proof identity
 
 The ranked coordinator independently checks the isolated worker's proof hash against the exact canonical input tape and persisted session before committing a record. The coordinator and worker use one envelope decoder and one proof identity function. A mismatched worker reply is an internal verification failure, not a successful run or a permanent player rejection; no record is committed. Equivalent lossless run-length segmentation retains the same identity. This is a defense-in-depth integrity check, not a signature or a human-driving detector. No change to casual ghosts, activation gates, or the external proof protocol.
+
+## Post-race sector analysis
+
+Open **Race analysis** after a finish with a compatible ghost. The map compares the time spent between adjacent gates, including the first and last sector of each lap. A negative difference is time gained. The arrows move through sectors in race order. **Biggest loss** and **Best gain** jump across laps. The highlighted line follows the main route, so a split road shows the timed interval without inferring which branch the rival drove.
+
+The comparison uses the opponent available when the race started, even if this finish replaces a personal best. Reconstructed crossings from replay poses are marked as estimates. Missing gates, mismatched lap counts and invalid clocks suppress the map. The calculations do not change saved splits or proof verification.
+
+In eligible solo results, **Practice sector** places a stationary car at a safe start and stops at the selected gate. Practice times include acceleration from rest and are shown separately from flying sectors. Retry repeats the drill. **Full race** restores the original setup. The drill saves no ghost, record, progress or reward. Weekly Cup Training keeps its full lap count and uses the same analysis without shortened runs.
