@@ -182,7 +182,7 @@ function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night:
   context.restore()
 }
 
-export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean, trimDesert: boolean) {
+export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean, trimDesert: boolean, motion: boolean) {
   const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
   const trim = trimDesert && chunk.items.some(item => isDesertFeature(item.feature))
   const width = zoneChunkPixels(bounds.right - bounds.left, divisor)
@@ -194,7 +194,7 @@ export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean,
   for (const item of chunk.items) drawBlockGround(context, item, night)
   for (const item of chunk.items) {
     drawZoneStamp(context, item, night)
-    if (item.crane) drawCraneStamp(context, item, night)
+    if (item.crane) drawCraneStamp(context, item, night, motion)
   }
   return trim ? trimZoneTile(context, bounds, divisor, ZONE_CHUNK_GUTTER) : { canvas, bounds }
 }

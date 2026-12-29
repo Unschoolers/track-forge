@@ -18,13 +18,14 @@ import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
 import { createZonePlacement, MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, drawArt, outpostMotion, tilePixels } = vi.hoisted(() => ({
+const { canvasContext, createStamp, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
   canvasContext: {
     putImageData: vi.fn(), createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
     arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
   tilePixels: vi.fn((width: number, height: number) => new Uint8ClampedArray(width * height * 4).fill(255)),
   createStamp: vi.fn(() => ({})),
   drawArt: vi.fn(),
+  drawCraneStamp: vi.fn(),
   outpostMotion: vi.fn(),
 }))
 
@@ -48,6 +49,7 @@ vi.mock('@/presentation/environments/desert/outpostLighting', async importOrigin
 vi.mock('@/presentation/environments/zoneStamps', () => ({
   ZONE_STAMP_SCALE: 1.5,
   createZoneStamp: createStamp,
+  drawCraneStamp,
   zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature === 'casino' || item.feature.endsWith('-block') ? item.angle : 0,
 }))
 
@@ -56,12 +58,16 @@ const crowd: ZoneItem = { ...fern, size: 70, kind: 'spectators', feature: 'crowd
 
 class ImageStub {
   visible = true
+  x: number
+  y: number
+
+  constructor(x: number, y: number) { this.x = x; this.y = y }
   readonly setFrame = vi.fn()
   readonly destroy = vi.fn()
   readonly setRotation = vi.fn(() => this)
   readonly setDepth = vi.fn(() => this)
   readonly setDisplaySize = vi.fn(() => this)
-  readonly setPosition = vi.fn(() => this)
+  readonly setPosition = vi.fn((x: number, y: number) => { this.x = x; this.y = y; return this })
   readonly setTexture = vi.fn(() => this)
   readonly setVisible = vi.fn((visible: boolean) => { this.visible = visible; return this })
 }
@@ -69,10 +75,10 @@ class ImageStub {
 function rendererFixture() {
   const camera = { width: 200, height: 100, zoom: 1, scrollX: 0, scrollY: 80, rotation: 0 }
   const setTrim = vi.fn()
-  const textures = { create: vi.fn(() => ({ add: vi.fn((): { setTrim: typeof setTrim } | null => ({ setTrim })) })), remove: vi.fn() }
+  const textures = { create: vi.fn((_key: string, _canvas: HTMLCanvasElement) => ({ add: vi.fn((): { setTrim: typeof setTrim } | null => ({ setTrim })) })), remove: vi.fn() }
   const images: ImageStub[] = []
-  const add = { image: vi.fn(() => {
-    const image = new ImageStub()
+  const add = { image: vi.fn((x: number, y: number, _key: string, _frame: string) => {
+    const image = new ImageStub(x, y)
     images.push(image)
     return image
   }) }
@@ -209,6 +215,64 @@ it('draws shared poses directly to the atlas and skips updates offscreen without
   expect(textures.create).toHaveBeenCalledTimes(1)
   renderer.destroy()
   expect(textures.remove).toHaveBeenCalledTimes(1)
+  expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
+})
+
+it('keeps dock cranes static when motion is disabled and switches to shared crane motion when enabled', () => {
+  const { renderer, render, textures, images, add, camera, windowForCamera } = rendererFixture()
+  const crane: ZoneItem = { ...fern, x: 110, y: 100, size: 100, kind: 'city-industrial', feature: 'freight-block', variant: 0, crane: true }
+  const secondCrane = { ...crane, x: 150, phase: 0.25 }
+
+  render([crane], false, false)
+  expect(drawCraneStamp).toHaveBeenCalledExactlyOnceWith(expect.anything(), crane, false, false)
+  expect(textures.create.mock.calls.some(([key]) => key.endsWith(':crane'))).toBe(false)
+  renderer.update(2400)
+  expect(images.every(image => image.setPosition.mock.calls.length === 0)).toBe(true)
+
+  drawCraneStamp.mockClear()
+  render([crane, secondCrane], false, true)
+  expect(drawCraneStamp).toHaveBeenCalledWith(expect.anything(), crane, false, true)
+  expect(drawCraneStamp).toHaveBeenCalledWith(expect.anything(), secondCrane, false, true)
+  const craneTextures = textures.create.mock.calls.filter(([key]) => key.endsWith(':crane'))
+  expect(craneTextures).toHaveLength(1)
+  const frames = add.image.mock.calls.map(([, , , frame]) => frame)
+  const cargo = images[frames.indexOf('cargo')]
+  const beam = images[frames.indexOf('beam')]
+  const spreader = images[frames.indexOf('open')]
+  if (!cargo || !beam || !spreader) throw new Error('Missing dock crane parts')
+  renderer.update(0)
+  const firstPosition = cargo.x
+  renderer.update(2400)
+  expect(cargo.x).toBeGreaterThan(firstPosition)
+  expect(spreader.setFrame).toHaveBeenLastCalledWith('closed', false, false)
+  expect([spreader.x, spreader.y]).toEqual([cargo.x, cargo.y])
+
+  const beamX = beam.x
+  camera.scrollX += 25
+  renderer.updateWindow(windowForCamera())
+  renderer.update(2400)
+  expect(beam.x).toBeLessThan(beamX)
+  renderer.update(0)
+  expect(cargo.x).toBe(firstPosition)
+  expect(spreader.setFrame).toHaveBeenLastCalledWith('open', false, false)
+  expect(spreader.y).toBeLessThan(cargo.y)
+
+  const positionCalls = beam.setPosition.mock.calls.length
+  renderer.cullChunks(() => false)
+  renderer.update(2800)
+  expect(beam.visible).toBe(false)
+  expect(beam.setPosition).toHaveBeenCalledTimes(positionCalls)
+  camera.scrollX = 10_000
+  renderer.updateWindow(windowForCamera())
+  renderer.update(3000)
+  expect(beam.setPosition).toHaveBeenCalledTimes(positionCalls)
+
+  drawCraneStamp.mockClear()
+  render([crane, secondCrane], false, false)
+  expect(drawCraneStamp).toHaveBeenCalledWith(expect.anything(), crane, false, false)
+  expect(textures.remove).toHaveBeenCalledWith(craneTextures[0]?.[0])
+  renderer.destroy()
+  expect(textures.remove).toHaveBeenCalledTimes(textures.create.mock.calls.length)
   expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
 })
 

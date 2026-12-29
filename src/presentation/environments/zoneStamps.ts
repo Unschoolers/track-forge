@@ -217,15 +217,16 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
 // Cache the narrow overhang separately so neighboring warehouses can share
 // their lot stamp even when their shadows point in different local directions.
 const GANTRY = { left: 54, top: 36, width: 108, height: 176, density: 2 }
-export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
-  const key = `crane:${item.angle}:${night}`
-  const { left, top, width, height, density } = GANTRY
+const ACTIVE_GANTRY = { ...GANTRY, left: 62, width: 124, top: 50, height: 190 }
+export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean, moving = false): void {
+  const key = `crane:${item.angle}:${night}:${moving}`
+  const { left, top, width, height, density } = moving ? ACTIVE_GANTRY : GANTRY
   let stamp = cachedStamp(key)
   if (!stamp) {
     const { context, canvas } = createArtCanvas(width * density, height * density)
     context.scale(density, density)
     context.translate(left, top)
-    drawHarborCrane(context, item.angle, night)
+    drawHarborCrane(context, item.angle, night, moving)
     stamp = retainStamp(key, canvas)
   }
   ctx.save()

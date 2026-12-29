@@ -1,9 +1,17 @@
+import { YARD } from './craneMotion'
 import { drawContainer } from './cityscape/containers'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 
 // The boom projects beyond the standard lot. The margin includes the
 // southeast shadow and the thickness of the open lattice at its tip.
 export const BOOM = { reach: 1.04, margin: .36, unit: 100 }
+const HALF = .5
+const SUPPORT = {
+  offset: 41, bed: { x: -17, y: -19, width: 34, depth: 15 },
+  pier: { x: -3, y: -41, width: 6, depth: 36 },
+  bracket: { x: -2, y: -39, width: 4, depth: 11 },
+  shade: { x: -44, y: -39, width: 88, depth: 8 },
+}
 const PORTAL_Y = 24
 const LEG_X = 14
 const LEGS = [-LEG_X, LEG_X]
@@ -79,19 +87,26 @@ const HOIST = {
   pinOffset: 16, coilPitch: 2, lastCoil: 6, cable: .82, anchor: -6, hinge: 10, head: 4,
 }
 
-function drawHoist(ctx: CanvasRenderingContext2D, palette: Palette, night: boolean): void {
-  const { drum, housing, axle, spreader, flange, pin, rib, pinOffset, coilPitch, lastCoil, cable, anchor, hinge, head } = HOIST
-  drawContainer(ctx, LOAD, night, false)
+function drawDrum(ctx: CanvasRenderingContext2D, palette: Palette): void {
+  const { drum, housing, axle, rib, coilPitch, lastCoil } = HOIST
   ctx.fillStyle = palette.rim
-  fillPart(ctx, spreader)
   fillPart(ctx, drum)
   ctx.fillStyle = palette.yellow
-  fillPart(ctx, flange)
   fillPart(ctx, housing)
   ctx.fillStyle = palette.rim
   fillPart(ctx, axle)
   ctx.fillStyle = palette.edge
   for (let offset = 0; offset <= lastCoil; offset += coilPitch) fillPart(ctx, rib, offset)
+}
+
+function drawHoist(ctx: CanvasRenderingContext2D, palette: Palette, night: boolean): void {
+  const { spreader, flange, pin, pinOffset, cable, anchor, hinge, head } = HOIST
+  drawContainer(ctx, LOAD, night, false)
+  drawDrum(ctx, palette)
+  ctx.fillStyle = palette.rim
+  fillPart(ctx, spreader)
+  ctx.fillStyle = palette.yellow
+  fillPart(ctx, flange)
   ctx.beginPath()
   for (const x of [-pinOffset, pinOffset]) {
     ctx.fillStyle = palette.gold
@@ -132,7 +147,7 @@ function traceRails(ctx: CanvasRenderingContext2D): void {
   ctx.lineTo(BOOM_ROOT.halfWidth, BOOM_ROOT.y)
 }
 
-function drawShadow(ctx: CanvasRenderingContext2D, angle: number, night: boolean): void {
+function drawShadow(ctx: CanvasRenderingContext2D, angle: number, night: boolean, moving: boolean): void {
   const cosine = Math.cos(angle)
   const sine = Math.sin(angle)
   const dx = BOOM_SHADOW.x * cosine + BOOM_SHADOW.y * sine
@@ -148,7 +163,8 @@ function drawShadow(ctx: CanvasRenderingContext2D, angle: number, night: boolean
   ctx.lineWidth = 3.8
   ctx.stroke()
   ctx.translate(dx, dy)
-  ctx.fillRect(LOAD.x, LOAD.y, LOAD.width, LOAD.height)
+  if (moving) fillPart(ctx, SUPPORT.shade, -dx * HALF, -dy * HALF)
+  else ctx.fillRect(LOAD.x, LOAD.y, LOAD.width, LOAD.height)
   fillPart(ctx, HOIST.drum)
   fillPart(ctx, PORTAL.beam)
   fillPart(ctx, CABIN.body)
@@ -262,30 +278,64 @@ function drawBeacons(ctx: CanvasRenderingContext2D, palette: Palette, night: boo
   for (const x of LEGS) ctx.fillRect(x - lens, y - lens, lens + lens, lens + lens)
 }
 
-function drawNightSignals(ctx: CanvasRenderingContext2D): void {
+function drawNavigation(ctx: CanvasRenderingContext2D): void {
   drawBeaconHalo(ctx, 0, NAVIGATION)
   ctx.fillStyle = NIGHT.rim
   fillPart(ctx, NAVIGATION.mount, 0, NAVIGATION.y)
-  fillPart(ctx, CABIN.serviceMount)
   ctx.fillStyle = '#e94759'
   fillPart(ctx, NAVIGATION.lens, 0, NAVIGATION.y)
   ctx.fillStyle = '#fff0d3'
   fillPart(ctx, NAVIGATION.pin, 0, NAVIGATION.y)
+}
+
+function drawCabinLight(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = NIGHT.rim
+  fillPart(ctx, CABIN.serviceMount)
   ctx.fillStyle = '#7cd2c5'
   fillPart(ctx, CABIN.serviceStrip)
 }
 
-/** Lot-local plan view. The caller supplies the baked lot's world heading. */
-export function drawHarborCrane(ctx: CanvasRenderingContext2D, angle: number, night: boolean): void {
+/** The travelling bridge has two pier legs and a pair of loading beds.
+ * Their contact patches stay fixed when the camera passes the upper steel. */
+function drawLoadingBeds(ctx: CanvasRenderingContext2D, night: boolean, palette: Palette): void {
+  const { pier, bed, bracket } = SUPPORT
+  for (const sign of [-1, 1]) {
+    const x = sign * YARD.bay
+    ctx.fillStyle = palette.rim
+    fillPart(ctx, bed, x)
+    fillPart(ctx, pier, sign * SUPPORT.offset)
+    ctx.fillStyle = palette.edge
+    fillPart(ctx, bracket, sign * SUPPORT.offset)
+    const left = x - YARD.width * HALF
+    drawContainer(ctx, { x: left, y: YARD.deck - YARD.depth * HALF, width: YARD.width,
+      height: YARD.depth, finish: sign < 0 ? 'reef' : 'cobalt' }, night, false)
+  }
+}
+
+/** Centred on the drum. The high cantilever moves as one rigid piece. */
+export function drawUpperBoom(ctx: CanvasRenderingContext2D, night: boolean): void {
   const palette = night ? NIGHT : DAY
-  ctx.save()
-  drawShadow(ctx, angle, night)
-  drawFeet(ctx, palette)
-  drawHoist(ctx, palette, night)
-  drawPortal(ctx, palette)
+  drawDrum(ctx, palette)
   drawBoom(ctx, palette)
   drawTrolley(ctx, palette)
+  if (night) drawNavigation(ctx)
+}
+
+/** Lot-local plan view. The caller supplies the baked lot's world heading. */
+export function drawHarborCrane(ctx: CanvasRenderingContext2D, angle: number, night: boolean, moving = false): void {
+  const palette = night ? NIGHT : DAY
+  ctx.save()
+  drawShadow(ctx, angle, night, moving)
+  drawFeet(ctx, palette)
+  if (moving) drawLoadingBeds(ctx, night, palette)
+  else drawHoist(ctx, palette, night)
+  drawPortal(ctx, palette)
+  if (!moving) {
+    drawBoom(ctx, palette)
+    drawTrolley(ctx, palette)
+  }
   drawBeacons(ctx, palette, night)
-  if (night) drawNightSignals(ctx)
+  if (night && !moving) drawNavigation(ctx)
+  if (night) drawCabinLight(ctx)
   ctx.restore()
 }
