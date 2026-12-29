@@ -1,3 +1,4 @@
+import { drawDesertGround } from './desert/forecourt'
 import { houseLightsOn } from './districtCatalog'
 import { drawStreetConnections } from './streetConnections'
 import { districtAccent } from './districtNeon'
@@ -280,7 +281,10 @@ function castShadow(ctx: CanvasRenderingContext2D, item: ZoneItem, feature: Dist
 /** Draw all pavement and shadows below the entire block, including its planted edges. */
 export function drawBlockGround(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
   const feature = item.feature
-  if (feature !== 'old-town-block' && feature !== 'downtown-block' && feature !== 'freight-block') return
+  if (feature !== 'old-town-block' && feature !== 'downtown-block' && feature !== 'freight-block') {
+    drawDesertGround(ctx, item, night)
+    return
+  }
   ctx.save()
   ctx.translate(item.x, item.y)
   ctx.rotate(item.angle)

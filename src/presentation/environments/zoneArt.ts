@@ -1,3 +1,4 @@
+import { rallyVerge } from './desert/forecourt'
 import { drawDesertArt } from './desert/art'
 import { type DesertFeature, isDesertFeature } from './desert/catalog'
 import type { HabitatFeature } from './meadowHabitat'
@@ -16,16 +17,22 @@ interface ZoneArtwork {
   readonly feature: ZoneArtFeature
   readonly variant: number
   readonly finish?: number
+  readonly rally?: true
+}
+
+function drawSpectators(ctx: CanvasRenderingContext2D, variant: number, frame: number, night: boolean, rally?: true): void {
+  if (rally) rallyVerge(ctx, variant, night)
+  drawZoneCrowd(ctx, variant, frame, night)
 }
 
 /** Draw centered artwork into a cached atlas cell spanning -50 to +50. */
-export function drawZoneArt(ctx: CanvasRenderingContext2D, { feature, variant, finish = 0 }: ZoneArtwork, frame: number, night: boolean): void {
+export function drawZoneArt(ctx: CanvasRenderingContext2D, { feature, variant, finish = 0, rally }: ZoneArtwork, frame: number, night: boolean): void {
   ctx.save()
   switch (feature) {
     case 'reeds': drawZoneReeds(ctx, variant, night); break
     case 'lilies': drawZoneLilies(ctx, variant, night); break
     case 'stones': drawZoneStones(ctx, variant, night); break
-    case 'crowd': drawZoneCrowd(ctx, variant, frame, night); break
+    case 'crowd': drawSpectators(ctx, variant, frame, night, rally); break
     case 'old-town-block': case 'downtown-block': case 'freight-block': drawDistrict(ctx, feature, variant, night, finish); break
     case 'city-marina': drawMarina(ctx, variant, night); break
     case 'city-bench': case 'city-festival': drawCityDetail(ctx, feature, variant, night, finish); break
