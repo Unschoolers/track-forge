@@ -11,6 +11,7 @@ import { acknowledgePlay, CanceledPlayPurchase, consumePlay, InvalidPlayPurchase
 import { holdPendingReservation, releaseReservation, requireMatchingReservation } from './reservation.js'
 import { openPlayToken } from './retrySecrets.js'
 import { inspectStripeCheckout, InvalidStripeEvent, ReversedStripePayment } from './stripe.js'
+import { orderMatchesMode } from './environment.js'
 
 const MS_PER_SECOND = 1000
 
@@ -148,6 +149,7 @@ async function settle(config: ApiConfig, order: BillingOrder, result: Probe, now
 export async function deliverOrder(config: ApiConfig, order: BillingOrder, options: {
   readonly immediate?: boolean; readonly now?: number; readonly playVerification?: PlayVerification
 } = {}): Promise<BillingOrder> {
+  if (!orderMatchesMode(config, order.productId)) return order
   const now = options.now ?? Date.now()
   const owned = await claimOrder(config, order, now, options.immediate ?? false)
   if (!owned) return await readOrder(config, order.userId, order.id) ?? order

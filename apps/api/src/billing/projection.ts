@@ -7,8 +7,10 @@ import { projectDaily } from '../progression/dailyFeed.js'
 import type { EconomyDaily } from '../progression/economyDaily.js'
 import { ECONOMY_PARTITION } from '../progression/economyFeed.js'
 import { paidSeason } from './catalog.js'
+import { OWNER_TEST_PRODUCT_ID } from './ownerTrial.js'
 
 const PARTITION = 'billing-daily-v1'
+const OWNER_TEST_PARTITION = 'billing-owner-test-daily-v1'
 const ISO_DATE_LENGTH = 10
 const DAY_MS = 86_400_000
 const MAX_PAGES = 40
@@ -18,6 +20,10 @@ type Totals = { sales: Sale[]; coins: number; passes: number }
 type SeasonSummary = { seasonId: string; enrolled: number; buyers: number }
 type Conversion = { seasons: SeasonSummary[]; asOf: number | null }
 const empty = (): Totals => ({ sales: [], coins: 0, passes: 0 })
+
+function billingPartition(ownerTest: boolean) {
+  return ownerTest ? OWNER_TEST_PARTITION : PARTITION
+}
 
 function sum(a: number, b: number) {
   if (!Number.isSafeInteger(a + b)) throw new Error('Billing total outside supported range.')
@@ -53,8 +59,8 @@ function addSale(totals: Totals, purchase: Sale, coins: number) {
   }
 }
 
-function receiptChange(row: Record<string, unknown>) {
-  if (row.kind !== 'billing-receipt') return null
+function receiptChange(row: Record<string, unknown>, ownerTest: boolean) {
+  if (row.kind !== 'billing-receipt' || (row.productId === OWNER_TEST_PRODUCT_ID) !== ownerTest) return null
   const { grantedAt, userId, seasonId, coins } = row
   if (row.schemaVersion !== 1 || !isPlayerId(userId) || !isShopUtcInstant(grantedAt))
     throw new Error('Invalid billing receipt.')
@@ -65,10 +71,12 @@ function receiptChange(row: Record<string, unknown>) {
     apply: (totals: Totals) => addSale(totals, purchase, typeof coins === 'number' ? coins : 0) }
 }
 
-/** Only immutable receipts enter the daily totals. Order status changes never count as sales. */
-export function projectBilling(players: Container, store: Container) {
-  return projectDaily<Totals>(players, store, { partition: PARTITION, name: 'BillingDaily', empty,
-    maxPageSize: 40, resumableOverflow: true, change: receiptChange })
+/** Immutable receipts enter separate daily totals for live sales and the owner trial. */
+export function projectBilling(players: Container, store: Container, ownerTest = false) {
+  return projectDaily<Totals>(players, store, {
+    partition: billingPartition(ownerTest), name: 'BillingDaily', empty,
+    maxPageSize: 40, resumableOverflow: true, change: row => receiptChange(row, ownerTest),
+  })
 }
 
 type Enrollment = { userId: string; seasonId: string }
@@ -118,15 +126,18 @@ async function windowRows<T>(store: Container, partition: string, dates: string[
   return new Map(resources.map(row => [row.id, row]))
 }
 
-export async function paymentReport(store: Container, end: number, days: number) {
+export async function paymentReport(store: Container, end: number, days: number, ownerTest = false) {
   const dates = Array.from({ length: days }, (_, index) => new Date(end - index * DAY_MS).toISOString().slice(0, ISO_DATE_LENGTH))
   const [billing, economy, conversion] = await Promise.all([
-    windowRows<Totals>(store, PARTITION, dates), windowRows<EconomyDaily>(store, ECONOMY_PARTITION, dates), readConversion(store),
+    windowRows<Totals>(store, billingPartition(ownerTest), dates),
+    ownerTest ? undefined : windowRows<EconomyDaily>(store, ECONOMY_PARTITION, dates),
+    ownerTest ? { seasons: [], asOf: null } : readConversion(store),
   ])
   const trend = dates.map(date => {
-    const shop = economy.get(date)?.totals?.shop
+    const shop = economy?.get(date)?.totals?.shop
     return { date, ...(billing.get(date)?.totals ?? empty()), earned: shop?.coinsEarned ?? 0, spent: shop?.coinsSpent ?? 0 }
   })
-  return { trend, conversion, billingAt: billing.get('checkpoint')?.caughtUpAt ?? null,
-    economyAt: economy.get('checkpoint')?.caughtUpAt ?? null }
+  const billingAt = billing.get('checkpoint')?.caughtUpAt ?? null
+  // The owner trial omits production economy and conversion data entirely.
+  return { trend, conversion, billingAt, economyAt: ownerTest ? billingAt : economy?.get('checkpoint')?.caughtUpAt ?? null }
 }

@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { fixture } from './progression/dailyFeedFixture.js'
-import { projectBilling, projectConversion } from '../src/billing/projection.js'
+import { paymentReport, projectBilling, projectConversion } from '../src/billing/projection.js'
 import { paidSeason } from '../src/billing/catalog.js'
+import { OWNER_TEST_PRODUCT_ID } from '../src/billing/ownerTrial.js'
 import { CosmosClient } from '@azure/cosmos'
 
 vi.mock('../src/billing/catalog.js', () => ({ paidSeason: vi.fn() }))
@@ -47,4 +48,47 @@ it('calculates conversion from enrolled players and distinct receipt owners, exc
   await projectConversion(target, target, 1234)
   expect(upsert).toHaveBeenCalledWith({ id: 'conversion', projection: 'billing-daily-v1', asOf: 1234,
     seasons: [{ seasonId, buyers: 1, enrolled: 2 }] })
+})
+
+it.each([
+  { ownerTest: false, partition: 'billing-daily-v1', productId: receipt.productId, amountMinor: receipt.amountMinor, coins: receipt.coins },
+  { ownerTest: true, partition: 'billing-owner-test-daily-v1', productId: OWNER_TEST_PRODUCT_ID, amountMinor: 499, coins: 100 },
+])('isolates immutable sales and markers in $partition', async ({ ownerTest, partition, productId, amountMinor, coins }) => {
+  const trial = { ...receipt, id: `billing:stripe:${'d'.repeat(64)}`, productId: OWNER_TEST_PRODUCT_ID, amountMinor: 499 }
+  const { store, players, batch, readNext } = fixture([receipt, trial, trial, receipt])
+  readNext.mockResolvedValueOnce({ statusCode: 200, continuationToken: 'replay', result: [receipt, trial] })
+  await projectBilling(players, store, ownerTest)
+  const [operations, savedPartition] = batch.mock.calls[0]
+  expect(savedPartition).toBe(partition)
+  expect(operations.find(op => op.resourceBody.id === '1970-01-01')?.resourceBody).toMatchObject({
+    projection: partition, transactions: 1, totals: { coins, passes: 0, sales: [{ productId, amountMinor, count: 1 }] },
+  })
+  expect(operations.map(op => op.resourceBody.id)).toEqual([
+    ownerTest ? trial.id : receipt.id, '1970-01-01', 'checkpoint',
+  ])
+  expect(batch.mock.calls[1][0]).toHaveLength(1)
+})
+
+it('reads only owner test sales and omits production economy and conversion', async () => {
+  const asOf = 1000
+  const query = vi.fn((_query: unknown, options: { partitionKey: string }) => {
+    expect(options.partitionKey).toBe('billing-owner-test-daily-v1')
+    return { fetchAll: async () => ({ resources: [
+      { id: 'checkpoint', caughtUpAt: asOf },
+      { id: '1970-01-01', totals: { coins: 100, passes: 0, sales: [
+        { provider: 'stripe', productId: OWNER_TEST_PRODUCT_ID, amountMinor: 499, currency: 'CAD', count: 1 },
+      ] } },
+    ] }) }
+  })
+  const item = vi.fn(() => { throw new Error('Unexpected conversion read.') })
+  const target = new CosmosClient({ endpoint: 'https://fixture.documents.azure.com', key: 'fixture' }).database('tests').container('projection')
+  Object.assign(target.items, { query })
+  Object.assign(target, { item })
+  await expect(paymentReport(target, 0, 1, true)).resolves.toMatchObject({
+    trend: [{ date: '1970-01-01', coins: 100, passes: 0, earned: 0, spent: 0,
+      sales: [{ productId: OWNER_TEST_PRODUCT_ID, amountMinor: 499 }] }],
+    conversion: { seasons: [], asOf: null }, billingAt: asOf, economyAt: asOf,
+  })
+  expect(query).toHaveBeenCalledTimes(1)
+  expect(item).not.toHaveBeenCalled()
 })

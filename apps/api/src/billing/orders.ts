@@ -6,6 +6,7 @@ import { isNotFoundError, withCosmosRetry } from '../infrastructure/cosmosErrors
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
 import type { StoredProgress } from '../progression/repository.js'
 import type { StripeCheckoutNotice } from './stripe.js'
+import { orderModeFilter } from './environment.js'
 
 export type BillingProvider = 'stripe' | 'play'
 export type OrderStatus = 'pending' | 'retryable' | 'credited-unfinalized' | 'review' | 'delivered' | 'cancelled'
@@ -121,6 +122,7 @@ interface OrderPointer { readonly id: string; readonly userId: string }
 export async function dueOrders(config: ApiConfig, now: number, providers: readonly BillingProvider[]): Promise<readonly OrderPointer[]> {
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<OrderPointer>({
     query: `SELECT TOP ${RETRY_LIMIT} c.id,c.userId FROM c WHERE c.kind = "billing-order" AND ARRAY_CONTAINS(@providers, c.provider)
+      AND ${orderModeFilter(config)}
       AND c.nextAttemptAt <= @now AND (NOT IS_DEFINED(c.lease) OR c.lease.until <= @now)
       AND c.status IN ("pending","retryable","credited-unfinalized") ORDER BY c.nextAttemptAt ASC`,
     parameters: [{ name: '@now', value: now }, { name: '@providers', value: providers }],
@@ -131,7 +133,7 @@ export async function dueOrders(config: ApiConfig, now: number, providers: reado
 export async function playerOrders(config: ApiConfig, userId: string, provider: BillingProvider) {
   const result = await withCosmosRetry(() => cosmosContainer(config, 'players').items.query<BillingOrder>({
     query: `SELECT TOP ${OUTSTANDING_LIMIT} c.id,c.reference,c.status,c.productId,c.offerHint,c.provider,c.creditedAt FROM c
-      WHERE c.kind = "billing-order" AND c.provider = @provider
+      WHERE c.kind = "billing-order" AND c.provider = @provider AND ${orderModeFilter(config)}
       AND c.status IN ("pending","retryable","credited-unfinalized","review") ORDER BY c.updatedAt DESC`,
     parameters: [{ name: '@provider', value: provider }],
   }, { partitionKey: userId, maxItemCount: OUTSTANDING_LIMIT }).fetchAll())

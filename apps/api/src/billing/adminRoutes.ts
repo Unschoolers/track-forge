@@ -40,9 +40,9 @@ export const paymentAdminHandler = createAdminRouteHandler({
     }
     const { end, days } = paymentWindow(request.query)
     const [report, queue] = await Promise.all([
-      paymentReport(cosmosContainer(config, 'analytics'), end, days), recentOrders(config),
+      paymentReport(cosmosContainer(config, 'analytics'), end, days, mode === 'owner-test'), recentOrders(config),
     ])
-    return response(HTTP_STATUS.ok, { ...report, ...queue, mode, enabled: products.length > 0 }, origin)
+    return response(HTTP_STATUS.ok, { ...report, ...queue, mode: mode === 'owner-test' ? 'test' : mode, enabled: products.length > 0 }, origin)
   },
 })
 registerHttp('trackForgeAdminBilling', {
@@ -72,7 +72,7 @@ registerTimer('trackForgeBillingReport', {
     if (!config) return
     const count = await overdueCount(config, Date.now())
     if (count) context.warn('Billing delivery overdue', { count })
-    await projectBilling(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'))
+    await projectBilling(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'), billingMode(config) === 'owner-test')
   },
 })
 
@@ -80,7 +80,7 @@ registerTimer('trackForgePremiumConversion', {
   schedule: '0 32 * * * *',
   handler: async () => {
     const config = activeConfig()
-    if (config && products.some(product => product.kind === 'premium'))
+    if (config && billingMode(config) !== 'owner-test' && products.some(product => product.kind === 'premium'))
       await projectConversion(cosmosContainer(config, 'players'), cosmosContainer(config, 'analytics'), Date.now())
   },
 })

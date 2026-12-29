@@ -4,11 +4,12 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { deliverOrder } from './delivery.js'
 import { billingActive, playSettings, stripeSettings } from './deliveryConfig.js'
 import { type BillingProvider, dueOrders, isOrderReference, readOrder } from './orders.js'
+import { orderMatchesMode } from './environment.js'
 
 export async function retryOrder(config: ApiConfig, userId: string, reference: string, _actor: string) {
   if (!billingActive()) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Purchases unavailable.')
   const order = isOrderReference(reference) ? await readOrder(config, userId, reference) : undefined
-  if (!order) throw new HttpError(HTTP_STATUS.notFound, 'Payment order not found.')
+  if (!order || !orderMatchesMode(config, order.productId)) throw new HttpError(HTTP_STATUS.notFound, 'Payment order not found.')
   if (order.status === 'review')
     throw new HttpError(HTTP_STATUS.conflict, 'This payment requires manual review.')
   const result = await deliverOrder(config, order, { immediate: true })

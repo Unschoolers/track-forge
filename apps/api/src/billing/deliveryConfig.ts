@@ -4,7 +4,8 @@ import { billingMode } from './environment.js'
 import { billingRetryKey } from './retrySecrets.js'
 
 export function stripeSettings(config: ApiConfig) {
-  const mode = billingMode(config)
+  const billing = billingMode(config)
+  const mode = billing === 'owner-test' ? 'test' : billing
   const { STRIPE_SECRET_KEY: secretKey, STRIPE_WEBHOOK_SECRET: webhookSecret,
     STRIPE_SUCCESS_URL: successUrl, STRIPE_CANCEL_URL: cancelUrl } = process.env
   if (mode && secretKey?.startsWith(`sk_${mode}_`) && webhookSecret && successUrl && cancelUrl)
@@ -15,7 +16,7 @@ export function playSettings(config: ApiConfig) {
   const mode = billingMode(config)
   const encryptionKey = billingRetryKey()
   const { GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL: clientEmail, GOOGLE_PLAY_SERVICE_ACCOUNT_PRIVATE_KEY: privateKey } = process.env
-  if (!mode || !clientEmail || !privateKey || !encryptionKey) return
+  if (!mode || mode === 'owner-test' || !clientEmail || !privateKey || !encryptionKey) return
   return { encryptionKey, play: { clientEmail, privateKey, ...(mode === 'test' ? { testMode: true } : {}) } }
 }
 

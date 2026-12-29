@@ -1,6 +1,6 @@
 # Wheeligans purchases
 
-The server catalog ships empty. No product, price, credential or webhook endpoint is provisioned by this change. With that catalog, existing seasons and Shop exchange keep their current behavior. The client does no billing requests and never opens Play Billing.
+The public server catalog ships empty. Existing seasons and Shop exchange keep their current behavior. The owner can explicitly configure the Stripe sandbox trial below. No real-money product or provider credential is provisioned in the repository.
 
 ## Reuse and implementation plan
 
@@ -29,6 +29,28 @@ Use the immutable mapping in `apps/api/src/billing/catalog.ts`. Each entry needs
 | HTTPS web or PWA | Secret settings `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and fixed HTTPS `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL` | Hosted Checkout displays the price before payment. Return URLs confer no rewards. |
 | Installed Play channel | `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PLAY_SERVICE_ACCOUNT_PRIVATE_KEY` with Publisher access to `io.trackforge.app` | Play supplies localized prices. Other native channels have no payment fallback. Ship a new Play build for the native plugin. |
 
+## Owner-only Stripe trial on the normal account
+
+Use the web game or HTTPS PWA. Installed Google Play builds continue to use the Play billing channel, which is disabled for this trial. The owner has Premium access already, so the trial exercises Shop coin purchases and leaves Season Pass behavior unchanged.
+
+In your Stripe sandbox, create a single-quantity, one-time price for **100 test coins** (for example CAD 1.00). Keep the price ID stable while testing. In the existing API Function App, configure:
+
+| Setting | Value |
+| --- | --- |
+| `TRACKFORGE_BILLING_MODE` | `owner-test` |
+| `TRACKFORGE_COSMOS_DATABASE_ID` | Keep `trackforge-prod` |
+| `STRIPE_OWNER_TEST_PRICE_ID` | Sandbox price ID beginning with `price_` |
+| `STRIPE_SECRET_KEY` | Your sandbox secret beginning with `sk_test_` |
+| `STRIPE_WEBHOOK_SECRET` | Sandbox endpoint signing secret beginning with `whsec_` |
+| `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL` | HTTPS return URLs for the deployed web game |
+| `TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID`, `TRACKFORGE_ADMIN_GOOGLE_SUB` | Keep the existing admin identity settings |
+
+Use the sandbox webhook destination at `https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api/trackforge/billing/webhook` with the events listed below. Enter secrets directly in Azure, never in the repository or chat. Restart the API to load the price mapping. Sign in as the configured owner, synchronize your profile and open **Shop → wallet +**.
+
+The server checks owner identity on the catalog and all player payment requests, signed provider notifications and final credit. Production inventory is intentionally used only for this explicit owner trial. Exactly 100 coins are credited to the owner's normal wallet after a verified sandbox payment. The receipt's reserved product ID `owner-test-coins-100` isolates trial orders, retries and gross revenue from live sales. Sandbox totals appear under Analytics → Payments. Actual spending of those credited coins uses the normal owner wallet and may appear in existing economy telemetry. No other player's wallet receives test credit.
+
+Drain or cancel open trial Checkout sessions and finish recovery before changing mode, the price ID or credentials. To stop the trial, clear the price setting and restore the normal live billing mode with the public catalog empty. Trial wallet credits already granted remain in the owner's account. No live sales are enabled by the trial.
+
 ## Store setup and isolation
 
 Keep game API settings and the product catalog in the same deployment. Use separate provider credentials, push subscriptions, webhook secrets, player inventory and analytics for each environment. Leave the catalog empty until rollout. The API also requires `TRACKFORGE_ENABLED=true`.
@@ -37,8 +59,9 @@ Keep game API settings and the product catalog in the same deployment. Use separ
 | --- | --- | --- | --- |
 | Isolated sandbox | `TRACKFORGE_BILLING_MODE=test` | `TRACKFORGE_COSMOS_DATABASE_ID=trackforge-billing-test` | Stripe test keys and sessions, Play test purchases |
 | Production | `TRACKFORGE_BILLING_MODE=live` or unset | `TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod` | Live only |
+| Owner trial | `TRACKFORGE_BILLING_MODE=owner-test` | `TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod` | Stripe test only, verified owner only |
 
-The database setting applies to the entire API instance. Provision the sandbox separately. A mismatched billing mode and database cannot process payments.
+The database setting applies to the entire API instance. Provision the full sandbox separately. The owner trial is the only specified test exception for the production database. A mismatched billing mode and database cannot process payments.
 
 - Register `POST /api/trackforge/billing/webhook` for Stripe `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `checkout.session.async_payment_failed`, `charge.refunded` and `charge.dispute.created`. Keep the raw request body for signature validation. Use single-quantity, fixed one-time prices without discounts or added tax that changes the total. The server retrieves the [Checkout session](https://docs.stripe.com/api/checkout/sessions/create) to verify identity, mode, price, quantity, total and payment state. Session creation time determines season eligibility for delayed Stripe settlement.
 - Set `TRACKFORGE_BILLING_RETRY_KEY` to a stable secret containing 32 random bytes encoded as standard Base64. Play retries need it to decrypt the purchase token bound to each order. Keep the key with protected backups. Drain outstanding deliveries before rotation.

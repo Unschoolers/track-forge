@@ -12,6 +12,8 @@ import { commitBillingProgress, readProgress, type StoredProgress } from '../pro
 import { requireRegisteredReward } from '../progression/rewardEligibility.js'
 import type { Product } from './catalog.js'
 import type { OrderFailure } from './orders.js'
+import { billingPlayerAllowed } from './access.js'
+import { billingMode, orderMatchesMode } from './environment.js'
 
 export interface Payment {
   readonly userId: string
@@ -95,6 +97,7 @@ async function grant(config: ApiConfig, current: StoredProgress, payment: Paymen
  * A lost response is safe to retry. Never recreate a deleted player's progress. */
 export async function fulfill(config: ApiConfig, payment: Payment, guard?: DeliveryGuard): Promise<void> {
   await requireRegisteredReward(config, payment.userId)
+  await requireDeliveryAccess(config, payment)
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     if (await delivered(config, payment)) return
     if (payment.finalized) throw new BillingReview('finalized-without-receipt', 'Finalized purchase has no matching receipt.')
@@ -106,4 +109,12 @@ export async function fulfill(config: ApiConfig, payment: Payment, guard?: Deliv
     if (await grant(config, current, payment, grantedAt, guard?.operation(grantedAt))) return
   }
   if (!await delivered(config, payment)) throw new Error('Payment delivery needs retry.')
+}
+
+async function requireDeliveryAccess(config: ApiConfig, payment: Payment): Promise<void> {
+  if (!orderMatchesMode(config, payment.product.id))
+    throw new BillingReview('invalid-payment', 'Payment is outside the configured mode.')
+  if (billingMode(config) !== 'owner-test') return
+  if (payment.provider !== 'stripe' || !await billingPlayerAllowed(config, payment.userId))
+    throw new BillingReview('invalid-payment', 'Owner sandbox access required.')
 }
