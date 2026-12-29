@@ -10,7 +10,7 @@ export const GRASS_MATERIALS = [
   { id: 0, label: 'Dry grass' }, { id: 1, label: 'Soil' }, { id: 2, label: 'Gravel' },
 ] as const
 export const CITY_TEXTURE_MATERIALS = [
-  { id: 0, label: 'Concrete' }, { id: 1, label: 'Brick paving' }, { id: 2, label: 'Weathered asphalt' },
+  { id: 0, label: 'Concrete' }, { id: 1, label: 'Old stone' }, { id: 2, label: 'Weathered asphalt' },
 ] as const
 
 type TextureMaterialChoice = { readonly id: GrassMaterial; readonly label: string }

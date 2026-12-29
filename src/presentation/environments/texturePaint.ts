@@ -1,8 +1,10 @@
+import { drawCityParking } from './cityParkingWear'
 import type { GrassMaterial, TextureChunk, TexturePaint } from '@/domain/track/texturePaint'
 import { environmentPaintMaterial } from './grassPaintMaterials'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { coverage, MASK_GRID, MASK_PADDING } from './texturePaintMasks'
 
+const CITY_ASPHALT = 2
 const SWATCH = { width: 96, height: 26, sampleWidth: 384 }
 const BORDER_SIDES = 2
 const MASK_SIDE = MASK_GRID + BORDER_SIDES * MASK_PADDING
@@ -48,13 +50,17 @@ export function textureSwatch(material: GrassMaterial, environment: TrackEnviron
 export function paintMaskBounds(pixels: Uint8ClampedArray, size: number) {
   let left = MASK_SIDE, top = MASK_SIDE, right = -1, bottom = -1
   for (let y = 0; y < MASK_SIDE; y++) {
-    for (let x = 0; x < MASK_SIDE; x++) {
-      if (!pixels[(y * MASK_SIDE + x) * RGBA + ALPHA]) continue
-      left = Math.min(left, x)
-      right = Math.max(right, x)
-      top = Math.min(top, y)
-      bottom = y
-    }
+    // Only the outermost nonzero samples can enlarge the clipping rectangle.
+    const row = y * MASK_SIDE * RGBA + ALPHA
+    let first = 0
+    while (first < MASK_SIDE && !pixels[row + first * RGBA]) first++
+    if (first === MASK_SIDE) continue
+    let last = MASK_SIDE - 1
+    while (last > first && !pixels[row + last * RGBA]) last--
+    left = Math.min(left, first)
+    right = Math.max(right, last)
+    top = Math.min(top, y)
+    bottom = y
   }
   if (right < left) return undefined
   const scale = size / MASK_GRID
@@ -78,7 +84,7 @@ export function paintTextureChunk(
   if (mix.canvas.width !== size) mix.canvas.width = mix.canvas.height = size
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
-  for (const [id, image] of coverage(chunk, paint)) {
+  for (const [id, image] of coverage(chunk, paint, environment)) {
     const region = paintMaskBounds(image.data, size)
     if (!region) continue
     const { x, y, width, height } = region
@@ -89,8 +95,10 @@ export function paintTextureChunk(
     layer.beginPath()
     layer.rect(x, y, width, height)
     layer.clip()
-    layer.globalCompositeOperation = 'copy'
-    layer.drawImage(material, 0, 0, size, size)
+    // Opaque City images cover the entire clip. Avoid an extra clear for each layer.
+    layer.globalCompositeOperation = environment === 'cityscape' ? 'source-over' : 'copy'
+    if (environment === 'cityscape' && id === CITY_ASPHALT) drawCityParking(layer, material, chunk, size)
+    else layer.drawImage(material, 0, 0, size, size)
     if (night) {
       layer.globalCompositeOperation = 'multiply'
       layer.fillStyle = '#526696'

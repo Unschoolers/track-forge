@@ -16,7 +16,7 @@ describe('environment-aware appearance editing', () => {
   it('exposes theme-specific palettes and normalizes a stale brush without resetting its settings', () => {
     expect(zoneKindsForEnvironment('grass')).toEqual(ZONE_KINDS)
     expect(zoneKindsForEnvironment('cityscape')).toEqual(CITY_ZONE_KINDS)
-    expect(textureMaterialsForEnvironment('cityscape').map(item => item.label)).toEqual(['Concrete', 'Brick paving', 'Weathered asphalt'])
+    expect(textureMaterialsForEnvironment('cityscape').map(item => item.label)).toEqual(['Concrete', 'Old stone', 'Weathered asphalt'])
     expect(zoneBrushForEnvironment(undefined, 'grass')).toBe(DEFAULT_ZONE_BRUSH)
     const cityBrush = zoneBrushForEnvironment(undefined, 'cityscape')
     expect(zoneBrushForEnvironment(undefined, 'cityscape')).toBe(cityBrush)

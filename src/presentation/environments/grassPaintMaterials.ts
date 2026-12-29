@@ -8,8 +8,8 @@ import gravel from '@/assets/environments/meadow/gravel.webp?url&no-inline'
 import gravelNormal from '@/assets/normal-maps/environments/meadow/gravel.png?url&no-inline'
 import concrete from '@/assets/environments/cityscape/concrete.webp?url&no-inline'
 import concreteNormal from '@/assets/normal-maps/environments/cityscape/concrete.png?url&no-inline'
-import brick from '@/assets/environments/cityscape/brick-paving.webp?url&no-inline'
-import brickNormal from '@/assets/normal-maps/environments/cityscape/brick-paving.png?url&no-inline'
+import stone from '@/assets/environments/cityscape/brick-paving.webp?url&no-inline'
+import stoneNormal from '@/assets/normal-maps/environments/cityscape/brick-paving.png?url&no-inline'
 import asphalt from '@/assets/environments/cityscape/service-asphalt.webp?url&no-inline'
 import asphaltNormal from '@/assets/normal-maps/environments/cityscape/service-asphalt.png?url&no-inline'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -22,7 +22,7 @@ const sources = {
 
 const citySources = {
   0: { diffuse: concrete, normal: concreteNormal },
-  1: { diffuse: brick, normal: brickNormal },
+  1: { diffuse: stone, normal: stoneNormal },
   2: { diffuse: asphalt, normal: asphaltNormal },
 } satisfies typeof sources
 
