@@ -1,11 +1,12 @@
-import type { SyncGhostStore } from './personalSyncReconciliation'
-import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
+import { readSyncScores, type SyncGhostStore } from './personalSyncReconciliation'
+import { ghostTrackPrefix, ghostTrackPrefixFromKey } from '@/application/race/ghostReplay'
+import { readStorageValue, type KeyValueStore, type TrackStore } from '@/application/ports/storage'
 import type { PersonalSyncDiagnostics, CloudProgressPort, PersonalSyncKind, CloudSyncProgress } from './cloudProgressWire'
 import { createPersonalSyncDiagnostics } from './personalSyncDiagnostics'
 import { executePersonalSync, type SyncRevisionSource, type SyncScoreStore, type KindCheckpoint } from './personalSyncRun'
 import type { Track } from '@/domain/model'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey } from '@/application/library/inboxTrackRetirements'
+import { belongsToOtherInboxOwner, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey } from '@/application/library/inboxTrackRetirements'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 
@@ -98,10 +99,9 @@ export class PersonalSync {
   }
 
   private readOwner(key: string): string | null {
-    if (!this.storage.getChecked) return this.storage.get(key)
-    const stored = this.storage.getChecked(key)
-    if (!stored.ok) throw new Error('Could not check the browser library owner.')
-    return stored.value
+    const stored = readStorageValue(this.storage, key)
+    if (stored === undefined) throw new Error('Could not check the browser library owner.')
+    return stored
   }
 
   disable(): void {
@@ -154,14 +154,37 @@ export class PersonalSync {
     return Promise.reject(new Error('Synchronization already in progress; retry when it completes.'))
   }
 
-  private localSyncEntries(kind: PersonalSyncKind, owner: string): [string, unknown][] {
-    const allTracks = this.tracks.list()
-    switch (kind) {
-      case 'track': return allTracks.filter(track => !isSeededTrack(track) && (!track.inboxChallengeOrigin || track.inboxChallengeOrigin.owner === owner)).map(track => [track.id, track])
-      case 'score': return [...new Set([...allTracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])]
-        .map(id => [id, this.scores.forTrack(id)] as [string, unknown]).filter(([, value]) => Array.isArray(value) && value.length > 0)
-      case 'ghost': return Object.entries(this.ghosts.cloudRuns())
+  private syncScope(kind: PersonalSyncKind, owner: string) {
+    const belongsToOther = (track: Track) => belongsToOtherInboxOwner(track, owner)
+    if (kind === 'track') return {
+      includes: () => true,
+      // Read after restoration and inbox consolidation so newly restored rows participate.
+      entries: (): [string, unknown][] => this.tracks.list()
+        .filter(track => !isSeededTrack(track) && !belongsToOther(track)).map(track => [track.id, track]),
     }
+
+    // A private challenge also owns its record keys, in both sync directions.
+    // Unrelated ghosts may outlive a local track, so only exclude known private keys.
+    const tracks = this.tracks.list()
+    const foreign = tracks.filter(belongsToOther)
+    if (kind === 'ghost') {
+      const excluded = new Set(foreign.map(ghostTrackPrefix))
+      const includes = (key: string) => !excluded.has(ghostTrackPrefixFromKey(key))
+      return { includes, entries: () => Object.entries(this.ghosts.cloudRuns()).filter(([key]) => includes(key)) }
+    }
+    const excluded = new Set<string>(foreign.map(track => track.id))
+    const includes = (key: string) => !excluded.has(key)
+    const ids = new Set([...tracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])
+    const entries = (): [string, unknown][] => {
+      const result: [string, unknown][] = []
+      for (const id of ids) {
+        if (!includes(id)) continue
+        const scores = readSyncScores(this.scores, id)
+        if (scores.length) result.push([id, scores])
+      }
+      return result
+    }
+    return { includes, entries }
   }
 
   private run({ owner, epoch, recoverMissing, diagnostics, signal, report }: {
@@ -180,7 +203,7 @@ export class PersonalSync {
       cloud: this.cloud, storage: this.storage, tracks: this.tracks, scores: this.scores, ghosts: this.ghosts,
       receivedGhosts: this.receivedGhosts, reconcileInboxTracks: this.reconcileInboxTracks,
       consolidateRetiredTracks: this.consolidateRetiredTracks,
-      localEntries: kind => this.localSyncEntries(kind, owner),
+      syncScope: kind => this.syncScope(kind, owner),
       kindRevision: kind => this.kindRevision(kind, owner),
       matchesKindCheckpoint: (kind, candidate) => this.matchesKindCheckpoint(kind, candidate),
       rememberKindCheckpoint: (kind, candidate) => this.rememberKindCheckpoint(kind, candidate),

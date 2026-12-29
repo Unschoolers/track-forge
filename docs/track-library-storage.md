@@ -48,11 +48,29 @@ New tracks start as unsaved editor drafts. The first deliberate Save (including 
 
 Imported signed ghost challenges can carry optional private routing metadata (original inbox message ID and receiving account). This is persisted atomically with the track and restored by the track codec and private account backup. Reuse only copies with the same signed bytes and same message/account identity. Read-only tracks without this metadata remain valid; no destructive migration is necessary. Editable copies, shared exports and Nearby geometry exclude it; external track imports cannot supply trusted inbox provenance. Reverting the feature ignores the optional field.
 
+Account-scoped recovery and consolidation leave another player's private challenge
+rows, scores and ghosts alone. This includes destinations reached through old
+track IDs. The one-time device migration still stores each received replay under
+its original owner.
+
+## Record durability
+
+Only a successful read can establish that a storage key is absent. If a score
+or ghost bank cannot be read, local play can continue but writes and migration
+must leave the bank intact. Sync also stops on unreadable record banks, track
+retirement journals or sync checkpoints. A later pass can retry from the
+original data.
+
+Before replacing an existing cloud score list, sync checks that the outgoing
+scores include the result of merging that cloud version. A local reset or a
+write from another tab can invalidate the earlier comparison. The same
+per-category best-five rule applies when merging again.
+
 ## Private synchronization performance
 
 Normal manual and automatic sync both verify authoritative remote metadata before
 reusing an in-memory, owner/epoch-scoped per-kind checkpoint. Explicit recovery
-still reads all remote payloads and never uploads. A local revision change,
+still reads all in-scope remote payloads and never uploads. A local revision change,
 remote version or retirement graph change, pending write, or conflict prevents
 checkpoint reuse. Unchanged score merges do not rewrite the score bank or advance
 its local revision.

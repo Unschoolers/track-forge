@@ -385,6 +385,56 @@ it('does not request credentials for offline players or after explicit sign-out'
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
 })
 
+it('keeps Home sync signed out after a failed remembered-account removal until the player retries', async () => {
+  const remembered = rememberedAccount('1001')
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', google, transport, { remembered })
+  await client.restore()
+  remembered.clear.mockReturnValueOnce(false)
+  await expect(client.signOut()).rejects.toThrow('Could not remove')
+  expect(google.clearCredentialState).toHaveBeenCalledOnce()
+  expect(remembered.read()).toBe('1001')
+  expect(client.requiresReconnect()).toBe(true)
+  await expect(client.refresh()).rejects.toThrow('Reconnect in Profile')
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+  expect(transport).toHaveBeenCalledOnce()
+  expect(client.snapshot()).toBeUndefined()
+
+  await client.signOut()
+  expect(remembered.read()).toBeNull()
+  await expect(client.restore()).resolves.toBeUndefined()
+})
+
+it('does not consume a new email code while the old account is still disconnecting its push device', async () => {
+  let finish!: () => void
+  const disconnect = new Promise<void>(resolve => { finish = resolve })
+  const deactivate = vi.fn(async () => { await disconnect; return {} })
+  const provider = { ...identity(), requestEmailCode: async () => ({ challengeId: 'first' }),
+    verifyEmailCodeCredential: vi.fn(async (id: string) => id) }
+  const client = new CloudProgressClient('https://game.example/api', provider,
+    async (_url, init) => reply(new Headers(init?.headers).get('Authorization') === 'Bearer first' ? '1001' : '1002'), {
+      pushDevice: {
+        platform: 'web', state: async () => ({ available: true, permitted: false }),
+        requestNotificationPermission: vi.fn(), getToken: vi.fn(), activate: vi.fn(), deactivate,
+      },
+    })
+  const verify = requireFixture(client.verifyEmailCode)
+  await expect(verify('first', '123456', false)).resolves.toMatchObject({ userId: '1001' })
+  const signingOut = client.signOut()
+  expect(client.snapshot()).toBeUndefined()
+  await expect(verify('second', '654321', false)).rejects.toThrow('Sign-out')
+  expect(provider.verifyEmailCodeCredential).toHaveBeenCalledOnce()
+  await expect(client.signIn()).rejects.toThrow('in progress')
+  expect(provider.requestCredential).not.toHaveBeenCalled()
+  const repeated = client.signOut()
+  finish()
+  await Promise.all([signingOut, repeated])
+  expect(deactivate).toHaveBeenCalledOnce()
+  expect(provider.clearCredentialState).toHaveBeenCalledOnce()
+  await expect(verify('second', '654321', false)).resolves.toMatchObject({ userId: '1002' })
+})
+
 it('never restores a different Google subject and does not request its inventory', async () => {
   const remembered = rememberedAccount('1003')
   const google = returningIdentity()

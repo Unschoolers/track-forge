@@ -5,6 +5,7 @@
  * library delete here: it deletes scores instead of consolidating them.
  */
 import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { belongsToOtherInboxOwner } from '@/application/library/inboxTrackRetirements'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 
@@ -37,7 +38,8 @@ async function indexCanonicalTracks(ordered: readonly Track[], pinned: ReadonlyS
 /** Only known inbox-created copies are eligible for physical retirement.
  * A separately imported marketplace/file copy or intentional fork is preserved. */
 export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string, syncOwner?: string, pinned: ReadonlySet<string> = new Set()): Promise<readonly ChallengeTrackMerge[]> {
-  const ordered = [...tracks].sort(oldestFirst)
+  // Exclude other accounts before indexing either side, even when a matching ID is pinned.
+  const ordered = tracks.filter(track => !belongsToOtherInboxOwner(track, syncOwner)).sort(oldestFirst)
   const originals = ordered.filter(track => track.origin !== 'imported')
   const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
   const merges: ChallengeTrackMerge[] = []
@@ -74,8 +76,10 @@ export async function migrateInboxChallengeTracksV1(
 
 /** Cloud restoration may introduce old-format rows after the one-time startup pass. */
 export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string, syncOwner?: string, pinned: ReadonlySet<string> = new Set()): Promise<readonly ChallengeTrackMerge[]> {
-  if (!repository.list().some(track => track.inboxChallengeOrigin || (syncOwner && track.inboxCourse))) return []
-  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner, syncOwner, pinned)
-  if (merges.length || repository.list().some(track => track.inboxChallengeOrigin)) await repository.consolidate(merges, syncOwner)
+  const tracks = repository.list()
+  const hasLegacy = tracks.some(track => track.inboxChallengeOrigin && !belongsToOtherInboxOwner(track, syncOwner))
+  if (!hasLegacy && !(syncOwner && tracks.some(track => track.inboxCourse))) return []
+  const merges = await planInboxChallengeTrackMigration(tracks, localSigner, syncOwner, pinned)
+  if (merges.length || hasLegacy) await repository.consolidate(merges, syncOwner)
   return merges
 }

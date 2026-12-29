@@ -42,3 +42,10 @@ it('never persists a checkpoint after the account or screen fence fails', () => 
   expect(storage.set).not.toHaveBeenCalled()
   expect(diagnostics.checkpointWrites).toBe(0)
 })
+
+it('does not start a fresh manifest when pending writes could not be read', () => {
+  const storage = { ...storageFixture(null), getChecked: () => ({ ok: false as const }) }
+  expect(() => openPersonalSyncManifest(storage, owner, createPersonalSyncDiagnostics(false, false), () => undefined))
+    .toThrow(/read sync checkpoint/i)
+  expect(storage.set).not.toHaveBeenCalled()
+})

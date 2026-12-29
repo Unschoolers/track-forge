@@ -168,13 +168,12 @@ function renderBeveledCurb(graphics: Phaser.GameObjects.Graphics, { start, end, 
   graphics.lineBetween(start.x, start.y, end.x, end.y)
 }
 
-export function renderStartLine(
+export function renderStartLineTiles(
   graphics: Phaser.GameObjects.Graphics,
-  path: RoadPath,
+  tiles: readonly StartLineTile[],
   night: boolean,
-  startRatio = 0,
 ): void {
-  for (const tile of buildStartLineTiles(path, startRatio)) {
+  for (const tile of tiles) {
     graphics.fillStyle(
       tile.color === 'light'
         ? night

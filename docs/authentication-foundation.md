@@ -25,6 +25,15 @@ player ID and its Track Forge session, not the provider's email or credential.
   Google credential acquisition and exchange stay within the infrastructure
   adapter; reconnect and request ownership checks still use the server player ID.
 
+## Sign-out and recovery
+
+Repeated sign-out requests share one cleanup. Wait for notification and
+credential cleanup to finish before starting another sign-in. An early
+verification attempt leaves the email code unused. If the device fails to
+remove the remembered account, the client reports the failure and blocks
+automatic restoration for the running session. Retry sign-out before
+restarting the app on a shared device.
+
 ## Account creation abuse policy
 
 Before reserving a new guest or registered provider owner, run the same

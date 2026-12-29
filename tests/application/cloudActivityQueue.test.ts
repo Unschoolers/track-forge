@@ -4,6 +4,41 @@ import type { CloudProgressPort, CasualActivity } from '@/application/progressio
 import { newQuestLedger } from '@/domain/progression/quests'
 
 const now = 1_700_000_000_000
+
+it('keeps queued quests when a storage read fails during enqueue or acknowledgement', async () => {
+  let raw: string | null = null
+  let readable = true
+  const storage = {
+    get: () => readable ? raw : null,
+    getChecked: () => readable ? { ok: true as const, value: raw } : { ok: false as const },
+    set: (_key: string, value: string) => { raw = value; return true },
+    remove: () => false,
+  }
+  let next = 0
+  const queue = new CloudActivityQueue(storage, () => `activity-${++next}`)
+  const event = { kind: 'race', activities: ['finish'] } as const
+  queue.enqueue('player', now, event)
+  queue.enqueue('player', now, event)
+  const original = raw
+  readable = false
+  expect(() => queue.enqueue('player', now, event)).toThrow(/read/i)
+  expect(raw).toBe(original)
+
+  readable = true
+  const submitted: string[] = []
+  const cloud = { snapshot: () => ({ userId: 'player', progress: {} }),
+    recordActivity: async (entry: CasualActivity) => {
+      submitted.push(entry.id)
+      if (submitted.length === 1) readable = false
+    } } as unknown as CloudProgressPort
+  await expect(queue.flush(cloud, now)).rejects.toThrow(/read/i)
+  expect(raw).toBe(original)
+  readable = true
+  const restarted = new CloudActivityQueue(storage)
+  await restarted.flush(cloud, now)
+  expect(submitted).toEqual(['activity-1', 'activity-1', 'activity-2'])
+  expect(restarted.pendingCount('player')).toBe(0)
+})
 it('retains activity IDs through failure and restart, without replaying another account', async () => {
   const values = new Map<string, string>()
   const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); return true }, remove: (key: string) => { values.delete(key); return true } }

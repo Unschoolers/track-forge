@@ -3,7 +3,8 @@ import { isCarId } from '@/domain/carId'
 import { decodeGhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { isRaceLapCount, RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
-import type { KeyValueStore } from '@/application/ports/storage'
+import { readStorageValue, type KeyValueStore } from '@/application/ports/storage'
+import { isRecordBank, parseRecordBank } from './raceRecordBank'
 import { CAR_IDS, normalizeRouteKind, type Track } from '@/domain/model'
 import {
   ghostRaceKey,
@@ -18,6 +19,17 @@ import {
 const STORAGE_KEY = 'trackforge-ghost-runs-v2'
 const LEGACY_STORAGE_KEY = 'trackforge-ghost-runs-v1'
 const MAX_RUNS = 20
+
+interface GhostBank {
+  readonly runs: Record<string, GhostRun>
+  readonly migrationPending: boolean
+}
+
+interface CachedGhostBank extends GhostBank {
+  readonly source: string | null
+  /** Only an uncommitted migration depends on the old storage key. */
+  readonly legacySource?: string | null
+}
 
 function cloneGhostRun(run: GhostRun): GhostRun {
   return {
@@ -107,13 +119,7 @@ export class BrowserGhostRepository implements GhostStore {
   private revision = 0
 
   syncRevision(): number { return this.revision }
-  private cache: {
-    readonly source: string | null
-    readonly legacySource?: string | null
-    readonly runs: Record<string, GhostRun>
-    readonly migrationPending: boolean
-    readonly legacyDependent: boolean
-  } | undefined
+  private cache: CachedGhostBank | undefined
 
   constructor(private readonly storage: KeyValueStore) {}
 
@@ -127,82 +133,71 @@ export class BrowserGhostRepository implements GhostStore {
     return true
   }
 
-  private all(): { runs: Record<string, GhostRun>; migrationPending: boolean } {
-    const source = this.storage.get(STORAGE_KEY)
-    const cached = this.cachedBank(source)
-    if (cached) return cached
-
-    const current = this.readBankValue(source)
-    if (current.version === 2 && current.runs && typeof current.runs === 'object' &&
-        !Array.isArray(current.runs)) {
-      const runs = Object.fromEntries(Object.entries(current.runs).filter(([, run]) => validRun(run)))
-      this.cache = { source, runs, migrationPending: false, legacyDependent: false }
-      return { runs, migrationPending: false }
+  private all(): GhostBank | undefined {
+    const source = readStorageValue(this.storage, STORAGE_KEY)
+    if (source === undefined) return undefined
+    if (this.cache?.source === source) {
+      return this.cache.legacySource === undefined ? this.cache : this.legacyBank(source)
     }
 
-    const legacySource = this.storage.get(LEGACY_STORAGE_KEY)
-    const legacy = this.readBankValue(legacySource)
+    const current = parseRecordBank(source)
+    if (!current) return undefined
+    if (current.version === undefined) return this.legacyBank(source, current)
+    if (current.version !== 2 || !isRecordBank(current.runs)) return undefined
+    const runs = Object.fromEntries(Object.entries(current.runs)
+      .filter((entry): entry is [string, GhostRun] => validRun(entry[1])))
+    this.cache = { source, runs, migrationPending: false }
+    return this.cache
+  }
+
+  private legacyBank(source: string | null, decoded?: Record<string, unknown>): GhostBank | undefined {
+    const legacySource = readStorageValue(this.storage, LEGACY_STORAGE_KEY)
+    if (legacySource === undefined) return undefined
+    const cached = this.cache
+    if (cached?.source === source && cached.legacySource === legacySource) {
+      return cached.migrationPending ? this.retryMigration(cached) : cached
+    }
+    const current = decoded ?? parseRecordBank(source)
+    const legacy = parseRecordBank(legacySource)
+    if (!current || !legacy) return undefined
     const runs = mergeGhostBanks(current, legacy)
     // Preserve the complete migrated bank; do not evict ghosts to force
     // migration into a full storage quota. The original bank stays intact.
-    const shouldPersistMigration = Object.keys(legacy).length > 0
-    const serialized = shouldPersistMigration ? JSON.stringify({ version: 2, runs }) : null
-    const migrationPending = serialized !== null && !this.storage.set(STORAGE_KEY, serialized)
-    if (migrationPending) console.warn('Track Forge: ghost migration not yet persisted.')
-    if (serialized !== null && !migrationPending) this.revision++
-    const cacheSource = serialized !== null && !migrationPending ? serialized : source
-    this.cache = {
-      source: cacheSource,
-      ...(legacySource === null ? { legacySource: null } : { legacySource }),
-      runs,
-      migrationPending,
-      legacyDependent: true,
-    }
-    return { runs, migrationPending }
+    this.cache = { source, legacySource, runs, migrationPending: Object.keys(legacy).length > 0 }
+    if (!this.cache.migrationPending) return this.cache
+    const bank = this.retryMigration(this.cache)
+    if (bank.migrationPending) console.warn('Track Forge: ghost migration not yet persisted.')
+    return bank
   }
 
-  private cachedBank(source: string | null): { runs: Record<string, GhostRun>; migrationPending: boolean } | undefined {
-    const cache = this.cache
-    if (cache && source === cache.source) {
-      const legacySource = cache.legacyDependent ? this.storage.get(LEGACY_STORAGE_KEY) : undefined
-      if (!cache.migrationPending && (!cache.legacyDependent || legacySource === cache.legacySource)) {
-        return { runs: cache.runs, migrationPending: false }
-      }
-      if (cache.migrationPending && legacySource === cache.legacySource) {
-        const serialized = JSON.stringify({ version: 2, runs: cache.runs })
-        if (this.storage.set(STORAGE_KEY, serialized)) {
-          this.revision++
-          this.cache = { source: serialized, runs: cache.runs, migrationPending: false, legacyDependent: false }
-          return { runs: cache.runs, migrationPending: false }
-        }
-        return { runs: cache.runs, migrationPending: true }
-      }
-    }
-
-    return undefined
+  private retryMigration(bank: GhostBank): GhostBank {
+    const source = JSON.stringify({ version: 2, runs: bank.runs })
+    if (!this.storage.set(STORAGE_KEY, source)) return bank
+    this.revision++
+    this.cache = { source, runs: bank.runs, migrationPending: false }
+    return this.cache
   }
 
-  private readBankValue(source: string | null): Record<string, unknown> {
-    try {
-      const parsed: unknown = JSON.parse(source ?? '{}')
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? parsed as Record<string, unknown> : {}
-    } catch { return {} }
+  private runsForSync(): Record<string, GhostRun> {
+    const bank = this.all()
+    if (!bank) throw new Error('Could not read saved ghosts.')
+    return bank.runs
   }
 
   cloudRuns(): Readonly<Record<string, GhostRun>> {
-    return Object.fromEntries(Object.entries(this.all().runs).map(([key, run]) => [key, cloneGhostRun(run)]))
+    return Object.fromEntries(Object.entries(this.runsForSync()).map(([key, run]) => [key, cloneGhostRun(run)]))
   }
 
   /** Read one reconciliation key without cloning every replay in the bank. */
   cloudRun(key: string): GhostRun | null {
-    const run = this.all().runs[key]
+    const run = this.runsForSync()[key]
     return run ? cloneGhostRun(run) : null
   }
 
   mergeCloudRun(key: string, value: unknown): boolean {
     if (!validRun(value) || !validCloudGhostKey(key, value)) throw new Error('Invalid cloud ghost.')
-    const { runs } = this.all()
+    const runs = this.all()?.runs
+    if (!runs) return false
     if (runs[key] && runs[key].time <= value.time) return true
     return this.write({ ...runs, [key]: value })
   }
@@ -211,7 +206,7 @@ export class BrowserGhostRepository implements GhostStore {
   consolidateTrack(from: Track, to: Track): boolean {
     if (from.id === to.id) return true
     const all = this.all()
-    if (all.migrationPending) return false
+    if (!all || all.migrationPending) return false
     const runs = { ...all.runs }
     for (const car of CAR_IDS) {
       for (const laps of RACE_LAP_COUNTS) {
@@ -229,7 +224,8 @@ export class BrowserGhostRepository implements GhostStore {
 
   availableSetups(track: Track): readonly GhostSetup[] {
     // Validate/read the bank once, not once for each button in the menu.
-    const { runs } = this.all()
+    const runs = this.all()?.runs
+    if (!runs) return []
     const laps = normalizeRouteKind(track.routeKind) === 'point-to-point' ? [1] : RACE_LAP_COUNTS
     return CAR_IDS.flatMap(car => laps.flatMap(laps => {
       const run = runs[ghostRaceKey(track, { car, laps })]
@@ -242,7 +238,7 @@ export class BrowserGhostRepository implements GhostStore {
     const suffix = `|${setup.car}|${setup.laps}`
     const prefix = `${key.slice(0, -suffix.length)}|`
     let best: { setup: GhostSetup; differences: number; time: number } | undefined
-    for (const [candidateKey, run] of Object.entries(this.all().runs)) {
+    for (const [candidateKey, run] of Object.entries(this.all()?.runs ?? {})) {
       if (!candidateKey.startsWith(prefix)) continue
       const parts = candidateKey.slice(prefix.length).split('|')
       const [car, lapsText] = parts
@@ -260,7 +256,7 @@ export class BrowserGhostRepository implements GhostStore {
   }
 
   load(track: Track, setup: GhostSetup): GhostRun | null {
-    const run = this.all().runs[ghostRaceKey(track, setup)]
+    const run = this.all()?.runs[ghostRaceKey(track, setup)]
     return run ? cloneGhostRun(run) : null
   }
 
@@ -270,15 +266,16 @@ export class BrowserGhostRepository implements GhostStore {
       ...(setup.appearance ? { appearance: setup.appearance } : {}),
       ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}) }
     if (!validRun(run)) return false
-    const { runs, migrationPending } = this.all()
-    const all = { ...runs }
+    const bank = this.all()
+    if (!bank) return false
+    const all = { ...bank.runs }
     const previousCount = Object.keys(all).length
     const key = ghostRaceKey(track, setup)
     if (all[key] && all[key].time <= time) return false
     delete all[key]
     all[key] = run
     // During migration never trade an existing ghost for a successful write.
-    if (migrationPending) return this.write(all)
+    if (bank.migrationPending) return this.write(all)
     const recent = Object.entries(all).slice(-Math.max(MAX_RUNS, previousCount))
     // Keep the new best, evicting older combinations if this device is full.
     while (recent.length > 0) {

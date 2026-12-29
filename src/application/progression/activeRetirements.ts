@@ -1,7 +1,7 @@
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import { asTrackId } from '@/domain/model'
 import { challengeCourseLayout, hashCourseLayout } from '@/application/library/challengeCourseIdentity'
-import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { belongsToOtherInboxOwner, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 
 interface RevisionedTracks extends Pick<TrackStore, 'find'> {
   syncRevision?(): number
@@ -42,7 +42,7 @@ export function createActiveRetirements(input: {
       if (pinned.has(id) || remoteKeys.has(retirement.canonicalId)) continue
       if (!layouts.has(retirement.canonicalId)) {
         const target = input.tracks.find(retirement.canonicalId)
-        const layout = target && challengeCourseLayout(target)
+        const layout = target && !belongsToOtherInboxOwner(target, input.owner) && challengeCourseLayout(target)
         layouts.set(retirement.canonicalId, layout ? await hashCourseLayout(layout) : undefined)
       }
       if (layouts.get(retirement.canonicalId) === retirement.layoutHash) active.set(id, retirement)

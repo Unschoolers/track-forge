@@ -1,7 +1,7 @@
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
-import { proveInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { belongsToOtherInboxOwner, proveInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { challengeCourseLayout, hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint } from '@/application/library/challengeCourseIdentity'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { personalHash, type PersonalSyncRetirement, type ReceivedReplayReference } from './cloudProgressWire'
@@ -26,6 +26,7 @@ export function sameProof(a: InboxTrackRetirement, b: InboxTrackRetirement): boo
 
 function destination(deps: RecoveryDependencies, row: PersonalSyncRetirement, proof: InboxTrackRetirement): Track | undefined {
   const target = deps.tracks.find(proof.canonicalId)
+  if (target && belongsToOtherInboxOwner(target, deps.owner)) return undefined
   if (!target && deps.tracks.find(asTrackId(row.key))) throw new Error('Retired track destination missing; source retained.')
   return target
 }

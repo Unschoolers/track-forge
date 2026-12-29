@@ -2,9 +2,18 @@ import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/
 import type { GhostRun } from '@/application/race/ghostReplay'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { asTrackId } from '@/domain/model'
+import { asTrackId, type TrackId } from '@/domain/model'
 import { personalHash, type PersonalSyncItem, type PersonalSyncKind } from './cloudProgress'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
+
+export interface SyncScoreReader extends Pick<ScoreStore, 'forTrack'> {
+  /** A failed storage read must stop sync even when the offline UI can display an empty list. */
+  forSync?: ScoreStore['forTrack']
+}
+
+export function readSyncScores(scores: SyncScoreReader, trackId: TrackId) {
+  return scores.forSync ? scores.forSync(trackId) : scores.forTrack(trackId)
+}
 
 export interface SyncGhostStore {
   syncRevision?(): number
@@ -49,7 +58,7 @@ interface ReconciliationSources {
   owner: string
   storage: KeyValueStore
   tracks: Pick<TrackStore, 'find'>
-  scores: Pick<ScoreStore, 'forTrack'>
+  scores: SyncScoreReader
   ghosts: SyncGhostStore
   receivedGhosts: ReceivedChallengeGhostStore | undefined
   pinned: ReadonlySet<string>
@@ -106,7 +115,7 @@ export function createReconciliationContext(sources: ReconciliationSources) {
     const aliases = await activeRetirements()
     if (kind === 'score') {
       const alias = aliases.get(item.key)
-      return alias && personalHash(JSON.stringify([alias.canonicalId, alias.layoutHash, scores.forTrack(alias.canonicalId)]))
+      return alias && personalHash(JSON.stringify([alias.canonicalId, alias.layoutHash, readSyncScores(scores, alias.canonicalId)]))
     }
     const alias = ghostRetirement(aliases, item.key)
     if (!alias) return undefined

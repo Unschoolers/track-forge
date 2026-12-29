@@ -7,7 +7,7 @@ import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import type { NearbyEffectPose } from './nearbyTireEffects'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
-import { elevationVisualScale, isVehicleAboveStructures, transformVehicleLights, vehicleScaleOnPath } from './vehicleRenderer'
+import { elevationVisualScale, transformVehicleLights, vehicleScaleOnPath } from './vehicleRenderer'
 import type { VehicleSpriteRenderer } from './vehicleSpriteRenderer'
 
 const LOCAL_SLOT = -1
@@ -162,15 +162,16 @@ export class LightTrailHistory {
 interface RaceTrailPresentation {
   readonly race: RaceState
   readonly player: RaceVehicle | undefined
+  readonly playerRaised: boolean
   readonly nearby: readonly NearbyEffectPose[]
   readonly artwork: VehicleSpriteRenderer | undefined
   readonly playerRecovery: number | undefined
 }
 
-function playerFrame({ race, player, artwork, playerRecovery }: RaceTrailPresentation, color: PaintColor): LightTrailFrame | undefined {
+function playerFrame({ race, player, playerRaised, artwork, playerRecovery }: RaceTrailPresentation, color: PaintColor): LightTrailFrame | undefined {
   if (!player) return undefined
   return { slot: LOCAL_SLOT, pose: player, scale: vehicleScaleOnPath(player, race.path),
-    skin: artwork?.playerSkinId, color, raised: isVehicleAboveStructures(player, race.path),
+    skin: artwork?.playerSkinId, color, raised: playerRaised,
     recovery: playerRecovery, moving: Math.abs(player.speed) >= MIN_PLAYER_SPEED }
 }
 

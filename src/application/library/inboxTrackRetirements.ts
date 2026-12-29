@@ -1,10 +1,16 @@
-import type { KeyValueStore } from '@/application/ports/storage'
+import { readStorageValue, type KeyValueStore } from '@/application/ports/storage'
 import { ghostRaceKey } from '@/application/race/ghostReplay'
 import { CAR_IDS, type Track, type TrackId } from '@/domain/model'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint } from './challengeCourseIdentity'
 
 export const INBOX_RETIREMENTS_KEY = 'trackforge-inbox-track-retirements-v1'
+
+/** An unscoped startup migration may process all accounts. A sync pass may not. */
+export function belongsToOtherInboxOwner(track: Track, owner: string | undefined): boolean {
+  const origin = track.inboxChallengeOrigin
+  return owner !== undefined && origin !== undefined && origin.owner !== owner
+}
 
 export interface InboxTrackRetirement {
   readonly owner: string
@@ -25,7 +31,9 @@ export function validRetirement(value: unknown): value is InboxTrackRetirement {
 }
 
 function readJournal(storage: KeyValueStore, key: string, owner?: string): Record<string, InboxTrackRetirement> {
-  const raw: unknown = JSON.parse(storage.get(key) ?? '{}')
+  const source = readStorageValue(storage, key)
+  if (source === undefined) throw new Error('Could not read track retirement journal.')
+  const raw: unknown = JSON.parse(source ?? '{}')
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
       Object.values(raw).some(row => !validRetirement(row) || (owner !== undefined && row.owner !== owner))) throw new Error('Invalid track retirement journal.')
   return raw as Record<string, InboxTrackRetirement>
@@ -36,6 +44,7 @@ export function readInboxRetirements(storage: KeyValueStore): Record<string, Inb
 }
 
 export async function proveInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement | undefined> {
+  if (belongsToOtherInboxOwner(target, canonicalOwner)) return undefined
   const owner = source.inboxChallengeOrigin?.owner ?? canonicalOwner
   if (!owner || source.origin !== 'imported' || source.id === target.id ||
       (canonicalOwner && owner !== canonicalOwner) ||

@@ -12,9 +12,11 @@ import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
 function memory() {
   const values = new Map<string, string>()
+  const blocked = new Set<string>()
   let writable = true
   const storage: KeyValueStore = {
-    get: key => values.get(key) ?? null,
+    get: key => blocked.has(key) ? null : values.get(key) ?? null,
+    getChecked: key => blocked.has(key) ? { ok: false } : { ok: true, value: values.get(key) ?? null },
     set: (key, value) => {
       if (!writable) return false
       values.set(key, value)
@@ -22,7 +24,7 @@ function memory() {
     },
     remove: key => values.delete(key),
   }
-  return { values, storage, failWrites: () => { writable = false }, allowWrites: () => { writable = true } }
+  return { values, blocked, storage, failWrites: () => { writable = false }, allowWrites: () => { writable = true } }
 }
 
 const track = createStarterTrack(asTrackId('upgrade-track'), 42)
@@ -45,6 +47,93 @@ const race = {
 }
 
 describe('single ruleset storage upgrade', () => {
+  it.each(['{broken', '{"version":3,"records":null}', '{"version":4,"records":{}}'])(
+    'keeps an undecodable or unsupported score bank intact (%s)', source => {
+      const { storage, values } = memory()
+      values.set(STORAGE_KEYS.scores, source)
+      const scores = new BrowserScoreRepository(storage)
+      expect(scores.forTrack(track.id)).toEqual([])
+      expect(scores.record(track.id, score(10))).toBe(false)
+      expect(values.get(STORAGE_KEYS.scores)).toBe(source)
+    })
+
+  it.each(['{broken', '{"version":2,"runs":[]}', '{"version":3,"runs":{}}'])(
+    'keeps an undecodable or unsupported ghost bank intact (%s)', source => {
+      const { storage, values } = memory()
+      values.set('trackforge-ghost-runs-v2', source)
+      const ghosts = new BrowserGhostRepository(storage)
+      expect(ghosts.load(track, setup)).toBeNull()
+      expect(ghosts.record(track, setup, 12, run(12).frames)).toBe(false)
+      expect(values.get('trackforge-ghost-runs-v2')).toBe(source)
+    })
+
+  it('does not restore obsolete scores over an unreadable current bank or accept partial writes', () => {
+    const { values, storage, blocked } = memory()
+    const repository = new BrowserScoreRepository(storage)
+    const current = JSON.stringify({ version: 3, records: { [track.id]: [score(10)] } })
+    values.set(STORAGE_KEYS.scores, current)
+    values.set('trackforge-highscores-v2', JSON.stringify({ [track.id]: [oldScore(20, 'arcade')] }))
+    blocked.add(STORAGE_KEYS.scores)
+    expect(repository.forTrack(track.id)).toEqual([])
+    expect(repository.record(track.id, score(12))).toBe(false)
+    expect(repository.removeTrack(track.id)).toBe(false)
+    expect(repository.consolidateTrack(track.id, asTrackId('other'))).toBe(false)
+    expect(repository.mergeCloudScores(track.id, [score(8)])).toBe(false)
+    expect(() => repository.forSync(track.id)).toThrow(/score/i)
+    expect(repository.syncRevision()).toBe(0)
+    expect(values.get(STORAGE_KEYS.scores)).toBe(current)
+    blocked.clear()
+    expect(repository.forSync(track.id)).toEqual([score(10)])
+  })
+
+  it.each(['trackforge-highscores-v1', 'trackforge-highscores-v1-migrated', 'trackforge-highscores-v2'])(
+    'retries score migration after a failed read of %s without committing partial history', failedKey => {
+      const { values, storage, blocked } = memory()
+      const repository = new BrowserScoreRepository(storage)
+      values.set('trackforge-highscores-v1', JSON.stringify({ [track.id]: [oldScore(35, 'arcade')] }))
+      values.set('trackforge-highscores-v2', JSON.stringify({ [track.id]: [oldScore(20, 'arcade')] }))
+      blocked.add(failedKey)
+      expect(repository.record(track.id, score(10))).toBe(false)
+      expect(values.has(STORAGE_KEYS.scores)).toBe(false)
+      blocked.clear()
+      expect(repository.record(track.id, score(10))).toBe(true)
+      expect(new BrowserScoreRepository(storage).forTrack(track.id)).toEqual([score(10), score(20), score(35)])
+    })
+
+  it('does not replace a faster personal ghost with a legacy run after a read failure', () => {
+    const { values, storage, blocked } = memory()
+    const repository = new BrowserGhostRepository(storage)
+    const current = JSON.stringify({ version: 2, runs: { [key]: run(10) } })
+    values.set('trackforge-ghost-runs-v2', current)
+    values.set('trackforge-ghost-runs-v1', JSON.stringify({ [`${key}|arcade`]: run(20) }))
+    blocked.add('trackforge-ghost-runs-v2')
+    expect(repository.load(track, setup)).toBeNull()
+    expect(repository.availableSetups(track)).toEqual([])
+    expect(repository.availability(track, setup)).toEqual({ kind: 'none' })
+    expect(repository.record(track, setup, 12, run(12).frames)).toBe(false)
+    expect(repository.consolidateTrack(track, { ...track, id: asTrackId('other') })).toBe(false)
+    expect(repository.mergeCloudRun(key, run(8))).toBe(false)
+    expect(() => repository.cloudRuns()).toThrow(/ghost/i)
+    expect(() => repository.cloudRun(key)).toThrow(/ghost/i)
+    expect(repository.syncRevision()).toBe(0)
+    expect(values.get('trackforge-ghost-runs-v2')).toBe(current)
+    blocked.clear()
+    expect(repository.load(track, setup)).toEqual(run(10))
+  })
+
+  it('keeps the original ghost eligible for migration when the legacy read fails', () => {
+    const { values, storage, blocked } = memory()
+    const repository = new BrowserGhostRepository(storage)
+    // An earlier empty cache must not stand in for a changed, now unreadable key.
+    expect(repository.load(track, setup)).toBeNull()
+    values.set('trackforge-ghost-runs-v1', JSON.stringify({ [`${key}|arcade`]: run(10) }))
+    blocked.add('trackforge-ghost-runs-v1')
+    expect(repository.record(track, setup, 12, run(12).frames)).toBe(false)
+    expect(values.has('trackforge-ghost-runs-v2')).toBe(false)
+    blocked.clear()
+    expect(repository.load(track, setup)).toEqual(run(10))
+  })
+
   it('merges valid Arcade scores and existing new records without duplicates or Simulation records', () => {
     const { values, storage } = memory()
     const source = JSON.stringify({ [track.id]: [oldScore(20, 'arcade'), oldScore(9, 'simulation'), oldScore(0, 'arcade'), oldScore(18, 'arcade')] })

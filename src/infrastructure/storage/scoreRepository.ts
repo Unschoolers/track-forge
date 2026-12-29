@@ -1,8 +1,9 @@
 import { createPlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
-import type {
-  KeyValueStore,
-  ScoreEntry,
-  ScoreStore,
+import {
+  readStorageValue,
+  type KeyValueStore,
+  type ScoreEntry,
+  type ScoreStore,
 } from '@/application/ports/storage'
 import {
   isCarId,
@@ -10,6 +11,7 @@ import {
   type TrackId,
 } from '@/domain/model'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
+import { isRecordBank, parseRecordBank } from './raceRecordBank'
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -94,13 +96,20 @@ export class BrowserScoreRepository implements ScoreStore {
   constructor(private readonly storage: KeyValueStore) {}
 
   forTrack(trackId: TrackId): readonly ScoreEntry[] {
+    return bestScores(decodedScores(this.read()?.[trackId]))
+  }
+
+  /** Sync must not checkpoint a failed read as an empty list of scores. */
+  forSync(trackId: TrackId): readonly ScoreEntry[] {
     const all = this.read()
+    if (!all) throw new Error('Could not read saved scores.')
     return bestScores(decodedScores(all[trackId]))
   }
 
   record(trackId: TrackId, score: ScoreEntry): boolean {
     if (!decodeScore(score)) return false
     const all = this.read()
+    if (!all) return false
     // Use this same storage snapshot rather than re-reading and re-migrating it.
     all[trackId] = bestScores([...decodedScores(all[trackId]), score])
     return this.write(all)
@@ -109,6 +118,7 @@ export class BrowserScoreRepository implements ScoreStore {
   mergeCloudScores(trackId: TrackId, value: unknown): boolean {
     if (!Array.isArray(value) || value.length > 1000 || value.some(item => !decodeScore(item))) throw new Error('Invalid cloud scores.')
     const all = this.read()
+    if (!all) return false
     const unique = new Map<string, ScoreEntry>()
     for (const score of [...decodedScores(all[trackId]), ...decodedScores(value)]) unique.set(JSON.stringify(score), score)
     const merged = bestScores([...unique.values()])
@@ -121,6 +131,7 @@ export class BrowserScoreRepository implements ScoreStore {
   consolidateTrack(from: TrackId, to: TrackId): boolean {
     if (from === to) return true
     const all = this.read()
+    if (!all) return false
     const unique = new Map<string, ScoreEntry>()
     for (const score of [...decodedScores(all[to]), ...decodedScores(all[from])]) unique.set(JSON.stringify(score), score)
     all[to] = bestScores([...unique.values()])
@@ -130,6 +141,7 @@ export class BrowserScoreRepository implements ScoreStore {
 
   removeTrack(trackId: TrackId): boolean {
     const all = this.read()
+    if (!all) return false
     delete all[trackId]
     return this.write(all)
   }
@@ -142,15 +154,20 @@ export class BrowserScoreRepository implements ScoreStore {
     return committed
   }
 
-  private read(): Record<string, unknown> {
-    const current = this.parseRecord(this.storage.get(STORAGE_KEYS.scores))
-    if (current.version === 3 && current.records && typeof current.records === 'object' &&
-        !Array.isArray(current.records)) return current.records as Record<string, unknown>
+  private read(): Record<string, unknown> | undefined {
+    const current = parseRecordBank(readStorageValue(this.storage, STORAGE_KEYS.scores))
+    if (!current) return undefined
+    // Unversioned banks map track IDs (including a possible "version") to arrays.
+    if (current.version !== undefined && !Array.isArray(current.version)) {
+      return current.version === 3 && isRecordBank(current.records) ? current.records : undefined
+    }
 
-    const previous = this.parseRecord(this.storage.get('trackforge-highscores-v2'))
+    const previous = parseRecordBank(readStorageValue(this.storage, 'trackforge-highscores-v2'))
     // V1 scores already merged into V2 must not be reimported after deletion.
-    const oldest = this.storage.get('trackforge-highscores-v1-migrated') === '1'
-      ? {} : this.parseRecord(this.storage.get('trackforge-highscores-v1'))
+    const migrated = readStorageValue(this.storage, 'trackforge-highscores-v1-migrated')
+    if (!previous || migrated === undefined) return undefined
+    const oldest = migrated === '1' ? {} : parseRecordBank(readStorageValue(this.storage, 'trackforge-highscores-v1'))
+    if (!oldest) return undefined
     const merged = new Map<string, ScoreEntry[]>()
     for (const trackId of new Set([...Object.keys(oldest), ...Object.keys(previous), ...Object.keys(current)])) {
       const scores = mergeLegacyTrackScores(trackId, [[oldest, true], [previous, true], [current, false]])
@@ -163,19 +180,6 @@ export class BrowserScoreRepository implements ScoreStore {
       if (!this.write(records)) console.warn('Track Forge: score migration not yet persisted.')
     }
     return records
-  }
-
-  private parseRecord(value: string | null): Record<string, unknown> {
-    try {
-      const parsed = JSON.parse(value ?? '{}') as unknown
-      return typeof parsed === 'object' &&
-        parsed !== null &&
-        !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {}
-    } catch {
-      return {}
-    }
   }
 }
 

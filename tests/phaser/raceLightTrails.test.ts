@@ -129,7 +129,7 @@ it('allocates only two scene-owned layers, ignores stale remote samples, and des
     slot: 1, t: x, car: 'green', x, y: 0, angle: 0, z: 0, structureRunId: null, recovery: 0,
     ...(sampleTimeMs === undefined ? {} : { sampleTimeMs }), nearbyAppearance: { car: 'green', paint: 'factory', finish: 'matte', lightTrails: 'violet' },
   } })
-  const presentation = { player: undefined, artwork: undefined, playerRecovery: undefined }
+  const presentation = { player: undefined, playerRaised: false, artwork: undefined, playerRecovery: undefined }
   trails.render({ ...presentation, race, nearby: [peer(0, 0)] })
   expect(add).not.toHaveBeenCalled()
   trails.render({ ...presentation, race: { ...race, phase: 'running', tick: 1 }, nearby: [peer(0, 1)] })
@@ -155,7 +155,7 @@ it('draws the equipped local effect through the same layer renderer and clears i
   const race = createRace({ path: buildRoadPath(track.points, track.terrain), playerCar: 'blue', difficulty: 'normal', laps: 1 })
   const player = race.vehicles.find(vehicle => vehicle.player)
   if (!player) throw new Error('Missing fixture player')
-  const presentation = { nearby: [], artwork: undefined }
+  const presentation = { nearby: [], playerRaised: false, artwork: undefined }
   const render = (tick: number, dx: number, playerRecovery: number) => trails.render({ ...presentation,
     race: { ...race, phase: 'running', tick }, player: { ...player, x: player.x + dx, speed: 100 }, playerRecovery })
   render(1, 0, 0)
@@ -169,6 +169,11 @@ it('draws the equipped local effect through the same layer renderer and clears i
   expect(lower.draw.lineBetween).toHaveBeenCalledTimes(6)
   lower.draw.lineBetween.mockClear()
   render(9, 16, 2)
+  expect(lower.draw.lineBetween).not.toHaveBeenCalled()
+  presentation.playerRaised = true
+  render(10, 20, 2)
+  render(13, 28, 2)
+  expect(upper.draw.lineBetween).toHaveBeenCalledTimes(6)
   expect(lower.draw.lineBetween).not.toHaveBeenCalled()
   trails.destroy()
 })

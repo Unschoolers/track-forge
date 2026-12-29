@@ -1,10 +1,10 @@
-import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
+import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { createActiveRetirements } from './activeRetirements'
-import { createReconciliationContext, ghostRetirement, pruneReconciliationProofs, type SyncGhostStore } from './personalSyncReconciliation'
+import { createReconciliationContext, ghostRetirement, pruneReconciliationProofs, readSyncScores, type SyncGhostStore, type SyncScoreReader } from './personalSyncReconciliation'
 import { recordPersonalSyncMerge } from './personalSyncDiagnostics'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import { collectPersonalSyncMetadata } from './personalSyncMetadata'
@@ -16,7 +16,7 @@ import { openPersonalSyncManifest } from './personalSyncManifest'
 import { mergePrivateTrack, type TrackMergeContext } from './personalSyncTrackMerge'
 
 export interface SyncRevisionSource { syncRevision?(): number }
-export interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'>, SyncRevisionSource {
+export interface SyncScoreStore extends SyncScoreReader, SyncRevisionSource {
   mergeCloudScores(trackId: Track['id'], value: unknown): boolean
 }
 export interface KindCheckpoint { owner: string; epoch: number | undefined; local: string; remote: string }
@@ -35,7 +35,7 @@ interface PersonalSyncRunOptions {
   readonly ghosts: SyncGhostStore
   readonly receivedGhosts: ReceivedChallengeGhostStore | undefined
   readonly check: () => void
-  readonly localEntries: (kind: PersonalSyncKind) => [string, unknown][]
+  readonly syncScope: (kind: PersonalSyncKind) => { includes(key: string): boolean; entries(): [string, unknown][] }
   readonly kindRevision: (kind: PersonalSyncKind) => string | undefined
   readonly matchesKindCheckpoint: (kind: PersonalSyncKind, candidate: KindCheckpoint) => boolean
   readonly rememberKindCheckpoint: (kind: PersonalSyncKind, candidate: KindCheckpoint) => void
@@ -45,6 +45,7 @@ interface PersonalSyncRunOptions {
 }
 
 type UploadOutcome = { type: 'saved'; hash: string; item: PersonalSyncItem } | { type: 'oversized' }
+interface UploadSnapshot { content: string; hash: string }
 type EmitProgress = (fraction: number, phase: string) => void
 
 function localSyncSnapshot(tracks: TrackStore, kind: PersonalSyncKind, [key, initialValue]: [string, unknown]) {
@@ -69,6 +70,7 @@ class PersonalSyncRun {
   private readonly downloadPersonal: NonNullable<CloudProgressPort['downloadPersonal']>
   private readonly uploadPersonal: NonNullable<CloudProgressPort['uploadPersonal']>
   private readonly remoteGhostTimes = new Map<string, number>()
+  private readonly mergedScoreHashes = new Map<string, string>()
   private readonly remoteRetirements: PersonalSyncRetirement[] = []
   private readonly protectedLegacyKeys = new Set<string>()
   private readonly pinned = new Set<string>()
@@ -184,13 +186,18 @@ class PersonalSyncRun {
     return { decoded: JSON.parse(value.content) as unknown }
   }
 
-  private async mergeScore(item: PersonalSyncItem, decoded: unknown): Promise<void> {
+  private async mergeScore(item: PersonalSyncItem, decoded: unknown): Promise<UploadSnapshot | undefined> {
     const { scores, check } = this.options
     const retired = (await this.activeRetirements()).get(item.key)
     check()
     const before = scores.syncRevision?.()
     if (!scores.mergeCloudScores(retired?.canonicalId ?? asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
     this.recordMerge('score', before, scores.syncRevision?.())
+    if (retired || this.options.recoverMissing) return undefined
+    const content = JSON.stringify(readSyncScores(scores, asTrackId(item.key)))
+    const hash = await personalHash(content)
+    this.mergedScoreHashes.set(item.id, hash)
+    return { content, hash }
   }
 
   private async mergeGhost(item: PersonalSyncItem, decoded: unknown): Promise<number> {
@@ -266,21 +273,32 @@ class PersonalSyncRun {
     check()
     if (kind === 'track' && localSyncSnapshot(tracks, kind, entry)?.content !== content) throw new Error('Local track changed during sync; retry.')
     const remote = latest.get(itemKey)
-    if (remote && await this.hasCurrentCloudValue(remote, kind, hash, value)) {
+    const upload = remote ? await this.reconcileUpload(remote, kind, { content, hash }, value) : { content, hash }
+    check()
+    if (!upload) {
       if (pending[kind].delete(itemKey)) checkpoint()
       return undefined
     }
-    pending[kind].set(itemKey, hash)
+    pending[kind].set(itemKey, upload.hash)
     checkpoint()
-    return this.uploadSnapshot(kind, itemKey, { content, hash }, remote)
+    return this.uploadSnapshot(kind, itemKey, upload, remote)
   }
 
-  private async hasCurrentCloudValue(remote: PersonalSyncItem, kind: PersonalSyncKind, hash: string, value: unknown): Promise<boolean> {
-    return remote.hash === hash || (kind === 'ghost' && !await this.improvesCloudGhost(remote, value))
+  private async reconcileUpload(remote: PersonalSyncItem, kind: PersonalSyncKind, local: UploadSnapshot, value: unknown): Promise<UploadSnapshot | undefined> {
+    if (remote.hash === local.hash) return undefined
+    if (kind === 'ghost' && !await this.improvesCloudGhost(remote, value)) return undefined
+    // A seen score version can outlive the local bank. Only replace it with
+    // the exact merged snapshot, even if another tab wrote during this pass.
+    if (kind === 'score' && this.mergedScoreHashes.get(remote.id) !== local.hash) {
+      const { decoded } = await this.downloadRemoteItem(kind, remote, 'reconciliationChanged')
+      const merged = await this.mergeScore(remote, decoded)
+      return merged?.hash === remote.hash ? undefined : merged
+    }
+    return local
   }
 
   private async uploadSnapshot(
-    kind: PersonalSyncKind, key: string, snapshot: { content: string; hash: string }, previous: PersonalSyncItem | undefined,
+    kind: PersonalSyncKind, key: string, snapshot: UploadSnapshot, previous: PersonalSyncItem | undefined,
   ): Promise<UploadOutcome> {
     const { check, signal } = this.options
     try {
@@ -293,10 +311,10 @@ class PersonalSyncRun {
     }
   }
 
-  private async uploadLocal(kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: EmitProgress, label: string): Promise<void> {
-    const { check, localEntries, diagnostics } = this.options
+  private async uploadLocal(kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, entries: [string, unknown][], progress: { emit: EmitProgress; label: string }): Promise<void> {
+    const { check, diagnostics } = this.options
+    const { emit, label } = progress
     const { pending, seen, baseline, checkpoint } = this.manifest
-    const entries = localEntries(kind)
     let pushed = 0
     const send = (entry: [string, unknown]) => this.sendLocalItem(kind, entry, latest, conflicted)
     for await (const { item: [itemKey], value: outcome } of settledWindows(entries, kind === 'track' ? 1 : 2, send)) {
@@ -341,6 +359,8 @@ class PersonalSyncRun {
       return
     }
     clearKindCheckpoint(kind)
+    const scope = this.options.syncScope(kind)
+    for (const key of latest.keys()) if (!scope.includes(key)) latest.delete(key)
     const conflicted = new Set<string>()
     if (pruneReconciliationProofs(latest, reconciled[kind], kind === 'track' ? protectedVersions : undefined)) checkpoint()
     await this.mergeRemote(kind, latest, conflicted, emit, label)
@@ -351,7 +371,7 @@ class PersonalSyncRun {
       check()
     }
     if (recoverMissing) return // Explicit recovery never pushes local data.
-    await this.uploadLocal(kind, latest, conflicted, emit, label)
+    await this.uploadLocal(kind, latest, conflicted, scope.entries(), { emit, label })
     check()
     if (candidate && !conflicted.size && !pending[kind].size && !this.oversized[kind]) {
       rememberKindCheckpoint(kind, candidate)
