@@ -24,7 +24,8 @@ it('reads only the requested partition, sums uneven pages and fills silent days'
   last.spent.cyan = 5
   const { store, read } = fixture({ id: '2026-12-18', totals: last }, { id: '2026-12-12', totals: first })
   const result = await analyticsReport(store, query('economy'), now)
-  expect(read).toHaveBeenCalledWith(expect.objectContaining({ parameters: [
+  expect(read).toHaveBeenCalledWith(expect.objectContaining({
+    query: 'SELECT c.id, c.totals FROM c WHERE c.id >= @start AND c.id <= @end', parameters: [
     { name: '@start', value: '2026-12-12' }, { name: '@end', value: '2026-12-18' },
   ] }), { partitionKey: 'economy-daily-v1' })
   expect(result).toMatchObject({ spent: 5, granted: { rose: 1, red: 9 }, convertedIn: 2, sources: { 'inbox-gift': 9 } })
