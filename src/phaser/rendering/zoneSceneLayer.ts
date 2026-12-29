@@ -7,25 +7,96 @@ import { LEGACY_ZONE_CELLS, type SceneryZones } from '@/domain/track/sceneryZone
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Track } from '@/domain/model'
 import { prepareSceneryZones } from '@/presentation/environments/zonePresentation'
-import { SceneryZoneRenderer } from './sceneryZoneRenderer'
+import { SceneryZoneRenderer, type ZoneScene } from './sceneryZoneRenderer'
 import { zoneRaceCoverage } from './sceneryZoneRaceCoverage'
 
-export function raceZones(scene: Phaser.Scene, track: Track, geometry: TrackGeometry, night: boolean, animate: boolean) {
+interface RaceZoneSource {
+  readonly track: Track
+  readonly geometry: TrackGeometry
+  readonly night: boolean
+  readonly animate: boolean
+}
+
+interface ZoneBake extends RaceZoneSource {
+  readonly renderer: SceneryZoneRenderer
+  readonly work: Generator<void, boolean, void>
+  ready?: boolean
+}
+
+const previews = new WeakMap<ZoneScene, ZoneBake>()
+
+function* bakeZones(renderer: SceneryZoneRenderer, { track, geometry, night, animate }: RaceZoneSource) {
   const zones = activeSceneryZones(track)
   const placement = prepareSceneryZones(track, geometry, zones)
-  if (!placement) return
+  if (!placement) return false
   const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
-  const window = coverage?.placementWindow
-  const items = window ? placement.itemsIn(window) : placement.all()
-  if (!items.length) return
-  const renderer = new SceneryZoneRenderer(scene)
+  const items = yield* placement.steps(coverage?.placementWindow)
+  if (!items.length) return false
+  yield* renderer.prepare(items, night, animate, coverage)
+  return true
+}
+
+function discardPreview(scene: ZoneScene, job: ZoneBake): void {
+  if (previews.get(scene) !== job) return
+  previews.delete(scene)
+  job.work.return(false)
+  job.renderer.destroy()
+}
+
+function* advancePreview(scene: ZoneScene, job: ZoneBake) {
   try {
-    renderer.render(items, night, animate, coverage)
-    return renderer
+    while (previews.get(scene) === job && job.ready === undefined) {
+      const step = job.work.next()
+      if (step.done) job.ready = step.value
+      else yield
+    }
   } catch (error) {
-    renderer.destroy()
+    discardPreview(scene, job)
     throw error
   }
+}
+
+function zoneBake(scene: ZoneScene, source: RaceZoneSource) {
+  const old = previews.get(scene)
+  if (old) discardPreview(scene, old)
+  const renderer = new SceneryZoneRenderer(scene)
+  const job: ZoneBake = { ...source, renderer, work: bakeZones(renderer, source) }
+  previews.set(scene, job)
+  return job
+}
+
+/** No sprites until the race owns the textures. Closing the scheduler on
+ * Start leaves the underlying generator resumable, even partway through a sheet. */
+export function raceZonePreview(scene: ZoneScene, source: RaceZoneSource) {
+  let job: ZoneBake | undefined
+  return {
+    *prepare() {
+      job = zoneBake(scene, source)
+      yield* advancePreview(scene, job)
+    },
+    cancel() {
+      if (job) discardPreview(scene, job)
+    },
+  }
+}
+
+function matches(job: ZoneBake, { track, geometry, night, animate }: RaceZoneSource) {
+  return job.geometry === geometry && job.night === night && job.animate === animate &&
+    job.track.environmentId === track.environmentId && job.track.trees === track.trees &&
+    job.track.scenery === track.scenery && activeSceneryZones(job.track) === activeSceneryZones(track)
+}
+
+export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometry, night: boolean, animate: boolean) {
+  const current = previews.get(scene)
+  if (!activeSceneryZones(track).length) {
+    if (current) discardPreview(scene, current)
+    return
+  }
+  const source = { track, geometry, night, animate }
+  const job = current && matches(current, source) ? current : zoneBake(scene, source)
+  for (const _step of advancePreview(scene, job)) { /* Finish only missing work. */ }
+  previews.delete(scene)
+  return job.ready ? job.renderer : undefined
 }
 
 /** Only committed editor revisions bake scenery. Strokes preview their mask separately. */

@@ -1,7 +1,7 @@
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type Phaser from 'phaser'
-import type { SceneryZones } from '@/domain/track/sceneryZones'
+import { sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { createRaceBitmapLayers, type BakeableBitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
@@ -193,7 +193,7 @@ interface AtlasJob {
   readonly night: boolean
   readonly environment: TrackEnvironmentId
   readonly surface: SurfaceWeathering
-  readonly roadZones: SceneryZones | undefined
+  roadZones: SceneryZones | undefined
   readonly textures: RaceAtlasTextureManager
   readonly keys: string[]
   readonly frames: PreparedFrame[]
@@ -288,12 +288,25 @@ interface RaceAtlasAppearance {
   readonly roadZones?: SceneryZones | undefined
 }
 
+function sameRoadZoneCells(environment: TrackEnvironmentId, first: SceneryZones | undefined, second: SceneryZones | undefined): boolean {
+  if (first === second) return true
+  if (environment !== 'desert' || !first || !second || first.length !== second.length) return false
+  return first.every((cell, index) => {
+    const other = second[index]
+    return other !== undefined && sameZoneCell(cell, other)
+  })
+}
+
 function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, appearance: RaceAtlasAppearance): AtlasJob {
   const surface = appearance.surface ?? 'none'
   const roadZones = roadsideZones(environment, appearance.roadZones)
   const current = atlasJobs.get(textures)
   if (current && current.geometry === geometry && current.night === night && current.environment === environment &&
-      current.surface === surface && current.roadZones === roadZones) return current
+      current.surface === surface && sameRoadZoneCells(environment, current.roadZones, roadZones)) {
+    // A separate read of the saved circuit can clone the same painted Strip.
+    current.roadZones = roadZones
+    return current
+  }
   if (current) {
     current.retired = true
     releaseAtlas(current)

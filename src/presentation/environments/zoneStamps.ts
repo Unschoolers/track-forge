@@ -196,6 +196,14 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
   return canvas
 }
 
+function cachedStamp(key: string): HTMLCanvasElement | undefined {
+  const cached = stamps.get(key)
+  if (!cached) return undefined
+  stamps.delete(key)
+  stamps.set(key, cached)
+  return cached
+}
+
 function toyStampTurn(angle: number): number {
   const turn = Math.round(angle / TOY_ROTATION_STEP)
   return (turn % TOY_ANGLE_STEPS + TOY_ANGLE_STEPS) % TOY_ANGLE_STEPS
@@ -206,8 +214,11 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const { kind, feature, variant, finish = 0 } = item
   const toy = isKidsZoneFeature(feature)
   const turn = toy ? toyStampTurn(item.angle) : Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
-  const key = [toy ? 'kids-room' : kind, feature, variant, finish, night, frame, turn].join(':')
-  const cached = stamps.get(key)
+  // Only baked foliage and rocks depend on the planting context. Toys keep
+  // their own rotation steps and finishes across every brush that uses them.
+  const planting = Object.hasOwn(HEIGHT, feature) ? kind : ''
+  const key = [planting, feature, variant, finish, night, frame, turn].join(':')
+  const cached = cachedStamp(key)
   if (cached) return cached
   return retainStamp(key, paintStamp(item, night, frame, turn * (toy ? TOY_ROTATION_STEP : ROTATION_STEP)))
 }
@@ -218,7 +229,7 @@ const GANTRY = { left: 54, top: 36, width: 108, height: 176, density: 2 }
 export function drawCraneStamp(ctx: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
   const key = `crane:${item.angle}:${night}`
   const { left, top, width, height, density } = GANTRY
-  let stamp = stamps.get(key)
+  let stamp = cachedStamp(key)
   if (!stamp) {
     const { context, canvas } = createArtCanvas(width * density, height * density)
     context.scale(density, density)
@@ -249,7 +260,7 @@ function pavingKey(item: ZoneItem): string {
  * curved pavement and projected shadow so neither is redrawn per frame. */
 export function flyoverPaving(item: ZoneItem, night: boolean): HTMLCanvasElement {
   const key = `${pavingKey(item)}:${night}`
-  const cached = stamps.get(key)
+  const cached = cachedStamp(key)
   if (cached) return cached
   const { context, canvas } = createArtCanvas(PAVING_PIXELS)
   context.translate(PAVING_PIXELS * HALF, PAVING_PIXELS * HALF)

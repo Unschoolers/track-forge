@@ -120,6 +120,40 @@ describe('race atlas preparation', () => {
     edited?.destroy()
   })
 
+  it('resumes the Desert night atlas after reading another copy of the painted track', () => {
+    const { scene, textures, geometry } = fixture()
+    const roadZones: SceneryZones = [{ x: -2, y: 3, kind: 'desert-strip', density: 100, seed: 0 }]
+    const startup = prepareRaceAtlas(textures, geometry, true, 'desert', { roadZones })
+    expect(startup.next()).toEqual({ value: 1 / 3, done: false })
+    startup.return()
+
+    const reopened = createRaceBitmapAtlas(scene, geometry, true, 'desert', { roadZones: structuredClone(roadZones) })
+    expect(reopened).toBeDefined()
+    expect(bake).toHaveBeenCalledTimes(2)
+    expect(textures.create).toHaveBeenCalledTimes(1)
+    reopened?.destroy()
+  })
+
+  it('reuses a completed Strip atlas after other Desert edits and releases it after a Strip edit', () => {
+    const { scene, textures, geometry } = fixture()
+    const strip: SceneryZones = [{ x: -2, y: 3, kind: 'desert-strip', density: 100, seed: 0 }]
+    const startupZones: SceneryZones = [...strip, { x: 0, y: 3, kind: 'desert-oasis', density: 100, seed: 0 }]
+    Array.from(prepareRaceAtlas(textures, geometry, true, 'desert', { roadZones: startupZones }))
+
+    const warmed = createRaceBitmapAtlas(scene, geometry, true, 'desert', { roadZones: structuredClone(strip) })
+    expect(textures.create).toHaveBeenCalledTimes(1)
+
+    const movedStrip = strip.map(cell => ({ ...cell, x: cell.x - 1 }))
+    const edited = createRaceBitmapAtlas(scene, geometry, true, 'desert', { roadZones: movedStrip })
+    expect(textures.create).toHaveBeenCalledTimes(2)
+    expect(textures.remove).not.toHaveBeenCalled()
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, true, 'desert', 'none', movedStrip)
+    warmed?.destroy()
+    expect(textures.remove).toHaveBeenCalledOnce()
+    edited?.destroy()
+    expect(textures.remove).toHaveBeenCalledOnce()
+  })
+
   it('releases a failed upload and retries without keeping a corrupt atlas', () => {
     const { scene, textures, geometry } = fixture()
     textures.addSpriteSheet.mockImplementationOnce(() => { throw new Error('upload failed') })

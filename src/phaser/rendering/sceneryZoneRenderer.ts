@@ -50,7 +50,7 @@ interface ZoneTexture {
   add(...args: Parameters<Phaser.Textures.Texture['add']>): unknown
 }
 
-interface ZoneScene {
+export interface ZoneScene {
   readonly cameras: { readonly main: ZoneCamera }
   readonly add: { image(x: number, y: number, key: string, frame: string): ZoneSprite }
   readonly textures: { create(key: string, canvas: HTMLCanvasElement): ZoneTexture | null; remove(key: string): unknown }
@@ -78,7 +78,7 @@ function frameAt(phase: number, tick: number): number {
   return (Math.floor(phase * ZONE_ANIMATION_FRAMES) + tick) % ZONE_ANIMATION_FRAMES
 }
 
-function zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly ZoneItem[], night: boolean): void {
+function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly ZoneItem[], night: boolean) {
   const variants = new Map(items.map(item => [motionKey(item, 0), item]))
   const frameTotal = variants.size * ZONE_ANIMATION_FRAMES
   const { canvas, context } = createArtCanvas(Math.min(frameTotal, ATLAS_COLUMNS) * ANIMATION_STRIDE, Math.ceil(frameTotal / ATLAS_COLUMNS) * ANIMATION_STRIDE)
@@ -93,6 +93,7 @@ function zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly ZoneI
       else drawZoneArt(context, { feature: 'crowd', variant: item.variant }, frame, night)
       frames.push({ key: motionKey(item, frame), x, y })
       index += 1
+      yield
     }
   }
   const texture = scene.textures.create(key, canvas)
@@ -151,6 +152,10 @@ export class SceneryZoneRenderer {
 
   /** Bake every race tile before the countdown so driving only binds ready artwork. */
   render(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage): void {
+    for (const _step of this.prepare(items, night, animate, coverage)) { /* Finish before countdown. */ }
+  }
+
+  *prepare(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage) {
     if (this.source === items && this.night === night && this.animate === animate && this.coverage === coverage) return
     this.source = undefined
     this.night = night
@@ -162,10 +167,10 @@ export class SceneryZoneRenderer {
     const staticItems = moving.length ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
     const chunks = planZoneChunks(staticItems, undefined, allowedTiles)
-    this.renderChunks(chunks, coverage)
+    yield* this.renderChunks(chunks, coverage)
     this.coverage = coverage
     this.clearAnimations()
-    if (moving.length) this.prepareAnimations(moving)
+    if (moving.length) yield* this.prepareAnimations(moving)
     this.source = items
   }
 
@@ -175,7 +180,7 @@ export class SceneryZoneRenderer {
     if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
     const items = source.itemsIn(zoneItemWindow(tiles))
     this.night = night
-    this.renderChunks(planZoneChunks(items, tiles))
+    for (const _step of this.renderChunks(planZoneChunks(items, tiles))) { /* Editor updates are synchronous. */ }
     this.bindChunks(new Set(this.chunks.values()))
     this.source = source
     this.renderedWindow = tiles
@@ -227,6 +232,10 @@ export class SceneryZoneRenderer {
       const visible = inView(bounds)
       if (image.visible !== visible) image.setVisible(visible)
     }
+    for (const { image, bounds } of this.animations.values()) {
+      const visible = inView(bounds)
+      if (image.visible !== visible) image.setVisible(visible)
+    }
   }
 
   private bindChunks(visible: Set<ChunkImage>): void {
@@ -242,7 +251,7 @@ export class SceneryZoneRenderer {
     this.activeChunks = visible
   }
 
-  private renderChunks(plan: ReadonlyMap<string, ZoneChunk>, coverage?: ZoneRaceCoverage): void {
+  private *renderChunks(plan: ReadonlyMap<string, ZoneChunk>, coverage?: ZoneRaceCoverage) {
     const divisors = coverage ? planRaceZoneDivisors(plan, coverage) : undefined
     const uniformDivisor = divisors ? undefined : chooseZoneChunkDivisor(plan)
     const desired = new Map<string, { chunk: ZoneChunk; divisor: number; signature: string }>()
@@ -254,7 +263,9 @@ export class SceneryZoneRenderer {
       if (chunk.signature !== desired.get(id)?.signature) this.removeChunk(id, chunk)
     }
     for (const [id, { chunk, divisor, signature }] of desired) {
-      if (!this.chunks.has(id)) this.renderChunk(id, signature, chunk, divisor)
+      if (this.chunks.has(id)) continue
+      this.renderChunk(id, signature, chunk, divisor)
+      yield
     }
   }
 
@@ -296,9 +307,9 @@ export class SceneryZoneRenderer {
     this.chunks.delete(id)
   }
 
-  private prepareAnimations(items: readonly ZoneItem[]): void {
+  private *prepareAnimations(items: readonly ZoneItem[]) {
     const key = `${this.prefix}:motion`
-    zoneAnimationAtlas(this.scene, key, items, this.night)
+    yield* zoneAnimationAtlas(this.scene, key, items, this.night)
     this.animationTexture = key
     this.motionByTile = motionTiles(items)
   }

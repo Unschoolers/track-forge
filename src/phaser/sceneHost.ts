@@ -1,3 +1,4 @@
+import { raceZonePreview } from './rendering/zoneSceneLayer'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import Phaser from 'phaser'
@@ -173,14 +174,19 @@ export class PhaserSceneHost implements SceneHost {
   prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, surface: SurfaceWeathering = 'none'): () => void {
     const game = this.game
     const environment = normalizeTrackEnvironmentId(track.environmentId)
+    const lowQuality = this.controller.snapshot().preferences?.graphicsQuality === 'low'
+    const night = lighting === 'night'
+    const zones = activeSceneryZones(track)
     const cancel = this.racePreparation.prepare(
       geometry,
       environment,
-      lighting === 'night',
+      night,
       game?.isRunning ? {
         textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
-        roadZones: roadsideZones(environment, activeSceneryZones(track)),
-        lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures,
+        roadZones: roadsideZones(environment, zones), lowQuality, atlasTextures: game.textures,
+        zonePreview: zones.length ? raceZonePreview(game.scene.getScene('RaceScene'), {
+          track, geometry, night, animate: !lowQuality && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+        }) : undefined,
       } : undefined,
       surface,
     )
