@@ -5,6 +5,8 @@ intentional exceptions. The world set has 47 normal maps. Four ground maps,
 four wet road maps and six brush materials use runtime lighting. Four legacy
 polish sheets are retained for tooling. The other 29 sheets use offline lighting.
 
+Use `node qa/visual/paint-review.mjs` for the [combined paint and lighting review](environment-authoring.md#paint-and-lighting-in-one-review). It checks the environment subset in Chromium, including all Meadow and Cityscape sheets. The two weather maps are covered by the Python world check below.
+
 ## Rebuild and verify
 
 Run with Python 3.10+, Pillow and NumPy in the art tool environment.
@@ -14,7 +16,7 @@ python -m unittest discover -s scripts -p 'test_normal_maps.py'
 python -m unittest discover -s scripts -p 'test_world_lighting.py'
 python scripts/generate-normal-maps.py --world
 python scripts/bake-world-lighting.py
-python scripts/validate-normal-maps.py --output /tmp/wheeligans-maps
+python scripts/validate-normal-maps.py --world --output /tmp/wheeligans-maps
 npx vitest run tests/presentation/normalMapCoverage.test.ts
 ```
 
@@ -41,8 +43,8 @@ lighting pass is needed. Changing the light model requires a new bake.
 
 ## Vehicle map additions
 
-The validator checks all 50 maps. It regenerates 43 world maps and five
-vehicle maps. Monster Truck and Vintage retain their reviewed, authored
+Omit `--world` to check vehicles as well. The validator regenerates all
+world maps and five vehicle maps. Monster Truck and Vintage retain their reviewed, authored
 outputs. The validator pins decoded RGB digests and source dimensions for
 these two maps. Review new silhouettes before updating the pins. Sleigh has
 a separate 384 × 194 alpha-aware envelope from its 768 × 389 source.

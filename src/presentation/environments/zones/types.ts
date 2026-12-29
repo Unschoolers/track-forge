@@ -1,0 +1,28 @@
+import type { ZoneCell, ZoneKind } from '@/domain/track/sceneryZones'
+import type { ZoneFeature } from '../zoneItem'
+
+export interface ZoneRule {
+  readonly feature: ZoneFeature
+  readonly chance: number
+  readonly edgeChance?: number
+  readonly minSize: number
+  readonly maxSize: number
+  readonly spacing?: number
+  readonly gridPeriod?: number
+}
+
+export interface ZoneDefinition {
+  readonly short: string
+  readonly full: string
+  readonly guidance: string
+  readonly thumbnail: ZoneFeature
+  readonly thumbnailVariant?: number
+  /** All possible rules for sizing the placement window. Rule order also seeds static placements. */
+  readonly rules: readonly ZoneRule[]
+  /** A dynamic habitat selects an ordered subset without allocating per cell. */
+  readonly select?: (cell: ZoneCell, edge: boolean) => readonly ZoneRule[]
+}
+
+export type ZoneDefinitions = Readonly<Partial<Record<ZoneKind, ZoneDefinition>>>
+
+export const CROWD_RULE = { feature: 'crowd', chance: 0.87, minSize: 60, maxSize: 80 } as const satisfies ZoneRule

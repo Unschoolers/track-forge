@@ -26,9 +26,9 @@ Surface grip, hazards, elevation, AI, checkpoints and timing stay unchanged.
   retains maximum coverage per gesture. One material per sample bounds
   storage. Partial overpainting uses deterministic world-coordinate dithering.
   Immutable snapshots share unchanged tiles. Do not store pointer history.
-- Extend the typed material catalog and its artwork together. The present
-  three-material encoding is Grass-specific. A larger palette needs an explicit
-  encoding review before assigning more IDs. No other environments are enabled.
+- Extend the [typed material catalog and its artwork](environment-authoring.md)
+  together. Meadow and Cityscape each map IDs 0–2 to their own palette.
+  A larger palette requires an encoding review before assigning more IDs.
 - `decodeTexturePaint` discards malformed or duplicate chunks, empty chunks
   and over-budget layers. No migration or version bump is required. Old
   readers can drop paint when resaving. Keep an exported copy before rollback.

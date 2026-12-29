@@ -31,7 +31,7 @@ Forest, Dark and Rocky share a four-by-four woodland sheet. The first three rows
 
 ## Adding another environment
 
-Reuse the stroke, storage, placement constraints, renderer and controls. Register the environment in the availability policy once it has its own recipe, obstacle footprints and artwork. Keep Meadow-specific props and colors in the presentation layer. Extend the typed recipe and label tables, explicitly classify each feature's lighting and motion, and exercise exported tracks, editor, race, flyover and unsupported environments. Leave saved layers intact on an environment switch.
+Reuse the stroke, storage, placement constraints, renderer and controls. Register the environment in the availability policy once it has its own recipe, obstacle footprints and artwork. Keep Meadow-specific props and colors in the presentation layer. Put each brush's label, guidance, thumbnail and rules together in the [environment's zone catalog](environment-authoring.md). Classify each feature's lighting and motion, then exercise exports, editor, race, flyover and unsupported environments. Leave saved layers intact on an environment switch.
 
 ## Verification
 
@@ -68,7 +68,7 @@ Town, Downtown, Industrial/Harbor, Urban Park and Race Festival recipes.
 | Urban Park | Canopy trees, shrubs, flowers, two benches, a circular flower bed and a picnic table |
 | Race Festival (Fans) | Spectators and four types of hospitality tents close to the road |
 
-Each zone has its own [normal-lit sheet](normal-map-lighting.md). The 32 building and yard designs use 192 × 192 cells. Park furniture and festival tents occupy four 128 × 128 cells each on separate sheets. They share trees, flowers and spectators with Meadows. Tents only appear in the Cityscape spectator recipe. All five sheets reserve magenta for paint and leave a transparent gutter around every cutout.
+Each zone has its own [normal-lit sheet](normal-map-lighting.md). The 32 building and yard designs use 192 × 192 cells. Park furniture and festival tents occupy four 128 × 128 cells each on separate sheets. They share trees, flowers and spectators with Meadows. Tents only appear in the Cityscape spectator recipe. All five sheets reserve [shaded magenta for paint](environment-authoring.md#environment-paint-masks) and leave a transparent gutter around every cutout.
 
 The cell location and brush seed choose the shape and finish. Consecutive addresses on a frontage alternate between two sets of shapes. Back streets sample the full catalog at every address, so occasional repeats are possible. Nearby roofs sometimes share a finish. The six finishes vary by district and material, so slate and aged copper stay within a smaller range. Cargo bays use different colors within one yard. The finish also varies planting, fence runs, driveway occupancy, loading lights and wear. Changing density preserves the appearance of surviving lots. These choices use no gameplay randomness and add no fields to a saved track.
 

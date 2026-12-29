@@ -138,6 +138,10 @@ Use Node 26, the repo dependencies and Playwright Chromium. Set `TRACKFORGE_CHRO
 | What to check | Command |
 | --- | --- |
 | Day/night art, scale and animation without starting the game | `node qa/visual/atlas.mjs` |
+| [Check an environment](environment-authoring.md) without Chromium or a track file | `node qa/visual/district-review.mjs --environment grass --recipe-only` |
+| Review [paint, normal maps and lighting](environment-authoring.md#paint-and-lighting-in-one-review) with optional course usage | `node qa/visual/paint-review.mjs --track course.trackforge` |
+| Check every prop variant and facing, ground, roads, brushes and zone samples | `node qa/visual/atlas.mjs --environment cityscape` |
+| Generate the course, atlas, day/night editor and race gallery with timing samples | `node qa/visual/district-review.mjs --environment cityscape --measure` |
 | Paint a private course copy from a JSON stroke recipe and review day/night | `node qa/visual/district-review.mjs --track course.trackforge --recipe recipe.json` |
 | Editor and grid screenshots on the built-in Lakeside circuit | `node qa/scene-check/run.mjs` |
 | One exported track in portrait at night | `node qa/scene-check/run.mjs --track course.trackforge --night --viewport 390x844` |

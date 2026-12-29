@@ -23,6 +23,9 @@ export interface EnvironmentPalette {
 
 import type { Vector2 } from '@/domain/model'
 import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
+import type { GrassMaterial } from '@/domain/track/texturePaint'
+
+export type PaintSources = Readonly<Record<GrassMaterial, { readonly diffuse: string; readonly normal: string }>>
 
 export type SceneryPrimitive =
   | { readonly kind: 'ellipse'; readonly x: number; readonly y: number; readonly radiusX: number; readonly radiusY: number; readonly rotation?: number; readonly color: number; readonly alpha?: number }
