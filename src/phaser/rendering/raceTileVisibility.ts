@@ -1,9 +1,14 @@
 import type { GroundViewport, WorldBounds } from '@/presentation/environments/groundTexture'
 
+export function validRaceViewport({ centerX, centerY, width, height, zoom, rotation }: GroundViewport): boolean {
+  return width > 0 && height > 0 && zoom > 0 &&
+    Number.isFinite(width) && Number.isFinite(height) && Number.isFinite(zoom) &&
+    Number.isFinite(centerX) && Number.isFinite(centerY) && Number.isFinite(rotation)
+}
+
 function raceCameraAxes(view: GroundViewport) {
+  if (!validRaceViewport(view)) return undefined
   const { centerX, centerY, width, height, zoom, rotation } = view
-  if (width <= 0 || height <= 0 || zoom <= 0 ||
-    ![centerX, centerY, width, height, zoom, rotation].every(Number.isFinite)) return undefined
   const cos = Math.cos(rotation)
   const sin = Math.sin(rotation)
   // Include one pixel of slack at the edge of the camera.

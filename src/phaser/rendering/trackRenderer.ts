@@ -12,20 +12,22 @@ import {
   boundsVisible,
   renderRaceRoadRibbon,
   renderRoadRibbon,
-  type UpdateRoadRibbonVisibility,
+  validBounds,
 } from '@/phaser/rendering/roadRibbonRenderer'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import type { Track, TrackPoint, Vector2 } from '@/domain/model'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_MARKINGS_DEPTH, type MeadowBitmapRenderer } from '@/phaser/rendering/meadowBitmapRenderer'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
-import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
+import { raceBoundsVisibility, validRaceViewport } from '@/phaser/rendering/raceTileVisibility'
+import { chunkSpatialItems, collectNearbyBatches, type StaticWorldBatch, updateVisibleGraphics } from '@/phaser/rendering/raceTerrainChunks'
 import {
   buildCurbSegments,
+  buildStartLineTiles,
   renderCurbSegments,
   renderCurbs,
   renderStartGridPreview,
-  renderStartLine,
+  renderStartLineTiles,
 } from '@/phaser/rendering/curbRenderer'
 import {
   renderBridgeDeck,
@@ -87,9 +89,11 @@ export function renderTrackGeometryBase(
   renderTrackGeometryMarkings(markings, geometry, night, environmentId, points)
 }
 
-export type RaceTrackVisibility = UpdateRoadRibbonVisibility & {
+type UpdateRaceTrack = (view: GroundViewport, paddedViewport?: WorldBounds, inView?: (bounds: WorldBounds) => boolean) => void
+
+export type RaceTrackVisibility = UpdateRaceTrack & {
   readonly bitmap?: MeadowBitmapRenderer
-  readonly refresh?: UpdateRoadRibbonVisibility
+  readonly refresh?: UpdateRaceTrack
 }
 
 function fitsStaticCurbTexture(width: number, height: number, allocatedPixels: number): boolean {
@@ -97,32 +101,20 @@ function fitsStaticCurbTexture(width: number, height: number, allocatedPixels: n
     allocatedPixels + width * height <= 8 * 1024 * 1024
 }
 
+const MARKING_PADDING = 8
+
 function createMarkingBatches(scene: Phaser.Scene, markingsDepth: number, exactCull: boolean) {
-  const batches: { drawable: { visible: boolean; setVisible(visible: boolean): unknown }; bounds: WorldBounds }[] = []
-  const paddedBatches: typeof batches = []
-  const addBatch = <T>(
-    items: readonly T[],
-    endpoints: (item: T) => readonly [Vector2, Vector2],
-    paint: (graphics: Phaser.GameObjects.Graphics) => void,
-    padded = false,
-  ) => {
+  const batches: StaticWorldBatch[] = []
+  const paddedBatches: StaticWorldBatch[] = []
+  const batchGraphics = (bounds: WorldBounds, padded = false) => {
     const graphics = scene.add.graphics().setDepth(markingsDepth)
-    paint(graphics)
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-    for (const item of items) {
-      for (const point of endpoints(item)) {
-        left = Math.min(left, point.x)
-        top = Math.min(top, point.y)
-        right = Math.max(right, point.x)
-        bottom = Math.max(bottom, point.y)
-      }
-    }
     const target = padded ? paddedBatches : batches
-    target.push({ drawable: graphics, bounds: {
-      left: left - 8, top: top - 8, right: right + 8, bottom: bottom + 8,
-    } })
+    if (validBounds(bounds)) target.push({ graphics, bounds })
+    return graphics
   }
-  return { batches, paddedBatches, addBatch, scene, markingsDepth, batchSize: (count: number) => batchSize(count, exactCull) }
+  const chunks = <T>(items: readonly T[], pointsOf: (item: T) => readonly Vector2[], size = batchSize(items.length, exactCull)) =>
+    chunkSpatialItems(items, pointsOf, size, MARKING_PADDING)
+  return { batches, paddedBatches, batchGraphics, chunks, scene, markingsDepth }
 }
 
 // A dash spans three path samples. Small groups keep offscreen strokes out
@@ -134,7 +126,7 @@ const batchSize = (count: number, exactCull: boolean) => Math.max(exactCull ? MI
 
 function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   night: boolean, environmentId: TrackEnvironmentId, bitmapRoad: boolean): void {
-  const { paddedBatches, addBatch, scene, markingsDepth, batchSize } = markings
+  const { paddedBatches, batchGraphics, scene, markingsDepth, chunks } = markings
   const bakeToyCurbs = bitmapRoad && environmentId === 'kids-room'
   const beveled = bitmapRoad && !geometry.path.splits?.length
   const staticCurbTextures: string[] = []
@@ -145,24 +137,12 @@ function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geome
     })
   }
   const curbs = buildCurbSegments(geometry.path)
-  const renderCurbBatch = (batch: typeof curbs) => {
-    addBatch(batch, curb => [curb.start, curb.end], graphics => renderCurbSegments(graphics, batch, night, environmentId, beveled), bakeToyCurbs)
-  }
-  const curbBatchSize = bakeToyCurbs ? 16 : batchSize(curbs.length)
-  for (let i = 0; i < curbs.length; i += curbBatchSize) {
-    const batch = curbs.slice(i, i + curbBatchSize)
+  const curbBatchSize = bakeToyCurbs ? MIN_MARKINGS_PER_BATCH : undefined
+  for (const { items: batch, bounds } of chunks(curbs, curb => [curb.start, curb.end], curbBatchSize)) {
     if (!bakeToyCurbs) {
-      renderCurbBatch(batch)
+      renderCurbSegments(batchGraphics(bounds), batch, night, environmentId, beveled)
       continue
     }
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-    for (const curb of batch) {
-      left = Math.min(left, curb.start.x, curb.end.x)
-      top = Math.min(top, curb.start.y, curb.end.y)
-      right = Math.max(right, curb.start.x, curb.end.x)
-      bottom = Math.max(bottom, curb.start.y, curb.end.y)
-    }
-    const bounds = { left: left - 8, top: top - 8, right: right + 8, bottom: bottom + 8 }
     const width = Math.ceil(bounds.right - bounds.left)
     const height = Math.ceil(bounds.bottom - bounds.top)
     const pixels = width * height
@@ -181,9 +161,9 @@ function addCurbBatches(markings: ReturnType<typeof createMarkingBatches>, geome
       staticCurbTexturePixels += pixels
       const image = scene.add.image(bounds.left, bounds.top, texture).setOrigin(0).setDepth(markingsDepth)
       // Toy curb sprites retain their existing padded visibility window.
-      paddedBatches.push({ drawable: image, bounds })
+      paddedBatches.push({ graphics: image, bounds })
     } else {
-      renderCurbBatch(batch)
+      renderCurbSegments(batchGraphics(bounds, true), batch, night, environmentId, beveled)
     }
   }
 }
@@ -218,69 +198,74 @@ export function renderRaceTrackGeometryBase(
   addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined)
   const circuitPaint = usesCircuitEdgePaint(environmentId)
   addRoadPaintBatches(markings, geometry, points, { night, environmentId, circuitPaint })
-  const graphics = scene.add.graphics().setDepth(markingsDepth)
-  renderTrackMarkers(graphics, geometry, night)
+  if (bitmap) {
+    renderTrackMarkers(geometry, night, markings.batchGraphics)
+  } else {
+    const graphics = scene.add.graphics().setDepth(markingsDepth)
+    renderTrackMarkers(geometry, night, () => graphics)
+  }
   addRoadTransitionBatches(markings, geometry.path, night)
-  const cullMarkings = (view: GroundViewport): void => {
-    const visibleInCamera = raceBoundsVisibility(view)
-    for (const { drawable, bounds } of markings.batches) {
-      const visible = visibleInCamera(bounds)
-      if (drawable.visible !== visible) drawable.setVisible(visible)
-    }
-  }
-  const refresh: UpdateRoadRibbonVisibility = (view, paddedViewport) => {
-    bitmap?.render(view, paddedViewport)
-    cullMarkings(view)
-  }
-  const update: UpdateRoadRibbonVisibility = (view, paddedViewport) => {
+  const refresh = bitmap && atlasMarkingVisibility(bitmap, markings.batches)
+  const update: UpdateRaceTrack = (view, paddedViewport, inView) => {
     updateVisibility?.(view, paddedViewport)
-    if (bitmap) refresh(view, paddedViewport)
+    refresh?.(view, paddedViewport, inView)
     const viewport = paddedViewport ?? groundViewportBounds(view)
     const paddedBatches = bitmap ? markings.paddedBatches : markings.batches
-    for (const { drawable, bounds } of paddedBatches) {
-      const visible = boundsVisible(bounds, viewport)
-      if (drawable.visible !== visible) drawable.setVisible(visible)
-    }
+    updateVisibleGraphics(paddedBatches, bounds => boundsVisible(bounds, viewport))
   }
-  return bitmap ? Object.assign(update, { bitmap, refresh }) : update
+  return bitmap && refresh ? Object.assign(update, { bitmap, refresh }) : update
+}
+
+function atlasMarkingVisibility(bitmap: MeadowBitmapRenderer, batches: readonly StaticWorldBatch[]): UpdateRaceTrack {
+  const nearby: StaticWorldBatch[] = []
+  let previous: WorldBounds | undefined
+  return (view, window, inView = raceBoundsVisibility(view)) => {
+    bitmap.render(view, window)
+    // The scene keeps this padded window until the camera leaves it. A direct
+    // refresh without a window must also restore previously hidden batches.
+    if (!window || !validBounds(window) || !validRaceViewport(view)) {
+      previous = undefined
+      updateVisibleGraphics(batches, inView)
+      return
+    }
+    if (!previous || previous.left !== window.left || previous.right !== window.right ||
+        previous.top !== window.top || previous.bottom !== window.bottom) {
+      collectNearbyBatches(batches, window, nearby)
+      previous = { ...window }
+    }
+    updateVisibleGraphics(nearby, inView)
+  }
 }
 
 function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
   points: readonly TrackPoint[], { night, environmentId, circuitPaint }: { night: boolean; environmentId: TrackEnvironmentId; circuitPaint: boolean }): void {
-  const { addBatch, batchSize } = markings
+  const { batchGraphics, chunks } = markings
   const stripes = buildRoadStripes(geometry.path, points, environmentId, circuitPaint)
-  const stripeBatchSize = batchSize(stripes.length)
-  for (let i = 0; i < stripes.length; i += stripeBatchSize) {
-    const batch = stripes.slice(i, i + stripeBatchSize)
-    addBatch(batch, stripe => [stripe.previous, stripe.current], graphics => {
-      for (const { previous, current } of batch) renderStripe(graphics, previous, current, night, environmentId)
-    })
+  for (const { items, bounds } of chunks(stripes, stripe => [stripe.previous, stripe.current])) {
+    const graphics = batchGraphics(bounds)
+    for (const { previous, current } of items) renderStripe(graphics, previous, current, night, environmentId)
   }
   const decorations = buildRoadDecorations(geometry, points, night)
-  const decorationBatchSize = batchSize(decorations.length)
-  for (let i = 0; i < decorations.length; i += decorationBatchSize) {
-    const batch = decorations.slice(i, i + decorationBatchSize)
-    addBatch(batch, ({ bounds }) => [
-      { x: bounds.left, y: bounds.top },
-      { x: bounds.right, y: bounds.bottom },
-    ], target => paintRoadDecorations(target, batch))
+  const corners = ({ bounds }: DecorationMark) => [
+    { x: bounds.left, y: bounds.top },
+    { x: bounds.right, y: bounds.bottom },
+  ]
+  for (const { items, bounds } of chunks(decorations, corners)) {
+    paintRoadDecorations(batchGraphics(bounds), items)
   }
 }
 
 function addRoadTransitionBatches(markings: ReturnType<typeof createMarkingBatches>, path: RoadPath, night: boolean): void {
   const transitionCues = buildRoadTransitionCues(path, night)
-  const transitionBatchSize = markings.batchSize(transitionCues.length)
   const cueBoundsPoints = ({ center, span }: typeof transitionCues[number]): readonly [Vector2, Vector2] => {
     // Gates can widen on bends. Include the longest arrow or slash offset
     // in any orientation, with the batch padding covering stroke widths.
     const radius = Math.hypot(Math.max(Math.abs(span.min), Math.abs(span.max)), 8)
     return [{ x: center.x - radius, y: center.y - radius }, { x: center.x + radius, y: center.y + radius }]
   }
-  for (let index = 0; index < transitionCues.length; index += transitionBatchSize) {
-    const batch = transitionCues.slice(index, index + transitionBatchSize)
-    markings.addBatch(batch, cueBoundsPoints, target => {
-      for (const cue of batch) paintRoadTransitionCue(target, cue)
-    })
+  for (const { items, bounds } of markings.chunks(transitionCues, cueBoundsPoints)) {
+    const graphics = markings.batchGraphics(bounds)
+    for (const cue of items) paintRoadTransitionCue(graphics, cue)
   }
 }
 
@@ -306,7 +291,7 @@ function renderTrackGeometryMarkings(
     renderStripe(graphics, previous, current, night, environmentId)
   }
   paintRoadDecorations(graphics, buildRoadDecorations(geometry, points, night))
-  renderTrackMarkers(graphics, geometry, night)
+  renderTrackMarkers(geometry, night, () => graphics)
 }
 
 function paintRoadDecorations(graphics: Phaser.GameObjects.Graphics, decorations: readonly DecorationMark[]): void {
@@ -374,17 +359,30 @@ function renderStripe(graphics: Phaser.GameObjects.Graphics, previous: RoadPath[
   graphics.strokePath()
 }
 
-function renderTrackMarkers(graphics: Phaser.GameObjects.Graphics, geometry: TrackGeometry, night: boolean): void {
-  const { path } = geometry
-  renderStartLine(graphics, path, night, geometry.start.ratio)
+const STAGE_GATE_HALF_WIDTH = 30
+const STAGE_GATE_STROKE = 6
+
+function renderTrackMarkers(geometry: TrackGeometry, night: boolean, graphicsFor: (bounds: WorldBounds) => Phaser.GameObjects.Graphics): void {
+  const tiles = buildStartLineTiles(geometry.path, geometry.start.ratio)
+  // The sampled checker span can widen on bends. Cull its actual corners,
+  // and give distant stage endpoints separate bounds in atlas races.
+  for (const { items, bounds } of chunkSpatialItems(tiles, tile => tile.points, MIN_MARKINGS_PER_BATCH, MARKING_PADDING)) {
+    renderStartLineTiles(graphicsFor(bounds), items, night)
+  }
   if (geometry.finish) {
     for (const [marker, markerColor] of [[geometry.start, 0x38df9b], [geometry.finish, 0xffd45c]] as const) {
-      const normal = { x: -marker.tangent.y, y: marker.tangent.x }
-      const halfWidth = 30
-      graphics.lineStyle(6, markerColor, 1)
+      const dx = -marker.tangent.y * STAGE_GATE_HALF_WIDTH
+      const dy = marker.tangent.x * STAGE_GATE_HALF_WIDTH
+      const from = { x: marker.position.x - dx, y: marker.position.y - dy }
+      const to = { x: marker.position.x + dx, y: marker.position.y + dy }
+      const graphics = graphicsFor({
+        left: Math.min(from.x, to.x) - MARKING_PADDING, top: Math.min(from.y, to.y) - MARKING_PADDING,
+        right: Math.max(from.x, to.x) + MARKING_PADDING, bottom: Math.max(from.y, to.y) + MARKING_PADDING,
+      })
+      graphics.lineStyle(STAGE_GATE_STROKE, markerColor, 1)
       graphics.beginPath()
-      graphics.moveTo(marker.position.x - normal.x * halfWidth, marker.position.y - normal.y * halfWidth)
-      graphics.lineTo(marker.position.x + normal.x * halfWidth, marker.position.y + normal.y * halfWidth)
+      graphics.moveTo(from.x, from.y)
+      graphics.lineTo(to.x, to.y)
       graphics.strokePath()
     }
   }

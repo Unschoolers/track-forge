@@ -868,10 +868,10 @@ export class RaceScene extends Phaser.Scene {
       const nextRoadWindow = terrainVisibilityWindow(viewport, this.roadVisibilityBounds)
       if (nextRoadWindow) {
         this.roadVisibilityBounds = nextRoadWindow
-        this.updateRoadRibbonVisibility(view, nextRoadWindow)
+        this.updateRoadRibbonVisibility(view, nextRoadWindow, inView)
       } else {
         // Prefetch heading changes and refresh camera-exact marking visibility.
-        this.updateRoadRibbonVisibility.refresh?.(view, this.roadVisibilityBounds)
+        this.updateRoadRibbonVisibility.refresh?.(view, this.roadVisibilityBounds, inView)
       }
     }
     this.environmentSceneryRenderer?.render(view, environmentId, track.scenery ?? EMPTY_SCENERY, night)

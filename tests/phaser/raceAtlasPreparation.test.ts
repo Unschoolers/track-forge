@@ -120,36 +120,60 @@ describe('race atlas preparation', () => {
     expect(bake).toHaveBeenCalledTimes(6)
   })
 
-  it('reuses the Cityscape atlas prepared for the same districts and replaces it after a committed district edit', () => {
+  it.each([
+    ['cityscape', 'city-industrial', 'city-downtown'],
+    ['kids-room', 'kids-bricks', 'kids-crafts'],
+  ] as const)('reuses a completed %s atlas across saved reads and retires it after a roadside edit', (environment, kind, editedKind) => {
     const { scene, textures, geometry } = fixture()
-    const industrial: SceneryZones = [{ x: -2, y: 3, kind: 'city-industrial', density: 100, seed: 0 }]
-    const downtown = industrial.map(cell => ({ ...cell, kind: 'city-downtown' as const }))
-    Array.from(prepareRaceAtlas(textures, geometry, false, 'cityscape', { roadZones: industrial }))
-    const warmed = createRaceBitmapAtlas(scene, geometry, false, 'cityscape', { roadZones: industrial })
+    const roadZones: SceneryZones = [{ x: -2, y: 3, kind, density: 100, seed: 0 }]
+    const changed = roadZones.map(cell => ({ ...cell, kind: editedKind }))
+    Array.from(prepareRaceAtlas(textures, geometry, false, environment, { roadZones }))
+    const warmed = createRaceBitmapAtlas(scene, geometry, false, environment, { roadZones: structuredClone(roadZones) })
+    expect(bake).toHaveBeenCalledTimes(2)
     expect(textures.create).toHaveBeenCalledTimes(1)
-    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, 'cityscape', 'none', industrial)
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, environment, 'none', roadZones)
 
-    const edited = createRaceBitmapAtlas(scene, geometry, false, 'cityscape', { roadZones: downtown })
+    const edited = createRaceBitmapAtlas(scene, geometry, false, environment, { roadZones: changed })
+    expect(bake).toHaveBeenCalledTimes(4)
     expect(textures.create).toHaveBeenCalledTimes(2)
     expect(textures.remove).not.toHaveBeenCalled()
-    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, 'cityscape', 'none', downtown)
+    expect(createRaceBitmapLayers).toHaveBeenLastCalledWith(geometry, false, environment, 'none', changed)
     warmed?.destroy()
     expect(textures.remove).toHaveBeenCalledTimes(1)
     edited?.destroy()
   })
 
-  it('resumes the Desert night atlas after reading another copy of the painted track', () => {
+  it.each([
+    ['desert', 'desert-strip'],
+    ['cityscape', 'city-industrial'],
+    ['kids-room', 'kids-bricks'],
+  ] as const)('resumes the %s night atlas after reading another copy of the painted track', (environment, kind) => {
     const { scene, textures, geometry } = fixture()
-    const roadZones: SceneryZones = [{ x: -2, y: 3, kind: 'desert-strip', density: 100, seed: 0 }]
-    const startup = prepareRaceAtlas(textures, geometry, true, 'desert', { roadZones })
+    const roadZones: SceneryZones = [{ x: -2, y: 3, kind, density: 100, seed: 0 }]
+    const startup = prepareRaceAtlas(textures, geometry, true, environment, { roadZones })
     expect(startup.next()).toEqual({ value: 1 / 3, done: false })
     startup.return()
 
-    const reopened = createRaceBitmapAtlas(scene, geometry, true, 'desert', { roadZones: structuredClone(roadZones) })
+    const reopened = createRaceBitmapAtlas(scene, geometry, true, environment, { roadZones: structuredClone(roadZones) })
     expect(reopened).toBeDefined()
     expect(bake).toHaveBeenCalledTimes(2)
     expect(textures.create).toHaveBeenCalledTimes(1)
     reopened?.destroy()
+  })
+
+  it('rebuilds for a different environment or route even when the same spectator cells are saved in both', () => {
+    const { scene, textures, geometry } = fixture()
+    const roadZones: SceneryZones = [{ x: 1, y: -2, kind: 'spectators', density: 80, seed: 7 }]
+    Array.from(prepareRaceAtlas(textures, geometry, false, 'cityscape', { roadZones }))
+    const room = createRaceBitmapAtlas(scene, geometry, false, 'kids-room', { roadZones: structuredClone(roadZones) })
+    expect(textures.create).toHaveBeenCalledTimes(2)
+    expect(textures.remove).toHaveBeenCalledOnce()
+    room?.destroy()
+
+    const otherRoute = createRaceBitmapAtlas(scene, { ...geometry }, false, 'kids-room', { roadZones: structuredClone(roadZones) })
+    expect(textures.create).toHaveBeenCalledTimes(3)
+    expect(textures.remove).toHaveBeenCalledTimes(2)
+    otherRoute?.destroy()
   })
 
   it('reuses a completed Strip atlas after other Desert edits and releases it after a Strip edit', () => {

@@ -5,6 +5,8 @@ import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { boundsVisible, renderRoadRibbon } from '@/phaser/rendering/roadRibbonRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { createRaceBitmapAtlas } from '@/phaser/rendering/raceBitmapAtlas'
+import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
+import { buildStartLineTiles } from '@/phaser/rendering/curbRenderer'
 import { ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { renderRoadTransitions } from '@/phaser/rendering/trackCues'
 import { buildRoadDecorations } from '@/presentation/roadDecorations'
@@ -431,6 +433,67 @@ describe('race road ribbon culling', () => {
     update.refresh(view)
     expect(dashes()).toEqual(first)
     expect(bitmap.render).toHaveBeenCalledTimes(4)
+  })
+
+  it('checks only nearby markings between window changes and restores each stage gate independently', () => {
+    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
+      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
+    })
+    const { scene, graphics } = createRecordingScene()
+    const update = renderRaceTrackGeometryBase(scene, lineGeometry(5000), false, 'cityscape')
+    if (!update?.refresh) throw new Error('Expected atlas visibility updates')
+    const gates = () => graphics.filter(g => g.visible).flatMap(g => g.paints)
+      .filter(([kind, width]) => kind === 'stroke' && width === 6).map(paint => paint[2])
+    const start = { centerX: -5000, centerY: -240, width: 320, height: 600, zoom: 1, rotation: 0 }
+    const window = { left: -5500, right: -4350, top: -700, bottom: 300 }
+    update(start, window)
+    expect(gates()).toEqual([0x38df9b])
+    const moved = { ...start, centerX: -4750 }
+    const visible = vi.fn(raceBoundsVisibility(moved))
+    update.refresh(moved, window, visible)
+    expect(gates()).toEqual([])
+    expect(visible.mock.calls.length).toBeGreaterThan(0)
+    expect(visible.mock.calls.length).toBeLessThan(graphics.length / 2)
+    update.refresh({ ...moved, rotation: Math.PI / 2 }, window)
+    expect(gates()).toEqual([0x38df9b])
+    // The end of the stroke is still in frame even when its center is outside.
+    update({ ...start, centerX: 5000, centerY: 89 }, { ...window, left: 4500, right: 5500, bottom: 500 })
+    expect(gates()).toEqual([0xffd45c])
+    update({ ...start, centerX: 0 })
+    expect(gates()).toEqual([])
+    update(start, window)
+    expect(gates()).toEqual([0x38df9b])
+    update.refresh({ ...start, zoom: Number.NaN }, window)
+    expect(gates()).toEqual([0x38df9b, 0xffd45c])
+    update.refresh(start, window)
+    expect(gates()).toEqual([0x38df9b])
+  })
+
+  it('keeps the outermost checker corner on a bend and skips the entire start line away from the grid', () => {
+    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
+      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
+    })
+    const geometry = buildTrackGeometry({
+      points: ([[0, 0], [900, 0], [900, 900], [0, 900], [0, 0]] as const)
+        .map(([x, y]) => ({ x, y, surface: 'street', curve: 'corner' })),
+      terrain: EMPTY_TERRAIN, start: { ratio: .25, reversed: true },
+    })
+    const tiles = buildStartLineTiles(geometry.path, geometry.start.ratio)
+    const corner = tiles.flatMap(tile => tile.points).sort((a, b) => b.x - a.x)[0]
+    if (!corner) throw new Error('Expected a checkered start line')
+    const { scene, graphics } = createRecordingScene()
+    const update = renderRaceTrackGeometryBase(scene, geometry, true, 'grass')
+    if (!update?.refresh) throw new Error('Expected atlas visibility updates')
+    const checks = () => graphics.filter(g => g.visible).flatMap(g => g.paints).filter(([kind]) => kind === 'fill')
+    const edge = { centerX: corner.x + 159, centerY: corner.y, width: 320, height: 180, zoom: 1, rotation: 0 }
+    const window = { left: -500, right: 1600, top: -500, bottom: 1600 }
+    update(edge, window)
+    const original = checks()
+    expect(original).toHaveLength(8)
+    update.refresh({ ...edge, zoom: 2 }, window)
+    expect(checks()).toEqual([])
+    update.refresh(edge, window)
+    expect(checks()).toEqual(original)
   })
 
   it('culls distant markings and restores them when the camera moves', () => {

@@ -148,10 +148,17 @@ same work, including partially drawn animation sheets. Only the live race
 binds sprites. Leaving setup releases the preview. A lighting, motion,
 geometry, obstacle or active-zone change invalidates its work.
 
-Reopening a saved Desert circuit can return a new array of the same Strip
-cells. Reuse the road pages only when the ordered Strip cells, geometry,
-lighting, environment and weather surface match. Other Desert zones do not
-change the promenade. Keep the 10 MiB artwork cache, 22 MiB static scenery
+Reopening a saved track can return a new array of the same roadside cells.
+All four environments reuse partial or complete road pages when geometry
+identity, lighting, environment, weather surface and the ordered output of
+`roadsideZones` match. Compare position, kind, density and seed for each cell.
+In the two-tile Cityscape and Kids’ Room tests, preparing and reopening the
+track took two tile bakes in total, down from four after a complete preview
+and three after an interrupted preview. A changed roadside retires the old
+pages once the last active scene releases them.
+
+In Desert, only Strip cells change the promenade.
+Keep the 10 MiB artwork cache, 22 MiB static scenery
 budget, existing density and animation cadence. Padded sprites stay bound,
 while the rotated camera test hides offscreen buildings and bulbs.
 
@@ -692,6 +699,47 @@ On the four supplied pose/camera traces (interpolated three-tick pose samples
 and conservative suspension bounds), estimated all-body submissions fell
 23.3–47.1% and daylight shadow quads 23.8–47.6%. These are workload estimates,
 not measured CPU or GPU frame time.
+
+#### Offscreen race markings
+
+Atlas races collect nearby vector batches when the padded road window changes.
+Every display frame still tests those batches against the same rotated camera
+as lamps and signs. The entire checkered line uses the corners of its painted
+tiles, including any extra width on a bend. Stage start and finish strokes have
+independent bounds. Baked toy curbs and their vector fallback retain the padded
+window. Editor and non-atlas draws keep their original marker layer.
+
+For a repeatable workload comparison with `fd3904174`, follow every ribbon
+sample on the four official Cup circuits and Quarry Sprint in daylight at
+844 × 390 and 320 × 640, zoom 1.2, with the road tangent pointing up.
+Use `terrainVisibilityWindow(groundViewportBounds(view), previous)` for window
+changes. With the atlas and Phaser drawing mocked, 17,566 poses and 1,479
+window updates gave the following counts across both viewports.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Exact camera tests of marking batches | 1,010,916 | 128,608 |
+| Start and finish fills or strokes in visible batches | 113,336 | 5,743 |
+
+Every other marking batch had matching visibility at each pose. The exact
+test count excludes the cheaper window checks. These counts measure renderer
+work and cannot predict a phone’s frame rate.
+
+Without the counters, a Node 26 replay of the visibility updates took a
+median 66.45 → 32.25 ms per **70,264 poses** over nine alternating pairs.
+This includes the padded batch checks and rotated camera predicate, with
+window coordinates precomputed and no GPU submission. Creating the groups
+for 50 course setups took 20.19 → 19.46 ms in a separate nine-pair replay
+using the same mocks.
+
+In three alternating pairs of five-second Chromium runs on Harbor Grid
+(844 × 390, Medium, day/clear, Blue, Normal, grid 3/2/0/1), median submission
+p95 fell from 1.6 to 1.4 ms. The median per-run CPU mean was 3.45 → 3.57 ms,
+CPU p50/p95/p99 went from 3.1/5.4/7.5 to 3.2/6.0/8.9 ms and frame interval
+p95/p99 from 50.0/50.1 to 50.0/66.6 ms. Median start to countdown increased
+356 → 440 ms. The short runs on a shared host show mixed results. Recheck
+startup and frame tails on the same device before drawing conclusions about
+whole-race performance.
 
 #### Cumulative before/after benchmark
 
