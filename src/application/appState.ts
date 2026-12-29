@@ -107,7 +107,7 @@ export type AppOverlay =
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
-  | { readonly type: 'editor-menu' }
+  | { readonly type: 'editor-menu'; readonly section?: 'review' }
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
   | { readonly type: 'pause' }
@@ -325,7 +325,7 @@ export type AppCommand =
       readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
       readonly tab?: 'updates' | 'profile'
     }
-  | { readonly type: 'open-editor-menu' }
+  | { readonly type: 'open-editor-menu'; readonly section?: 'review' }
   | { readonly type: 'save-current-track' }
   | { readonly type: 'save-as-track'; readonly name: string }
   | { readonly type: 'resolve-editor-exit'; readonly choice: 'save' | 'save-as' | 'discard' | 'cancel' }

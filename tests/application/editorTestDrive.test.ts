@@ -68,6 +68,20 @@ function drawStraightDraft(controller: AppController): void {
 }
 
 describe('editor test drive', () => {
+  it('reviews an open draft and returns without writing or replacing any draft state', () => {
+    const { controller, writes } = createFixture()
+    drawStraightDraft(controller)
+    const before = controller.snapshot()
+    controller.dispatch({ type: 'open-editor-menu' })
+    controller.dispatch({ type: 'open-editor-menu', section: 'review' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'editor-menu', section: 'review' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().editor).toBe(before.editor)
+    expect(controller.snapshot().currentTrack).toBe(before.currentTrack)
+    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
   it('drives an unnamed open draft as a temporary sprint without writing a finish or changing the draft', () => {
     const { controller, race, trackStore, writes, ghosts } = createFixture()
     drawStraightDraft(controller)

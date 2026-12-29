@@ -53,6 +53,7 @@ import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
+import { showEditorReview } from './editor/showEditorReview'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { attachMenuSounds } from '@/ui/menuSound'
@@ -953,18 +954,23 @@ export class DomUiHost implements UiHost {
       cancel: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'cancel' }),
     }, state.notice)
   }
-  private renderEditorMenuOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+  private renderEditorMenuOverlay(state: AppSnapshot, close: () => void): HTMLElement {
+    if (state.overlay.type === 'editor-menu' && state.overlay.section === 'review') {
+      const review = showEditorReview(state, this.controller, this.runtime.geometry)
+      this.overlayCleanup = review.dispose
+      return review.element
+    }
+    return this.editorMenu(state, close)
+  }
+
+  private editorMenu(state: AppSnapshot, close: () => void): HTMLElement {
     const track = state.currentTrack
     const saved = track && !isSharedTrack(track) && !isSeededTrack(track) && state.tracks.some(item => item.id === track.id)
     return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
       close,
-      setRouteKind: (routeKind) =>
-        this.controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
-      setEnvironment: (environmentId) =>
-        this.controller.dispatch({
-          type: 'editor',
-          command: { type: 'set-environment', environmentId },
-        }),
+      review: () => this.controller.dispatch({ type: 'open-editor-menu', section: 'review' }),
+      setRouteKind: (routeKind) => this.controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
+      setEnvironment: environmentId => this.controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } }),
       share: () => {
         const track = this.controller.snapshot().currentTrack
         if (track) this.openTrackShare(track)
@@ -981,11 +987,7 @@ export class DomUiHost implements UiHost {
         this.controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
       tagEditor: saved ? createSavedTagEditor(track, tags =>
         this.controller.dispatch({ type: 'set-track-tags', id: track.id, tags })) : undefined,
-      rename: () =>
-        this.controller.dispatch({
-          type: 'open-track-name',
-          purpose: 'rename',
-        }),
+      rename: () => this.controller.dispatch({ type: 'open-track-name', purpose: 'rename' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
     }, isSharedTrack(state.currentTrack))
   }

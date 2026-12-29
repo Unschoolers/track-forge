@@ -34,6 +34,7 @@ export function createEditorMenuModal(
   trackName: string, environmentId: TrackEnvironmentId, routeKind: RouteKind, actions: {
     readonly close: () => void
     readonly share: () => void
+    readonly review?: () => void
     readonly publish?: (() => void) | undefined
     readonly save: () => void
     readonly race: () => void
@@ -77,13 +78,16 @@ export function createEditorMenuModal(
     readOnly ? saveAs : button('SAVE TRACK', 'menu-save', actions.save, 'button button-primary'),
     secondary,
   )
-  if (!readOnly && actions.publish) frame.body.append(button('Publish to marketplace', 'menu-publish', actions.publish))
-  if (!readOnly && actions.tagEditor) {
-    const tags = element('details', 'editor-track-tags')
-    tags.append(element('summary', 'name-label', 'Edit tags'), actions.tagEditor)
-    frame.body.append(tags)
+  if (!readOnly) {
+    if (actions.review) frame.body.append(button('Review track', 'editor-review', actions.review))
+    if (actions.publish) frame.body.append(button('Publish to marketplace', 'menu-publish', actions.publish))
+    if (actions.tagEditor) {
+      const tags = element('details', 'editor-track-tags')
+      tags.append(element('summary', 'name-label', 'Edit tags'), actions.tagEditor)
+      frame.body.append(tags)
+    }
+    frame.body.append(settings)
   }
-  if (!readOnly) frame.body.append(settings)
   frame.body.append(button('RETURN HOME', 'editor-home', actions.home, 'button button-danger'))
   return frame.overlay
 }

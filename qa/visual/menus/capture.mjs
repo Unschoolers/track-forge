@@ -19,6 +19,10 @@ const imageQuality = 88
 
 async function settle(page, name) {
   await page.locator(`#ui-root[data-preview="${name}"]`).waitFor({ state: 'attached', timeout })
+  if (name.startsWith('editor-review')) {
+    if (name === 'editor-review-detail') await page.locator('[data-action="review-zoom"]').click({ timeout })
+    await page.locator('.review-preview[data-ready="true"] canvas').waitFor({ state: 'visible', timeout })
+  }
   await page.evaluate(async () => {
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
     await frame()

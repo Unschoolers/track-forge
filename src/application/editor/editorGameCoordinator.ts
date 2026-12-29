@@ -93,16 +93,17 @@ export class EditorGameCoordinator {
     return true
   }
 
+  private openMenu(section?: 'review'): void {
+    const state = this.state
+    if (state.mode !== 'editor') return
+    if (section && (isSharedTrack(state.currentTrack) || state.editor.gestureStart)) return
+    this.dependencies.update({ ...state, overlay: section ? { type: 'editor-menu', section } : { type: 'editor-menu' }, notice: null })
+  }
+
   dispatchEditorFlow(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-editor-menu':
-        if (this.state.mode === 'editor') {
-          this.dependencies.update({
-            ...this.state,
-            overlay: { type: 'editor-menu' },
-            notice: null,
-          })
-        }
+        this.openMenu(command.section)
         break
       case 'save-current-track':
         this.saveCurrentTrack()

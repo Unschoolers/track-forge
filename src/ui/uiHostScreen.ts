@@ -7,6 +7,7 @@ import type { HomeMode } from './screens/homeActions'
 import { connectedZoneAt, withZoneDensity } from '@/domain/editor/zoneSelection'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type { AppSnapshot } from '@/application/appState'
+import { currentEditorGeometry } from './editor/currentEditorGeometry'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
 import type { CloudAccount, CloudSyncInfo } from '@/application/progression/cloudProgress'
@@ -161,21 +162,15 @@ function setSelectedZoneDensity(controller: ScreenContext['controller'], density
 }
 
 function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home: () => void, openLibrary: (purpose: 'edit' | 'race') => void): HTMLElement {
-  const geometry = context.runtime.geometry.get({
-    routeKind: state.editor.routeKind,
-    points: state.editor.points,
-    splits: state.editor.splits,
-    terrain: state.editor.terrain,
-    ...(state.editor.start ? { start: state.editor.start } : {}),
-  })
+  const geometry = currentEditorGeometry(context.runtime.geometry, state.editor)
   return createEditorChrome(state, {
           home,
           race: () => openLibrary('race'),
           testDrive: startIndex => context.controller.dispatch(startIndex === undefined
             ? { type: 'test-drive-editor' } : { type: 'test-drive-editor', startIndex }),
           editorViewport: context.runtime.editorViewport,
-          menu: () =>
-            context.controller.dispatch({ type: 'open-editor-menu' }),
+          menu: () => context.controller.dispatch({ type: 'open-editor-menu' }),
+          review: () => context.controller.dispatch({ type: 'open-editor-menu', section: 'review' }),
           save: () =>
             context.controller.dispatch({
               type: 'save-current-track',

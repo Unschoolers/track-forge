@@ -19,6 +19,7 @@ export interface EditorFrameActions {
   readonly race: () => void
   readonly testDrive: (startIndex?: number) => void
   readonly menu: () => void
+  readonly review?: () => void
   readonly save: () => void
   readonly load: () => void
   readonly camera: (action: EditorCameraAction) => void
@@ -120,7 +121,7 @@ export function createEditorTopbar(
 
 export function createEditorHistoryActions(
   state: Pick<AppSnapshot, 'editorUi'>,
-  actions: Pick<EditorFrameActions, 'camera' | 'edit' | 'toggleGrid'>,
+  actions: Pick<EditorFrameActions, 'camera' | 'edit' | 'toggleGrid' | 'review'>,
   readOnly = false,
 ): HTMLElement {
   const history = element('div', 'history-actions')
@@ -151,6 +152,11 @@ export function createEditorHistoryActions(
     control.append(element('span', 'editor-action-label', labels[index] ?? 'View'))
     choices.append(control)
   })
+  if (!readOnly && actions.review) {
+    const review = editorIconButton('zone', 'editor-review', 'Review track', actions.review)
+    review.append(element('span', 'editor-action-label', 'Review'))
+    choices.append(review)
+  }
   drawer.append(summary, choices)
   history.append(drawer)
   return history
