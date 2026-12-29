@@ -37,7 +37,7 @@ export function zoneDefinition(environment: TrackEnvironmentId, kind: ZoneKind):
 }
 
 export function zoneBrushInfo(environment: TrackEnvironmentId, kind: ZoneKind | 'erase') {
-  if (kind === 'erase') return { short: 'Erase', full: 'Erase zones', hint: 'Erase zones · Brush over paint' }
+  if (kind === 'erase') return { short: 'Erase', full: 'Erase zones', hint: 'Erase zones · Keep ground paint' }
   const { short, full, guidance } = zoneDefinition(environment, kind)
   return { short, full, hint: `${full} · ${guidance}` }
 }

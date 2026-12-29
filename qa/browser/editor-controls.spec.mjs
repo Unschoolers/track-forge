@@ -73,7 +73,7 @@ async function assertClearEditorControls(page, tool) {
 async function assertTextureDockTouch(page, context, testInfo) {
   const editor = page.locator('[data-screen="editor"]')
   await editor.locator('summary.editor-toolbox-summary').tap()
-  await editor.getByRole('button', { name: 'Paint textures' }).tap()
+  await editor.getByRole('button', { name: 'Paint ground textures' }).tap()
   const dock = editor.locator('.editor-context-dock')
   const slider = dock.getByRole('slider', { name: 'Brush opacity' })
   const original = await page.evaluate(() => window.__trackForgeQa.snapshot().editor)
