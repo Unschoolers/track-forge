@@ -1,9 +1,7 @@
 import type { LightingMode } from '@/domain/model'
-import { sceneryRotation } from '@/domain/track/sceneryTransform'
-import type { SceneryPropKind } from '@/domain/track/trackEnvironment'
-import { isOverheadBuilding, type SceneryViewProp } from './sceneryView'
+import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
+import { isOverheadCityProp } from './sceneryView'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
-import { sceneryFacingRotation } from './sceneryOrientation'
 import type { SceneryPrimitive } from './types'
 
 // Apparent height relative to the authored sprite width, independent of collision.
@@ -16,7 +14,7 @@ const PROP_RELIEF = {
   'kids-dinosaur': .15, 'kids-top': .11,
 } satisfies Record<SceneryPropKind, number>
 
-export function sceneryShadowCenter(prop: Pick<SceneryViewProp, 'x' | 'y' | 'kind'> & { size: number }) {
+export function sceneryShadowCenter(prop: Pick<SceneryProp, 'x' | 'y' | 'kind'> & { size: number }) {
   return projectSunShadow(prop, prop.size * PROP_RELIEF[prop.kind])
 }
 
@@ -41,13 +39,10 @@ const POOL_FALLOFF = [
 ] as const
 
 function appendEntrancePool(
-  primitives: SceneryPrimitive[], prop: SceneryViewProp, radius: number, roofAngle: number,
+  primitives: SceneryPrimitive[], prop: SceneryProp, radius: number, angle: number,
 ): void {
   const pool = ENTRANCE_POOLS[prop.kind]
   if (!pool) return
-  const angle = prop.kind === 'city-bus-stop'
-    ? sceneryRotation({ rotation: sceneryFacingRotation(0, prop.worldFacing ?? prop.facing) })
-    : roofAngle
   const offset = radius * pool.offset
   const x = prop.x - Math.sin(angle) * offset
   const y = prop.y + Math.cos(angle) * offset
@@ -62,9 +57,9 @@ function appendEntrancePool(
 /** The Canvas flyover uses an inexpensive projected footprint. The race already
  * draws the matching texture silhouette at this same world-space position. */
 function appendRoofShadow(
-  primitives: SceneryPrimitive[], prop: SceneryViewProp, radius: number, rotation: number,
+  primitives: SceneryPrimitive[], prop: SceneryProp, radius: number, rotation: number,
 ): void {
-  if (!isOverheadBuilding(prop.kind)) return
+  if (!isOverheadCityProp(prop.kind)) return
   const center = sceneryShadowCenter({ x: prop.x, y: prop.y, kind: prop.kind, size: radius + radius })
   primitives.push({
     kind: 'ellipse', ...center, rotation, color: 0x101534, alpha: .31,

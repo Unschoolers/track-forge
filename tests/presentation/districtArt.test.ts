@@ -30,7 +30,7 @@ vi.mock('@/presentation/environments/meadowBitmapArt', () => ({
     },
   } }),
 }))
-vi.mock('@/presentation/environments/grassPaintMaterials', () => ({ environmentPaintMaterial: vi.fn(() => ({ width: 1024 })) }))
+vi.mock('@/presentation/environments/grassPaintMaterials', () => ({ environmentPaintMaterial: vi.fn(() => ({ width: 1024, height: 1024 })) }))
 vi.mock('@/presentation/environments/zoneArtMaterials', () => ({ softArtShadow: vi.fn() }))
 
 describe('Cityscape building sheets', () => {
@@ -131,6 +131,18 @@ describe('Cityscape building sheets', () => {
     expect(data[glass + 3]).toBe(211)
     expect(data[offset(120, 65) + 3]).toBe(0)
     if (manual) expect([...data.slice(0, 4)]).toEqual([89, 96, 144, 255])
+  })
+
+  it('lights the depot roof strips without lighting painted containers or the truck', () => {
+    const width = 1024
+    const data = new Uint8ClampedArray(width * width * 4)
+    const sample = (cell: number, x: number, y: number) => ((768 + y) * width + cell * 256 + x) * 4
+    const spots = [sample(1, 80, 84), sample(1, 80, 124), sample(1, 80, 165)]
+    const paint = [sample(0, 80, 84), sample(1, 200, 124), sample(1, 80, 145), sample(2, 80, 165)]
+    for (const position of [...spots, ...paint]) data.set([50, 101, 139, 255], position)
+    lightDistrictWindows({ data, width })
+    for (const position of spots) expect(data[position]).toBeGreaterThan(230)
+    for (const position of paint) expect(data[position]).toBeLessThan(60)
   })
 
   it.each([0, .64, Math.PI, 4.5])('rotates the footprint but keeps the sun direction at %s radians', angle => {

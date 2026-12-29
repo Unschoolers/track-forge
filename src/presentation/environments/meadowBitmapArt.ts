@@ -148,9 +148,12 @@ function cityStreetMaterials(stone: HTMLImageElement) {
   const pavement = { concrete: 0, asphalt: 2 } as const
   let day: DistrictStrips | undefined
   let night: DistrictStrips | undefined
-  const swatch = (source: CanvasImageSource, color: string) => {
+  const swatch = (source: HTMLImageElement | HTMLCanvasElement, color: string, serviceLane = false) => {
     const { canvas, context } = createArtCanvas(ROAD_TEXTURE_SIZE)
-    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    // The asphalt brush reserves the last quarter for the clear service aisle.
+    // Sample it at native scale so parking stripes never cross a race lane.
+    const size = serviceLane ? ROAD_TEXTURE_SIZE : source.width
+    context.drawImage(source, 0, source.height - size, size, size, 0, 0, canvas.width, canvas.height)
     context.fillStyle = color
     context.fillRect(0, 0, canvas.width, canvas.height)
     return roadStrip(canvas, 'cityscape', 'street')
@@ -158,7 +161,7 @@ function cityStreetMaterials(stone: HTMLImageElement) {
   const daytime = () => day ??= {
     stone: swatch(stone, 'rgba(26,27,31,.12)'),
     commercial: swatch(environmentPaintMaterial(pavement.concrete, false, 'cityscape'), 'rgba(19,36,55,.62)'),
-    docks: swatch(environmentPaintMaterial(pavement.asphalt, false, 'cityscape'), 'rgba(61,48,40,.18)'),
+    docks: swatch(environmentPaintMaterial(pavement.asphalt, false, 'cityscape'), 'rgba(61,48,40,.18)', true),
   }
   const shade = (source: HTMLCanvasElement) => tint(source, NIGHT_LIGHTING.cityscape.roadTint)
   return {

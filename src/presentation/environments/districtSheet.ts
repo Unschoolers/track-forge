@@ -5,11 +5,11 @@ import url from '@/assets/baked/environments/scenery/districts.webp?url&no-inlin
 export const DISTRICT_ATLAS = { id: 'districts', url, columns: 4, rows: 4 } as const
 const HOME = { single: 8, pitched: 9, turret: 11, loft: 12 }
 const OFFICE = { stepped: 20, atrium: 23, helipad: 22, garden: 17 }
-const WORKS = { shed: 10, factory: 12, silos: 16, tanks: 14 }
+const WORKS = { containers: 6, depot: 11, loader: 5, tanks: 12 }
 export const DISTRICT_LOTS = {
   'old-town-block': { first: 0, count: 8, size: 74, entrance: 28, heights: [HOME.pitched, HOME.loft, HOME.turret, HOME.single, HOME.pitched, HOME.single, HOME.loft, HOME.single] },
   'downtown-block': { first: 8, count: 4, size: 76, entrance: 30, heights: [OFFICE.stepped, OFFICE.atrium, OFFICE.helipad, OFFICE.garden] },
-  'freight-block': { first: 12, count: 4, size: 78, entrance: 32, heights: [WORKS.shed, WORKS.factory, WORKS.silos, WORKS.tanks] },
+  'freight-block': { first: 12, count: 4, size: 86, entrance: 33, heights: [WORKS.containers, WORKS.depot, WORKS.loader, WORKS.tanks] },
 } as const
 export type DistrictFeature = keyof typeof DISTRICT_LOTS
 
@@ -46,7 +46,8 @@ const SKYLIGHTS: readonly Pane[] = [
   { cell: 6, x: 120, y: 44, width: 18, height: 16 }, { cell: 6, x: 43, y: 116, width: 20, height: 18 }, { cell: 6, x: 195, y: 116, width: 19, height: 18 }, { cell: 6, x: 120, y: 189, width: 18, height: 19 },
   { cell: 7, x: 91, y: 70, width: 18, height: 14 }, { cell: 7, x: 156, y: 70, width: 18, height: 14 },
   { cell: 8, x: 98, y: 91, width: 64, height: 64 }, { cell: 9, x: 70, y: 94, width: 116, height: 68 },
-  { cell: 12, x: 38, y: 79, width: 180, height: 19 }, { cell: 12, x: 38, y: 155, width: 180, height: 19 }, { cell: 13, x: 32, y: 50, width: 194, height: 150 },
+  { cell: 13, x: 41, y: 78, width: 120, height: 13 }, { cell: 13, x: 41, y: 118, width: 120, height: 13 },
+  { cell: 13, x: 41, y: 159, width: 120, height: 13 },
 ]
 
 const OVAL = 9

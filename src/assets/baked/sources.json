@@ -30,9 +30,9 @@
     "source": "7243c39df08a4715af81e643da104022495e8eab461a05dc9d1dfd74119e4da6"
   },
   "environments/scenery/cityscape.webp": {
-    "baked": "4d6d98f3c38699aa23f6b1ffacb0ce558e6c0d2ec4870451fafcc95c3069bd4f",
-    "normal": "8081cb4e827edbb64ff910e6328eabd8f672fac6fdcce25385acfc4f44023691",
-    "source": "28641ef427e0791ba7bc4d37f4e8991dc4730797042b15187ef34cd3033ff0ea"
+    "baked": "a85e73f8ce0430a335632c1b0d5921f32f3941b418390894fb2a49a90b8312fb",
+    "normal": "a80539878da722a2f976e6fb096fd690394b276b4447f68e681edaf4f0ca99a9",
+    "source": "a86e57cad44c0a63ef4eb8a5ac3f359452b1735bf696d6bd88c37815705ef15c"
   },
   "environments/scenery/desert.webp": {
     "baked": "fa66b1bb256f929c32ff8c409ba460c366adcb8e982516cc60ff2f0fdc89896c",
@@ -40,9 +40,9 @@
     "source": "9aa7c426543d10c0302b6ad5ebc54842b140a1cb08141b68dba6ff79de138f39"
   },
   "environments/scenery/districts.webp": {
-    "baked": "6438ecc32ace30846f0a072d687eaf409c63f75cda8cde2ef49c9fb45e091e4b",
-    "normal": "a8876269b1af12ce94722f98c1169a271bd8b017b52b78b10d3f3b42800bd3eb",
-    "source": "dbe7c1cc22d3dba3428b13748f230dfeef29ae89c6e616b35d121b540ca42d26"
+    "baked": "b565beb31c5455a144926633bc2a7f4113f30c3a3fc4f354e4f53f14207edf0a",
+    "normal": "642ec89b33c52e7f5cb16c0b5996b8c42137738ca71a938751a5bb3c27f89852",
+    "source": "5ba0514679f41962382a64b38ce821aed90221edcba571456ebae16e38ec119d"
   },
   "environments/scenery/grass.webp": {
     "baked": "9968be08f7383089d74d3997a20498247510649565cf00fe622f6639b4b7e9db",

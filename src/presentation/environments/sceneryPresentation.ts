@@ -6,10 +6,9 @@ import type { WorldBounds } from './groundTexture'
 import type { SceneryArtDefinition, SceneryPrimitive } from './types'
 import { getSceneryBitmap, sceneryPropSpriteKind, type PropSpriteKind, type SceneryBitmapResolver } from './sceneryBitmapArt'
 import { canStandUpright, propOrientation } from './sceneryOrientation'
-import type { SceneryViewProp } from './sceneryView'
 import { sceneryGroundEffectsFor } from './sceneryGroundEffects'
 
-function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly SceneryViewProp[], bounds: WorldBounds): Generator<{ prop: SceneryViewProp; art: SceneryArtDefinition }> {
+function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], bounds: WorldBounds): Generator<{ prop: SceneryProp; art: SceneryArtDefinition }> {
   const scenery = getTrackEnvironment(environmentId).scenery
   for (const prop of props) {
     const art = scenery[prop.kind]
@@ -36,7 +35,7 @@ function translate(shape: SceneryPrimitive, prop: SceneryProp, { rotation, mirro
     : { ...shape, points: shape.points.map(transform) }
 }
 
-export function buildSceneryPresentation(environmentId: TrackEnvironmentId, props: readonly SceneryViewProp[], lighting: LightingMode, bounds: WorldBounds): readonly SceneryPrimitive[] {
+export function buildSceneryPresentation(environmentId: TrackEnvironmentId, props: readonly SceneryProp[], lighting: LightingMode, bounds: WorldBounds): readonly SceneryPrimitive[] {
   const result: SceneryPrimitive[] = []
   for (const { prop, art } of visibleScenery(environmentId, props, bounds)) {
     const orientation = propOrientation(prop, sceneryPropSpriteKind(prop))
@@ -62,7 +61,7 @@ function isContactShadow(shape?: SceneryPrimitive): shape is Extract<SceneryPrim
 /** One presentation plan for editor, race and Canvas flyover. Vector shapes
  * support pre-boot drawing, contact shadows and ground lighting. */
 export function buildSceneryRenderPlan(
-  environmentId: TrackEnvironmentId, props: readonly SceneryViewProp[],
+  environmentId: TrackEnvironmentId, props: readonly SceneryProp[],
   lighting: LightingMode, { bounds, resolveBitmap = getSceneryBitmap, appearanceFor = sceneryPropSpriteKind, isForeground, includeContactShadows = true, includeRoofShadows = false }: {
     bounds: WorldBounds
     resolveBitmap?: SceneryBitmapResolver | undefined

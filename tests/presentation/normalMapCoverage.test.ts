@@ -45,11 +45,11 @@ const expectedProps = {
   'kids-room': ['kids-blocks', 'kids-teddy', 'kids-crayons', 'kids-book', 'kids-dinosaur', 'kids-top'],
 } as const
 const directions = {
-  'shelter-views': { 'city-bus-stop': ['rear', 'side', 'east'] },
-  'bin-views': { 'city-trash-bin': ['rear', 'side'] },
   'toy-views': { 'kids-teddy': ['rear', 'side'], 'kids-dinosaur': ['rear', 'side'] },
   'block-views': { 'kids-blocks': ['rear', 'side', 'east'] },
 } as const
+const runtimeDirectionalKinds = ['kids-teddy', 'kids-dinosaur', 'kids-blocks'] as const
+const archivedDirectionSheets = ['house-views', 'shelter-views', 'tower-views', 'bin-views'] as const
 
 type Dimensions = readonly [width: number, height: number]
 type State = 'offline bake' | 'runtime' | 'file only' | 'stale layout' | 'missing' | 'intentional exception'
@@ -172,9 +172,9 @@ const woodland: Coverage = {
   diffuse: 'environments/scenery/woodland.webp', status: 'offline bake', scale: .5, reason: 'Woodland scenery frames',
   diffuseLayout: size => expect(size).toEqual([WOODLAND_ATLAS.columns * SCENERY_SPRITE_SIZE, WOODLAND_ATLAS.rows * SCENERY_SPRITE_SIZE]),
 }
-// Retain the original elevations in the source archive without loading them at runtime.
-const archived: Coverage[] = ['house-views', 'tower-views'].map(id => ({
-  diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived elevations',
+// Retain the original direction sheets in the source archive without loading them at runtime.
+const archived: Coverage[] = archivedDirectionSheets.map(id => ({
+  diffuse: `environments/scenery/${id}.webp`, status: 'offline bake', scale: .5, reason: 'Archived directional views',
 }))
 const coverage = [...archived, ...environments, ...brush, ...terrain, ...sceneryCoverage(), district, woodland]
 const baked = coverage.filter(entry => entry.status === 'offline bake')
@@ -205,13 +205,15 @@ describe('world normal map coverage', () => {
     expect(DISTRICT_ATLAS.url.split('/baked/')[1]?.split('?')[0]).toBe(district.diffuse)
     const expected = atlasNames()
     expect(SCENERY_KINDS_BY_ENVIRONMENT).toEqual(expectedProps)
-    expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual(['city-house', 'city-building', ...Object.values(directions).flatMap(kinds => Object.keys(kinds))].sort())
+    expect([...DIRECTIONAL_PROP_KINDS].sort()).toEqual([
+      'city-house', 'city-bus-stop', 'city-building', 'city-trash-bin', ...runtimeDirectionalKinds,
+    ].sort())
     expect(SCENERY_ATLASES.map(atlas => atlas.id).sort()).toEqual([...expected.keys()].sort())
     for (const atlas of SCENERY_ATLASES) {
       expect(atlas.url, atlas.id).toMatch(new RegExp(`/baked/environments/scenery/${atlas.id}\\.webp(?:\\?.*)?$`, 'u'))
       expect(atlas.kinds, atlas.id).toEqual(expected.get(atlas.id))
     }
-    for (const kind of DIRECTIONAL_PROP_KINDS) {
+    for (const kind of runtimeDirectionalKinds) {
       for (const facing of SCENERY_FACINGS) {
         for (const variant of SCENERY_VARIANTS) {
           const sprite = propSpriteKind(kind, variant, facing)
@@ -221,6 +223,14 @@ describe('world normal map coverage', () => {
     }
     const trees = TREE_SEASONS.flatMap(season => SCENERY_VARIANTS.map(variant => treeSpriteKind(season, variant)))
     expect([...trees].sort()).toEqual([...(expected.get('shared') ?? [])].sort())
+  })
+
+  it('retains archived city direction sheets as offline diffuse and normal pairs', () => {
+    expect(archived.map(entry => entry.diffuse).sort()).toEqual(archivedDirectionSheets
+      .map(id => `environments/scenery/${id}.webp`).sort())
+    for (const entry of archived) {
+      expect(inspectNormal(entry), entry.diffuse).toEqual({ status: 'offline bake', reason: normalPath(entry.diffuse) })
+    }
   })
 
   it('binds the woodland atlas to its offline normal bake', () => {

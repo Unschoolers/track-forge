@@ -9,7 +9,7 @@ import type { TrackEnvironmentDefinition } from '@/presentation/environments/typ
 import { getSceneryBitmap, raceTreeSpriteKind, sceneryPropSpriteKind, type ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { canStandUpright, isUprightFrame, propOrientation, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
 
-import { isOverheadBuilding } from '@/presentation/environments/sceneryView'
+import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
 
 const SCENERY_TOUCH_MARGIN = 12
 const RADIUS_PER_DIAMETER = 0.5
@@ -52,7 +52,7 @@ function paintedPixel(frame: ScenerySpriteKind, offset: Vector2, size: number, {
 }
 
 function propHitTransform(prop: SceneryProp) {
-  if (isOverheadBuilding(prop.kind)) {
+  if (isOverheadCityProp(prop.kind)) {
     return { scale: sceneryScale(prop), rotation: sceneryFacingRotation(prop.rotation ?? 0, prop.facing) }
   }
   const upright = canStandUpright(prop.kind) && isUprightFrame(prop.kind, sceneryPropSpriteKind(prop))

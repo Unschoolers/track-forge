@@ -257,13 +257,16 @@ AI, ghosts and lap verification continue to use the original road data.
 
 ### Generated scenery sprites
 
-Nine active prop sheets contain 136 authored 256px cells.
+Seven active prop sheets contain 116 authored 256px cells.
 Five eight-column sheets cover the four appearances of each of 18 prop kinds
-and four tree seasons. Four four-column sheets add 48 elevations. Shelters and block toys have independent left and right paintings.
-City houses and towers use overhead roof plans shared with [painted districts](meadow-zones.md).
+and four tree seasons. Two four-column sheets add 28 toy elevations. Block toys have independent left and right paintings.
+All four Cityscape props use overhead plans. Shelters show the canopy and boarding edge, bins show the lid and hinge,
+and houses and towers share their weathered roofs with [painted districts](meadow-zones.md).
+The continuous ground texture uses worn flagstones with repair seams, small weeds and drain grates. The asphalt road finish
+samples the clear service aisle from the brush, keeping parking markings off the lane.
 The editor combines the saved cardinal facing with the rotation angle and offers a default orientation. Roofs stay fixed in the world as the camera turns.
 At night the shared presentation plan adds warm entrance light to houses and bus shelters and cool light to commercial buildings.
-Bins, teddy bears and dinosaurs share a side profile mirrored eastward. Every
+Teddy bears and dinosaurs share a side profile mirrored eastward. Every
 cell includes a transparent gutter. Boot validates dimensions before making artwork
 available to the editor, race and flyover. Lossy RGB compression and full
 alpha preserve sharp edges while reducing the packaged atlas size.
@@ -304,18 +307,18 @@ When racing an identical verified Discover publication saved by an older
 client, missing appearance is restored for the race without rewriting its
 read-only library entry.
 
-City bins and bus shelters, cacti, rock spires, blocks, teddy bears, dinosaurs, spinning tops and the standing
+Cacti, rock spires, blocks, teddy bears, dinosaurs, spinning tops and the standing
 crayon set stay upright as the camera turns. **Flip** changes their horizontal
 facing, stored as 0° or 180°. Existing rotations from 90° inclusive to 270°
 exclusive display mirrored without rewriting the saved angle. Overhead artwork
-including houses, towers, canopies, books and loose crayons keeps full rotation. Orientation
+including Cityscape props, canopies, books and loose crayons keeps full rotation. Orientation
 uses the resolved frame, including a Random selection during a drag.
 When overlapping touch targets include a directed prop, the editor prefers
 a painted pixel over transparent padding. If neither is painted, the original
 nearest-center order still applies. Single targets keep the full touch margin.
 
-For props with painted elevations, the camera button keeps the original view. Arrows point a shelter
-opening, toy face or locomotive nose in a map direction. The editor uses north up.
+For props with painted elevations, the camera button keeps the original view. Arrows point a
+toy face or locomotive nose in a map direction. The editor uses north up.
 The race and flyover select the nearest elevation as the camera turns,
 with a five-degree margin on either side of a diagonal to suppress flicker.
 Flip on an asymmetric side mirrors the opposite wall so the chosen direction

@@ -11,7 +11,7 @@ import { button, element } from '@/ui/dom'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { resolvedSceneryVariant, sceneryPropSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { propOrientation, usesMirroredSide } from '@/presentation/environments/sceneryOrientation'
-import { isOverheadBuilding } from '@/presentation/environments/sceneryView'
+import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
 import { sceneryFacing, sceneryAppearance, sceneryVariants } from './sceneryVariants'
 import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
 
@@ -121,7 +121,7 @@ function addSceneryFacing(
   prop: SceneryProp, { facing, ...transform }: SceneryTransform, commit: (transform: SceneryTransform) => void,
 ): void {
   if (!isDirectionalPropKind(prop.kind)) return
-  if (isOverheadBuilding(prop.kind)) panel.dataset.layout = 'scenery-roof'
+  if (isOverheadCityProp(prop.kind)) panel.dataset.layout = 'scenery-roof'
   options.append(sceneryFacing(prop.kind, facing, direction => commit({
     ...transform, ...(direction ? { facing: direction } : {}),
   })))

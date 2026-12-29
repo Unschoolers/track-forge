@@ -4,7 +4,7 @@ import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironme
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import { propSpriteKind, resolvedSceneryVariant, sceneryThumbnail, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { isUprightFrame, mirroredProp, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
-import { isOverheadBuilding } from '@/presentation/environments/sceneryView'
+import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
 import { button, element } from '@/ui/dom'
 import { editorIcon, editorIconButton } from './editorIcons'
 
@@ -30,7 +30,7 @@ function thumbnail({ kind, season, rotation = 0, facing }: Appearance, variant: 
   art.setAttribute('aria-hidden', 'true')
   const frame = kind === 'tree' ? treeSpriteKind(season, variant) : propSpriteKind(kind, variant, facing, rotation)
   art.dataset.frame = frame
-  if (kind !== 'tree' && isOverheadBuilding(kind)) {
+  if (kind !== 'tree' && isOverheadCityProp(kind)) {
     const angle = sceneryFacingRotation(rotation, facing)
     if (angle) art.style.rotate = `${angle}deg`
   } else if (kind !== 'tree' && isUprightFrame(kind, frame)) {
@@ -68,7 +68,8 @@ export function sceneryVariants(options: VariantPicker): HTMLElement {
 
 function directionLabels(kind: DirectionalPropKind) {
   if (kind === 'city-bus-stop') return { label: 'Open', title: 'Shelter opening direction' }
-  if (isOverheadBuilding(kind)) return { label: 'Roof', title: 'Roof orientation' }
+  if (kind === 'city-trash-bin') return { label: 'Front', title: 'Front direction' }
+  if (isOverheadCityProp(kind)) return { label: 'Roof', title: 'Roof orientation' }
   return { label: 'Face', title: 'Facing direction' }
 }
 
@@ -77,7 +78,7 @@ export function sceneryFacing(kind: DirectionalPropKind, facing: SceneryFacing |
   group.setAttribute('role', 'group')
   const { label, title } = directionLabels(kind)
   group.setAttribute('aria-label', title)
-  const roof = isOverheadBuilding(kind)
+  const roof = isOverheadCityProp(kind)
   const defaultFacing = editorIconButton(
     roof ? 'reset' : 'camera', roof ? 'scenery-face-default' : 'scenery-face-camera',
     roof ? 'Default orientation' : 'Always face the camera', () => choose(), 'editor-segmented-button',

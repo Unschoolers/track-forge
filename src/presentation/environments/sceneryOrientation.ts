@@ -1,5 +1,5 @@
 import { sceneryRotation, type SceneryFacing } from '@/domain/track/sceneryTransform'
-import { hasDistinctSides, isMirroredAngle, isOverheadBuilding } from './sceneryView'
+import { hasDistinctSides, isMirroredAngle, isOverheadCityProp } from './sceneryView'
 import type { PropSpriteKind, ScenerySpriteKind } from './sceneryBitmapArt'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 
@@ -7,7 +7,7 @@ import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironme
 // with the ground without tipping over as the race camera follows a bend.
 const artwork = {
   'grass-shrub': false, 'grass-wildflowers': false, 'grass-boulder': false, 'grass-log': false,
-  'city-trash-bin': true, 'city-bus-stop': true, 'city-house': false, 'city-building': false,
+  'city-trash-bin': false, 'city-bus-stop': false, 'city-house': false, 'city-building': false,
   'desert-cactus': true, 'desert-boulder': false, 'desert-rock-cluster': false, 'desert-rock-spire': true,
   'kids-blocks': true, 'kids-teddy': true, 'kids-crayons': 'kids-crayons-4', 'kids-book': false,
   'kids-dinosaur': true, 'kids-top': true,
@@ -23,7 +23,7 @@ export function isUprightFrame(kind: SceneryPropKind, frame: ScenerySpriteKind):
 }
 
 export function usesMirroredSide(kind: SceneryPropKind, facing?: SceneryProp['facing']): boolean {
-  return (facing === 'west' || facing === 'east') && !hasDistinctSides(kind) && !isOverheadBuilding(kind)
+  return (facing === 'west' || facing === 'east') && !hasDistinctSides(kind) && !isOverheadCityProp(kind)
 }
 
 export function mirroredProp(kind: SceneryPropKind, angle: number, facing?: SceneryProp['facing']): boolean {
@@ -38,9 +38,9 @@ export function sceneryFacingRotation(rotation: number, facing?: SceneryFacing):
   return (rotation + SCENERY_FACING_ANGLES[facing ?? 'south']) % FULL_TURN
 }
 
-/** Interpret angles on upright art as mirroring. Roofs use both authored turns in world space. */
+/** Interpret angles on upright art as mirroring. City props use both authored turns in world space. */
 export function propOrientation(prop: SceneryProp, frame: PropSpriteKind) {
-  if (isOverheadBuilding(prop.kind)) {
+  if (isOverheadCityProp(prop.kind)) {
     const rotation = sceneryRotation({ rotation: sceneryFacingRotation(prop.rotation ?? 0, prop.facing) })
     return { upright: false, rotation, mirrored: false }
   }

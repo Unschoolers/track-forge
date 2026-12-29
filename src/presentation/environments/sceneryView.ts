@@ -1,4 +1,4 @@
-import { isDirectionalPropKind, SCENERY_FACINGS, type DirectionalPropKind, type SceneryFacing } from '@/domain/track/sceneryTransform'
+import { isDirectionalPropKind, SCENERY_FACINGS, type DirectionalPropKind } from '@/domain/track/sceneryTransform'
 import type { SceneryProp, SceneryPropKind } from '@/domain/track/trackEnvironment'
 
 const QUARTER = Math.PI / 2
@@ -13,18 +13,23 @@ export function isMirroredAngle(angle: number): boolean {
 }
 
 type OverheadBuildingKind = 'city-house' | 'city-building'
-export type ElevationPropKind = Exclude<DirectionalPropKind, OverheadBuildingKind>
+type OverheadCityKind = OverheadBuildingKind | 'city-bus-stop' | 'city-trash-bin'
+export type ElevationPropKind = Exclude<DirectionalPropKind, OverheadCityKind>
 
 export function isOverheadBuilding(kind: SceneryPropKind): kind is OverheadBuildingKind {
   return kind === 'city-house' || kind === 'city-building'
 }
 
+export function isOverheadCityProp(kind: SceneryPropKind): kind is OverheadCityKind {
+  return isOverheadBuilding(kind) || kind === 'city-bus-stop' || kind === 'city-trash-bin'
+}
+
 export function usesDirectionalFrames(kind: SceneryPropKind): kind is ElevationPropKind {
-  return isDirectionalPropKind(kind) && !isOverheadBuilding(kind)
+  return isDirectionalPropKind(kind) && !isOverheadCityProp(kind)
 }
 
 export function hasDistinctSides(kind: SceneryPropKind): boolean {
-  return kind === 'city-bus-stop' || kind === 'kids-blocks'
+  return kind === 'kids-blocks'
 }
 
 /** Positive screen rotation carries a south-facing prop west. Leave five
@@ -38,22 +43,17 @@ function nearestTurn(rotation: number, previous: number | undefined): number {
   return Math.round(angle / QUARTER) % SCENERY_FACINGS.length
 }
 
-/** The world facing stays available to ground lighting after the body frame turns. */
-export interface SceneryViewProp extends SceneryProp {
-  readonly worldFacing?: SceneryFacing
-}
-
 /** No track scan during camera motion. Share the same heading across the
  * whole scene and use the original collection between quarter turns. */
 export class SceneryView {
   private source?: readonly SceneryProp[]
   private directional = false
   private turn: number | undefined
-  private readonly projections: (readonly SceneryViewProp[])[] = []
+  private readonly projections: (readonly SceneryProp[])[] = []
 
   get hasDirections(): boolean { return this.directional }
 
-  project(props: readonly SceneryProp[], rotation: number): readonly SceneryViewProp[] {
+  project(props: readonly SceneryProp[], rotation: number): readonly SceneryProp[] {
     if (props !== this.source) {
       this.source = props
       this.directional = props.some(prop => prop.facing !== undefined && usesDirectionalFrames(prop.kind))
@@ -72,8 +72,8 @@ export class SceneryView {
   }
 }
 
-function turnedProp(prop: SceneryProp, turn: number): SceneryViewProp {
+function turnedProp(prop: SceneryProp, turn: number): SceneryProp {
   if (!prop.facing || !usesDirectionalFrames(prop.kind)) return prop
   const facing = SCENERY_FACINGS[(SCENERY_FACINGS.indexOf(prop.facing) + turn) % SCENERY_FACINGS.length]
-  return facing ? { ...prop, facing, worldFacing: prop.facing } : prop
+  return facing ? { ...prop, facing } : prop
 }

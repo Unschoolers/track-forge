@@ -19,6 +19,19 @@ const rect = (
     color,
   )
 
+const BIN = {
+  shadow: 14, planes: [
+    { x: -12, y: -12, w: 24, h: 24, night: 0x384d4c, day: 0x496d5c },
+    { x: -10, y: -12, w: 20, h: 3, night: 0x657675, day: 0x819789 },
+  ],
+}
+const SHELTER = {
+  shadow: 32, depth: 17, planes: [
+    { x: -28, y: -13, w: 56, h: 26, night: 0x566a70, day: 0xa7b6ad },
+    { x: -23, y: -9, w: 46, h: 17, night: 0x354e59, day: 0x80a5a9 },
+    { x: -28, y: 10, w: 56, h: 3, night: 0x758287, day: 0xc4c6b9 },
+  ],
+}
 const HOUSE = {
   shadow: 40,
   planes: [
@@ -29,6 +42,10 @@ const HOUSE = {
   ],
 }
 const TOWER_SHADOW = 51
+
+function planes(plan: typeof HOUSE, night: boolean): SceneryPrimitive[] {
+  return plan.planes.map(plane => rect(plane.x, plane.y, plane.w, plane.h, night ? plane.night : plane.day))
+}
 
 export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
   label: 'Cityscape',
@@ -60,22 +77,17 @@ export const CITYSCAPE_ENVIRONMENT: TrackEnvironmentDefinition = {
   },
   scenery: {
     'city-trash-bin': art('Trash bin', 18, (night) => [
-      // Shadow, body, and lid.
-      ellipse(4, 7, 14, { radiusY: 10, color: 0x141a19, alpha: 0.28 }),
-      rect(-9, -11, 18, 22, night ? 0x384d4c : 0x496d5c),
-      rect(-11, -12, 22, 5, night ? 0x657675 : 0x819789),
+      ellipse(0, 0, BIN.shadow, { radiusY: BIN.shadow, color: 0x141a19, alpha: 0.28 }),
+      ...planes(BIN, night),
     ]),
     'city-bus-stop': art('Bus stop', 35, (night) => [
-      // Shadow, shelter, glass roof, and canopy edge.
-      ellipse(4, 9, 32, { radiusY: 17, color: 0x141a19, alpha: 0.25 }),
-      rect(-28, -13, 56, 26, night ? 0x566a70 : 0xa7b6ad),
-      rect(-23, -9, 46, 17, night ? 0x354e59 : 0x80a5a9),
-      rect(-28, -14, 56, 5, night ? 0x758287 : 0xc4c6b9),
+      ellipse(0, 0, SHELTER.shadow, { radiusY: SHELTER.depth, color: 0x141a19, alpha: 0.25 }),
+      ...planes(SHELTER, night),
     ]),
     'city-house': art('House', 46, (night) => [
       // Footprint shadow, roof pitches and chimney in plan view.
       ellipse(0, 0, HOUSE.shadow, { radiusY: 29, color: 0x141a19, alpha: 0.25 }),
-      ...HOUSE.planes.map(plane => rect(plane.x, plane.y, plane.w, plane.h, night ? plane.night : plane.day)),
+      ...planes(HOUSE, night),
     ]),
     'city-building': art('Building', 58, (night) => [
       // Shadow and stepped rooftop layers.

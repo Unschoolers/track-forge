@@ -7,8 +7,6 @@ import woodlandUrl from '@/assets/baked/environments/scenery/woodland.webp?url&n
 import grassUrl from '@/assets/baked/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/baked/environments/scenery/desert.webp?url&no-inline'
 import cityUrl from '@/assets/baked/environments/scenery/cityscape.webp?url&no-inline'
-import binsUrl from '@/assets/baked/environments/scenery/bin-views.webp?url&no-inline'
-import sheltersUrl from '@/assets/baked/environments/scenery/shelter-views.webp?url&no-inline'
 import toysUrl from '@/assets/baked/environments/scenery/toy-views.webp?url&no-inline'
 import blocksUrl from '@/assets/baked/environments/scenery/block-views.webp?url&no-inline'
 import kidsUrl from '@/assets/baked/environments/scenery/kids-room.webp?url&no-inline'
@@ -89,8 +87,6 @@ export const SCENERY_ATLASES = [
   { id: 'cityscape', url: cityUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT.cityscape.flatMap(propSpriteVariants) },
   { id: 'kids-room', url: kidsUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: SCENERY_KINDS_BY_ENVIRONMENT['kids-room'].flatMap(propSpriteVariants) },
   { id: 'shared', url: sharedUrl, columns: SCENERY_ATLAS_COLUMNS, kinds: Object.values(TREE_CANOPIES).flat() },
-  { id: 'shelter-views', url: sheltersUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('city-bus-stop') },
-  { id: 'bin-views', url: binsUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('city-trash-bin') },
   { id: 'toy-views', url: toysUrl, columns: SCENERY_VARIANTS.length, kinds: [...directionalFrames('kids-teddy'), ...directionalFrames('kids-dinosaur')] },
   { id: 'block-views', url: blocksUrl, columns: SCENERY_VARIANTS.length, kinds: directionalFrames('kids-blocks') },
 ] as const satisfies readonly AtlasDefinition[]
@@ -162,14 +158,13 @@ const nightAtlases = new Map<string, HTMLCanvasElement>()
 const bitmaps = new Map<string, HTMLCanvasElement>()
 
 const CITY_ATLAS = 'cityscape'
-const CITY_SCENERY = new Set([CITY_ATLAS, 'shelter-views', 'bin-views'])
 
 function tintSceneryAtlas(image: HTMLImageElement, id: string): HTMLCanvasElement {
   const { canvas, context } = createArtCanvas(image.naturalWidth, image.naturalHeight)
   const tintHeight = id === CITY_ATLAS ? SCENERY_SPRITE_SIZE : canvas.height
   context.drawImage(image, 0, 0)
   context.globalCompositeOperation = 'source-atop'
-  context.fillStyle = CITY_SCENERY.has(id) ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
+  context.fillStyle = id === CITY_ATLAS ? NIGHT_LIGHTING.cityscape.structureTint : 'rgba(8,24,39,0.54)'
   context.fillRect(0, 0, canvas.width, tintHeight)
   if (id === CITY_ATLAS) {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height)

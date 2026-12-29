@@ -45,6 +45,14 @@ describe('scenery hit priority', () => {
     expect(findSceneryHit(editor, { x: 85, y: 0 }, 1)).toBeUndefined()
   })
 
+  it.each(['city-bus-stop', 'city-trash-bin'] as const)('includes rotated %s art in the editor touch bounds', kind => {
+    const prop: SceneryProp = { kind, facing: 'north', rotation: 45, variant: 1, x: 0, y: 0 }
+    const editor = createEditorState([], [], undefined, undefined, { environmentId: 'cityscape', scenery: [prop] })
+
+    expect(findSceneryHit(editor, { x: 20, y: 20 }, 1)?.source).toBe(prop)
+    expect(findSceneryHit(editor, { x: 80, y: 0 }, 1)).toBeUndefined()
+  })
+
   it('samples a mirrored side and an inverse-rotated canopy in their painted orientations', () => {
     const bear: SceneryProp = { kind: 'kids-teddy', facing: 'east', variant: 1, x: 0, y: 0 }
     const tree: Tree = { x: 50, y: 0, rotation: 90, variant: 1 }

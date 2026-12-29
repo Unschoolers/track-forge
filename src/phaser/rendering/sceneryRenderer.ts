@@ -1,4 +1,4 @@
-import { isOverheadBuilding, SceneryView, usesDirectionalFrames, type SceneryViewProp } from '@/presentation/environments/sceneryView'
+import { isOverheadBuilding, SceneryView, usesDirectionalFrames } from '@/presentation/environments/sceneryView'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -19,7 +19,7 @@ const resolveAtlas: SceneryBitmapResolver = (kind, night) => getSceneryAtlas(kin
 
 interface SceneryPreview { index: number; position: Vector2; rotation?: number }
 
-function previewProps(props: readonly SceneryViewProp[], preview: SceneryPreview) {
+function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
   const original = props[preview.index]
   if (!original) return { shown: props, appearanceFor: sceneryPropSpriteKind }
   const rotation = preview.rotation === undefined ? {} : { rotation: preview.rotation }

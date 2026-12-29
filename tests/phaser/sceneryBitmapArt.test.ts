@@ -67,10 +67,10 @@ describe('generated scenery artwork', () => {
     expect(kinds).toHaveLength(18)
     const frames = SCENERY_ATLASES.flatMap(atlas => [...atlas.kinds])
     expect(SCENERY_SPRITE_SIZE).toBe(256)
-    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4, 4, 4, 4])
-    const directional = DIRECTIONAL_PROP_KINDS.filter(kind => kind !== 'city-house' && kind !== 'city-building').flatMap(kind => {
+    expect(SCENERY_ATLASES.map(atlas => atlas.columns)).toEqual([8, 8, 8, 8, 8, 4, 4])
+    const directional = DIRECTIONAL_PROP_KINDS.filter(kind => kind.startsWith('kids-')).flatMap(kind => {
       const views = ['rear', 'side']
-      if (kind === 'city-bus-stop' || kind === 'kids-blocks') views.push('east')
+      if (kind === 'kids-blocks') views.push('east')
       return views.flatMap(view => SCENERY_VARIANTS.map(variant => `${kind}-${view}-${variant}`))
     })
     expect(new Set(frames).size).toBe(frames.length)
@@ -253,7 +253,7 @@ describe('generated scenery artwork', () => {
     }
   })
 
-  it('prepares each directed atlas once and leaves camera-facing sets cold', () => {
+  it('prepares toy elevations once and skips offscreen Cityscape props', () => {
     const scene = new Phaser.Scene()
     const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
     const register = vi.spyOn(atlasTexture, 'registerSceneryFrame').mockImplementation((_scene, frame) => ({ key: 'test', frame }))
@@ -266,7 +266,7 @@ describe('generated scenery artwork', () => {
     ]
     renderer.render(view, 'cityscape', props, true)
     renderer.render({ ...view, rotation: Math.PI }, 'cityscape', props, true)
-    expect(register.mock.calls.map(call => call[1])).toEqual(['city-bus-stop', 'city-bus-stop-side-1'])
+    expect(register).not.toHaveBeenCalled()
     register.mockClear()
     renderer.render(view, 'kids-room', [{ ...distant, kind: 'kids-teddy' }, { ...distant, kind: 'kids-dinosaur' }], true)
     expect(register.mock.calls.map(call => call[1])).toEqual(['kids-teddy', 'kids-teddy-side-1'])
