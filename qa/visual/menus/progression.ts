@@ -30,7 +30,7 @@ import { activate, previewTime as now, menuState, noop, onDispose } from './fixt
 
 const geometry = new TrackGeometryService()
 const sample = {
-  rounds: 3, paintRoll: 0.48, masteredGhosts: 2, claimedLevels: [1, 2, 3], revisionLength: 64,
+  rounds: 3, paintRoll: 0.48, masteredGhosts: 2, claimedLevelCount: 3, revisionLength: 64,
   finish: 44.381, roundGap: 1.31, carGap: 0.84, weekDays: 7,
 }
 const playerName = 'Avery'
@@ -70,7 +70,8 @@ function career(tab: 'rewards' | 'mastery') {
   const mastery = Object.fromEntries(OFFICIAL_COURSES.slice(0, CAR_IDS.length).map(({ track }, index) => [
     courseIdentity(track), { winningCars: CAR_IDS.slice(0, CAR_IDS.length - index), hardWin: true, cleanFinish: true, beatPersonalGhost: index < sample.masteredGhosts },
   ]))
-  const progress = { totalXp: 6420, claimedLevels: sample.claimedLevels, mastery }
+  const claimedLevels = Array.from({ length: sample.claimedLevelCount }, (_, index) => index + 1)
+  const progress = { totalXp: 6420, claimedLevels, mastery }
   const state = menuState()
   const overview = tab === 'mastery' ? new MasteryRecommendations(geometry, () => []).project(progress, state.tracks, state.preferences) : undefined
   return createCareerModal({ owner: previewAccount.userId, progress, readOnly: false, error: null }, overview, tab,

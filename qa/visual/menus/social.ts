@@ -1,30 +1,30 @@
-import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import type { CloudAccount, PublicTrackFilters, PublicTrackListing } from '@/application/progression/cloudProgress'
 import { GuestLinkConflict } from '@/application/progression/deviceSession'
 import { asTrackId, type CreatorGhostChallenge, type Track } from '@/domain/model'
 import type { Friend } from '@/domain/progression/friends'
-import type { InboxMessage } from '@/domain/progression/inbox'
+import type { GiftView } from '@/domain/progression/giftWire'
+import { INBOX_RETENTION_MS, type InboxMessage } from '@/domain/progression/inbox'
 import { defaultOutfitSelections } from '@/domain/progression/outfits'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { classifyGhostDuration } from '@/domain/track/trackDiscovery'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { createRaceFlyover } from '@/ui/components/raceFlyover'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createEmailCodeModal, openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
 import { createFriendChallengeModal } from '@/ui/modals/friendChallengeModal'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { createInboxModal } from '@/ui/modals/inboxModal'
-import { createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal } from '@/ui/modals/nearbyRaceModal'
+import type { TypedGiftAccess } from '@/ui/modals/inboxTypedGifts'
 import { syncPreparationGhost } from '@/ui/modals/racePreparation'
 import { createSecureAccountModal } from '@/ui/modals/secureAccountModal'
 import { createTrackMarketModal } from '@/ui/modals/trackMarketModal'
 import { createTrackPublicationModal } from '@/ui/modals/trackPublicationModal'
 import { createTrackShareModal } from '@/ui/modals/trackShareModal'
-import { menuCloud } from './cloudFixture'
+import { menuCloud, unavailable } from './cloudFixture'
 import { menuState, noop, onDispose, track } from './fixtures'
+import { nearbyMenus } from './nearby'
 
 const fixtureTime = Date.parse('2026-12-16T14:00:00Z')
 const timeToBeat = 92.438
@@ -86,28 +86,35 @@ function inboxItems(): InboxMessage[] {
   ]
 }
 
-function inbox(): HTMLElement {
+function typedGifts(): TypedGiftAccess {
+  const dates = { issuedAt: fixtureTime, expiresAt: fixtureTime + INBOX_RETENTION_MS }
+  const gifts = new Map<string, GiftView>([
+    ['preview-paint', { ...dates, key: 'preview-paint', status: 'issued', rewardKind: 'paint-can',
+      color: 'cyan', quantity: 3, message: 'A thank-you for trying the new community circuits.' }],
+    ['preview-coins', { ...dates, key: 'preview-coins', status: 'claimed', claimedAt: fixtureTime,
+      rewardKind: 'shop-coins', quantity: 25, message: 'Track builders’ weekend reward.' }],
+  ])
+  return {
+    list: async () => ({ items: [...gifts.values()] }),
+    claim: async key => {
+      const gift = gifts.get(key)
+      if (!gift) throw new Error('Preview gift is unavailable.')
+      const claimed: GiftView = { ...gift, status: 'claimed', claimedAt: fixtureTime }
+      gifts.set(key, claimed)
+      return { gift: claimed, inventoryRefreshFailed: false }
+    },
+  }
+}
+
+function inbox(withGifts = false): HTMLElement {
   let items = inboxItems()
   const modal = createInboxModal({
     showFriends: true, current: () => true, changed: noop, navigate: noop, openChallenge: asyncNoop,
+    ...(withGifts ? { typedGifts: typedGifts() } : {}),
     list: async () => ({ items, unread: items.filter(item => item.readAt === null).length }),
     read: async id => { items = items.map(item => item.id === id ? { ...item, readAt: fixtureTime } : item) },
   }, noop)
   return onDispose(modal.element, modal.dispose)
-}
-
-function nearby(): HTMLElement {
-  const adapter: NearbyTransport = {
-    subscribe: () => noop, host: asyncNoop, scan: asyncNoop, connect: asyncNoop,
-    respond: asyncNoop, lock: asyncNoop, send: asyncNoop, stop: asyncNoop,
-  }
-  const { transport, modes } = selectNearbyConnection(adapter, adapter)
-  const race = new NearbyRace(transport ?? adapter, () => true, () => 0)
-  const modal = createNearbyRaceModal(race, {
-    close: noop, chooseTrack: noop, configureCup: noop, scan: noop, saveTrack: noop,
-    declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => false, garage: noop,
-  }, modes)
-  return onDispose(modal, () => race.destroy())
 }
 
 const challenge: CreatorGhostChallenge = {
@@ -144,8 +151,6 @@ const account: CloudAccount = {
     ownedOutfits: [], equippedOutfits: defaultOutfitSelections(undefined, []),
   },
 }
-const accountResult = async () => account
-
 // Both track submissions check consent before the signing key is accessed.
 async function rejectSigning(): Promise<never> {
   throw new Error('Track signing is unavailable in menu previews.')
@@ -238,7 +243,7 @@ function publication(): HTMLElement {
   })
 }
 
-const emailSignIn = { requestCode: async () => ({ challengeId: 'preview-email-code' }), verifyCode: asyncNoop }
+const emailSignIn = { requestCode: async () => ({ challengeId: 'preview-email-code' }), verifyCode: unavailable }
 
 function dismissEmailDialog(): void {
   document.querySelector<HTMLButtonElement>('.email-code-modal [data-action="close-dialog"]')?.click()
@@ -246,9 +251,9 @@ function dismissEmailDialog(): void {
 
 function accountWelcome(): HTMLElement {
   return onDispose(createAccountWelcomeModal({
-    ...menuCloud(account), snapshot: () => undefined, signIn: accountResult,
-    requestEmailCode: emailSignIn.requestCode, verifyEmailCode: accountResult,
-  }, noop, undefined, { startGuest: asyncNoop }), dismissEmailDialog)
+    ...menuCloud(account), snapshot: () => undefined,
+    requestEmailCode: emailSignIn.requestCode, verifyEmailCode: unavailable,
+  }, noop, undefined, { startGuest: unavailable }), dismissEmailDialog)
 }
 
 function secureAccount(): HTMLElement {
@@ -256,7 +261,7 @@ function secureAccount(): HTMLElement {
     guest: { userId: 'guest_preview', xp: 8640, cans: 12, legendary: 1, revision: 1 },
     existing: { userId: owner, xp: 21750, cans: 48, legendary: 3, revision: 1 },
   }) }, noop, undefined, undefined, {
-    chooseAccount: async () => { throw new Error('Account changes are unavailable in menu previews.') },
+    chooseAccount: unavailable,
     openEmail: () => openEmailCodeDialog(emailSignIn),
   })
   return onDispose(modal, dismissEmailDialog)
@@ -265,10 +270,9 @@ function secureAccount(): HTMLElement {
 export const socialMenus = {
   friends: () => friends(),
   'friends-requests': () => friends(true),
-  inbox,
-  nearby,
-  'nearby-pause': () => createNearbyRaceMenu(noop, noop),
-  'nearby-leave': () => createNearbyLeaveConfirmation('host', { stay: noop, leave: noop }),
+  inbox: () => inbox(),
+  'inbox-gifts': () => inbox(true),
+  ...nearbyMenus,
   'friend-challenge': friendChallenge,
   discover,
   'track-share': () => trackShare(),

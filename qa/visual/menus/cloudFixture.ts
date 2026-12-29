@@ -6,7 +6,7 @@ export function unavailable(): Promise<never> {
 
 export function menuCloud(account: CloudAccount): CloudProgressPort {
   return {
-    snapshot: () => account,
+    snapshot: () => account, needsRefresh: () => false,
     signIn: unavailable, refresh: unavailable, initialize: unavailable,
     acknowledgeRacerCard: unavailable, equipOutfit: unavailable,
     claim: unavailable, claimDriverLevel: unavailable, paint: unavailable, signOut: unavailable,

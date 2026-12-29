@@ -17,6 +17,7 @@ import { createResultsModal } from '@/ui/modals/resultsModal'
 import { createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
 import type { HomeMode } from '@/ui/screens/homeActions'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { menuCloud, unavailable } from './cloudFixture'
 import template from '../../../index.html?raw'
 import { activate, menuState, noop, onDispose, track } from './fixtures'
 
@@ -49,14 +50,19 @@ function home(mode: HomeMode = 'solo') {
   })
 }
 
-function options(tab: OptionsTab) {
+function options(tab: OptionsTab, connected = false) {
   const state: AppSnapshot = { ...menuState(), overlay: { type: 'options', returnTo: 'home' } }
   const actions = { close: noop, editAvatar: noop, editTopper: noop, editPlayerName: noop, preferences: noop,
     setDifficulty: noop, setVolume: noop, previewVolume: noop }
   if (tab === 'updates') return createOptionsModal(state, actions, {
     requiredUpdate: true, availableUpdate: { version: 'preview', url: '', store: 'play' },
   })
-  return activate(createOptionsModal(state, actions, { playOnline: noop }), `options-tab-${tab}`)
+  let cleanup = noop
+  const panel = createOptionsModal(state, actions, connected ? {
+    cloudProgress: menuCloud({ userId: 'menu-preview', accountKind: 'registered', progress: null }),
+    syncDevice: unavailable, registerCloudPanelCleanup: dispose => { cleanup = dispose },
+  } : { playOnline: noop })
+  return onDispose(activate(panel, `options-tab-${tab}`), () => cleanup())
 }
 
 function library(purpose: 'edit' | 'race') {
@@ -116,5 +122,7 @@ export const coreMenus = {
   'options-race': () => options('race'), 'options-audio': () => options('audio'),
   'options-display': () => options('display'), 'options-controls': () => options('controls'),
   'options-profile': () => options('profile'), 'update-required': () => options('updates'),
+  'options-account': () => options('profile', true),
+  'account-actions': () => activate(options('profile', true), 'cloud-account-menu'),
   'player-name': () => playerName(false), 'edit-name': () => playerName(true), 'app-exit': () => createAppExitModal(noop),
 } satisfies Record<string, () => HTMLElement>
