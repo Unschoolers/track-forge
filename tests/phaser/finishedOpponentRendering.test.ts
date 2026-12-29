@@ -62,7 +62,7 @@ class RecordingGraphics {
   strokePath() {}
 }
 
-function createRenderingScenario() {
+function createRenderingScenario(renderFrameSeconds?: () => number | undefined) {
   const track = createStarterTrack(asTrackId('finished-rendering'), 1)
   const path = buildRoadPath(track.points, track.terrain)
   const race = createRace({
@@ -89,7 +89,12 @@ function createRenderingScenario() {
   const vehicleShadows = new RecordingVehicleShadows()
   const nightLightGraphics = new RecordingGraphics()
   const beamRenderer = { render: vi.fn() }
+  const raceWeather = { render: vi.fn() }
   const scene = {
+    renderFrameSeconds,
+    raceWeather,
+    cameras: { main: { visible: true } },
+    renderPixelRatio: () => 1,
     renderGroundPresentation() {},
     vehicleGraphics,
     upperVehicleGraphics,
@@ -124,6 +129,7 @@ function createRenderingScenario() {
     vehicleShadows,
     nightLightGraphics,
     beamRenderer,
+    raceWeather,
     state: () => state,
     draw: () => RaceScene.prototype.update.call(scene as never, 0, 16),
     setViewport: (viewport: WorldBounds) => Object.assign(scene, { effectViewport: viewport }),
@@ -173,6 +179,26 @@ it('removes finished opponent bodies from both height layers while retaining the
   scene.finishPlayer()
   scene.draw()
   expect(scene.vehicleGraphics.positions).toEqual([{ x: 100, y: 100 }])
+})
+
+it('refreshes both decks and night lighting together after a skipped frame', () => {
+  const renderFrameSeconds = vi.fn<() => number | undefined>()
+    .mockReturnValueOnce(0.016).mockReturnValueOnce(undefined).mockReturnValueOnce(0.032)
+  const scene = createRenderingScenario(renderFrameSeconds)
+  scene.setNight()
+  scene.draw()
+  scene.finishOpponents()
+  scene.draw()
+  expect(scene.beamRenderer.render).toHaveBeenCalledTimes(1)
+  expect(scene.vehicleGraphics.positions).toHaveLength(2)
+  expect(scene.upperVehicleGraphics.positions).toHaveLength(2)
+
+  scene.draw()
+  expect(scene.vehicleGraphics.positions).toEqual([{ x: 100, y: 100 }])
+  expect(scene.upperVehicleGraphics.positions).toEqual([{ x: 300, y: 100 }])
+  expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(expect.any(Array), 0, [])
+  expect(scene.nightLightGraphics.lightCircles).toHaveLength(8)
+  expect(scene.raceWeather.render.mock.calls.map(call => call[3].deltaSeconds)).toEqual([0.016, 0.032])
 })
 
 it('clears shadows of finished opponents while retaining active shadows', () => {

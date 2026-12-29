@@ -2,6 +2,8 @@
 
 import { createRequire } from 'node:module'
 import { expect, it, vi } from 'vitest'
+import { FRAME_RATE_LIMITS } from '@/application/ports/storage'
+import { FramePacer } from '@/phaser/rendering/framePacer'
 import type { VehicleShadow } from '@/phaser/rendering/vehicleRenderer'
 
 vi.mock('phaser', () => ({ default: { Scene: class {}, Core: { Events: { POST_RENDER: 'postrender' } } } }))
@@ -57,4 +59,30 @@ it('waits for the first submitted race frame and preserves visible local countdo
   update('normal', 'running', 4000)
   update('nearby', 'countdown', 4000)
   expect(advance.mock.calls.map(([delta]) => delta)).toEqual([0, 0, 0.1, 0.016, 4, 4])
+})
+
+it.each(FRAME_RATE_LIMITS)('keeps identical raw simulation deltas and input samples with a %i FPS cap', limit => {
+  const pacer = new FramePacer()
+  const advance = vi.fn()
+  const presentationState = vi.fn().mockReturnValue(null)
+  const controls = { consumeBoostRequest: () => false, snapshot: vi.fn().mockReturnValue({ steering: 0.25, throttle: 1, braking: false }) }
+  const controller = { snapshot: () => ({ preferences: { pedalMode: 'auto' } }) }
+  const loop = { rawDelta: 1000 / 120 }
+  const scene = new RaceScene(controller as never, {
+    advance, snapshot: () => ({ state: null }), presentationState,
+  } as never, controls as never, {
+    geometry: {} as never,
+    renderFrameSeconds: () => pacer.shouldRender(time, limit) ? 1 / limit : undefined,
+  })
+  Object.assign(scene, { vehicleGraphics: {}, vehicleShadows, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, game: { loop } })
+  let time = 0
+  for (let frame = 0; frame < 120; frame++) {
+    time = frame * 1000 / 120
+    scene.update(time, 16)
+  }
+  expect(controls.snapshot).toHaveBeenCalledTimes(120)
+  expect(advance).toHaveBeenCalledTimes(120)
+  expect(advance.mock.calls).toEqual(Array.from({ length: 120 }, () =>
+    [loop.rawDelta / 1000, { steering: 0.25, throttle: 1, braking: false }]))
+  expect(presentationState).toHaveBeenCalledTimes(limit)
 })

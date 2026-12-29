@@ -1,6 +1,6 @@
 # Race performance baseline
 
-Options → Display → Show FPS enables a compact live frame-rate indicator during races. It is off by default, persists across sessions, and samples browser animation frames once per second while the race is running. It stops sampling on pause, when the page is hidden, and when the HUD is destroyed. The indicator is a live approximation, not a substitute for frame interval percentiles or GPU profiling.
+Options → Display → Show FPS enables a compact live frame-rate indicator during races. It is off by default, persists across sessions, and samples actual race render submissions once per second while the race is running. It stops sampling on pause, when the page is hidden, and when the HUD is destroyed. The indicator is a live approximation, not a substitute for frame interval percentiles or GPU profiling.
 
 ## Results screen lifecycle
 
@@ -82,6 +82,26 @@ logical camera framing, world geometry, culling budgets and DOM steering
 coordinates stay independent of the backing resolution. No extra physics work.
 Compare identical tracks and frame timings at each quality level on Android.
 Higher settings increase fill rate and framebuffer memory; Low is the fallback.
+
+## Race frame rate limit
+
+Options → Display → Frame rate limit offers 30, 60 and 120 FPS (default).
+The device-local setting applies immediately, independently of graphics quality.
+The browser/display remains the upper bound; a device cannot render faster
+than its refresh rate or its workload permits. Non-divisible refresh rates
+may alternate between vsync intervals.
+
+Keep Phaser's ordinary display callbacks, scene updates, input and raw
+simulation delta unchanged. The race adapter skips only presentation and
+canvas submission on ineligible vsyncs, with a phase-preserving deadline and
+no catch-up draws. Camera and weather consume the elapsed presentation time.
+Menu/editor updates remain unchanged. The HUD counts actual race submissions.
+No verifier, gameplay tick, replay or track format changes. The update-only
+prefix mirrors the pinned Phaser Game.step; recheck it on Phaser upgrades.
+
+Compare 30/60/120 on 60 Hz and 120 Hz Android devices, with the same track,
+quality, weather and inputs; inspect frame interval percentiles and CPU/GPU
+cost. Synthetic pacing tests are not physical-device performance evidence.
 
 ## Lightweight setup flyover
 
