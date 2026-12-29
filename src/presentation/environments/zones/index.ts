@@ -39,22 +39,24 @@ function decorationPalette(base: readonly RoadDecoration[], definitions: ZoneDef
 // Compute bounds once. Windowed plans need the largest possible neighbor,
 // including variable habitats and the separate shore placement pass.
 function catalog(
-  definitions: ZoneDefinitions, baseDecorations: readonly RoadDecoration[], streets: boolean,
+  definitions: ZoneDefinitions, baseDecorations: readonly RoadDecoration[],
   unpaintedDecorations = baseDecorations,
 ) {
   const rules = Object.values(definitions).flatMap(zone => zone.rules)
-  const maxSpacing = Math.max(streets ? MARINA.spacing : 0, ...rules.map(rule =>
+  const streets = rules.some(rule => rule.gridPeriod && FEATURE_LAYOUTS[rule.feature].gridAligned)
+  const marina = Boolean(definitions['city-industrial'])
+  const maxSpacing = Math.max(marina ? MARINA.spacing : 0, ...rules.map(rule =>
     rule.maxSize * (rule.spacing ?? FEATURE_LAYOUTS[rule.feature].spacing)))
-  const maxSize = Math.max(streets ? MARINA.size : 0, ...rules.map(rule =>
+  const maxSize = Math.max(marina ? MARINA.size : 0, ...rules.map(rule =>
     rule.maxSize * (rule.feature === 'crowd' ? MAX_CROWD_GROWTH : 1)))
   return { definitions, streets, maxSpacing, maxSize, decorationChoices: decorationPalette(baseDecorations, definitions, unpaintedDecorations) }
 }
 
 export const ZONE_CATALOGS: Readonly<Record<TrackEnvironmentId, ReturnType<typeof catalog>>> = {
-  grass: catalog(MEADOW_ZONES, STANDARD_DECORATIONS, false),
-  cityscape: catalog(CITY_ZONES, CITY_SHARED_DECORATIONS, true, ROAD_DECORATIONS),
-  desert: catalog(DESERT_ZONES, ['crosswalk', 'arrows', 'highway', 'cones', 'curbs'], true),
-  'kids-room': catalog(KIDS_ROOM_ZONES, STANDARD_DECORATIONS, false),
+  grass: catalog(MEADOW_ZONES, STANDARD_DECORATIONS),
+  cityscape: catalog(CITY_ZONES, CITY_SHARED_DECORATIONS, ROAD_DECORATIONS),
+  desert: catalog(DESERT_ZONES, ['crosswalk', 'arrows', 'highway', 'cones', 'curbs']),
+  'kids-room': catalog(KIDS_ROOM_ZONES, STANDARD_DECORATIONS),
 }
 
 export const MAX_ZONE_ITEM_SIZE = Math.max(...Object.values(ZONE_CATALOGS).map(entry => entry.maxSize))

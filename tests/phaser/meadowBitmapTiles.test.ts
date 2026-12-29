@@ -10,6 +10,7 @@ import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, roadTextureRepeat, ROAD_T
 import * as bitmapArt from '@/presentation/environments/meadowBitmapArt'
 import { createEditorRoadBitmapLayers, createKidsRoomFlyoverRoadTiles, createRaceBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
 import { circuitEdgePaintColor } from '@/presentation/environments/circuitEdgePaint'
+import { MEADOW_VERGES } from '@/presentation/environments/meadow/verge'
 import { requireFixture } from '../fixtures/requireFixture'
 
 function recordingRoadCanvas() {
@@ -23,8 +24,10 @@ function recordingRoadCanvas() {
     globalAlpha: 1,
     scale: vi.fn(), translate: vi.fn(), save: vi.fn(), restore: vi.fn(),
     createPattern: () => pattern,
+    ellipse: vi.fn(),
     createLinearGradient: () => ({ addColorStop: vi.fn() }),
-    clip: vi.fn(), drawImage: vi.fn(), clearRect: vi.fn(),
+    clip: vi.fn((_path?: Path2D, rule?: CanvasFillRule) => commands.push(['clip', rule])),
+    drawImage: vi.fn(), clearRect: vi.fn(),
     fillRect() { commands.push(['fillRect', this.globalCompositeOperation, this.globalAlpha]) },
     beginPath: () => commands.push(['begin']),
     moveTo: (x: number, y: number) => commands.push(['move', x, y]),
@@ -36,6 +39,17 @@ function recordingRoadCanvas() {
   const canvas = document.createElement('canvas')
   Object.defineProperty(canvas, 'getContext', { value: () => ctx })
   return { canvas, context: requireFixture(canvas.getContext('2d')), commands, ctx }
+}
+
+function mockRoadSwatches() {
+  const swatch = document.createElement('canvas')
+  swatch.width = 256
+  swatch.height = 768
+  const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt')
+  vi.mocked(bitmapArt.getEnvironmentBitmapArt, { partial: true }).mockReturnValue({
+    road: { street: swatch, dirt: swatch, ice: swatch },
+  })
+  return art
 }
 
 describe('shared editor and race road painting', () => {
@@ -53,15 +67,7 @@ describe('shared editor and race road painting', () => {
         points: [{ x: 80, y, surface: 'street' }, { x: 180, y, surface: 'street' }],
         terrain: EMPTY_TERRAIN,
       })
-      const swatch = () => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 256
-        canvas.height = 768
-        return canvas
-      }
-      const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt').mockReturnValue({
-        road: { street: swatch(), dirt: swatch(), ice: swatch() },
-      } as bitmapArt.EnvironmentBitmapArt)
+      const art = mockRoadSwatches()
       const editorCanvas = recordingRoadCanvas()
       const raceCanvas = recordingRoadCanvas()
       const flyoverCanvas = recordingRoadCanvas()
@@ -91,6 +97,43 @@ describe('shared editor and race road painting', () => {
       }
     },
   )
+
+  it('clips the painted town path against a pond before drawing it in editor and race', () => {
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 80, y: 202, surface: 'street' }, { x: 180, y: 202, surface: 'street' }],
+      terrain: { cellSize: 32, cells: [{ column: 4, row: 8, kind: 'water' }] },
+    })
+    const zones = [{ x: 4, y: 10, kind: 'small-town', density: 100, seed: 0 }] as const
+    const art = mockRoadSwatches()
+    const create = vi.spyOn(bitmapArt, 'createArtCanvas')
+    class LandMask {
+      rect = vi.fn()
+      moveTo = vi.fn()
+      lineTo = vi.fn()
+      closePath = vi.fn()
+    }
+    vi.stubGlobal('Path2D', LandMask)
+    try {
+      const editor = requireFixture(createEditorRoadBitmapLayers(geometry, false, 'grass', 'local-ground', zones))
+      const race = requireFixture(createRaceBitmapLayers(geometry, false, 'grass', 'none', zones))
+      const tile = requireFixture(editor.road.all().find(item => item.x === 0 && item.y === 1))
+      for (const layers of [editor, race]) {
+        const canvas = recordingRoadCanvas()
+        create.mockReturnValueOnce(canvas)
+        layers.road.bake(tile, 256)
+        expect(canvas.ctx.clip).toHaveBeenCalledWith(expect.any(LandMask), 'evenodd')
+        const clipped = canvas.commands.findIndex(([command, rule]) => command === 'clip' && rule === 'evenodd')
+        const verge = canvas.commands.findIndex(([command, fill]) => command === 'fill' && fill === MEADOW_VERGES['small-town'][0])
+        expect(clipped).toBeGreaterThanOrEqual(0)
+        expect(verge).toBeGreaterThan(clipped)
+      }
+    } finally {
+      vi.unstubAllGlobals()
+      create.mockRestore()
+      art.mockRestore()
+    }
+  })
 })
 
 describe('Meadow bitmap geometry', () => {
@@ -183,11 +226,12 @@ describe('road bitmap variations', () => {
     const at = (distance: number) => roadBitmapTransform({
       ...first, from: { ...first.from, distance },
     }, 96, 96, ROAD_TEXTURE_VARIANTS)
-    const origin = at(0)
-    expect(at(96)?.e).toBeCloseTo((origin?.e ?? NaN) - 96)
-    expect(at(192)?.e).toBeCloseTo((origin?.e ?? NaN) - 192)
-    expect(at(288)?.e).toBeCloseTo(origin?.e ?? NaN)
-    expect(at(192)?.c).toBeCloseTo(origin?.c ?? NaN)
+    const origin = requireFixture(at(0))
+    const phase = requireFixture(origin.e)
+    expect(requireFixture(at(96)).e).toBeCloseTo(phase - 96)
+    expect(requireFixture(at(192)).e).toBeCloseTo(phase - 192)
+    expect(requireFixture(at(288)).e).toBeCloseTo(phase)
+    expect(requireFixture(at(192)).c).toBeCloseTo(requireFixture(origin.c))
     expect(roadTextureRepeat(720, false)).toBe(96)
     const closed = roadTextureRepeat(720, true) * ROAD_TEXTURE_VARIANTS
     expect(720 / closed).toBeCloseTo(Math.round(720 / closed))

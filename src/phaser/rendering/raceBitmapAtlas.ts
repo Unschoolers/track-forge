@@ -290,7 +290,7 @@ interface RaceAtlasAppearance {
 
 function sameRoadZoneCells(environment: TrackEnvironmentId, first: SceneryZones | undefined, second: SceneryZones | undefined): boolean {
   if (first === second) return true
-  if (environment !== 'desert' || !first || !second || first.length !== second.length) return false
+  if ((environment !== 'desert' && environment !== 'grass') || !first || !second || first.length !== second.length) return false
   return first.every((cell, index) => {
     const other = second[index]
     return other !== undefined && sameZoneCell(cell, other)
@@ -303,7 +303,7 @@ function atlasJob(textures: RaceAtlasTextureManager, geometry: TrackGeometry, ni
   const current = atlasJobs.get(textures)
   if (current && current.geometry === geometry && current.night === night && current.environment === environment &&
       current.surface === surface && sameRoadZoneCells(environment, current.roadZones, roadZones)) {
-    // A separate read of the saved circuit can clone the same painted Strip.
+    // A separate read of the saved circuit can clone the same painted roadside.
     current.roadZones = roadZones
     return current
   }

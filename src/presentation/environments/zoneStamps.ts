@@ -13,6 +13,7 @@ import { createGroundTileRandom } from './groundTexture'
 import { createArtCanvas } from './meadowBitmapArt'
 import { bedroomZoneBitmap, getSceneryBitmap, isBedroomZoneFeature, isManualBedroomProp, propSpriteKind, treeSpriteKind } from './sceneryBitmapArt'
 import { sceneryShadowCenter } from './sceneryGroundEffects'
+import { drawRushBed, meadowLight } from './meadow/planting'
 import { drawZoneArt } from './zoneArt'
 import type { KidsZoneFeature, ZoneFeature, ZoneItem } from './zoneItem'
 import { zoneDefinition } from './zones'
@@ -174,10 +175,11 @@ function drawToy(ctx: CanvasRenderingContext2D, feature: KidsZoneFeature, item: 
   drawToyCutout(ctx, appearance.art, rotation)
 }
 
+const LARGE_STAMPS = new Set<ZoneItem['feature']>(['cottage', 'market', 'farmstead', 'city-marina', 'crowd', 'boulder', 'pine', 'birch', 'outcrop'])
+
 function stampPixels(feature: ZoneItem['feature']): number {
   if (feature === 'tree' || feature === 'casino') return STAMP.canopy
-  if (feature.endsWith('-block') || isDesertFeature(feature)) return STAMP.large
-  if (feature === 'city-marina' || feature === 'crowd' || feature === 'boulder' || feature === 'pine' || feature === 'birch' || feature === 'outcrop') return STAMP.large
+  if (LARGE_STAMPS.has(feature) || feature.endsWith('-block') || isDesertFeature(feature)) return STAMP.large
   return STAMP.small
 }
 
@@ -189,6 +191,38 @@ export function zoneSpriteRotation(item: Stamp): number {
       return 0
     default: return item.angle
   }
+}
+
+const LEDGE_DUST = .29
+const FIREFLIES = [
+  { x: -44, y: 23, halo: 9 }, { x: 38, y: -35, halo: 7 },
+] as const
+
+function dressWoodland(ctx: CanvasRenderingContext2D, item: Stamp, night: boolean): void {
+  const dark = item.kind === 'dark-forest'
+  ctx.globalCompositeOperation = 'destination-over'
+  if (item.feature === 'outcrop') {
+    ctx.globalAlpha = LEDGE_DUST
+    drawScree(ctx, item.variant, night)
+    return
+  }
+  drawFoliageShade(ctx, dark)
+  if (!dark) return
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.globalAlpha = HALF
+  coolCanopy(ctx)
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+  const fly = FIREFLIES[item.variant]
+  if (night && fly) meadowLight(ctx, fly.x, fly.y, fly.halo, false)
+}
+
+function woodland(feature: ZoneItem['feature']): boolean {
+  return feature === 'pine' || feature === 'birch'
+}
+
+function marshBed(item: Stamp): boolean {
+  return item.feature === 'reeds' && item.kind === 'wetlands'
 }
 
 function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
@@ -207,7 +241,9 @@ function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number
       break
     default:
       context.rotate(rotation)
+      if (marshBed(item)) drawRushBed(context, variant, night)
       drawZoneArt(context, { feature, variant, finish, ...(item.rally && { rally: true }) }, frame, night)
+      if (woodland(feature) || feature === 'outcrop') dressWoodland(context, item, night)
   }
   return canvas
 }
@@ -232,7 +268,8 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const turn = toy ? toyStampTurn(item.angle) : Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
   // Only baked foliage and rocks depend on the planting context. Toys keep
   // their own rotation steps and finishes across every brush that uses them.
-  const planting = item.rally ? 'rally' : Object.hasOwn(HEIGHT, feature) ? kind : ''
+  const habitat = (woodland(feature) && kind === 'dark-forest') || marshBed(item)
+  const planting = item.rally ? 'rally' : Object.hasOwn(HEIGHT, feature) || habitat ? kind : ''
   const key = [planting, feature, variant, finish, night, frame, turn].join(':')
   const cached = cachedStamp(key)
   if (cached) return cached
