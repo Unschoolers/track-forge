@@ -27,7 +27,7 @@ Surface grip, hazards, elevation, AI, checkpoints and timing stay unchanged.
   storage. Partial overpainting uses deterministic world-coordinate dithering.
   Immutable snapshots share unchanged tiles. Do not store pointer history.
 - Extend the [typed material catalog and its artwork](environment-authoring.md)
-  together. Meadow and Cityscape each map IDs 0–2 to their own palette.
+  together. Meadow, Cityscape and Desert each map IDs 0–2 to their own palette.
   A larger palette requires an encoding review before assigning more IDs.
 - `decodeTexturePaint` discards malformed or duplicate chunks, empty chunks
   and over-budget layers. No migration or version bump is required. Old
@@ -123,3 +123,9 @@ part of the material images. Asphalt reflects by column and row independently
 to preserve matching edges. Oil spots and occasional drains are drawn before
 masking and night tinting, while preparing the tile. Race frames reuse the
 existing atlas. Check a wide parking area and a three-way join at race zoom.
+
+### Desert textures
+
+The Desert dock shows **Red rock**, **Oasis** and **Terrazzo**. Their full names are Red sandstone, Oasis grass and Casino terrazzo. Use the first two to soften the transition from open sand into the canyon or a palm grove. Paint terrazzo between the Strip and its plazas. These swatches change the ground under the road and preserve the original street, dirt and ice surfaces. Each material has a 1024 px tile and a 512 px normal map.
+
+The editor saves this paint only in `desertAppearance.texturePaint`. A track without Desert edits needs no conversion. See [Desert zones](meadow-zones.md#desert-zones) for placement, lighting and review.

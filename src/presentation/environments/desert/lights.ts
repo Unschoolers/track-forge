@@ -19,12 +19,14 @@ function lighting(variant: number) {
   return light
 }
 
+const GLOW_FALLOFF = { shoulder: .36, shoulderAlpha: '75', edgeAlpha: '00' }
+
 /** Shared radial light pools are composited only while building an atlas cell. */
 export function glow(ctx: Context, x: number, y: number, radius: number, color: string): void {
   const light = ctx.createRadialGradient(x, y, 0, x, y, radius)
   light.addColorStop(0, color)
-  light.addColorStop(.36, `${color}75`)
-  light.addColorStop(1, `${color}00`)
+  light.addColorStop(GLOW_FALLOFF.shoulder, `${color}${GLOW_FALLOFF.shoulderAlpha}`)
+  light.addColorStop(1, `${color}${GLOW_FALLOFF.edgeAlpha}`)
   ctx.fillStyle = light
   ctx.fillRect(x - radius, y - radius, radius + radius, radius + radius)
 }
@@ -44,17 +46,26 @@ function lightTube(ctx: Context, path: Path2D, color: string): void {
   ctx.restore()
 }
 
-const PLAZA = { half: 49, width: 98, step: 8, edge: 44 }
+const PLAZA = { half: 49, width: 98, step: 8, edge: 44, cornerRadius: 2 }
+const PLAZA_LAMPS = { side: { y: 35, radius: 28 }, entry: { y: 44, radius: 29 } }
+const PLAZA_WASH = [
+  { x: -28, y: -21, radius: 40, channel: 'color' },
+  { x: 29, y: -17, radius: 40, channel: 'trim' },
+  { x: 0, y: 33, radius: 41, channel: 'color' },
+] as const
+
 export function resortPlaza(ctx: Context, variant: number, night: boolean): void {
-  const { color, trim } = lighting(variant)
-  const { half, width, edge, step } = PLAZA
+  const lights = lighting(variant)
+  const { color, trim } = lights
+  const { half, width, edge, step, cornerRadius } = PLAZA
   ctx.save()
   if (night) {
-    for (const x of [-edge, edge]) glow(ctx, x, 35, 28, color)
-    glow(ctx, 0, 44, 29, trim)
+    const { side, entry } = PLAZA_LAMPS
+    for (const x of [-edge, edge]) glow(ctx, x, side.y, side.radius, color)
+    glow(ctx, 0, entry.y, entry.radius, trim)
   }
   ctx.beginPath()
-  ctx.roundRect(-half, -half, width, width, 2)
+  ctx.roundRect(-half, -half, width, width, cornerRadius)
   ctx.fillStyle = night ? '#142039' : '#c5ae90'
   ctx.fill()
   ctx.clip()
@@ -71,27 +82,28 @@ export function resortPlaza(ctx: Context, variant: number, night: boolean): void
   ctx.strokeStyle = night ? trim : '#7c6042'
   ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.roundRect(-edge, -edge, edge + edge, edge + edge, 2)
+  ctx.roundRect(-edge, -edge, edge + edge, edge + edge, cornerRadius)
   ctx.stroke()
   if (night) {
     ctx.globalCompositeOperation = 'screen'
-    glow(ctx, -28, -21, 40, color)
-    glow(ctx, 29, -17, 40, trim)
-    glow(ctx, 0, 33, 41, color)
+    for (const { x, y, radius, channel } of PLAZA_WASH) glow(ctx, x, y, radius, lights[channel])
   }
   ctx.restore()
 }
+
+const MARQUEE = { x: -36, y: 29, width: 72, height: 13, cornerRadius: 4, titleY: 36, maxTitleWidth: 66 }
 
 function marquee(ctx: Context, variant: number, night: boolean): void {
   const { color } = lighting(variant)
   const title = RESORTS[variant]
   if (!title) throw new Error('Missing resort name')
+  const { x, y, width, height, cornerRadius, titleY, maxTitleWidth } = MARQUEE
   ctx.save()
   ctx.fillStyle = '#100f22'
   ctx.strokeStyle = night ? color : '#daa249'
   ctx.lineWidth = 1.6
   ctx.beginPath()
-  ctx.roundRect(-36, 29, 72, 13, 4)
+  ctx.roundRect(x, y, width, height, cornerRadius)
   ctx.fill()
   ctx.stroke()
   ctx.font = '900 8px sans-serif'
@@ -102,7 +114,7 @@ function marquee(ctx: Context, variant: number, night: boolean): void {
     ctx.shadowColor = color
     ctx.shadowBlur = 4
   }
-  ctx.fillText(title.toUpperCase(), 0, 36, 66)
+  ctx.fillText(title.toUpperCase(), 0, titleY, maxTitleWidth)
   ctx.restore()
 }
 
@@ -115,11 +127,11 @@ export function resortIllumination(ctx: Context, variant: number, night: boolean
   marquee(ctx, variant, night)
 }
 
-const BULBS = { count: 16, start: -37.5, step: 5, y: 45, period: 4 }
+const BULBS = { count: 16, start: -37.5, step: 5, y: 45, period: 4, glowRadius: 4 }
 const WHEEL = { variant: 1, slots: 24, radius: 29, center: -3 }
 const FOUNTAIN = { variant: 0, y: 12, jets: 8, radius: 6 }
 function lightDot(ctx: Context, x: number, y: number, color: string): void {
-  glow(ctx, x, y, 4, color)
+  glow(ctx, x, y, BULBS.glowRadius, color)
   ctx.fillStyle = '#ffffe2'
   ctx.beginPath()
   ctx.arc(x, y, 1, 0, TAU)

@@ -15,8 +15,7 @@ required. Run from the repository root with Node 26 and installed dependencies.
 | Check a portrait layout and compare the unpainted course | `node qa/visual/district-review.mjs --environment grass --viewport 390x844 --compare-source` |
 
 Use `grass` for Meadow. `cityscape`, `desert` and `kids-room` use their
-existing environment IDs. Only Meadow and Cityscape currently support brush
-layers. Other themes generate a source course with their registered props.
+existing environment IDs. Meadow, Cityscape and Desert support brush layers. Other themes generate a source course with their registered props.
 A request to compare painted and unpainted versions requires a brush layer.
 
 The browser commands use Playwright Chromium. Set `CHROMIUM_PATH` for an
@@ -132,20 +131,20 @@ The CLI and the browser test use the same audit. A failed audit exits nonzero.
 | Environment ID, placeable kinds, allowed zone kinds and stable brush IDs | `src/domain/track/{trackEnvironmentId,trackEnvironment,sceneryZones,texturePaint}.ts` |
 | Active and hidden layers, including legacy root fields | `src/domain/track/environmentAppearance.ts` |
 | Base palette, scenery and ground art | `src/presentation/environments/index.ts` and the environment it selects |
-| Diffuse and normal pairs, one per material ID | `src/presentation/environments/{meadow,cityscape}/paint.ts` |
-| Brush labels, guidance, thumbnail and ordered rules for each zone | `src/presentation/environments/{meadow,cityscape}/zones.ts` |
+| Diffuse and normal pairs, one per material ID | `src/presentation/environments/{meadow,cityscape,desert}/paint.ts` |
+| Brush labels, guidance, thumbnail and ordered rules for each zone | `src/presentation/environments/{meadow,cityscape,desert}/zones.ts` |
 | Shared rule types, footprint, rotation, surface policy and plan bounds | `src/presentation/environments/zones/{types,layouts,index}.ts` |
 | Writable layer of a disposable review copy | `qa/visual/environmentContract.ts` |
 | Example strokes and required features, atlas specimens | `qa/visual/zoneExamples.ts` and `qa/visual/atlasCatalog.ts` |
 
 1. Keep wire IDs stable. Meadow owns the root appearance fields. Cityscape
-   owns `cityscapeAppearance`. Switching themes must preserve inactive layers
+   owns `cityscapeAppearance` and Desert owns `desertAppearance`. Switching themes must preserve inactive layers
    and undo. Review any new saved field separately before enabling it.
 2. Pair every enabled material with its own diffuse and normal source. Use the
    shared loader in `grassPaintMaterials.ts`. Mark unsupported palettes and
    zone catalogs explicitly. Never borrow another theme's material by number.
-3. Define each brush in the owning theme. The two `spectators` entries share
-   crowd placement. Cityscape also places festival stalls. Keep rule order
+3. Define each brush in the owning theme. The `spectators` entries share
+   crowd placement. Cityscape adds stalls and Desert adds service tents. Keep rule order
    stable because the index participates in the seed. A habitat selector
    returns an ordered subset of its declared rules. Include every possible
    rule so the planner can size its window once, including neighboring cells.

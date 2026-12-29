@@ -9,6 +9,7 @@ interface FeatureLayout {
   readonly rotation: number
   readonly priority: number
   readonly gridAligned?: boolean
+  readonly squareLot?: boolean
 }
 
 const FULL_ROTATION_RANGE = Math.PI
@@ -16,12 +17,15 @@ const FULL_ROTATION_RANGE = Math.PI
 // Spacing represents the occupied ground footprint. Canopies and low plants can
 // interleave without putting trunks, roots or rock bases on the same point.
 const BUILDING: FeatureLayout = { spacing: .49, surface: 'land', surfaceReach: .64, rotation: 0, priority: 4, gridAligned: true }
+// Use the circumscribed circle for the neighbor lookup, then test the
+// rotated square before rejecting a neighboring Desert lot.
+const DESERT_LOT = { ...BUILDING, spacing: Math.SQRT1_2, squareLot: true }
 export const FEATURE_LAYOUTS: Readonly<Record<ZoneFeature, FeatureLayout>> = {
-  casino: BUILDING,
-  roadhouse: BUILDING,
-  frontier: BUILDING,
-  hangar: BUILDING,
-  paddock: { ...BUILDING, priority: 1 },
+  casino: DESERT_LOT,
+  roadhouse: DESERT_LOT,
+  frontier: DESERT_LOT,
+  hangar: DESERT_LOT,
+  paddock: { ...DESERT_LOT, priority: 1 },
   mesa: { spacing: .37, surface: 'land', surfaceReach: .47, rotation: FULL_ROTATION_RANGE, priority: 3 },
   palm: { spacing: .29, surface: 'land', surfaceReach: .17, rotation: FULL_ROTATION_RANGE, priority: 2 },
   pine: { spacing: .17, surface: 'land', surfaceReach: .13, rotation: .28, priority: 2 },

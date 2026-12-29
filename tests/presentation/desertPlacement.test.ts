@@ -1,3 +1,4 @@
+import { lotsOverlap } from '@/presentation/environments/desert/lotSpacing'
 import { expect, it } from 'vitest'
 import { distance } from '@/domain/geometry/math'
 import type { TerrainMap } from '@/domain/model'
@@ -105,4 +106,17 @@ it('reserves the first 9% of Area 51 rolls equally for the abduction and crash',
 it('reserves the first 9% of Ghost Town rolls for the skeleton and still reaches every ordinary variant', () => {
   const rolls = [0, .09 - Number.EPSILON, .09, .5, 1 - Number.EPSILON]
   expect(rolls.map(roll => desertVariant('frontier', roll))).toEqual([2, 2, 0, 1, 3])
+})
+
+it('checks the corners of rotated resorts without rejecting the straight boulevard pitch', () => {
+  const a = { x: 0, y: 0, size: 176, angle: 0 }
+  const b = { ...a, x: 182 }
+  const diagonal = { ...b, angle: Math.PI / 4 }
+  expect(lotsOverlap(a, b)).toBe(false)
+  expect(lotsOverlap(a, diagonal)).toBe(true)
+  expect(lotsOverlap(diagonal, a)).toBe(true)
+  // The separation here is visible along the second roof's diagonal only.
+  const offset = { ...diagonal, x: 185, y: 185 }
+  expect(lotsOverlap(a, offset)).toBe(false)
+  expect(lotsOverlap(offset, a)).toBe(false)
 })

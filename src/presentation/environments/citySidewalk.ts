@@ -128,8 +128,8 @@ function overview(index: ZoneCellIndex, quad: WalkSegment, night: boolean) {
     if (!kind) return []
     const from = quad.edge[a], to = quad.edge[b]
     return [{
-      fill: MATERIAL[kind][night ? 1 : 0],
-      points: [from, to, extend(to, quad.to, widthOf(kind)), extend(from, quad.from, widthOf(kind))],
+      kind, fill: MATERIAL[kind][night ? 1 : 0],
+      points: [from, to, extend(to, quad.to, widthOf(kind)), extend(from, quad.from, widthOf(kind))] as const,
     }]
   })
 }

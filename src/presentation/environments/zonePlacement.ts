@@ -1,3 +1,4 @@
+import { lotsOverlap } from './desert/lotSpacing'
 import { DESERT_FEATURES, desertVariant, isDesertFeature } from './desert/catalog'
 import { CURB_ACCESS, type ZoneItem, type ZoneFeature } from './zoneItem'
 import { ROAD_GEOMETRY } from '@/domain/config'
@@ -147,12 +148,24 @@ function compareCandidate(a: Candidate, b: Candidate): number {
   return b.priority - a.priority || a.y - b.y || a.x - b.x
 }
 
+function footprintsOverlap(a: Candidate, b: Candidate): boolean {
+  const gap = distance(a, b)
+  if (gap >= a.spacing + b.spacing) return false
+  const squareA = FEATURE_LAYOUTS[a.item.feature].squareLot
+  const squareB = FEATURE_LAYOUTS[b.item.feature].squareLot
+  if (squareA && squareB) return lotsOverlap(a.item, b.item)
+  // Leave the verges available to palms and scrub.
+  if (squareA) return gap < a.item.size * HALF + b.spacing
+  if (squareB) return gap < b.item.size * HALF + a.spacing
+  return true
+}
+
 function survivesLocalSpacing(
   candidate: Candidate, nearby: ZonePointIndex<Candidate>, maxSpacing: number, rejectedBlocks?: ReadonlySet<Candidate>,
 ): boolean {
   for (const blocker of nearby.nearby(candidate, candidate.spacing + maxSpacing)) {
     if (rejectedBlocks?.has(blocker)) continue
-    if (compareCandidate(blocker, candidate) < 0 && distance(blocker, candidate) < blocker.spacing + candidate.spacing) return false
+    if (compareCandidate(blocker, candidate) < 0 && footprintsOverlap(blocker, candidate)) return false
   }
   return true
 }

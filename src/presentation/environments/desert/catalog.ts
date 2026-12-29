@@ -21,7 +21,10 @@ export const RESORTS = [
 
 // Abductions, the saucer crash and the skeleton are occasional discoveries.
 // Keep the roll independent of density so surviving lots never change identities.
-const SPECIALS = { hangar: [6, 7], frontier: [2] } as const
+const COW_ABDUCTION_VARIANT = 6
+const SAUCER_CRASH_VARIANT = 7
+const STILL_WAITING_VARIANT = 2
+const SPECIALS = { hangar: [COW_ABDUCTION_VARIANT, SAUCER_CRASH_VARIANT], frontier: [STILL_WAITING_VARIANT] } as const
 const SPECIAL_RATE = .09
 const FRONTAGE_GROUPS = 2
 

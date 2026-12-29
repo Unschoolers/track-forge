@@ -1,3 +1,4 @@
+import { createArtCanvas } from '../meadowBitmapArt'
 import type { Vector2 } from '@/domain/model'
 import { desertSheet } from '../sceneryBitmapArt'
 import { DOWNTOWN_WALK_WIDTH } from '../streetFrontages'
@@ -54,4 +55,38 @@ export function promenadeFixture(ctx: Context, at: Vector2, kind: 'neon' | 'palm
     square(ctx, LIGHT.core, '#fff6c7')
   }
   ctx.restore()
+}
+
+// Overview sections span multiple road samples. Place details along the
+// continuous centerline and cache one tiny stamp per fixture and color.
+const PAIR = 2
+const HALF = .5
+const STEP = LIGHT.interval * HALF
+const DIAMETER = LIGHT.reach + LIGHT.reach
+const CENTER = { x: LIGHT.reach, y: LIGHT.reach }
+type Edge = readonly [Vector2, Vector2, Vector2, Vector2]
+
+export function overviewPromenade(night: boolean) {
+  const stamps = new Map<number, HTMLCanvasElement>()
+  function stamp(ordinal: number) {
+    const key = ordinal % (DESERT_FEATURES.palm.count * PAIR)
+    const cached = stamps.get(key)
+    if (cached) return cached
+    const { canvas, context } = createArtCanvas(DIAMETER)
+    promenadeFixture(context, CENTER, key % PAIR === 0 ? 'neon' : 'palm', key * STEP, night)
+    stamps.set(key, canvas)
+    return canvas
+  }
+  return (start: number, end: number, [a, b, c, d]: Edge) => {
+    const fixtures = []
+    for (let i = Math.ceil(start / STEP); i * STEP < end; i++) {
+      const t = (i * STEP - start) / (end - start)
+      fixtures.push({
+        image: stamp(i),
+        x: ((a.x + d.x) * (1 - t) + (b.x + c.x) * t) * HALF - LIGHT.reach,
+        y: ((a.y + d.y) * (1 - t) + (b.y + c.y) * t) * HALF - LIGHT.reach,
+      })
+    }
+    return fixtures
+  }
 }

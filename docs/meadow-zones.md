@@ -103,3 +103,23 @@ conflicting generated objects near the prop, while compatible low vegetation
 can remain under a canopy. Removing the prop restores the deterministic
 scenery. These appearance changes do not alter track physics, replays or
 race signatures.
+
+### Desert zones
+
+Use **Tools → Zones** on a Desert track. All scenery uses a straight overhead view. Paint at high density and use **XL** for a row of large resorts along a straight. Paint both sides of the road for a boulevard. On a bend, leave extra space on the outside.
+
+| Zone | Placement and details |
+| --- | --- |
+| Red Canyon | Layered sandstone mesas, scree and scrub on dry ground |
+| Oasis | Palm crowns and flowers on land, with reeds along existing water |
+| Route 66 | Eight roadside properties, including Gas & Furious and Motel 404 |
+| Ghost Town | Frontier rooftops, a saloon and a rare passenger still waiting for the bus |
+| Casino Strip | Eight resort plans, illuminated pools, palm planters and a gold-edged promenade |
+| Area 51 | Hangars, radar and landing pads with occasional signs of a close encounter |
+| Rally Camp | Roadside fans and four service tent layouts |
+
+The `desertAppearance` layer uses the existing paint and zone encodings. Rally Camp uses the shared `spectators` key. Switching environments retains every layer. The editor checks the combined zone count before measuring large exports against the file limit. Erasing every Desert edit removes the empty layer on export. Courses use the same geometry and replay rules.
+
+Resort centers follow the road at a setback and pitch of 182 world units. Full lots span 172–178 units, with smaller lots available in narrow or crowded areas. The 27-unit promenade follows the painted side only. Its lighting and palm crowns are cached with the road and clipped to land. Normal-lit rooftops, colored pools and signs are cached in the zone tiles. Night races with motion enabled use the spectator animation clock for transparent marquee bulbs, roulette highlights and fountain jets. Reduced motion, editor and flyover retain the illuminated static pose. A stable cell roll reserves 9% of Ghost Town building choices for the bus stop and 9% of Area 51 choices for the two incident variants combined.
+
+Use `node scripts/desert-ground-generate.mjs` and `node scripts/desert-outposts-generate.mjs` to regenerate procedural sources with Chromium. The outpost generator also needs ImageMagick. The habitat, casino and manual prop sheets are authored source images. After changing a source, [rebuild its normals and lighting](normal-map-lighting.md), run `node qa/visual/paint-review.mjs` and inspect `node qa/visual/atlas.mjs --environment desert`. For editor and starting grid captures run `node qa/visual/district-review.mjs --environment desert`.

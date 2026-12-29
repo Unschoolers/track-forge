@@ -452,7 +452,7 @@
 .zone-selection-label { font-size: .8rem; font-weight: 750; text-align: center; overflow-wrap: anywhere; }
 .editor-screen .zone-brush [data-action='zone-edit-mode'] { min-height: 44px; padding-inline: .75rem; }
 
-@media (max-width: 419px), (orientation: landscape) and (min-width: 680px) and (max-width: 799px) {
+@media (max-width: 419px) {
   .editor-screen:has(.zone-kinds > :nth-child(8)) {
     --editor-context-dock-reserved-height: calc(4 * var(--editor-control-size) + 2 * var(--editor-context-dock-gap) + .9rem + 2px);
   }
@@ -486,7 +486,13 @@
   }
 }
 
-@media (orientation: landscape) and (min-width: 800px) {
+@media (orientation: landscape) and (min-width: 680px) and (max-width: 799px) {
+  .editor-screen[data-editor-tool='zone']:has(.zone-kinds > :nth-child(8)) .editor-actions {
+    bottom: var(--editor-track-actions-bottom);
+  }
+}
+
+@media (orientation: landscape) and (min-width: 680px) {
   .editor-screen[data-editor-tool='zone'] .editor-context-dock:has(.zone-kinds > :nth-child(8)) {
     min-width: 25rem;
   }

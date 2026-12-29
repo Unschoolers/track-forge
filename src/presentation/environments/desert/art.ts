@@ -64,16 +64,20 @@ function cutout(feature: DesertFeature, variant: number, finish: number, night: 
 }
 
 const HALO = { palm: '#45c994', mesa: '#be5631', roadhouse: '#ff6355', hangar: '#64ffb7', frontier: '#ff912f', paddock: '#98dfff' }
+const HABITAT_HALO = { radius: 66, dayAlpha: .66, nightAlpha: .32 }
+const OUTPOST_HALO = { sideOffset: 30, frontY: 32, radius: 37 }
+
 function landscape(ctx: Context, feature: Exclude<DesertFeature, 'casino'>, night: boolean): void {
   const natural = feature === 'palm' || feature === 'mesa'
   if (natural) {
     ctx.save()
-    ctx.globalAlpha = night ? .32 : .66
-    glow(ctx, 0, 0, 66, HALO[feature])
+    ctx.globalAlpha = night ? HABITAT_HALO.nightAlpha : HABITAT_HALO.dayAlpha
+    glow(ctx, 0, 0, HABITAT_HALO.radius, HALO[feature])
     ctx.restore()
   } else if (night) {
-    glow(ctx, -30, 32, 37, HALO[feature])
-    glow(ctx, 30, 32, 37, HALO[feature])
+    const { sideOffset, frontY, radius } = OUTPOST_HALO
+    glow(ctx, -sideOffset, frontY, radius, HALO[feature])
+    glow(ctx, sideOffset, frontY, radius, HALO[feature])
   }
 }
 
