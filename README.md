@@ -38,7 +38,7 @@ See [Paired road splitters](docs/road-splitters.md) for drawing, joining and edi
 - Editor: use the tool rail, mouse/touch canvas, undo/redo, and surface buttons.
   On Grass, choose **Tools → Textures** to paint dry grass, soil or gravel. See [Grass texture brush](docs/grass-texture-brush.md).
   Open **Editor menu** to rename, share, save, save as new, race, or change the environment and route type. The map title is read-only; global Options are available from home and race menus.
-- Find **Arcade** on Home when a mini-game is live. Play Time Bomb, Coin Rush or Precision Jump and choose whether to post a verified score. The owner builds levels in **Editor menu → Playground** and [publishes them from Arcade Studio](docs/playground.md).
+- Choose **Home → Arcade → Mini Games** when a game is live. Play Time Bomb, Coin Rush or Precision Jump and choose whether to post a verified score. The owner builds levels in **Editor menu → Playground** and [publishes them from Arcade Studio](docs/playground.md).
 - Tap **Drive** in the editor to try a draft from the grid. Drag **Drive** onto the main road to place your own car. The arrow shows its heading. Release to drive or move off the road to cancel.
   An unfinished road becomes a sprint to its open end. A closed circuit runs one lap. Tap **Edit** or finish to return to the same view and undo history. Test drives leave scores, ghosts, progress and saved tracks alone.
 - Tap a circuit preview to open Race Setup, then choose a car and race mode.

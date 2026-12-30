@@ -1,6 +1,6 @@
 # Playground and Arcade
 
-**Players** open **Home → Arcade** after the first course is published. The menu lists only live games. Guests can play and read scores. Registered players can choose **Verify & post** after an eligible run. Leaving without posting discards that run. The server stores only each player's best verified score for the current edition and shows the top ten and the player's best.
+**Players** open **Home → Arcade → Mini Games** after the first course is published. The menu lists only live games. Guests can play and read scores. Registered players can choose **Verify & post** after an eligible run. Leaving without posting discards that run. The server stores only each player's best verified score for the current edition and shows the top ten and the player's best.
 
 **The owner** signs in to the game with the configured admin account. Open **Editor menu → Playground**. Pick a starter course or the current draft, select a game, then tap **Play**. After a run, **Play again** repeats the challenge and **Edit track** returns to the same editor state. Use **Edit** while driving to abandon an attempt. Pause freezes the simulation clock and restart resets the attempt.
 

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { createRaceHudCheckpoint } from '@/ui/screens/raceHudCues'
+import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { ArcadeLauncher } from '@/ui/screens/arcadeLauncher'
 import { ArcadePanel } from '@/ui/playground/arcadePanel'
 import { createArcadeStudio } from '@/ui/admin/arcadeStudio'
@@ -91,27 +92,55 @@ describe('Arcade publishing', () => {
 })
 
 describe('Arcade play', () => {
-  it('discovers published games on Home and never preloads levels or polls while driving', async () => {
+  it('selects Arcade on Home and only opens games through the primary action', async () => {
     const client = api()
     const cloud = { ...menuCloud(driver), arcade: async () => client }
     const launcher = new ArcadeLauncher()
-    const home = document.createElement('div')
-    home.append(Object.assign(document.createElement('div'), { className: 'home-modes' }))
     const port = controller()
-    client.catalog.mockResolvedValueOnce([])
-    const leave = launcher.bind(home, cloud, port, menuState())
-    await vi.waitFor(() => expect(client.catalog).toHaveBeenCalledOnce())
-    expect(home.querySelector('button')).toBeNull()
-    leave?.()
-    launcher.invalidate()
-    const stop = launcher.bind(home, cloud, port, menuState())
-    await vi.waitFor(() => expect(action(home, 'home-arcade')).toBeTruthy())
+    const lobby = {}
+    let stop: (() => void) | undefined
+    const render = () => createHomeScreen(menuState(), {
+      lobby, edit: noop, race: noop, raceAgain: noop, options: noop, nearby: noop, cup: noop,
+      bindArcade: update => { stop = launcher.bind(update, cloud, port, menuState()) },
+    })
+    const home = render()
+    expect(home.querySelector('[data-action="home-mode-arcade"]')).toBeNull()
+    action(home, 'home-mode-multiplayer').click()
+    await vi.waitFor(() => expect(home.querySelectorAll('.home-modes button')).toHaveLength(4))
+    expect(action(home, 'home-mode-multiplayer').getAttribute('aria-pressed')).toBe('true')
+    expect(action(home, 'home-mode-arcade').getAttribute('aria-pressed')).toBe('false')
+    expect(action(home, 'home-arcade').closest('[hidden]')).toBeTruthy()
+    action(home, 'home-mode-arcade').click()
+    expect(home.querySelector('.home-modes [aria-pressed="true"]')).toBe(action(home, 'home-mode-arcade'))
+    expect(home.querySelectorAll('.home-mode-panel:not([hidden])')).toHaveLength(1)
+    expect(action(home, 'home-arcade').closest('[hidden]')).toBeNull()
+    expect(action(home, 'home-arcade').textContent).toContain('Mini Games')
+    expect(action(home, 'home-arcade').textContent).toContain('1 game available')
+    expect(port.dispatch).not.toHaveBeenCalled()
     expect(client.course).not.toHaveBeenCalled()
     action(home, 'home-arcade').click()
+    action(home, 'home-arcade').click()
     await vi.waitFor(() => expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-arcade', card }))
+    expect(port.dispatch).toHaveBeenCalledOnce()
     stop?.()
-    expect(launcher.bind(home, cloud, port, { ...menuState(), mode: 'race' })).toBeUndefined()
-    expect(client.catalog).toHaveBeenCalledTimes(2)
+    const restored = render()
+    expect(action(restored, 'home-mode-arcade').getAttribute('aria-pressed')).toBe('true')
+    expect(client.catalog).toHaveBeenCalledOnce()
+    const primary = action(restored, 'home-arcade')
+    client.catalog.mockResolvedValueOnce([card, coins])
+    launcher.invalidate()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(primary.textContent).toContain('2 games available'))
+    expect(action(restored, 'home-arcade')).toBe(primary)
+    client.catalog.mockResolvedValueOnce([])
+    launcher.invalidate()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(restored.querySelector('[data-action="home-mode-arcade"]')).toBeNull())
+    expect(restored.querySelector('[data-action="home-arcade"]')).toBeNull()
+    expect(action(restored, 'home-mode-solo').getAttribute('aria-pressed')).toBe('true')
+    stop?.()
+    expect(launcher.bind(noop, cloud, port, { ...menuState(), mode: 'race' })).toBeUndefined()
+    expect(client.catalog).toHaveBeenCalledTimes(3)
   })
 
   it('only starts the published course, allows opt-in proof submission once and never exposes editing', async () => {

@@ -64,6 +64,28 @@ function multiplayerPanel(open: () => void) {
   return panel
 }
 
+function arcadePanel(games: string, open: () => Promise<void>) {
+  const panel = createUiSurface('div', 'home-mode-panel home-arcade', 'dense')
+  const action = primary('Mini Games', 'home-arcade', () => void launch(), createRaceIcon('arcade', 'home-hero-icon'), games)
+  // Use the visible label and live count together as the accessible button name.
+  action.removeAttribute('aria-label')
+  async function launch() {
+    if (action.disabled || panel.hidden) return
+    action.disabled = true
+    try {
+      await open()
+    } catch (error) {
+      console.error('Could not open Arcade.', error)
+      const detail = action.querySelector('.home-track-name')
+      if (detail) detail.textContent = 'Tap to retry'
+    } finally {
+      action.disabled = false
+    }
+  }
+  panel.append(action)
+  return panel
+}
+
 function decorateCupMode(control: HTMLButtonElement, endsAt?: number) {
   control.setAttribute('aria-label', 'Cup')
   control.prepend(createHomeHeroIcon('cup'))
@@ -107,7 +129,9 @@ export function createHomePlay(state: AppSnapshot, actions: HomeActions) {
   modes.setAttribute('role', 'group')
   modes.setAttribute('aria-label', 'Race mode')
   const panels = new Map<HomeMode, { control: HTMLButtonElement; panel: HTMLElement }>()
+  let selected = actions.lobby?.mode ?? 'solo'
   function select(mode: HomeMode) {
+    selected = mode
     for (const [key, { control, panel }] of panels) {
       control.setAttribute('aria-pressed', String(key === mode))
       panel.hidden = key !== mode
@@ -125,6 +149,12 @@ export function createHomePlay(state: AppSnapshot, actions: HomeActions) {
     play.append(panel)
     return control
   }
+  function sync() {
+    select(panels.has(selected) ? selected : 'solo')
+    modes.dataset.modeCount = String(panels.size)
+    if (panels.size <= 1) modes.remove()
+    else if (!modes.parentElement) play.prepend(modes)
+  }
   add('solo', 'Solo', soloPanel(state, actions))
   if (actions.cup || (actions.resumeCup && unfinishedCup(state.cupProgress?.checkpoint))) {
     const theme = homeCupTheme(state, Date.now())
@@ -132,8 +162,22 @@ export function createHomePlay(state: AppSnapshot, actions: HomeActions) {
     decorateCupMode(control, control.classList.contains('home-resumable') ? undefined : theme.endsAt)
   }
   if (actions.nearby) add('multiplayer', 'Multiplayer', multiplayerPanel(actions.nearby))
-  const initial = actions.lobby?.mode
-  select(initial && panels.has(initial) ? initial : 'solo')
-  if (panels.size > 1) play.prepend(modes)
+  actions.bindArcade?.((count, open) => {
+    const arcade = panels.get('arcade')
+    const games = count === 1 ? '1 game available' : `${count} games available`
+    if (arcade && count > 0) {
+      const detail = arcade.panel.querySelector('.home-track-name')
+      if (detail && detail.textContent !== games) detail.textContent = games
+      return
+    }
+    if (arcade) {
+      arcade.control.remove()
+      arcade.panel.remove()
+      panels.delete('arcade')
+    } else if (count > 0) add('arcade', 'Arcade', arcadePanel(games, open))
+    else return
+    sync()
+  })
+  sync()
   return play
 }
