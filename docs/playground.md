@@ -12,7 +12,9 @@ The title shows the current game. Edit the road, scenery and objectives on one c
 | --- | --- | --- |
 | Time Bomb | Draw a point-to-point route with usable checkpoints. Open **Times**. Tap a road section or use the Race Analysis arrows to highlight it and set its seconds. Choose **Checkpoints** to change the gates. Allow up to 300 seconds in total. | Start with the first section’s seconds. Each checkpoint adds the next section’s seconds to the unused time. Beat the fuse to defuse the bomb. |
 | Coin Rush | Open **Props → Coins** and tap to place up to 64 coins, including off the road. On an empty draft a temporary starting strip provides a spawn. | Collect as many different coins as possible before time runs out. Each pickup counts, even if you miss another coin. Collecting every coin ends the round early. |
-| Precision Jump | Draw a valid jump ramp and place the bullseye with **Props → Target**. | The first landing from a ramp gives the distance to the center. The default target has a radius of 80 world units. |
+| Precision Jump | Draw a valid jump ramp and place the bullseye with **Props → Target**. | The first ramp landing scores the distance from the car’s center to the bullseye. The default target radius is 80 world units. |
+
+After a Precision Jump landing, the cyan dot marks the exact center of the car at touchdown. The line joins it to the bullseye. The camera holds both in view for a five-second reveal, including on a miss. Reduced motion uses a still view. Scoring and replay capture stop at touchdown. The reveal only delays the return to Arcade or the editor.
 
 Coin Rush and Precision Jump accept 1–300 whole seconds. Both default to 60 seconds. In all three games, hold **Brake** for a quarter second at a stop to reverse. Release to slow down and resume forward driving.
 
@@ -70,7 +72,7 @@ Deploy the API before the client. Version 2 Arcade proofs include the build and 
 6. Cover timing boundaries, recovery, restart, course validation and practice-only isolation. Run the focused suites below and preview the `editor-new-track` and `arcade` menus in portrait and landscape. Verify a normal race after exiting.
 
 ```sh
-npx vitest run tests/domain/playgroundRun.test.ts tests/application/playgroundPreparation.test.ts tests/application/editorTestDrive.test.ts tests/ui/playground.test.ts tests/infrastructure/indexedDbPlaygroundStore.test.ts tests/application/arcadeManualRecovery.test.ts tests/application/arcadeVerification.test.ts tests/application/arcadeClient.test.ts tests/ui/arcade.test.ts
+npx vitest run tests/domain/playgroundRun.test.ts tests/application/playgroundPreparation.test.ts tests/application/editorTestDrive.test.ts tests/ui/playground.test.ts tests/phaser/landingCamera.test.ts tests/ui/landingScore.test.ts tests/infrastructure/indexedDbPlaygroundStore.test.ts tests/application/arcadeManualRecovery.test.ts tests/application/arcadeVerification.test.ts tests/application/arcadeClient.test.ts tests/ui/arcade.test.ts
 npm --prefix apps/api run build
 (cd apps/api && npx vitest run tests/arcade)
 ```

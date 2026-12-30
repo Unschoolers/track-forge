@@ -30,7 +30,7 @@ import { isSharedTrack } from '@/domain/track/trackAccess'
 import { safeSector, sectorSetup } from './sectorPractice'
 import { prepareEditorTestDrive } from './editorTestDrive'
 import { previewSummary } from '@/domain/playground/summary'
-import { showDetonation } from '@/application/playground/detonation'
+import { showPlaygroundFinish } from '@/application/playground/finishPresentation'
 import { canAuthorPlayground } from '@/application/playground/access'
 import type { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
 import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
@@ -305,7 +305,7 @@ export class RaceGameCoordinator {
         this.dependencies.update(this.leaveEditorTestDrive(this.state, notice))
       }
     }
-    if (!showDetonation(snapshot, leave)) leave()
+    if (!showPlaygroundFinish(snapshot, leave)) leave()
     return true
   }
 

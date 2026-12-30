@@ -5,7 +5,8 @@ import { createUiSurface, element } from '@/ui/dom'
 import { createHudChrome, editAction, type createRaceHudHeader } from '@/ui/screens/raceHudHeader'
 import { setAttributeIfChanged, setTextIfChanged } from '@/ui/screens/raceHudDom'
 import { dot, levelMap } from './map'
-import { GAMES } from './catalog'
+import { DISTANCE_DECIMALS, GAMES } from './catalog'
+import { gameIcon } from './controls'
 
 const HALF_TURN_DEGREES = 180
 const DEGREES_PER_RADIAN = HALF_TURN_DEGREES / Math.PI
@@ -51,6 +52,30 @@ function counter(game: PlaygroundRun, snapshot: RaceSessionSnapshot): string {
   return `${progress.count}/${total}`
 }
 
+function landingScore(hud: HTMLElement, game: PlaygroundRun) {
+  let panel: HTMLElement | undefined
+  return () => {
+    const { distance, outcome } = game.read()
+    if (distance === undefined) {
+      if (panel) {
+        panel.remove()
+        panel = undefined
+        delete hud.dataset.landing
+      }
+      return
+    }
+    if (panel) return
+    hud.dataset.landing = outcome
+    panel = createUiSurface('div', 'hud-card landing-score', 'live')
+    panel.setAttribute('role', 'status')
+    const result = element('span', 'landing-verdict', outcome === 'complete' ? 'On target' : 'Missed')
+    result.prepend(gameIcon('precision-jump'))
+    const value = element('strong', 'race-lap-value', distance.toFixed(DISTANCE_DECIMALS))
+    panel.append(result, value, element('span', 'landing-unit', 'units from center'))
+    hud.append(panel)
+  }
+}
+
 export const createPlaygroundHeader: typeof createRaceHudHeader = (session, pauseRace, edit) => {
   const initial = session.snapshot()
   const game = initial.setup?.playground
@@ -67,7 +92,9 @@ export const createPlaygroundHeader: typeof createRaceHudHeader = (session, paus
   position.append(stats)
   timing.append(element('span', 'label', info.name.toUpperCase()), clock)
   hud.append(position, timing, pause, minimap.element, fps)
+  const landing = game.rules.kind === 'precision-jump' ? landingScore(hud, game) : undefined
   const renderRaceTiming = (snapshot: RaceSessionSnapshot) => {
+    landing?.()
     const remaining = game.read().remaining
     setTextIfChanged(score, counter(game, snapshot))
     setTextIfChanged(clock, `${remaining.toFixed(1)} s`)

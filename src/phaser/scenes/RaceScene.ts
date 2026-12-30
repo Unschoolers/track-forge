@@ -56,15 +56,8 @@ import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicl
 import { preloadTopperAtlas, TopperSpriteRenderer } from '@/phaser/rendering/topperSpriteRenderer'
 import { PaintRarityEffects } from '@/phaser/rendering/paintRarityEffects'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
-import {
-  buildBridgePresentation,
-  bridgeRenderPasses,
-  chunkBridgePrimitives,
-  getBridgeDeckOcclusion,
-  renderBridgeDeck,
-  renderBridgeSideWalls,
-  renderBridgeUnderlay,
-  type BridgeDeckOcclusion,
+import { buildBridgePresentation, bridgeRenderPasses, chunkBridgePrimitives, getBridgeDeckOcclusion,
+  renderBridgeDeck, renderBridgeSideWalls, renderBridgeUnderlay, type BridgeDeckOcclusion,
 } from '@/phaser/rendering/bridgeRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
@@ -241,7 +234,15 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
-    if ((this.snapshot?.editorTestDrive || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, () => this.disposeVehicles())) return
+    if ((this.snapshot?.editorTestDrive || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, {
+      removeVehicle: () => {
+        this.disposeVehicles()
+        this.vehicleGraphics?.clear()
+        this.upperVehicleGraphics?.clear()
+        this.effectGraphics?.clear()
+      },
+      refreshGround: rotation => this.renderGroundPresentation(this.raceSession.snapshot().setup?.lighting === 'night', rotation),
+    })) return
     this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
     this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }
