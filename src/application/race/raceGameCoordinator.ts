@@ -112,7 +112,8 @@ export class RaceGameCoordinator {
 
   dispatchEditorTestDrive(command: AppCommand): boolean {
     if (command.type === 'test-drive-editor') {
-      this.startEditorTestDrive(command.startIndex)
+      if (command.playground) void this.launchPlayground(command.playground)
+      else this.startEditorTestDrive(command.startIndex)
       return true
     }
     if (!this.editorTestDriveReturn) return command.type === 'exit-editor-test-drive'
@@ -137,9 +138,27 @@ export class RaceGameCoordinator {
     return true
   }
 
-  private startEditorTestDrive(startIndex: number | undefined): void {
-    const { currentTrack, editor, editorUi, overlay, preferences, mode } = this.state
-    if (editor.gestureStart || mode !== 'editor' || (overlay.type !== 'none' && overlay.type !== 'editor-menu')) return
+  private async launchPlayground(level: import('@/domain/playground/model').PlaygroundLevel): Promise<void> {
+    const { overlay, currentTrack } = this.state
+    if (overlay.type !== 'editor-menu' || overlay.section !== 'playground') return
+    try {
+      const { prepareAttempt } = await import('../playground/launch')
+      if (this.state.overlay !== overlay || this.state.currentTrack !== currentTrack || this.dependencies.isDestroyed?.()) return
+      this.startEditorTestDrive(undefined, prepareAttempt(level, this.state.preferences, this.dependencies.geometry))
+    } catch (error) {
+      console.error('Playground launch failed.', error)
+      if (this.state.overlay === overlay) this.dependencies.update({ ...this.state, notice: 'Could not load Playground. Try again.' })
+    }
+  }
+
+  private canStartPreview(): boolean {
+    const { mode, editor, overlay } = this.state
+    return mode === 'editor' && !editor.gestureStart && (overlay.type === 'none' || overlay.type === 'editor-menu')
+  }
+
+  private startEditorTestDrive(startIndex: number | undefined, attempt?: ReturnType<typeof prepareEditorTestDrive>): void {
+    if (!this.canStartPreview()) return
+    const { currentTrack, editor, editorUi, preferences } = this.state
     const { raceSession, geometry, nearbyBusy, update } = this.dependencies
     if (!currentTrack || isSharedTrack(currentTrack) || currentTrack.inboxChallengeOrigin) {
       update({ ...this.state, notice: 'Open an editable track to start a test drive.' })
@@ -149,7 +168,7 @@ export class RaceGameCoordinator {
       update({ ...this.state, notice: 'Finish or leave the current activity before starting a test drive.' })
       return
     }
-    const prepared = prepareEditorTestDrive(currentTrack, preferences, geometry, startIndex)
+    const prepared = attempt ?? prepareEditorTestDrive(currentTrack, preferences, geometry, startIndex)
     if ('error' in prepared) {
       update({ ...this.state, notice: prepared.error })
       return
@@ -193,7 +212,13 @@ export class RaceGameCoordinator {
     const draft = this.editorTestDriveReturn
     if (!draft) return state
     this.editorTestDriveReturn = undefined
-    return { ...state, ...draft, mode: 'editor', editorTestDrive: undefined, paused: false, overlay: { type: 'none' }, notice }
+    const game = this.dependencies.raceSession.snapshot().setup?.playground
+    const restored = { ...state, ...draft, mode: 'editor' as const, editorTestDrive: undefined, paused: false }
+    if (game) {
+      const result = game.read()
+      return { ...restored, overlay: { type: 'editor-menu', section: 'playground', ...(result.outcome ? { result } : {}) }, notice: null }
+    }
+    return { ...restored, overlay: { type: 'none' }, notice }
   }
 
   dispatchShopTrial(command: AppCommand): boolean {

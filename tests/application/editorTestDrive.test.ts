@@ -1,14 +1,18 @@
+import { requireFixture } from '../fixtures/requireFixture'
+import type { PlaygroundRun } from '@/domain/playground/model'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { handleAndroidBack } from '@/application/androidBackNavigation'
 import { AppController } from '@/application/appController'
 import type { Preferences, TrackStore } from '@/application/ports/storage'
 import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
-import { editorTestDriveSpawn, prepareEditorTestDrive } from '@/application/race/editorTestDrive'
+import { editorTestDriveSpawn, prepareEditorTestDrive, previewStep } from '@/application/race/editorTestDrive'
 import { RaceSession, type RaceResult } from '@/application/race/raceSession'
 import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
+import { starterLevel } from '@/domain/playground/levels'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { finishGateNumber, pendingTimingGateIndex } from '@/domain/race/arcadeTimingGate'
+import { stepRace } from '@/domain/race/raceEngine'
 import { recoverRacePlayer } from '@/domain/race/raceRecovery'
 import type { DriverInput } from '@/domain/race/raceState'
 import { tangentAt } from '@/domain/track/pathBuilder'
@@ -412,6 +416,118 @@ describe('editor test drive', () => {
     controller.dispatch({ type: 'exit-editor-test-drive' })
     expect(controller.snapshot()).toMatchObject({ mode: 'editor', notice: null })
     expect(controller.snapshot().currentTrack).toBe(draft.currentTrack)
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+})
+
+function exerciseRetry(controller: AppController, race: RaceSession, game: PlaygroundRun, firstRunId: number | undefined) {
+  const seconds = game.read().remaining
+  race.advance(1.25, input)
+  const moving = game.read()
+  expect(moving.remaining).toBeLessThan(seconds)
+  controller.dispatch({ type: 'pause-race' })
+  race.advance(0.25, input)
+  expect(controller.snapshot()).toMatchObject({ paused: true, overlay: { type: 'pause' } })
+  expect(game.read()).toBe(moving)
+  controller.dispatch({ type: 'resume-race' })
+  race.advance(0.25, input)
+  expect(game.read().remaining).toBeLessThan(moving.remaining)
+
+  controller.dispatch({ type: 'pause-race' })
+  controller.dispatch({ type: 'restart-race' })
+  expect(race.snapshot().runId).not.toBe(firstRunId)
+  expect(race.snapshot().setup?.playground?.read()).toMatchObject({ remaining: seconds, count: 0 })
+  expect(controller.snapshot()).toMatchObject({ paused: false, overlay: { type: 'none' } })
+}
+
+describe('Playground test drive', () => {
+  it('keeps the exact ordinary race step and never activates a game outside an editor preview', () => {
+    const setup = { car: 'blue', difficulty: 'normal', laps: 1, mode: 'normal' } as const
+    const playground: PlaygroundRun = { rules: starterLevel('time-bomb', 'grass').rules,
+      step: vi.fn(stepRace), reset: vi.fn(), read: vi.fn() }
+    expect(previewStep(setup, stepRace)).toBe(stepRace)
+    expect(previewStep({ ...setup, playground }, stepRace)).toBe(stepRace)
+    expect(previewStep({ ...setup, editorTestDrive: true }, stepRace)).toBe(stepRace)
+    expect(playground.reset).not.toHaveBeenCalled()
+    expect(playground.read).not.toHaveBeenCalled()
+  })
+
+  it('pauses, restarts and finishes a real timed attempt before restoring the draft and undo history', async () => {
+    const { controller, race, writes, ghosts } = createFixture()
+    controller.dispatch({ type: 'open-editor' })
+    const originalTreeCount = controller.snapshot().editor.trees.length
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 700, y: 900 } } })
+    controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
+    const draft = controller.snapshot()
+    const level = starterLevel('time-bomb', 'grass')
+    if (level.rules.kind !== 'time-bomb') throw new Error('Missing Time Bomb starter rules.')
+    const { seconds, bonus } = level.rules
+    const checkpoints = requireFixture(level.track.recoveryCheckpoints).length
+    expect(checkpoints).toBeGreaterThan(0)
+    const finishes: RaceResult[] = []
+    race.subscribe(({ result }) => { if (result) finishes.push(result) })
+
+    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
+    controller.dispatch({ type: 'test-drive-editor', playground: level })
+    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+    const firstRun = race.snapshot()
+    const game = requireFixture(firstRun.setup?.playground)
+    expect(requireFixture(firstRun.track).id).toBe(level.track.id)
+    expect(game.read().remaining).toBe(seconds)
+    expect(race.diagnosticsReport()).toBeNull()
+
+    exerciseRetry(controller, race, game, firstRun.runId)
+
+    for (let frame = 0; frame < 160 && race.snapshot().state; frame += 1) race.advance(0.125, input)
+    expect(finishes).toEqual([expect.objectContaining({ outcome: 'finished', practiceOnly: true, newRecord: false,
+      splits: Array.from({ length: checkpoints + 1 }, (_, index) => expect.objectContaining({ gate: index + 1 })) })])
+    const playerTime = requireFixture(finishes[0]?.playerTime)
+    const returned = controller.snapshot()
+    expect(returned).toMatchObject({ mode: 'editor', paused: false, overlay: { type: 'editor-menu', section: 'playground',
+      result: { outcome: 'complete', count: checkpoints } } })
+    expect(game.read().remaining).toBeCloseTo(seconds + checkpoints * bonus - playerTime, 7)
+    expect(returned.currentTrack).toBe(draft.currentTrack)
+    expect(returned.editor).toBe(draft.editor)
+    expect(returned.editorUi).toBe(draft.editorUi)
+    expect(race.snapshot().state).toBeNull()
+
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'editor', command: { type: 'undo' } })
+    expect(controller.snapshot().editor.trees).toHaveLength(originalTreeCount)
+    controller.dispatch({ type: 'test-drive-editor' })
+    expect(requireFixture(race.snapshot().track).id).toBe(requireFixture(draft.currentTrack).id)
+    expect(race.snapshot().setup?.playground).toBeUndefined()
+    race.advance(1.25, input)
+    expect(race.snapshot().telemetry.elapsed).toBeGreaterThan(0)
+    expect(game.read().outcome).toBe('complete')
+    controller.dispatch({ type: 'exit-editor-test-drive' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+    expect(ghosts.load).not.toHaveBeenCalled()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('cancels a pending lazy launch when the editor menu closes and allows another attempt', async () => {
+    const { controller, race, writes } = createFixture()
+    controller.dispatch({ type: 'open-editor' })
+    const draft = controller.snapshot()
+    const level = starterLevel('coin-rush', 'grass')
+
+    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
+    controller.dispatch({ type: 'test-drive-editor', playground: level })
+    expect(race.snapshot().state).toBeNull()
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.dynamicImportSettled()
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' } })
+    expect(race.snapshot().state).toBeNull()
+
+    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
+    controller.dispatch({ type: 'test-drive-editor', playground: level })
+    await vi.waitFor(() => expect(race.snapshot().setup?.playground?.rules.kind).toBe('coin-rush'))
+    controller.dispatch({ type: 'exit-editor-test-drive' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-menu', section: 'playground' } })
+    expect(controller.snapshot().editor).toBe(draft.editor)
+    expect(controller.snapshot().currentTrack).toBe(draft.currentTrack)
+    expect(race.snapshot().state).toBeNull()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 })

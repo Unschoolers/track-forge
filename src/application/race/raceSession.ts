@@ -50,7 +50,7 @@ import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig
 import { validSetup, type ReplaySetup } from '@/domain/race/replayContract'
 import { ProofCapture, type ProofCaptureResult } from '@/application/race/proofCapture'
 import { finishSector, placeSectorPlayer } from './sectorPractice'
-import { placeEditorTestDrivePlayer } from './editorTestDrive'
+import { placeEditorTestDrivePlayer, previewStep } from './editorTestDrive'
 
 import { cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
 export type { RaceMode, RaceSetup, RaceSplit, RaceTelemetry, RaceStanding, RaceResult, RaceSessionSnapshot } from './raceSessionTypes'
@@ -180,7 +180,7 @@ export class RaceSession implements RaceSessionPort {
   private readonly events = new EventBus<RaceSessionSnapshot>()
   private readonly now: () => number
   private readonly monotonicNow: () => number
-  private readonly step: RaceStep
+  private step: RaceStep = stepRace
   private current = EMPTY_RACE
   private runId = 0
   private startGate?: (runId: number) => boolean
@@ -211,7 +211,6 @@ export class RaceSession implements RaceSessionPort {
   constructor(private readonly dependencies: RaceSessionDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
     this.monotonicNow = dependencies.monotonicNow ?? (() => performance.now())
-    this.step = dependencies.step ?? stepRace
     this.geometry = dependencies.geometry ?? new TrackGeometryService()
   }
 
@@ -251,6 +250,7 @@ export class RaceSession implements RaceSessionPort {
     const state = this.createInitialState(track, setup, routeKind, {
       resolvedMode: resolved.mode, nearby, boostPractice, previousTiming: options.previousTraining?.timing,
     })
+    this.step = previewStep(setup, this.dependencies.step ?? stepRace)
     this.initializeRunRecordings(state, setup, nearby, boostPractice)
     this.runId += 1
     this.publish(this.buildSnapshot(track, resolved, state, null))
@@ -486,6 +486,7 @@ export class RaceSession implements RaceSessionPort {
     this.timing = new LapTiming()
     this.trainingBestRace = null
     this.localCountdownCuePending = false
+    this.step = this.dependencies.step ?? stepRace
     this.publish(EMPTY_RACE)
   }
 

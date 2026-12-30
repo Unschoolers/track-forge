@@ -1,3 +1,4 @@
+import type { RaceStep } from '@/domain/race/raceEngine'
 import type { Preferences } from '@/application/ports/storage'
 import { normalizeRouteKind, type Track, type Vector2 } from '@/domain/model'
 import type { RaceState } from '@/domain/race/raceState'
@@ -143,4 +144,11 @@ export function placePracticePlayer(state: RaceState, index: number, nextSector?
     structureRunId: surface.structureRunId, currentSurface: sample.surface }
   // Open route recovery compares absolute sample indices, so its startPathIndex stays at zero.
   return { ...state, vehicles: [placed], cameraHints: { ...state.cameraHints, target: { x: spawn.x, y: spawn.y }, roadAngle: spawn.angle } }
+}
+
+/** Bind a single step for the whole run. The shared frame loop never polls the game type. */
+export function previewStep(setup: RaceSetup, ordinary: RaceStep): RaceStep {
+  if (!setup.editorTestDrive || !setup.playground) return ordinary
+  setup.playground.reset()
+  return setup.playground.step
 }

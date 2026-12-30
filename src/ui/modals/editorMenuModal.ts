@@ -34,6 +34,7 @@ export function createEditorMenuModal(
   trackName: string, environmentId: TrackEnvironmentId, routeKind: RouteKind, actions: {
     readonly close: () => void
     readonly share: () => void
+    readonly playground?: () => void
     readonly review?: () => void
     readonly publish?: (() => void) | undefined
     readonly save: () => void
@@ -79,6 +80,7 @@ export function createEditorMenuModal(
     secondary,
   )
   if (!readOnly) {
+    if (actions.playground) frame.body.append(button('Playground', 'editor-playground', actions.playground))
     if (actions.review) frame.body.append(button('Review track', 'editor-review', actions.review))
     if (actions.publish) frame.body.append(button('Publish to marketplace', 'menu-publish', actions.publish))
     if (actions.tagEditor) {

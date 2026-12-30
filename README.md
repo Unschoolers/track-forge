@@ -38,6 +38,7 @@ See [Paired road splitters](docs/road-splitters.md) for drawing, joining and edi
 - Editor: use the tool rail, mouse/touch canvas, undo/redo, and surface buttons.
   On Grass, choose **Tools → Textures** to paint dry grass, soil or gravel. See [Grass texture brush](docs/grass-texture-brush.md).
   Open **Editor menu** to rename, share, save, save as new, race, or change the environment and route type. The map title is read-only; global Options are available from home and race menus.
+- Open **Editor menu → Playground** to try Time Bomb, Coin Rush or Precision Jump. Build a challenge on the current draft or play a starter course. Use **My levels** to [save a separate copy](docs/playground.md) on this device.
 - Tap **Drive** in the editor to try a draft from the grid. Drag **Drive** onto the main road to place your own car. The arrow shows its heading. Release to drive or move off the road to cancel.
   An unfinished road becomes a sprint to its open end. A closed circuit runs one lap. Tap **Edit** or finish to return to the same view and undo history. Test drives leave scores, ghosts, progress and saved tracks alone.
 - Tap a circuit preview to open Race Setup, then choose a car and race mode.

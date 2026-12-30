@@ -93,7 +93,7 @@ export class EditorGameCoordinator {
     return true
   }
 
-  private openMenu(section?: 'review'): void {
+  private openMenu(section?: 'review' | 'playground'): void {
     const state = this.state
     if (state.mode !== 'editor') return
     if (section && (isSharedTrack(state.currentTrack) || state.editor.gestureStart)) return

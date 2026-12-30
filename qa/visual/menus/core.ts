@@ -1,3 +1,4 @@
+import { PlaygroundPanel } from '@/ui/playground/panel'
 import { editorReviewPreview } from './editorReview'
 import { trainingPreview, sectorResultPreview } from './analysis'
 import type { AppSnapshot } from '@/application/appState'
@@ -116,8 +117,13 @@ export const coreMenus = {
   'training-results': () => trainingPreview(false), 'race-analysis': () => trainingPreview(true),
   'editor-menu': () => createEditorMenuModal(track.name, track.environmentId ?? 'grass', 'circuit', {
     close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
-    review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
+    review: noop, playground: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
+  'editor-playground': () => {
+    const panel = new PlaygroundPanel()
+    const view = panel.show(track, undefined, { snapshot: menuState, dispatch: noop }, geometry)
+    return onDispose(view.element, view.dispose)
+  },
   'editor-review': () => editorReviewPreview(true), 'editor-review-ready': () => editorReviewPreview(false),
   'editor-review-detail': () => editorReviewPreview(false),
   'editor-exit': () => createEditorExitModal({ save: noop, saveAs: noop, discard: noop, cancel: noop }),

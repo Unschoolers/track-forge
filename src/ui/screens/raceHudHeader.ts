@@ -58,7 +58,7 @@ export function createRaceHudHeader(raceSession: Pick<RaceSessionPort, 'snapshot
   } }
 }
 
-function editAction(edit: () => void): HTMLButtonElement {
+export function editAction(edit: () => void): HTMLButtonElement {
   // Finish the tap before swapping screens. Pointer-down would deliver the
   // release to Home underneath the new editor.
   const control = button('Edit', 'test-drive-edit', edit, 'icon-button accent test-drive-edit')
@@ -67,12 +67,11 @@ function editAction(edit: () => void): HTMLButtonElement {
   return control
 }
 
-function createHudChrome(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
+export function createHudChrome(raceSession: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void, minimap = createRaceMinimap()) {
   const hud = element('header', 'race-hud')
   const fps = element('span', 'race-fps', '— FPS')
   fps.setAttribute('aria-label', 'Frames per second')
   fps.hidden = true
-  const minimap = createRaceMinimap()
   const nearbyRace = raceSession.snapshot().setup?.mode === 'nearby'
   const pause = raceActionButton(nearbyRace ? '☰' : 'Ⅱ', 'pause', pauseRace, 'icon-button race-pause')
   pause.setAttribute('aria-label', nearbyRace ? 'Race menu' : 'Pause race')

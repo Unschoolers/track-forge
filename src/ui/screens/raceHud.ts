@@ -17,6 +17,7 @@ export interface RaceHudMount {
 }
 
 interface RaceHudActions {
+  readonly header?: typeof createRaceHudHeader
   readonly pause: () => void
   readonly edit?: () => void
 }
@@ -24,7 +25,7 @@ interface RaceHudActions {
 function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, controls: RaceControlsPort, actions: RaceHudActions) {
   const screen = element('section', 'screen race-screen')
   screen.dataset.screen = 'race'
-  const header = createRaceHudHeader(raceSession, actions.pause, actions.edit)
+  const header = (actions.header ?? createRaceHudHeader)(raceSession, actions.pause, actions.edit)
   const countdown = createRaceHudCountdown(state)
   const feedback = createRaceHudFeedback()
   const recoverPlayer = (): void => {

@@ -23,6 +23,7 @@ export interface RaceSetup {
   readonly shopTrial?: ShopAppearance
   /** Editor draft preview. Never contributes to records or progression. */
   readonly editorTestDrive?: true
+  readonly playground?: import('@/domain/playground/model').PlaygroundRun
   readonly editorTestDriveStartIndex?: number
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true

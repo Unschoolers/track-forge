@@ -1,3 +1,4 @@
+import type { PlaygroundLevel, PlaygroundProgress } from '@/domain/playground/model'
 import type { ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush } from '@/domain/track/texturePaint'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
@@ -107,7 +108,7 @@ export type AppOverlay =
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
-  | { readonly type: 'editor-menu'; readonly section?: 'review' }
+  | { readonly type: 'editor-menu'; readonly section?: 'review' | 'playground'; readonly result?: PlaygroundProgress }
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
   | { readonly type: 'pause' }
@@ -253,7 +254,7 @@ export type AppCommand =
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
-  | { readonly type: 'test-drive-editor'; readonly startIndex?: number }
+  | { readonly type: 'test-drive-editor'; readonly startIndex?: number; readonly playground?: PlaygroundLevel }
   | { readonly type: 'exit-editor-test-drive' }
   | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator'; readonly setupMode?: Preferences['raceMode'] }
@@ -325,7 +326,7 @@ export type AppCommand =
       readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
       readonly tab?: 'updates' | 'profile'
     }
-  | { readonly type: 'open-editor-menu'; readonly section?: 'review' }
+  | { readonly type: 'open-editor-menu'; readonly section?: 'review' | 'playground' }
   | { readonly type: 'save-current-track' }
   | { readonly type: 'save-as-track'; readonly name: string }
   | { readonly type: 'resolve-editor-exit'; readonly choice: 'save' | 'save-as' | 'discard' | 'cancel' }

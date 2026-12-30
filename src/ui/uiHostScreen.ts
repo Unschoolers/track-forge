@@ -25,6 +25,7 @@ interface ScreenContext {
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
+  playground?: import('./playground/panel').PlaygroundPanel | undefined
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
   setCleanup(cleanup: () => void): void
 }
@@ -66,6 +67,12 @@ function bindHomeIndicators(screen: HTMLElement, context: ScreenContext, state: 
   })
 }
 
+function previewActions(context: ScreenContext) {
+  const edit = () => context.controller.dispatch({ type: 'exit-editor-test-drive' })
+  const game = context.runtime.raceSession.snapshot().setup?.playground
+  return game && context.playground ? { edit, header: context.playground.header } : { edit }
+}
+
 export function createHostScreen(state: AppSnapshot, context: ScreenContext): HTMLElement {
   const home = () => context.controller.dispatch({ type: 'go-home' })
   const openLibrary = (purpose: 'edit' | 'race') => context.controller.dispatch({ type: 'open-track-library', purpose })
@@ -83,7 +90,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
       context.runtime.raceSession,
       context.runtime.raceControls,
       {
-        ...(state.editorTestDrive ? { edit: () => context.controller.dispatch({ type: 'exit-editor-test-drive' }) } : {}),
+        ...(state.editorTestDrive ? previewActions(context) : {}),
         pause: () =>
           context.controller.dispatch({
             type: state.paused ? 'resume-race' : 'pause-race',

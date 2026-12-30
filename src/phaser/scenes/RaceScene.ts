@@ -1,3 +1,4 @@
+import { showPlaygroundObjectives } from '@/phaser/rendering/playgroundLoader'
 import { activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { manualSceneryCover } from '@/phaser/rendering/sceneryCover'
 import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
@@ -32,8 +33,7 @@ import {
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
 import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
-import type { RaceSessionPort } from '@/application/race/raceSession'
-import type { RaceSetup } from '@/application/race/raceSessionTypes'
+import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
 import {
   advanceRaceCamera,
@@ -246,6 +246,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
+    if (this.snapshot?.editorTestDrive && showPlaygroundObjectives(this, this.raceSession, this.controller)) return
     this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
     this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }

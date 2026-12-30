@@ -1,0 +1,95 @@
+.playground-modal.editor-menu-modal .modal-card { width: min(52rem, 100%); }
+.playground-modal .modal-subtitle:empty { display: none; }
+.playground-modal.editor-menu-modal .modal-body { display: grid; gap: .7rem; padding: .75rem 1rem; align-content: start; }
+.playground-modal .play-games { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+.playground-modal.editor-menu-modal .play-game {
+  display: flex; align-items: center; justify-content: center; flex-direction: column; min-width: 0; gap: .3rem; padding: .55rem .1rem;
+  font: 700 clamp(.78rem, 2.6vw, .96rem)/1.1 var(--menu-control-font); text-transform: none;
+}
+.play-game svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.playground-modal .play-game[aria-pressed='true'] { color: #ffac7e; border-color: currentColor; }
+.play-source { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; flex: 1; min-width: 0; }
+.play-source select { width: 100%; min-width: 0; }
+.play-content, .play-detail, .play-instructions { display: grid; gap: .5rem; min-width: 0; align-content: start; }
+.play-stage { position: relative; min-width: 0; height: clamp(9rem, 29dvh, 18rem); overflow: hidden; border-radius: 1rem; touch-action: none; background-color: #202e3a; }
+.play-stage .play-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+.play-stage .track-preview-halo { stroke-width: 12; }
+.play-stage .track-preview-route { stroke-width: 8; }
+.play-map [data-play] { vector-effect: non-scaling-stroke; stroke: #131e2c; stroke-width: 2; }
+.play-map [data-play='start'] { fill: #76ffc1; stroke: #103c32; }
+.play-map [data-play='gate'] { fill: #80eaff; }
+.play-map [data-play='ramp'] { fill: #bf9aff; }
+.play-map [data-play='coin'] { fill: #ffbd31; stroke: #fff3a6; }
+.play-map [data-play='target'] { fill: #ff6334c9; stroke: #fff3dc; }
+.play-map [data-play='center'] { fill: #fff3dc; stroke: #eb4e1b; }
+.play-map [data-play='player'] { fill: var(--race-orange); stroke: white; stroke-width: 1.5; }
+.play-tools { display: flex; align-items: center; gap: .3rem; }
+.play-tools .modal-close { width: 44px; min-width: 44px; height: 44px; padding: .6rem; }
+.play-tools .editor-icon { width: 20px; height: 20px; }
+.play-readout { margin-right: auto; font-size: .94rem; }
+.play-help, .play-feedback { margin: 0; font-size: .91rem; line-height: 1.4; color: var(--dialog-muted); }
+.play-feedback { font-weight: 700; color: #ffbe97; }
+.play-feedback[data-tone='complete'] { color: #94ffbe; }
+.race-clock[data-urgent='true'] { color: #ff826a; }
+.play-clock { display: grid; align-items: center; grid-template-columns: 4.1rem minmax(0, 1fr) 3rem; gap: .6rem; font-size: .91rem; }
+.play-clock input { min-width: 0; width: 100%; height: 44px; accent-color: #ff8040; margin: 0; }
+.play-clock strong { text-align: end; font-variant-numeric: tabular-nums; }
+.playground-modal .modal-footer > button { flex: 1; min-width: 0; min-height: 48px; }
+.playground-modal.editor-menu-modal .modal-header { padding: .55rem 1rem; gap: .65rem; }
+.playground-modal .modal-header > div { flex: none; }
+.playground-modal .play-source select { min-width: 0; font-size: .9rem; }
+.playground-modal .play-source .editor-menu-select-surface { min-width: 0; }
+@media (min-width: 560px) {
+  .play-content { grid-template-columns: 1.25fr 1fr; gap: 1rem; }
+  .play-stage { height: 100%; min-height: 16rem; }
+  .playground-modal.editor-menu-modal .play-game { flex-direction: row; gap: .65rem; }
+}
+@media (max-height: 480px) and (min-width: 560px) {
+  .playground-modal.editor-menu-modal .modal-header,
+  .playground-modal.editor-menu-modal .modal-footer { padding: .3rem .8rem; }
+  .playground-modal.editor-menu-modal .modal-body { gap: .35rem; padding-block: .3rem; }
+  .playground-modal .play-stage { min-height: 8rem; }
+  .playground-modal .play-content { grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .playground-modal .play-detail, .playground-modal .play-instructions { gap: .15rem; }
+  .playground-modal .play-help { font-size: .83rem; line-height: 1.16; }
+  .playground-modal.editor-menu-modal .play-game { min-height: 44px; padding-block: .25rem; }
+}
+@media (max-width: 559px) {
+  .playground-modal.editor-menu-modal .modal-header { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: .35rem; }
+  .playground-modal .play-source { grid-area: 2 / 1 / 3 / 3; }
+}
+@media (max-height: 680px) and (max-width: 559px) {
+  .playground-modal.editor-menu-modal .modal-header { padding: .25rem .7rem; gap: .15rem; }
+  .playground-modal.editor-menu-modal .modal-body { padding: .25rem .7rem; gap: .3rem; }
+  .playground-modal.editor-menu-modal .modal-footer { padding: .35rem .7rem; }
+  .playground-modal .play-stage { height: clamp(6rem, 18dvh, 8rem); }
+  .playground-modal .track-preview-halo { stroke-width: 5; }
+  .playground-modal .track-preview-route { stroke-width: 3; }
+  .playground-modal .play-map [data-play] { stroke-width: 1; }
+  .playground-modal .play-detail, .playground-modal .play-content { gap: .2rem; }
+  .playground-modal .play-help { font-size: .84rem; line-height: 1.2; }
+  .playground-modal.editor-menu-modal .play-game { padding-block: .25rem; }
+}
+
+@media (max-height: 370px) and (min-width: 560px) {
+  .playground-modal .play-content { row-gap: 0; grid-template-rows: 1fr auto; }
+  .playground-modal .play-stage { min-height: 4rem; }
+  .playground-modal .track-preview-halo { stroke-width: 4; }
+  .playground-modal .track-preview-route { stroke-width: 2.5; }
+  .playground-modal .play-map [data-play] { stroke-width: .75; }
+  .playground-modal .play-detail { display: contents; }
+  .playground-modal .play-instructions { grid-area: 1 / 2 / 3 / 3; gap: 0; }
+  .playground-modal .play-help { font-size: .81rem; line-height: 1.1; }
+  .playground-modal .play-feedback:not([hidden]) + .play-help { display: none; }
+}
+.playground-modal .play-saves { display: grid; gap: .5rem; min-width: 0; }
+.playground-modal .play-saved-row { display: flex; gap: .5rem; align-items: center; min-width: 0; }
+.playground-modal .play-saved-row > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.playground-modal .play-saved-row .play-load { display: grid; gap: .25rem; text-align: start; justify-content: start; text-transform: none; }
+.playground-modal .play-load small { color: var(--dialog-muted); font-weight: 500; }
+.playground-modal .play-saved-row > button { min-height: 44px; padding: .55rem; }
+.playground-modal .play-remove { flex: 0 0 44px; width: 44px; height: 44px; }
+.playground-modal .play-remove .editor-icon { width: 20px; height: 20px; }
+.playground-modal .play-feedback:empty { display: none; }
+.playground-modal .name-input { min-width: 0; width: 100%; }
+.playground-modal.editor-menu-modal .modal-footer .button { padding-inline: .25rem; font-size: clamp(.81rem, 3.6vw, 1rem); }
