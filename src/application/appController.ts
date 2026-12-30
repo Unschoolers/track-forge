@@ -1,3 +1,4 @@
+import { arcadeVerificationPending } from '@/application/playground/arcadeVerification'
 import { MasteryRecommendations } from '@/application/progression/masteryRecommendations'
 import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
 import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
@@ -164,7 +165,7 @@ export class AppController {
   ]
 
   canNavigateNotification(): boolean {
-    return !this.destroyed && !this.state.cupPublishing && !this.transactions.pending
+    return !this.destroyed && !this.state.cupPublishing && !this.transactions.pending && !arcadeVerificationPending(this.state.overlay)
   }
 
   private blocksSplitDraft(command: AppCommand): boolean {
@@ -175,6 +176,7 @@ export class AppController {
   }
 
   private blockedBySession(command: AppCommand): boolean {
+    if (arcadeVerificationPending(this.state.overlay)) return true
     const mayCloseMarket = command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if (this.transactions.pending && !mayCloseMarket) return true
     // Stale test drive controls must not start a regular race or share a challenge.

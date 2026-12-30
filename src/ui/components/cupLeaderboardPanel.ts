@@ -6,7 +6,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { playerTuningLabel } from '@/domain/race/playerTuning'
 import { formatRaceTime } from '@/ui/format'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { createStandingRow, PODIUM, podiumTone } from './standingRow'
 
 function rankedEntries(result: CupLeaderboard) {
   let rank = 0
@@ -146,19 +146,10 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
   return () => controller.abort()
 }
 
-const PODIUM = { first: 1, second: 2, third: 3 } as const
+const MS_PER_SECOND = 1000
 const boardWeekFormat = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 })
-
-function podiumTone(rank: number | undefined): string {
-  switch (rank) {
-    case PODIUM.first: return 'gold'
-    case PODIUM.second: return 'silver'
-    case PODIUM.third: return 'bronze'
-    default: return 'field'
-  }
-}
 
 function rankHeadline(rank: number | undefined, archived: boolean): string {
   switch (rank) {
@@ -175,8 +166,8 @@ function rankFieldNote(result: CupLeaderboard, rank: number | undefined): string
   if (total === 1 && rank === 1) return '1 racer · First to set a record'
   const count = `${total.toLocaleString('en-US')} racers`
   if (rank === undefined || total === 0) return count
-  const percentile = (rank / total * 100).toLocaleString('en-US', { maximumSignificantDigits: 3 })
-  return `${count} · Top ${percentile}%`
+  const percentile = (rank / total).toLocaleString('en-US', { style: 'percent', maximumSignificantDigits: 3 })
+  return `${count} · Top ${percentile}`
 }
 
 function rankShowcase(ownRank: number | undefined, archived: boolean): HTMLElement {
@@ -203,23 +194,11 @@ function rankBest(entry: CupBoardEntry): HTMLElement {
   identity.append(createRacerPortrait(entry.name, entry.avatar), element('strong', 'cup-rank-player', entry.name))
   const metrics = element('div', 'cup-rank-metrics')
   metrics.append(rankMetric('Cup score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US')),
-    rankMetric('Best total time', formatRaceTime(entry.timeMs / 1000)))
+    rankMetric('Best total time', formatRaceTime(entry.timeMs / MS_PER_SECOND)))
   const best = element('div', 'cup-rank-best')
   best.append(identity, metrics)
   if (entry.playerTuning) best.append(element('p', 'cup-format-note cup-racer-tuning', playerTuningLabel(entry.playerTuning)))
   return best
-}
-
-function racerCar(entry: CupBoardEntry): HTMLElement {
-  const car = element('small', 'cup-racer-car')
-  const image = element('img', 'cup-racer-car-art')
-  image.src = vehicleBitmapUrl(entry.car, false)
-  image.alt = ''
-  image.loading = 'lazy'
-  image.decoding = 'async'
-  image.addEventListener('error', () => { image.hidden = true }, { once: true })
-  car.append(image, ` · ${entry.car}`)
-  return car
 }
 
 /** Browse public boards. CupFlow owns result publication. */
@@ -344,17 +323,10 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
   remaining.setAttribute('aria-label', 'Remaining top 25')
   more.append(element('summary', 'cup-format-note', 'More standings · Top 25'), remaining)
   function rowFor(entry: CupBoardEntry, rank: number) {
-    const row = element('li', `cup-track-row${entry.mine ? ' cup-rank-own' : ''}`)
-    row.dataset.podium = podiumTone(rank)
-    const identity = element('span', 'cup-track-name')
-    const name = `${rank.toLocaleString('en-US')}. ${entry.name}${entry.mine ? ' (You)' : ''}`
-    identity.title = name
-    identity.append(element('span', 'cup-racer-name', name), racerCar(entry))
-    if (entry.playerTuning) identity.append(element('small', 'cup-format-note cup-racer-tuning', playerTuningLabel(entry.playerTuning)))
-    const metrics = element('span', 'cup-lineup-count')
-    metrics.append(element('span', 'cup-racer-score', `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`),
-      element('span', 'cup-racer-time', ` · ${formatRaceTime(entry.timeMs / 1000)}`))
-    row.append(createRacerPortrait(entry.name, entry.avatar), identity, metrics)
+    const row = createStandingRow(entry, rank, {
+      score: `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`,
+      detail: ` · ${formatRaceTime(entry.timeMs / MS_PER_SECOND)}`,
+    })
     if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
       // Dense standings: use a painted control, with one glass surface for the opened actions.
       const options = button('⋯', 'cup-moderate-entry', () => showEntrySafety(entry, options), 'track-mini-button')
@@ -372,7 +344,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
     }
     const ranked = rankedEntries(result)
     for (const [i, { entry, rank }] of ranked.entries()) {
-      ;(i < 3 ? rows : remaining).append(rowFor(entry, rank))
+      ;(i < PODIUM.third ? rows : remaining).append(rowFor(entry, rank))
     }
     renderPersonalRank(result, ranked)
     topHeading.hidden = rows.hidden = !result.entries.length

@@ -125,7 +125,12 @@ export const coreMenus = {
     close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
     review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
-  arcade: arcadePreview,
+  arcade: () => arcadePreview(),
+  'arcade-loading': () => arcadePreview('loading'),
+  'arcade-empty': () => arcadePreview('empty'),
+  'arcade-verifying': () => arcadePreview('verifying'),
+  'arcade-verified': () => arcadePreview('verified'),
+  'arcade-retry': () => arcadePreview('retry'),
   'editor-new-track': () => createTrackKindModal(noop, noop, false),
   'editor-arcade-track': () => activate(createTrackKindModal(noop, noop, true), 'kind-point-to-point'),
   'editor-copy-track': () => activate(createNameModal({
