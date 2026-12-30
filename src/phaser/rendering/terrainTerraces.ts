@@ -2,7 +2,7 @@ import { terrainParallax, type TerrainElevation } from './terrainElevation'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
-import { cliffDrift, roadCuts, type RoadCut, type CutPoint } from '@/presentation/environments/roadCuts'
+import { roadCuts, type RoadCut, type CutPoint } from '@/presentation/environments/roadCuts'
 import { terrainTerraceArt } from '@/presentation/environments/terraceAtlas'
 import { TERRACE_SHEET } from '@/presentation/environments/terraceBrush'
 import { terrainTerraceSpans, type TerraceSpan } from '@/presentation/environments/terraceRings'
@@ -15,7 +15,6 @@ const HALF = .5
 // Crest, projection, then the maximum reach of the corresponding cutout.
 // Include the entire next segment for a bank crossing a viewport edge.
 const PAD = { cut: 140, bank: 70, leaves: 101, flight: 120, lip: 38 }
-const RIM_SHARE = .65
 const TUFT = { interval: 5, small: 10, large: 14, rate: 1.9, phase: 1.74, reveal: .38, lean: 1.6 }
 const CHUNK = 12
 const TERRACE_OFFSET = .65
@@ -32,7 +31,8 @@ const FLIGHT = {
 }
 const { width, height, inset, step, details: garden, size: flower, last: insect, strip } = TERRACE_SHEET
 const CUT_TOP = 1 - TERRACE_SHEET.outcrop / height
-const CUT_BOTTOM = CUT_TOP - strip / height
+const CUT_SPAN = strip / height
+const SHADE_SPAN = flower / height
 const GARDEN_TOP = 1 - garden / height
 const GARDEN_BOTTOM = GARDEN_TOP - flower / height
 let nextTexture = 0
@@ -92,24 +92,12 @@ class TerraceMesh {
     points[this.cursor++] = v
   }
 
-  private shiftLip(a: Anchor): void {
-    if (!a.cliff || !a.crest) return
-    const dx = a.crestX - a.toeX, dy = a.crestY - a.toeY
-    const span = Math.sqrt(dx * dx + dy * dy)
-    const along = ((a.y - this.cameraY) * dx - (a.x - this.cameraX) * dy) / span
-    // The summit projection already supplies part of the rim movement.
-    const shift = cliffDrift(along, span) * a.cliff * RIM_SHARE / span
-    a.crest.x -= dy * shift
-    a.crest.y += dx * shift
-  }
-
   private edge(a: Anchor, u: number, top: number): void {
     if (a.crest && a.foot) {
       // Consecutive panels emit the same endpoint twice with different UVs.
       if (a !== this.previous) {
         a.crest.project(this.cameraX, this.cameraY)
         a.foot.project(this.cameraX, this.cameraY)
-        this.shiftLip(a)
         this.previous = a
       }
       this.vertex(a.crest.x, a.crest.y, u, 1 - top)
@@ -127,15 +115,16 @@ class TerraceMesh {
     this.edge(b, right, top)
   }
 
+  // Crop the hidden portion of the texture with the geometry. Squeezing the
+  // whole shadow into a vanishing face would leave a dark line on the hill.
   private wallPoint(a: CutPoint, u: number): void {
     this.vertex(a.crestX, a.crestY, u, CUT_TOP)
-    this.vertex(a.x, a.y, u, CUT_BOTTOM)
+    this.vertex(a.bottomX, a.bottomY, u, CUT_TOP - CUT_SPAN * a.exposure)
   }
 
   private shadePoint(p: CutPoint): void {
-    const u = (TERRACE_SHEET.shade + p.shade * TERRACE_SHEET.range) / width
-    this.vertex(p.crestX, p.crestY, u, GARDEN_TOP)
-    this.vertex(p.x, p.y, u, GARDEN_BOTTOM)
+    this.vertex(p.crestX, p.crestY, p.shadeU, GARDEN_TOP)
+    this.vertex(p.bottomX, p.bottomY, p.shadeU, GARDEN_TOP - SHADE_SPAN * p.exposure)
   }
 
   private wall(cut: RoadCut): void {
@@ -143,7 +132,7 @@ class TerraceMesh {
     if (this.lastCut !== a) a.project(this.cameraX, this.cameraY)
     b.project(this.cameraX, this.cameraY)
     this.lastCut = b
-    if (a.crestX === a.x && a.crestY === a.y && b.crestX === b.x && b.crestY === b.y) return
+    if (!a.exposure && !b.exposure) return
     this.wallPoint(a, left)
     this.wallPoint(b, right)
     if (!this.night) {
@@ -154,7 +143,7 @@ class TerraceMesh {
   }
 
   private tuft(a: CutPoint, index: number): void {
-    const dx = a.crestX - a.x, dy = a.crestY - a.y
+    const dx = a.crestX - a.bottomX, dy = a.crestY - a.bottomY
     const phase = index * TUFT.phase
     const spread = TUFT.small + (TUFT.large - TUFT.small) * Math.abs(Math.sin(phase))
     const half = Math.min(spread, Math.sqrt(dx * dx + dy * dy) * TUFT.reveal)
@@ -234,7 +223,7 @@ export function createTerrainTerraces(
 ) {
   const meadow = environment === 'grass'
   const spans = terrainTerraceSpans(geometry.path, environment)
-  const cuts = roadCuts(geometry.path, environment)
+  const cuts = roadCuts(geometry.path, environment, elevation)
   if (!spans.length && !cuts.length) return
   if (elevation) bindBanks(spans, elevation)
   const chunks = chunkSpatialItems(spans, span => [span.a, span.b], CHUNK, PAD.flight + PAD.lip)

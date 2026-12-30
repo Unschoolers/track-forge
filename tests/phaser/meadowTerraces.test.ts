@@ -12,6 +12,7 @@ import { createTerrainTerraces } from '@/phaser/rendering/terrainTerraces'
 import { TerrainElevation, terrainParallax } from '@/phaser/rendering/terrainElevation'
 import type { ZoneMesh, ZoneScene } from '@/phaser/rendering/zoneRenderTypes'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
+import { roadCuts } from '@/presentation/environments/roadCuts'
 import { terrainTerraceSpans } from '@/presentation/environments/terraceRings'
 import { ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { CITY_FRAMES } from '@/presentation/environments/cityscape/terraceArt'
@@ -105,6 +106,15 @@ function spriteQuads(vertices: number[], frame: number) {
   return quads
 }
 
+function containsCliffVertex(mesh: MeshRecord, x: number, y: number) {
+  const top = 1 - TERRACE_SHEET.outcrop / TERRACE_SHEET.height
+  const { vertices, indices } = mesh
+  for (let i = 0; i < indices.length * 2; i += 8) {
+    if (vertices[i + 3] === top && vertices[i] === x && vertices[i + 1] === y) return true
+  }
+  return false
+}
+
 const aroundOrigin: WorldBounds = { left: -256, top: -256, right: 256, bottom: 256 }
 const awayFromOrigin: WorldBounds = { left: 4096, top: 4096, right: 4608, bottom: 4608 }
 const geometry = geometryWithHills(true)
@@ -142,6 +152,38 @@ describe('terrain terrace meshes', () => {
     if (environment === 'desert') expect(after).toEqual(before)
     else expect(after).not.toEqual(before)
     renderer?.destroy()
+  })
+
+  it.each(environments)('%s emits the same rim as the surface on roadside and isolated cliffs', environment => {
+    const terrain = paintTerrain(EMPTY_TERRAIN, Array.from({ length: 320 }, (_, i) => ({
+      column: 2 + i % 10, row: Math.floor(i / 10) - 16,
+    })), 'hill2')
+    const course = buildTrackGeometry({
+      routeKind: 'point-to-point', terrain,
+      points: [{ x: 0, y: -640, surface: 'street' }, { x: 0, y: 640, surface: 'street' }],
+    })
+    const { scene, meshes } = sceneFixture()
+    const field = new TerrainElevation(course.path)
+    const layer = createTerrainTerraces(scene, course, false, environment, field)
+    const wall = roadCuts(course.path, environment).find(({ a }) => a.width >= 48 && Math.abs(a.y) < 120)
+    const island = terrainTerraceSpans(course.path, environment).find(({ a }) => a.cliff > 0 && Math.abs(a.y) < 120)
+    const mesh = meshes[0]
+    if (!mesh || !wall || !island) throw new Error('Missing direct drop')
+    const camera = scene.cameras.main
+    camera.width = 960
+    camera.scrollX = -480
+    layer?.updateWindow({ ...aroundOrigin, right: 600 })
+    for (const centerY of [-60, 60]) {
+      camera.scrollY = centerY - camera.height / 2
+      layer?.render(2, .08)
+      for (const { a } of [wall, island]) {
+        const crest = field.anchor(a.crestX, a.crestY)
+        crest.project(0, centerY)
+        expect(crest.raised).toBe(true)
+        expect(containsCliffVertex(mesh, crest.x, crest.y)).toBe(true)
+      }
+    }
+    layer?.destroy()
   })
 
   it.each(environments)('%s creates deterministic closed spans for both hill levels', environment => {

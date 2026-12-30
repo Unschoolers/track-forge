@@ -7,7 +7,7 @@ const HALF = .5
 const SHADE = { halfway: .55, foot: .84, lip: .33, sun: .62, base: .78, shelf: .39 }
 const STONE = {
   bottom: 19, top: 5, tall: 13, minimum: 12, range: 32, chip: 2.6, ledge: 4.6,
-  shift: 8, crack: .57, stagger: 13, lean: 7, turf: .5, lip: 6, shade: 19,
+  shift: 8, crack: .57, stagger: 13, lean: 7, turf: .58, lip: 8, shade: 17,
 }
 const LOAM = {
   face: 12, base: 30, line: .44, shelf: 3.6, grains: 1060, stones: 9, pebble: 1.63, skew: .47, length: 1.35, grit: .98,
@@ -116,12 +116,12 @@ function stipple({ ctx, random, night }: Brush, stone: boolean): void {
   }
 }
 
-function sod(brush: Brush): void {
+function sod(brush: Brush, summit: boolean): void {
   const { ctx, random, night } = brush
   const { edge, drift, small, span, depth, blade, strand, grit, patch, steps, fall, sprig } = TURF
   const { period } = TERRACE_SHEET
-  const moss = night ? '#286155' : '#47682e'
-  const leaf = night ? '#448774' : '#89a244'
+  const moss = night ? '#286155' : summit ? '#839249' : '#47682e'
+  const leaf = night ? '#448774' : summit ? '#bcbe73' : '#89a244'
   for (let x = 0; x < period; x += small) {
     const y = edge + drift * Math.sin(TAU * x / period * patch) + random() * small
     const rx = small + random() * span, ry = drift + depth * random()
@@ -172,15 +172,15 @@ export function paintMeadowStrip(brush: Brush, stone: boolean): void {
   else soilFace(brush)
   stipple(brush, stone)
   if (stone) {
-    wash(brush, STONE.lip, STONE.shade, [[0, '#061520d3'], [SHADE.lip, '#0c1423b5'], [1, '#0e1f2b00']])
+    wash(brush, STONE.lip, STONE.shade, [[0, '#3445249e'], [SHADE.lip, '#14232074'], [1, '#0e1f2b00']])
     brush.ctx.save()
     brush.ctx.scale(1, STONE.turf)
-    sod(brush)
+    sod(brush, true)
     hangingIvy(brush)
     brush.ctx.restore()
     return
   }
   wash(brush, TURF.edge, LOAM.base, [[0, '#0a1624eb'], [SHADE.shelf, '#06122364'], [1, '#12122100']])
-  sod(brush)
+  sod(brush, false)
   hangingIvy(brush)
 }

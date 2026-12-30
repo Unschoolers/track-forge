@@ -10,45 +10,66 @@ import { ZONE_ROAD_CLEARANCE, zoneRoadLookup } from './zonePlacementConstraints'
 const HALF = .5
 const SINGLE_GRADE = WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.roadSlopeRun
 const CUT = { step: 2, attempts: 2, shoulder: 2, probe: 82, far: 112, rise: 10, inset: 1, maximum: 53, turn: .3, taper: .4 }
-const DEPTH = { lateral: 73, limit: .54, shear: .6, radius: 86.4, rise: 30 }
-// Match the projected movement of a 120-unit Downtown tower. Only the
-// rim shifts along the face. No terrain texel changes scale with distance.
-export function cliffDrift(along: number, span: number): number {
-  return Math.min(DEPTH.rise, span * DEPTH.shear) * along / Math.sqrt(DEPTH.radius * DEPTH.radius + along * along)
-}
-
+// The cut is as deep as the full road-facing wall. Leave clearance
+// beyond its rim for terrain displacement in every camera direction.
+const FACE = { depth: 1.5, reserve: .3 }
 const BREAKS = { x: .035, y: .042, cross: .067, drift: .135 }
-// A circle through the foot and the two extreme projected rim positions
-// encloses every intermediate camera pose, including tangential motion.
-const RADIUS = HALF * (1 + DEPTH.limit) * (1 + DEPTH.shear * DEPTH.shear)
+const RADIUS = HALF * FACE.depth + FACE.reserve
 const FILTER = { extent: 3, center: 4, total: 16, taper: 12, min: 4 }
 
-// A cut reveals only the vertical face. The foot stays at the verge. Along
-// the wall the rim moves past the camera faster than the stones at its foot.
-// Across it, expose the near face and hide the back of the opposite face.
+interface Surface {
+  anchor(x: number, y: number): Vector2 & { project(cx: number, cy: number): void }
+}
+
+// The material boundary is a fixed point on the plateau. Bind its triangle
+// once, even for a shoulder whose lift happens to be zero.
 export class CutPoint {
-  readonly shade: number
+  readonly shadeU: number
+  private readonly anchor: ReturnType<Surface['anchor']> | undefined
+  readonly x: number
+  readonly y: number
   crestX: number
   crestY: number
+  bottomX: number
+  bottomY: number
+  exposure: number
 
-  constructor(
-    readonly x: number, readonly y: number, private readonly nx: number, private readonly ny: number,
-    readonly width: number,
-  ) {
+  constructor(foot: Vector2, private readonly normal: Vector2, readonly width: number, surface?: Surface) {
     const sun = WORLD_LIGHTING.sunShadowDirection
-    this.shade = clamp(HALF - HALF * (nx * sun.x + ny * sun.y), 0, 1)
-    this.crestX = x
-    this.crestY = y
+    const shade = clamp(HALF - HALF * (normal.x * sun.x + normal.y * sun.y), 0, 1)
+    this.shadeU = (TERRACE_SHEET.shade + shade * TERRACE_SHEET.range) / TERRACE_SHEET.width
+    this.exposure = width ? 1 : 0
+    this.x = foot.x
+    this.y = foot.y
+    this.bottomX = this.x
+    this.bottomY = this.y
+    this.crestX = foot.x + normal.x * width * FACE.depth
+    this.crestY = foot.y + normal.y * width * FACE.depth
+    if (width) this.anchor = surface?.anchor(this.crestX, this.crestY)
   }
 
   project(cx: number, cy: number): void {
-    const dx = this.x - cx, dy = this.y - cy
-    const across = dx * this.nx + dy * this.ny
-    const along = dy * this.nx - dx * this.ny
-    const depth = this.width * (1 + clamp(across / DEPTH.lateral, -1, DEPTH.limit))
-    const drift = cliffDrift(along, depth)
-    this.crestX = this.x + this.nx * depth - this.ny * drift
-    this.crestY = this.y + this.ny * depth + this.nx * drift
+    if (!this.width) return
+    if (this.anchor) {
+      this.anchor.project(cx, cy)
+      this.crestX = this.anchor.x
+      this.crestY = this.anchor.y
+    }
+    // Keep the foot on the shoulder. Only when looking over the back of
+    // the hill does the plateau occlude the face from the bottom up.
+    const behind = (cx - this.x) * this.normal.x + (cy - this.y) * this.normal.y
+    if (behind <= 0 && this.exposure === 1) return
+    const depth = this.width * FACE.depth
+    if (behind >= depth) {
+      this.exposure = 0
+      this.bottomX = this.crestX
+      this.bottomY = this.crestY
+      return
+    }
+    const hidden = Math.max(0, behind) / depth
+    this.exposure = 1 - hidden
+    this.bottomX = this.x + (this.crestX - this.x) * hidden
+    this.bottomY = this.y + (this.crestY - this.y) * hidden
   }
 }
 
@@ -76,6 +97,7 @@ interface Side {
   readonly road: ReturnType<typeof zoneRoadLookup>
   readonly sign: number
   readonly rough: boolean
+  readonly surface: Surface | undefined
 }
 
 // Only a direct two-level rise has both slope contributions at this point.
@@ -121,7 +143,7 @@ function probe({ path, road, sign, rough }: Side, index: number): Probe {
 }
 
 // Where two inward normals converge, their offset edges would cross at
-// the local turn radius. Reserve the worst projected reach, including shear.
+// the local turn radius. Leave room for the projected edge of the plateau.
 function limitBend(a: Probe, b: Probe, sign: number): void {
   const dx = b.foot.x - a.foot.x, dy = b.foot.y - a.foot.y
   const forward = sign * (dx * a.normal.y - dy * a.normal.x)
@@ -132,7 +154,7 @@ function limitBend(a: Probe, b: Probe, sign: number): void {
   b.space = Math.min(b.space, limit)
 }
 
-function rim(probes: Probe[], index: number, closed: boolean): CutPoint {
+function rim(probes: Probe[], index: number, { path: { closed }, surface }: Side): CutPoint {
   const sample = probes[index]
   if (!sample) throw new Error('Missing roadside sample')
   const { foot, normal, space } = sample
@@ -144,7 +166,7 @@ function rim(probes: Probe[], index: number, closed: boolean): CutPoint {
     sum += Math.min(neighbor.width, neighbor.space) * (FILTER.center - Math.abs(i))
   }
   const width = Math.min(space, sum / FILTER.total)
-  return new CutPoint(foot.x, foot.y, normal.x, normal.y, width < FILTER.min ? 0 : width)
+  return new CutPoint(foot, normal, width < FILTER.min ? 0 : width, surface)
 }
 
 // Limit the slope of the rim on either side of a pinch point. A short
@@ -173,7 +195,7 @@ function sampleSide(side: Side): CutPoint[] {
   }
   taper(probes, path.closed, 1)
   taper(probes, path.closed, -1)
-  return probes.map((_, i) => rim(probes, i, path.closed))
+  return probes.map((_, i) => rim(probes, i, side))
 }
 
 function clearEndpoint(point: CutPoint, side: Side): boolean {
@@ -197,13 +219,13 @@ function appendSide(cuts: RoadCut[], side: Side): void {
   }
 }
 
-export function roadCuts(path: RoadPath, environment: TrackEnvironmentId): RoadCut[] {
+export function roadCuts(path: RoadPath, environment: TrackEnvironmentId, surface?: Surface): RoadCut[] {
   const cuts: RoadCut[] = []
   if (!path.terrainSurface.visualLevelTwoContours?.length) return cuts
   const road = zoneRoadLookup(path)
   const rough = environment === 'grass' || environment === 'desert'
   for (const arm of [path, ...(path.splits?.map(split => split.path) ?? [])]) {
-    for (const sign of [-1, 1]) appendSide(cuts, { path: arm, road, sign, rough })
+    for (const sign of [-1, 1]) appendSide(cuts, { path: arm, road, sign, rough, surface })
   }
   return cuts
 }

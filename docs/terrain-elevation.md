@@ -84,27 +84,31 @@ cannot confirm the full race frame budget.
 
 ### Two-level cliffs
 
-A direct drop to the road uses the vertical face to show height. Drive between
-two Level 2 hills and watch the rim pass the car faster than the base. A wide
-face uses the same maximum 30-unit shift and 86.4-unit viewing radius as the
-tallest 120-unit Downtown tower. Narrow shoulders and tight bends limit that
-shift. Moving past the back of a face hides it. The road and plateau keep
-their own projections.
+Drive between two Level 2 hills at race zoom and close up. Pick a flower
+at the edge of the rock or a divider in the stack of paper. Its mounting
+point should stay on the same patch of the plateau as the car passes.
+The base of the wall sits on the verge. Across the road, the opposite
+wall disappears from the bottom up as the camera looks over its back.
 
-At build time the renderer probes the two slope contributions on either side
-of the road. It compares the rise with the road surface and skips structural
-spans. A circle around each possible rim position limits the sweep near
-other road arms, including splits. A forward and reverse taper ease the
-rim into corners. The existing cliff texture and mesh also carry a daytime
-shade ramp in the spare margin next to the last detail. Only nearby faces
-are projected during the race. The flowers on Meadow ledges use the same
-atlas and race clock.
+At track load, probe for both slope contributions above the road surface.
+Skip structural spans. Limit each cut against nearby shoulders, including
+splits, and taper it into corners. A broad cut can expose 79.5 world units
+of face before terrain projection. Its top samples the same triangle as
+the summit. The renderer caches those weights once per shared endpoint.
+During a race it projects only nearby cuts and reuses each position for
+the face, its shade and any moving flowers. Without a projected surface
+the top stays at its original position.
 
-Away from the road, overlapping natural slopes at the upper contour give
-the exposed rim extra motion. A Level 1 shelf separating the two slopes
-keeps its regular step. Compare a tight straight, a hairpin, a road on top
-of a plateau and an isolated island. Verify that changing direction keeps
-the shaded face on the same side of the world.
+Both the exposed rock and the other three upper materials blend into the
+plateau at the top. The contact shadow falls near the bottom. Both effects
+are painted once into the existing sheet. Daylight directional shading
+uses the gutter after the last animated detail.
+
+Away from the road, overlapping natural slopes give the wall a broader
+cross section while the top still follows its terrain anchor. A Level 1
+shelf separating the two slopes keeps its regular step. Check a hairpin,
+a road on top of a plateau and an isolated island. Verify that changing
+direction keeps the shaded face on the same side of the world.
 
 ### Surface parallax
 
