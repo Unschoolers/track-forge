@@ -2,7 +2,7 @@ import { TAU } from '@/domain/config'
 import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
 import { districtRoof } from '@/presentation/environments/districtSheet'
 import { BEACON, crownKey, MATERIALS, PANEL, ROOF_SPAN, roofKey, ROTOR, type TowerFrame, type TowerSheet, WALL } from '@/presentation/environments/cityscape/towerAtlas'
-import { CENTER, type Corner, towerProfile } from '@/presentation/environments/cityscape/towerProfiles'
+import { CENTER, type Corner, type Ink, towerProfile } from '@/presentation/environments/cityscape/towerProfiles'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
 
 const UNIT = 100
@@ -12,8 +12,9 @@ const NEAR = .72
 const DECK = .91
 const FAN = { radius: 7, period: 2_900 }
 const SIGNAL = { radius: 17, cycle: 2_500, lit: 560 }
-const UV = { stride: 4, second: 1, third: 2, fourth: 3, inset: .5, pitch: 8, density: .74 }
-interface Face { left: Corner; right: Corner; start: number }
+const UV = { pair: 8, stride: 4, second: 1, third: 2, fourth: 3, inset: .5, pitch: 8, density: .74 }
+interface Face { x: number; y: number; endX: number; endY: number; width: number; height: number; start: number }
+interface Panel extends Ink { start: number }
 interface Rotor { x: number; y: number; start: number }
 
 function region(frame: TowerFrame, x: number, y: number, width: number, height: number): TowerFrame {
@@ -43,10 +44,10 @@ export class TowerGeometry {
   private readonly rise: number
   private readonly half: number
   private readonly walls: Face[] = []
-  private readonly roof: number
-  private readonly crown: number
+  private readonly roof: Panel
+  private readonly crown: Panel
   private readonly fans: Rotor[] = []
-  private readonly beacon: Rotor | undefined
+  private readonly beacon: Panel | undefined
   private readonly phase: number
   private used = 0
 
@@ -71,12 +72,30 @@ export class TowerGeometry {
         last = point
       }
     }
-    this.roof = this.quad(sheet.frame(roofKey(item)))
-    this.crown = this.quad(sheet.frame(crownKey(variant)))
+    this.roof = this.trim(sheet.frame(roofKey(item)), profile.roof)
+    this.crown = this.trim(sheet.frame(crownKey(variant)), profile.crown)
     for (const { x, y } of profile.fans) this.fans.push({ x: x - CENTER, y: y - CENTER, start: this.quad(patch(material, ROTOR)) })
     if (night && profile.beacon) {
       const { x, y } = profile.beacon
-      this.beacon = { x: x - CENTER, y: y - CENTER, start: this.quad(patch(material, BEACON)) }
+      const { radius } = SIGNAL
+      this.beacon = {
+        left: x - CENTER - radius, top: y - CENTER - radius, right: x - CENTER + radius, bottom: y - CENTER + radius,
+        start: this.quad(patch(material, BEACON)),
+      }
+    }
+  }
+
+  // Trim the quad in texture and model space together. Keep the original
+  // texel centres, including on asymmetric roofs. No runtime pixel readback.
+  private trim(frame: TowerFrame, { left, top, right, bottom }: Ink): Panel {
+    const start = this.quad({
+      u: frame.u + frame.w * left / PANEL, v: frame.v + frame.h * top / PANEL,
+      w: frame.w * (right - left) / PANEL, h: frame.h * (bottom - top) / PANEL,
+    })
+    const unit = (this.half + this.half) / PANEL
+    return {
+      start, left: left * unit - this.half, top: top * unit - this.half,
+      right: right * unit - this.half, bottom: bottom * unit - this.half,
     }
   }
 
@@ -93,9 +112,13 @@ export class TowerGeometry {
     const width = Math.min(WALL.width, Math.max(1, Math.round(Math.hypot(x, y) * UV.density / UV.pitch)) * UV.pitch)
     const shaded = y * this.cos + x * this.sin > x * this.cos - y * this.sin
     const start = this.quad(region(material, 0, shaded ? WALL.shade : 0, width, WALL.height))
-    this.point(start, UV.second, left.x - CENTER, left.y - CENTER)
-    this.point(start, UV.fourth, right.x - CENTER, right.y - CENTER)
-    this.walls.push({ left, right, start })
+    const face = {
+      x: left.x - CENTER, y: left.y - CENTER, endX: right.x - CENTER, endY: right.y - CENTER,
+      width: x, height: y, start,
+    }
+    this.point(start, UV.second, face.x, face.y)
+    this.point(start, UV.fourth, face.endX, face.endY)
+    this.walls.push(face)
   }
 
   private point(first: number, vertex: number, x: number, y: number): void {
@@ -109,6 +132,10 @@ export class TowerGeometry {
     // Refill the live prefix. Resetting the array length to zero discards
     // the backing store on V8, even when the next frame has identical faces.
     const indices = this.indices
+    if (indices[this.used] === a) {
+      this.used += UV.pair
+      return
+    }
     indices[this.used++] = a
     indices[this.used++] = b
     indices[this.used++] = c
@@ -119,21 +146,21 @@ export class TowerGeometry {
     indices[this.used++] = 0
   }
 
-  private panel(start: number, x: number, y: number, half: number): void {
-    this.point(start, 0, x - half, y - half)
-    this.point(start, UV.second, x - half, y + half)
-    this.point(start, UV.third, x + half, y - half)
-    this.point(start, UV.fourth, x + half, y + half)
+  private panel({ start, left, top, right, bottom }: Panel, x: number, y: number): void {
+    this.point(start, 0, x + left, y + top)
+    this.point(start, UV.second, x + left, y + bottom)
+    this.point(start, UV.third, x + right, y + top)
+    this.point(start, UV.fourth, x + right, y + bottom)
     this.show(start)
   }
 
   private sides(dx: number, dy: number): void {
-    for (const { left, right, start } of this.walls) {
+    for (const face of this.walls) {
       // The clockwise edges facing away are hidden by the roof.
-      if ((right.x - left.x) * dy <= (right.y - left.y) * dx) continue
-      this.point(start, 0, left.x - CENTER + dx, left.y - CENTER + dy)
-      this.point(start, UV.third, right.x - CENTER + dx, right.y - CENTER + dy)
-      this.show(start)
+      if (face.width * dy <= face.height * dx) continue
+      this.point(face.start, 0, face.x + dx, face.y + dy)
+      this.point(face.start, UV.third, face.endX + dx, face.endY + dy)
+      this.show(face.start)
     }
   }
 
@@ -154,8 +181,14 @@ export class TowerGeometry {
   /** All elevated layers move radially away from the view centre. Once
    * the unshifted roof leaves the view, its projection cannot re-enter. */
   footprint() {
-    const radius = this.half * this.scale * (Math.abs(this.cos) + Math.abs(this.sin))
-    return { left: this.x - radius, top: this.y - radius, right: this.x + radius, bottom: this.y + radius }
+    // The original district cell encloses the walls, rotors and beacon.
+    // Only the painted roof and crown can overhang that cell.
+    const { roof, crown, scale } = this
+    const x = Math.max(CENTER, -roof.left, roof.right, -crown.left, crown.right)
+    const y = Math.max(CENTER, -roof.top, roof.bottom, -crown.top, crown.bottom)
+    const cos = Math.abs(this.cos), sin = Math.abs(this.sin)
+    const w = (x * cos + y * sin) * scale, h = (x * sin + y * cos) * scale
+    return { left: this.x - w, top: this.y - h, right: this.x + w, bottom: this.y + h }
   }
 
   project(cameraX: number, cameraY: number, time: number): void {
@@ -165,13 +198,13 @@ export class TowerGeometry {
     const dy = (y * this.cos - x * this.sin) * ratio
     this.used = 0
     this.sides(dx * DECK, dy * DECK)
-    this.panel(this.roof, dx * DECK, dy * DECK, this.half)
+    this.panel(this.roof, dx * DECK, dy * DECK)
     if (this.fans.length) this.turnFans(dx * DECK, dy * DECK, time)
-    this.panel(this.crown, dx, dy, this.half)
+    this.panel(this.crown, dx, dy)
     const lamp = this.beacon
     if (lamp && (time + this.phase * SIGNAL.cycle) % SIGNAL.cycle < SIGNAL.lit) {
-      this.panel(lamp.start, lamp.x + dx, lamp.y + dy, SIGNAL.radius)
+      this.panel(lamp, dx, dy)
     }
-    this.indices.length = this.used
+    if (this.used !== this.indices.length) this.indices.length = this.used
   }
 }

@@ -1,6 +1,6 @@
 import { drawTowerRoofs } from './towerRoofs'
 import { drawHouseRoofs } from './houseRoofs'
-import { drawCargoStacks } from './containers'
+import { drawFreightTops } from './freightTops'
 import { DISTRICT_CELL, type DistrictFeature } from '../districtCatalog'
 import type { districtRoof } from '../districtSheet'
 import { raisedCutout } from '../raisedCutout'
@@ -163,19 +163,23 @@ function freight(ctx: CanvasRenderingContext2D, variant: number, night: boolean)
   }
 }
 
-export function drawDistrictDetails(ctx: CanvasRenderingContext2D, feature: DistrictFeature, roof: Roof, finish: number, night: boolean): void {
+export function drawDistrictDetails(
+  ctx: CanvasRenderingContext2D, feature: DistrictFeature, roof: Roof,
+  options: { finish: number; night: boolean; layer: 'complete' | 'ground' | 'raised' },
+): void {
+  const { finish, night, layer } = options
   const { x, y, side, cell } = roof
   const scale = side / DISTRICT_CELL
   ctx.save()
   ctx.translate(x - side * HALF, y - side * HALF)
   ctx.scale(scale, scale)
   if (feature === 'old-town-block') {
-    drawHouseRoofs(ctx, cell, finish, night)
-    town(ctx, cell, night)
+    if (layer !== 'ground') drawHouseRoofs(ctx, cell, finish, night)
+    if (layer !== 'raised') town(ctx, cell, night)
   } else if (feature === 'downtown-block') downtown(ctx, cell, night)
   else {
-    freight(ctx, cell, night)
-    drawCargoStacks(ctx, cell, night)
+    if (layer !== 'raised') freight(ctx, cell, night)
+    if (layer !== 'ground') drawFreightTops(ctx, cell, night)
   }
   ctx.restore()
 }

@@ -19,9 +19,12 @@ function projectLot(item: ZoneItem, night = true) {
 }
 
 function centerX(vertices: number[], u: number): number {
-  const start = vertices.findIndex((value, index) => index % 4 === 2 && value === u) - 2
+  const start = vertices.findIndex((value, index) => index % 16 === 2 && value >= u && value < u + .125) - 2
   if (start < 0) throw new Error('Missing roof quad')
-  return ((vertices[start] ?? NaN) + (vertices[start + 8] ?? NaN)) / 2
+  // Interpolate the original optical centre inside the trimmed quad.
+  const left = vertices[start + 2] ?? NaN, right = vertices[start + 10] ?? NaN
+  const at = (u + .0625 - left) / (right - left)
+  return (vertices[start] ?? NaN) * (1 - at) + (vertices[start + 8] ?? NaN) * at
 }
 
 describe('Downtown projection', () => {
@@ -38,6 +41,44 @@ describe('Downtown projection', () => {
     tower.project(x + 200, y, 0)
     expect(centerX(vertices, .5)).toBeCloseTo(-crown)
     expect(tower.vertices).toBe(vertices)
+  })
+
+  it('keeps the original texel scale and removes transparent coverage on all eight roofs and crowns', () => {
+    let area = 0
+    for (let variant = 0; variant < DISTRICT_COUNTS['downtown-block']; variant++) {
+      const tower = projectLot({ ...site, variant })
+      tower.project(tower.x, tower.y, 0)
+      const v = tower.vertices
+      for (const u of [.25, .5]) {
+        expect(centerX(v, u)).toBeCloseTo(0)
+        const left = v.findIndex((value, i) => i % 16 === 2 && value >= u && value < u + .125) - 2
+        const width = (v[left + 8] ?? NaN) - (v[left] ?? NaN)
+        const height = (v[left + 5] ?? NaN) - (v[left + 1] ?? NaN)
+        const du = ((v[left + 10] ?? NaN) - (v[left + 2] ?? NaN)) / .125
+        const dv = ((v[left + 3] ?? NaN) - (v[left + 7] ?? NaN)) / .125
+        expect(width * tower.scale).toBeCloseTo(site.size * .84 * du)
+        expect(height * tower.scale).toBeCloseTo(site.size * .84 * dv)
+        area += du * dv
+      }
+    }
+    expect(area / 16).toBeLessThan(.65)
+  })
+
+  it('encloses each unshifted roof, wall, rotating fan and beacon in the tighter culling box', () => {
+    for (let variant = 0; variant < DISTRICT_COUNTS['downtown-block']; variant++) {
+      const tower = projectLot({ ...site, variant })
+      const bounds = tower.footprint()
+      expect(bounds.right - bounds.left).toBeLessThan(site.size * .84)
+      for (const time of [0, 362.5]) {
+        tower.project(tower.x, tower.y, time)
+        for (let i = 0; i < tower.vertices.length; i += 4) {
+          const x = Math.abs(tower.vertices[i] ?? NaN) * tower.scale
+          const y = Math.abs(tower.vertices[i + 1] ?? NaN) * tower.scale
+          expect(x).toBeLessThanOrEqual(bounds.right - tower.x + 1e-8)
+          expect(y).toBeLessThanOrEqual(bounds.bottom - tower.y + 1e-8)
+        }
+      }
+    }
   })
 
   it('leaves the feet fixed while the visible face changes, with the top of the atlas facing up', () => {

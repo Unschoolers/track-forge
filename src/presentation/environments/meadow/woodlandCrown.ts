@@ -158,3 +158,18 @@ export function drawBroadleaf(ctx: Context, variant: number, profile: PlantingPr
     grade(ctx, [`${shoot}38`, `${body}58`, `${edge}6d`], turn)
   }
 }
+
+// Three smaller sunlit boughs above the clipped avenue tree. These sit on
+// their own transparent surface so the grate and the shaded branches stay put.
+const PARK_TIPS = [
+  { x: 12, y: 5, size: 35, angle: .72 }, { x: -12, y: 7, size: 38, angle: -.81 },
+  { x: -4, y: -11, size: 43, angle: .25 },
+] as const
+
+export function drawParkTips(ctx: Context, variant: number, night: boolean): void {
+  for (const [index, tip] of PARK_TIPS.entries()) {
+    const cell = (variant + index) % WOODLAND_ATLAS.columns
+    raisedCutout(ctx, LIFT.low, night, () => bough(ctx, ROW.leaf, cell, tip))
+  }
+  grade(ctx, night ? LEAF_LIGHT.night : LEAF_LIGHT.day, 0)
+}

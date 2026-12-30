@@ -120,7 +120,7 @@ function paint(ctx: Context, key: number, night: boolean): void {
   ctx.scale(scale, scale)
   ctx.translate(-roof.x, -roof.y)
   if (key < 0) {
-    drawDistrictDetails(ctx, 'downtown-block', roof, 0, night)
+    drawDistrictDetails(ctx, 'downtown-block', roof, { finish: 0, night, layer: 'complete' })
     return
   }
   const finish = key % DISTRICT_FINISHES
