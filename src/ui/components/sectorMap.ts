@@ -78,8 +78,7 @@ function navigation(label: string, arrow: string, move: () => void) {
 }
 
 /** Shared course highlight and keyboard/touch navigation. The host owns its timing data. */
-export function createSectorPicker(route: Route, sectors: readonly SectorRange[], move: (change: number) => void) {
-  const artwork = createSectorMap(route, sectors)
+export function createSectorNavigation(move: (change: number) => void) {
   const title = element('h4', 'sector-title')
   const section = element('span', 'sector-lap')
   const name = element('strong')
@@ -87,10 +86,19 @@ export function createSectorPicker(route: Route, sectors: readonly SectorRange[]
   title.append(section, name)
   const controls = element('div', 'sector-nav')
   controls.append(navigation('Previous', '‹', () => move(-1)), title, navigation('Next', '›', () => move(1)))
+  function setSection(selected: SectorRange, count: number, lap = 0, laps = 1) {
+    name.textContent = sectorName(selected, count)
+    section.textContent = laps > 1 ? `Lap ${lap + 1} of ${laps} · Sector ${selected.gate}` : `Sector ${selected.gate} of ${count}`
+  }
+  return { controls, setSection }
+}
+
+export function createSectorPicker(route: Route, sectors: readonly SectorRange[], move: (change: number) => void) {
+  const artwork = createSectorMap(route, sectors)
+  const { controls, setSection } = createSectorNavigation(move)
   function show(selected: SectorRange, lap = 0, laps = 1, values = sectors) {
     artwork.show(values, selected)
-    name.textContent = sectorName(selected, sectors.length)
-    section.textContent = laps > 1 ? `Lap ${lap + 1} of ${laps} · Sector ${selected.gate}` : `Sector ${selected.gate} of ${sectors.length}`
+    setSection(selected, sectors.length, lap, laps)
   }
   return { map: artwork.map, controls, show }
 }

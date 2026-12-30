@@ -221,10 +221,15 @@ function paintContextChanged(previous: AppSnapshot, next: AppSnapshot): boolean 
     (previous.editorUi.textureBrush !== next.editorUi.textureBrush || activeTexturePaint(previous.editor) !== activeTexturePaint(next.editor))
 }
 
+function sceneryToolChanged(previous: AppSnapshot['editorUi'], next: AppSnapshot['editorUi']) {
+  return previous.decoration !== next.decoration || previous.sceneryChoice !== next.sceneryChoice ||
+    previous.sceneryVariant !== next.sceneryVariant || previous.sceneryCopy !== next.sceneryCopy
+}
+
 export function gestureChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
   return previous.mode !== next.mode || previous.overlay.type !== next.overlay.type ||
     previous.currentTrack?.id !== next.currentTrack?.id || previous.editorUi.tool !== next.editorUi.tool ||
-    previous.editorUi.decoration !== next.editorUi.decoration || previous.editorUi.sceneryChoice !== next.editorUi.sceneryChoice ||
-    previous.editorUi.sceneryVariant !== next.editorUi.sceneryVariant || previous.editorUi.sceneryCopy !== next.editorUi.sceneryCopy ||
+    previous.editorUi.arcadeTool?.mode !== next.editorUi.arcadeTool?.mode ||
+    sceneryToolChanged(previous.editorUi, next.editorUi) ||
     previous.editor.environmentId !== next.editor.environmentId || paintContextChanged(previous, next)
 }

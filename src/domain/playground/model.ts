@@ -1,3 +1,4 @@
+import { MIN_SCENERY_SCALE, MAX_SCENERY_SCALE } from '@/domain/track/sceneryTransform'
 import type { Track, Vector2 } from '@/domain/model'
 import type { RaceStep } from '@/domain/race/raceEngine'
 
@@ -7,6 +8,19 @@ export const PLAYGROUND_SECONDS = 60
 export const PLAYGROUND_TIME_LIMIT = { min: 1, max: 300 } as const
 export const MAX_COINS = 64
 export const FUSE = { min: 5, max: 120, initial: 20, bonus: 5, maxBonus: 30 } as const
+export const OBJECTIVE_SCALE = { min: MIN_SCENERY_SCALE, max: MAX_SCENERY_SCALE } as const
+
+export interface ObjectivePoint extends Vector2 {
+  readonly scale?: number
+}
+
+export function coinRadius(coin: ObjectivePoint): number {
+  return COIN_RADIUS * (coin.scale ?? 1)
+}
+
+export function targetRadius(target: ObjectivePoint): number {
+  return TARGET_RADIUS * (target.scale ?? 1)
+}
 
 export interface TimeBombRules {
   readonly kind: 'time-bomb'
@@ -23,8 +37,8 @@ export function totalFuse(rules: TimeBombRules, checkpoints: number): number {
 
 export type PlaygroundRules =
   | TimeBombRules
-  | { readonly kind: 'coin-rush'; readonly seconds?: number; readonly coins: readonly Vector2[] }
-  | { readonly kind: 'precision-jump'; readonly seconds?: number; readonly target: Vector2 }
+  | { readonly kind: 'coin-rush'; readonly seconds?: number; readonly coins: readonly ObjectivePoint[] }
+  | { readonly kind: 'precision-jump'; readonly seconds?: number; readonly target: ObjectivePoint; readonly unplaced?: true }
 
 export interface PlaygroundLevel {
   readonly track: Track

@@ -22,6 +22,7 @@ const paths = {
   select: 'M5 3v16l5-5 3 7 3-2-3-6h7z',
   insert: 'M3 19 9 13 15 7 M16 3v10 M11 8h10',
   start: 'M5 21V4 M5 5c6-3 9 3 15 0v10c-6 3-9-3-15 0',
+  arcade: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 2v6m0 8v6M2 12h6m8 0h6',
   checkpoint: 'M19 10c0 5-7 11-7 11s-7-6-7-11a7 7 0 1 1 14 0z M12 7v6 M9 10h6',
   decorate: 'M6 3 2 21 M18 3l4 18 M12 3v3 M12 10v4 M12 18v3 M5 9h14 M4 14h16',
   paint: 'm12 3 9 9-9 9-9-9z M3 12h18',

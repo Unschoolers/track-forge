@@ -1,23 +1,12 @@
 import type { AppCommand } from '@/application/appState'
 
-/** Commands that would abandon or replace an active editor draft. */
+const EDITOR_EXIT_COMMANDS = new Set<AppCommand['type']>([
+  'go-home', 'start-race', 'race-current-track', 'race-again', 'select-track', 'select-track-for-edit',
+  'select-track-for-race', 'open-track-library', 'create-track', 'edit-arcade-track', 'start-track-draft',
+  'import-track', 'open-nearby', 'open-cup',
+])
+
+/** Identify commands that would abandon or replace an active editor draft. */
 export function requiresEditorExitConfirmation(command: AppCommand): boolean {
-  switch (command.type) {
-    case 'go-home':
-    case 'start-race':
-    case 'race-current-track':
-    case 'race-again':
-    case 'select-track':
-    case 'select-track-for-edit':
-    case 'select-track-for-race':
-    case 'open-track-library':
-    case 'create-track':
-    case 'start-track-draft':
-    case 'import-track':
-    case 'open-nearby':
-    case 'open-cup':
-      return true
-    default:
-      return false
-  }
+  return EDITOR_EXIT_COMMANDS.has(command.type)
 }

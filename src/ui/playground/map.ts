@@ -1,14 +1,12 @@
 import { objectivePoints } from '@/domain/playground/levels'
 import type { Track, Vector2 } from '@/domain/model'
-import { COIN_RADIUS, TARGET_RADIUS, type PlaygroundRules } from '@/domain/playground/model'
+import { coinRadius, targetRadius, type PlaygroundRules } from '@/domain/playground/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
-import { attachTrackMapGestures } from '@/ui/components/trackMapGestures'
 import { createTrackPreview } from '@/ui/components/trackSummary'
-import { createUiSurface } from '@/ui/dom'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
-const ART = { minPadding: 160, padding: .055, mark: .026, tapSlop: 8, touchRadius: 17, radar: .03 }
+const ART = { minPadding: 160, padding: .055, mark: .026, radar: .03 }
 const CENTER = .5
 
 function fitObjectives(svg: SVGSVGElement, points: readonly Vector2[], radar: boolean) {
@@ -31,7 +29,7 @@ export function levelMap(path: RoadPath, rules: PlaygroundRules, track: Track, r
   svg.classList.remove('track-preview')
   svg.classList.add('play-map')
   svg.removeAttribute('aria-hidden')
-  svg.setAttribute('aria-label', radar ? 'Objectives and car position' : 'Place objectives on the map')
+  svg.setAttribute('aria-label', radar ? 'Objectives and car position' : 'Course objectives')
   const points = objectivePoints(rules)
   const unit = fitObjectives(svg, points, radar)
   const markers = document.createElementNS(SVG_NS, 'g')
@@ -45,10 +43,10 @@ export function levelMap(path: RoadPath, rules: PlaygroundRules, track: Track, r
   for (const lip of path.roadSurface.jumpLips) svg.append(dot(lip.center, unit, 'ramp'))
   function draw(next: PlaygroundRules, collected?: ReadonlySet<number>) {
     const target = next.kind === 'precision-jump'
-    const radius = Math.max(unit, target ? TARGET_RADIUS : COIN_RADIUS)
     markers.replaceChildren()
     objectivePoints(next).forEach((point, index) => {
       if (collected?.has(index)) return
+      const radius = Math.max(unit, target ? targetRadius(point) : coinRadius(point))
       markers.append(dot(point, radius, target ? 'target' : 'coin'))
       if (target) markers.append(dot(point, radius * CENTER, 'center'))
     })
@@ -64,35 +62,4 @@ export function dot(point: Vector2, radius: number, kind: string) {
   item.setAttribute('r', String(radius))
   item.dataset.play = kind
   return item
-}
-
-function bindTaps(stage: HTMLElement, svg: SVGSVGElement, place: (point: Vector2, radius: number) => void) {
-  let start: PointerEvent | undefined
-  stage.addEventListener('pointerdown', event => {
-    start = event.isPrimary && event.button === 0 ? event : undefined
-  })
-  stage.addEventListener('pointercancel', () => { start = undefined })
-  stage.addEventListener('pointermove', event => {
-    if (start && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > ART.tapSlop) start = undefined
-  })
-  stage.addEventListener('pointerup', event => {
-    const tap = start
-    start = undefined
-    if (tap?.pointerId !== event.pointerId) return
-    const matrix = svg.getScreenCTM()
-    if (!matrix?.a) return
-    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
-    place({ x: Math.round(point.x), y: Math.round(point.y) }, ART.touchRadius / matrix.a)
-  })
-}
-
-export function objectiveMap(level: { track: Track; rules: PlaygroundRules }, path: RoadPath, start: Vector2,
-  place: (point: Vector2, radius: number) => void) {
-  const stage = createUiSurface('div', 'play-stage', 'artwork')
-  const map = levelMap(path, level.rules, level.track)
-  map.svg.append(dot(start, map.unit, 'start'))
-  stage.append(map.svg)
-  const camera = attachTrackMapGestures(map.svg, stage)
-  bindTaps(stage, map.svg, place)
-  return { stage, draw: map.draw, dispose: camera.destroy, reset: camera.reset }
 }

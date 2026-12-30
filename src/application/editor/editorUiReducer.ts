@@ -39,7 +39,7 @@ function setSceneryBrush(
   const sceneryChoice = normalizeEditorSceneryChoice(command.choice, environmentId)
   const variant = sceneryChoice === command.choice && sceneryChoice !== 'erase-scenery' ? command.variant : undefined
   return {
-    ...rest, sceneryChoice, ...clearScenerySelection(state),
+    ...rest, arcadeTool: undefined, sceneryChoice, ...clearScenerySelection(state),
     ...(variant === undefined ? {} : { sceneryVariant: variant }),
   }
 }
@@ -62,6 +62,7 @@ function selectScenery(state: EditorUiState, target: ScenerySelection | null): E
 function setEditorTool(state: EditorUiState, tool: EditorUiState['tool']): EditorUiState {
   return {
     ...(tool === state.tool ? state : clearSceneryCopy(state)), tool,
+    ...(tool !== state.tool && state.arcadeTool ? { arcadeTool: undefined } : {}),
     ...clearScenerySelection(state, tool === 'tree'),
     ...(tool === 'select' ? {} : { selectedCrossing: null, selectedPoint: null }),
     ...(tool !== 'zone' && state.zoneEditMode ? { zoneEditMode: false, selectedZone: null } : {}),

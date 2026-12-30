@@ -1,3 +1,5 @@
+import type { PlaygroundRules } from '@/domain/playground/model'
+import { expandObjectives, initialObjectives } from './arcadeObjectives'
 import { isTreeSeason, type TreeSeason } from '@/domain/track/treeSeason'
 import { normalizeAuthoredSceneryTransform, type ScenerySelection, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import { DEFAULT_TRACK_ENVIRONMENT_ID, MAX_SCENERY_PROPS, isSceneryPosition, sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
@@ -59,6 +61,7 @@ import {
 } from '@/domain/editor/editorConstraints'
 
 export interface EditorSnapshot extends NestedAppearanceLayers {
+  readonly objectives?: PlaygroundRules
   readonly routeKind: RouteKind
   readonly recoveryCheckpoints: readonly number[]
   readonly autoCheckpoints: boolean
@@ -81,6 +84,7 @@ export interface EditorState extends EditorSnapshot {
 }
 
 export type EditorCommand =
+  | { readonly type: 'set-objectives'; readonly rules: PlaygroundRules }
   | { readonly type: 'set-route-kind'; readonly routeKind: RouteKind }
   | { readonly type: 'toggle-recovery-checkpoint'; readonly ratio: number }
   | { readonly type: 'move-recovery-checkpoint'; readonly from: number; readonly to: number }
@@ -202,6 +206,7 @@ export function createEditorState(
 
 function snapshot(state: EditorState): EditorSnapshot {
   return {
+    ...(state.objectives ? { objectives: state.objectives } : {}),
     routeKind: state.routeKind,
     recoveryCheckpoints: state.recoveryCheckpoints,
     autoCheckpoints: state.autoCheckpoints,
@@ -392,6 +397,7 @@ function applyExpansion(state: EditorState, command: Extract<EditorCommand, { ty
   if (!appearance.ok) return { state, rejection: appearance.rejection }
   const next = patchEditorState(state, {
     ...expanded,
+    ...(state.objectives && center ? { objectives: expandObjectives(state.objectives, center, command.factor) } : {}),
     terrain: terrain.terrain,
     ...appearance.appearance,
   })
@@ -505,6 +511,9 @@ type EditorCommandHandlers = {
 }
 
 const editorCommandHandlers: EditorCommandHandlers = {
+  'set-objectives'(state, { rules }) {
+    return state.objectives?.kind === rules.kind && rules !== state.objectives ? patchEditorState(state, { objectives: rules }) : state
+  },
   'set-route-kind'(state, command) {
     return state.routeKind === command.routeKind ? state : patchEditorState(state, { routeKind: command.routeKind })
   },
@@ -810,6 +819,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'clear'(state) {
     return patchEditorState(state, {
+      ...(state.objectives ? { objectives: initialObjectives(state.objectives.kind) } : {}),
       points: [],
       splits: [],
       trees: [],

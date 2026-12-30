@@ -1,13 +1,13 @@
+import { objects } from '@/domain/editor/arcadeObjectives'
 import type { AppSnapshot, EditorUiState } from '@/application/appState'
 
 /** The DOM has no live point-coordinate display during a select gesture.
  * Preserve it while only the road position changes; refresh diagnostics and
  * selection panels at gesture end, and never defer menus or other UI changes. */
 export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: AppSnapshot): boolean {
-  if (!previous || !isUncoveredSelectEditor(previous) || !isUncoveredSelectEditor(next) ||
+  if (!previous || !isUncoveredEditor(previous) || !isUncoveredEditor(next) ||
     !next.editor.gestureStart || previous.editor.gestureStart !== next.editor.gestureStart ||
-    next.editor.points === previous.editor.points ||
-    next.editor.points.length !== previous.editor.points.length ||
+    !dragPositionChanged(previous, next) ||
     next.notice !== previous.notice || next.preferences !== previous.preferences ||
     changedTrackOrScenery(previous, next)) return false
   return sameEditorControls(previous.editorUi, next.editorUi)
@@ -20,8 +20,20 @@ function sameEditorControls(a: EditorUiState, b: EditorUiState): boolean {
     a.selectedPoint === b.selectedPoint && a.selectedCrossing === b.selectedCrossing
 }
 
-function isUncoveredSelectEditor(state: AppSnapshot): boolean {
-  return state.mode === 'editor' && state.overlay.type === 'none' && state.editorUi.tool === 'select'
+function dragPositionChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
+  if (previous.editorUi.tool !== next.editorUi.tool) return false
+  if (next.editorUi.tool === 'select') {
+    return next.editor.points !== previous.editor.points && next.editor.points.length === previous.editor.points.length
+  }
+  if (next.editorUi.arcadeTool?.mode !== 'objects' || previous.editorUi.arcadeTool !== next.editorUi.arcadeTool) return false
+  const before = previous.editor.objectives
+  const after = next.editor.objectives
+  if (before === after || !before || !after) return false
+  return objects(before).length === objects(after).length
+}
+
+function isUncoveredEditor(state: AppSnapshot): boolean {
+  return state.mode === 'editor' && state.overlay.type === 'none'
 }
 
 function changedTrackOrScenery(previous: AppSnapshot, next: AppSnapshot): boolean {

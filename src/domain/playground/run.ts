@@ -1,9 +1,8 @@
 import { clamp, distance } from '@/domain/geometry/math'
-import type { Vector2 } from '@/domain/model'
 import { finishGateNumber } from '@/domain/race/arcadeTimingGate'
 import { type RaceEvent, type RaceStep, type RaceStepResult, stepRace } from '@/domain/race/raceEngine'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
-import { COIN_RADIUS, PLAYGROUND_SECONDS, TARGET_RADIUS, type PlaygroundProgress, type PlaygroundRules, type PlaygroundRun } from './model'
+import { coinRadius, PLAYGROUND_SECONDS, targetRadius, type ObjectivePoint, type PlaygroundProgress, type PlaygroundRules, type PlaygroundRun } from './model'
 import { createPlaygroundDrive } from './drive'
 import { ARCADE_PROOF_VERSION, type ArcadeProofVersion } from './proof'
 
@@ -50,17 +49,18 @@ function timeBomb({ seconds, bonus, gateSeconds }: Extract<PlaygroundRules, { ki
   } }
 }
 
-function coinIsInReach(coin: Vector2, before: RaceVehicle, player: RaceVehicle): boolean {
-  if (!before.grounded) return distance(coin, player) <= COIN_RADIUS
+function coinIsInReach(coin: ObjectivePoint, before: RaceVehicle, player: RaceVehicle): boolean {
+  const radius = coinRadius(coin)
+  if (!before.grounded) return distance(coin, player) <= radius
   const dx = player.x - before.x
   const dy = player.y - before.y
   const squaredLength = dx * dx + dy * dy
-  if (squaredLength === 0) return distance(coin, player) <= COIN_RADIUS
+  if (squaredLength === 0) return distance(coin, player) <= radius
   const position = clamp(((coin.x - before.x) * dx + (coin.y - before.y) * dy) / squaredLength, 0, 1)
-  return distance(coin, { x: before.x + position * dx, y: before.y + position * dy }) <= COIN_RADIUS
+  return distance(coin, { x: before.x + position * dx, y: before.y + position * dy }) <= radius
 }
 
-function collectCoins(coins: readonly Vector2[], collected: ReadonlySet<number>, { frame, player, before }: PlaygroundTick): ReadonlySet<number> {
+function collectCoins(coins: readonly ObjectivePoint[], collected: ReadonlySet<number>, { frame, player, before }: PlaygroundTick): ReadonlySet<number> {
   if (!player.grounded || frame.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) return collected
   let next: Set<number> | undefined
   for (const [index, coin] of coins.entries()) {
@@ -71,7 +71,7 @@ function collectCoins(coins: readonly Vector2[], collected: ReadonlySet<number>,
   return next ?? collected
 }
 
-function coinRush(coins: readonly Vector2[], seconds: number): PlaygroundPolicy {
+function coinRush(coins: readonly ObjectivePoint[], seconds: number): PlaygroundPolicy {
   return { seconds, freeDrive: true, advance(progress, tick) {
     const remaining = timeLeft(seconds, tick.frame.state.elapsed)
     if (remaining === 0) return { ...progress, remaining, outcome: progress.count > 0 ? 'complete' : 'timeout' }
@@ -81,14 +81,14 @@ function coinRush(coins: readonly Vector2[], seconds: number): PlaygroundPolicy 
   } }
 }
 
-function precisionJump(target: Vector2, seconds: number): PlaygroundPolicy {
+function precisionJump(target: ObjectivePoint, seconds: number): PlaygroundPolicy {
   return { seconds, freeDrive: true, advance(progress, { frame, player }) {
     const remaining = timeLeft(seconds, frame.state.elapsed)
     if (remaining === 0) return { ...progress, remaining, outcome: 'timeout' }
     const landed = frame.events.some(event => event.type === 'vehicle-landed' && event.jump === true && event.vehicleId === player.id)
     if (!landed) return { ...progress, remaining }
     const landingDistance = distance(target, player)
-    return { ...progress, remaining, distance: landingDistance, outcome: landingDistance <= TARGET_RADIUS ? 'complete' : 'miss' }
+    return { ...progress, remaining, distance: landingDistance, outcome: landingDistance <= targetRadius(target) ? 'complete' : 'miss' }
   } }
 }
 

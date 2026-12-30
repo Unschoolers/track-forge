@@ -1,7 +1,5 @@
-import type { PlaygroundWorkshop } from '@/application/playground/workshop'
 import { PLAYGROUND_TIME_LIMIT } from '@/domain/playground/model'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { editorIcon } from '@/ui/editor/editorIcons'
 import { type GameKind, GAMES } from './catalog'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -28,23 +26,6 @@ export function gameChoices(kind: GameKind, choose: (game: GameKind) => void, av
 
 function isGame(id: string): id is GameKind {
   return Object.hasOwn(GAMES, id)
-}
-
-export function levelChooser(workshop: PlaygroundWorkshop, name: string, choose: (value: PlaygroundWorkshop['source']) => void) {
-  const label = element('label', 'editor-menu-setting play-source')
-  const surface = element('span', 'editor-menu-select-surface')
-  const select = element('select', 'editor-menu-select')
-  select.dataset.action = 'play-level'
-  select.append(new Option('Starter course', 'starter'), new Option(`Draft · ${name}`, 'draft'))
-  if (workshop.saved) select.append(new Option(`Saved · ${workshop.saved.name}`, 'saved'))
-  select.value = workshop.source
-  select.addEventListener('change', () => {
-    const value = select.value
-    if (value === 'starter' || value === 'draft' || value === 'saved') choose(value)
-  })
-  surface.append(select)
-  label.append(element('span', 'visually-hidden', 'Level'), surface)
-  return label
 }
 
 export function secondsControl(change: (seconds: number) => void) {
@@ -88,11 +69,4 @@ export function secondsControl(change: (seconds: number) => void) {
     field.value = slider.value = String(value)
   }
   return { row, set }
-}
-
-export function mapButton(icon: 'fit' | 'undo' | 'redo' | 'clear', title: string, action: () => void) {
-  const node = button('', `play-${icon}`, action, 'modal-close')
-  node.setAttribute('aria-label', title)
-  node.append(editorIcon(icon))
-  return node
 }

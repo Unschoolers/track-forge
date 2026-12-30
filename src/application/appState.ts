@@ -1,3 +1,4 @@
+import type { SavedPlayground } from './ports/playgroundStore'
 import type { PlaygroundLevel, PlaygroundProgress } from '@/domain/playground/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
 import type { ZoneBrush } from '@/domain/editor/zoneBrush'
@@ -109,7 +110,7 @@ export type AppOverlay =
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
-  | { readonly type: 'editor-menu'; readonly section?: 'review' | 'playground'; readonly result?: PlaygroundProgress }
+  | { readonly type: 'editor-menu'; readonly section?: 'review' }
   | { readonly type: 'arcade'; readonly card?: ArcadeCard; readonly result?: PlaygroundProgress; readonly proof?: unknown }
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
@@ -196,7 +197,10 @@ export function normalizeEditorSceneryChoice(choice: EditorSceneryChoice | undef
     : environmentId === 'kids-room' ? 'kids-blocks' : 'tree'
 }
 
+export type ArcadeTool = { readonly mode: 'objects' | 'times'; readonly index: number }
+
 export interface EditorUiState {
+  readonly arcadeTool?: ArcadeTool | undefined
   readonly zoneBrush?: ZoneBrush
   readonly zoneEditMode?: boolean
   readonly selectedZone?: { readonly x: number; readonly y: number } | null
@@ -259,7 +263,7 @@ export type AppCommand =
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
-  | { readonly type: 'test-drive-editor'; readonly startIndex?: number; readonly playground?: PlaygroundLevel }
+  | { readonly type: 'test-drive-editor'; readonly startIndex?: number }
   | { readonly type: 'exit-editor-test-drive' }
   | { readonly type: 'open-arcade'; readonly card?: ArcadeCard }
   | { readonly type: 'play-arcade'; readonly car: CarId; readonly card: ArcadeCard; readonly level: PlaygroundLevel }
@@ -333,9 +337,9 @@ export type AppCommand =
       readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
       readonly tab?: 'updates' | 'profile'
     }
-  | { readonly type: 'open-editor-menu'; readonly section?: 'review' | 'playground' }
+  | { readonly type: 'open-editor-menu'; readonly section?: 'review' }
   | { readonly type: 'save-current-track' }
-  | { readonly type: 'save-as-track'; readonly name: string }
+  | { readonly type: 'save-as-track'; readonly name: string; readonly game?: ArcadeCard['kind'] }
   | { readonly type: 'resolve-editor-exit'; readonly choice: 'save' | 'save-as' | 'discard' | 'cancel' }
   | { readonly type: 'select-editor-scenery'; readonly target: ScenerySelection | null }
   | { readonly type: 'preview-scenery-rotation'; readonly target: ScenerySelection; readonly rotation: number | null }
@@ -379,7 +383,9 @@ export type AppCommand =
       readonly action: EditorCameraAction
     }
   | { readonly type: 'create-track'; readonly name: string }
-  | { readonly type: 'start-track-draft' }
+  | { readonly type: 'start-track-draft'; readonly game?: ArcadeCard['kind'] }
+  | { readonly type: 'edit-arcade-track'; readonly saved: SavedPlayground }
+  | { readonly type: 'arcade-tool'; readonly selection?: ArcadeTool }
   | { readonly type: 'save-new-track'; readonly name: string; readonly tags: readonly import('@/domain/track/trackDiscovery').TrackTagId[] }
   | { readonly type: 'rename-track'; readonly name: string }
   | { readonly type: 'delete-track'; readonly id: TrackId }

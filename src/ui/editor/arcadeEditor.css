@@ -1,0 +1,75 @@
+.track-kinds { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
+.track-kinds .track-kind { display: flex; flex-direction: column; align-items: center; text-transform: none; white-space: normal; gap: .35rem; padding: .75rem .4rem; min-width: 0; }
+.track-name-modal .track-kind { justify-content: center; }
+.track-kind-modal .track-kind { min-height: 8.5rem; }
+.track-kind .editor-icon { width: 1.75rem; height: 1.75rem; color: var(--menu-accent); }
+.track-kind strong { font-size: clamp(.92rem, 3.8vw, 1.08rem); }
+.track-kind small { font-size: .8rem; color: var(--dialog-muted); font-weight: 500; max-width: 17em; line-height: 1.25; }
+.track-kind[aria-pressed='true'] { color: var(--menu-accent); border-color: currentColor; }
+@media (max-height: 460px) and (min-width: 540px) {
+  .track-kind-modal .track-kind { display: grid; grid-template-columns: auto 1fr; min-height: 5rem; text-align: left; gap: .2rem .5rem; }
+  .track-kind-modal .editor-icon { grid-row: span 2; }
+}
+
+.track-card.arcade-track > .icon-button { position: absolute; right: .35rem; top: .35rem; }
+.track-card.arcade-track .track-card-select { padding-right: 3rem; }
+.track-card.arcade-track:has([data-action='confirm-arcade']) { display: flex; flex-wrap: wrap; padding: .6rem; gap: .4rem; }
+.track-card.arcade-track > span { width: 100%; overflow-wrap: anywhere; }
+
+.editor-game-name { display: block; color: var(--menu-accent); font-weight: 800; font-size: .74rem; line-height: 1.1; text-transform: uppercase; }
+.editor-sector-row, .editor-object-size, .editor-object-row, .editor-context-dock.editor-checkpoints { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .4rem; }
+.editor-object-size { grid-template-columns: minmax(0,1fr) 44px auto; }
+.editor-object-row { grid-template-columns: auto 1fr auto; }
+.editor-object-row strong { color: var(--menu-accent); font-size: .95rem; }
+.arcade-dock .editor-segmented-button, .editor-checkpoints .editor-segmented-button, .with-objective [data-action='editor-objective'] { min-height: 44px; font-size: .83rem; padding: 0 .55rem; }
+.arcade-dock .label, .editor-checkpoints .label { text-align: center; white-space: normal; }
+.arcade-dock .sector-title strong { font-size: clamp(.82rem,3.8vw,1rem); }
+.arcade-dock .sector-lap { font-size: .72rem; }
+.arcade-dock .point-tension-label { grid-template-columns: auto minmax(0,1fr); gap: .35rem; }
+.arcade-dock .point-tension-label input { width: 100%; min-width: 0; }
+.arcade-dock .play-clock { display: grid; grid-template-columns: auto minmax(0,1fr) 3.35rem auto auto; gap: .32rem; font-size: .84rem; align-items: center; }
+.arcade-dock .play-clock input[type='range'] { min-width: 0; width: 100%; min-height: 44px; accent-color: var(--menu-accent); margin: 0; }
+.arcade-dock .play-clock .name-input { min-height: 44px; padding: .22rem; font-size: 1rem; text-align: center; }
+.arcade-total { font-weight: 700; color: var(--menu-accent); }
+.scenery-brush-options.with-objective { grid-template-columns: auto minmax(0,1fr) 44px; }
+.scenery-brush-options.with-objective .scenery-variants { overflow-x: auto; }
+@media (max-width: 359px) {
+  .arcade-dock .editor-segmented-button { font-size: .74rem; padding-inline: .25rem; }
+  .arcade-dock .sector-lap { display: none; }
+  .arcade-dock .sector-title strong { white-space: normal; }
+}
+
+@media (min-width: 521px) and (max-width: 840px) {
+  .editor-screen[data-editor-game] .status-pill { max-width: calc(100% - 23rem); font-size: .78rem; }
+}
+@media (max-width: 840px) {
+  .editor-screen[data-editor-game] .editor-toolbox-summary-copy { display: none; }
+}
+@media (min-width: 540px) and (max-height: 480px) {
+  .editor-screen[data-editor-game] .history-actions { width: 12rem; grid-template-columns: 44px 44px 1fr; }
+  .editor-screen[data-editor-game] .editor-view-drawer { grid-column: auto; }
+  .editor-screen[data-editor-game] .history-actions > .icon-button { height: 44px; }
+  .editor-screen[data-editor-game] .status-pill { top: calc(7.35rem + env(safe-area-inset-top)); max-width: calc(100% - 2rem); font-size: .76rem; padding: .25rem .6rem; }
+  .editor-screen[data-editor-game]:has(.arcade-dock) { --editor-context-dock-reserved-height: calc(var(--editor-control-size) + .7rem + 2px); }
+  .editor-screen[data-editor-game] .arcade-dock { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .arcade-dock .editor-object-row { grid-template-columns: 1fr auto; }
+  .arcade-dock .editor-object-row .label, .arcade-dock .sector-lap { display: none; }
+  .arcade-dock .sector-title strong { font-size: .78rem; white-space: normal; }
+  .arcade-dock .editor-segmented-button, .arcade-dock .play-clock { font-size: .74rem; padding-inline: .2rem; }
+  .arcade-dock .point-tension-label { grid-template-columns: auto minmax(0,1fr); font-size: .68rem; }
+  .editor-screen[data-editor-game] .editor-actions .icon-button { height: 44px; width: 3.1rem; }
+}
+
+@media (max-height: 460px) and (min-width: 520px) {
+  .track-kind-modal .modal-header, .track-kind-modal .modal-body { padding: .5rem 1rem; }
+  .track-kind-modal .modal-subtitle { display: none; }
+  .track-name-modal:has(.track-kinds) .modal-card { width: min(40rem,100%); }
+  .track-name-modal:has(.track-kinds) :is(.modal-header,.modal-body,.modal-footer) { padding: .42rem .85rem; }
+  .track-name-modal:has(.track-kinds) .modal-subtitle { max-width: none; font-size: .8rem; margin-top: .2rem; }
+  .track-name-modal .name-form:has(.track-kinds) { grid-template-columns: auto 1fr; align-items: center; }
+  .track-name-modal .track-kinds { grid-column: 1 / -1; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .4rem; }
+  .track-name-modal .track-kind.button { min-height: 44px; padding: .25rem; }
+  .track-name-modal .track-kind strong { font-size: .85rem; }
+  .track-name-modal .name-error { grid-column: 1 / -1; }
+  .track-name-modal .name-error:empty { display: none; }
+}

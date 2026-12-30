@@ -7,11 +7,10 @@ import { ArcadePanel } from '@/ui/playground/arcadePanel'
 import { createArcadeStudio } from '@/ui/admin/arcadeStudio'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { showEditorMenu } from '@/ui/editor/showEditorMenu'
-import { PlaygroundPanel } from '@/ui/playground/panel'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { starterLevel } from '@/domain/playground/levels'
 import type { ArcadeCard, ArcadeDraft } from '@/domain/playground/arcade'
-import { menuCloud, unavailable } from '../../qa/visual/menus/cloudFixture'
+import { menuCloud } from '../../qa/visual/menus/cloudFixture'
 import { menuState, noop } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -29,7 +28,7 @@ function action(node: HTMLElement, id: string) {
 }
 function api() {
   return {
-    active: () => true, ranked: () => true, catalog: vi.fn(async (): Promise<readonly ArcadeCard[]> => [card]),
+    publishedDrafts: async () => [], active: () => true, ranked: () => true, catalog: vi.fn(async (): Promise<readonly ArcadeCard[]> => [card]),
     course: vi.fn(async () => level), board: vi.fn(async () => board), stage: vi.fn(async () => draft),
     submit: vi.fn(async () => ({ ...board, best: score })),
   }
@@ -41,29 +40,22 @@ it('offers only automatic recovery for a missed Arcade gate', () => {
 })
 
 describe('Arcade publishing', () => {
-  it('keeps the editor action off regular accounts and sends only an explicitly selected local copy', async () => {
+  it('keeps a single editor with no separate Playground entry for any account', () => {
     const state = { ...menuState(), playgroundAuthor: true as const }
     const port = { ...controller(), snapshot: () => state }
-    const actions = { close: noop, share: noop, playground: noop }
-    expect(showEditorMenu(menuState(), port, actions).querySelector('[data-action="editor-playground"]')).toBeNull()
-    expect(action(showEditorMenu(state, port, actions), 'editor-playground')).toBeTruthy()
-    const local = { id: '1', createdAt: 1, name: draft.name, level }
-    const client = api()
-    const panel = new PlaygroundPanel({ list: async () => [local], create: unavailable, remove: unavailable })
-    const view = panel.show(level.track, undefined, port, geometry, { ...menuCloud(driver), arcade: async () => client })
-    action(view.element, 'play-library').click()
-    await vi.waitFor(() => expect(action(view.element, 'play-send')).toBeTruthy())
-    expect(client.stage).not.toHaveBeenCalled()
-    action(view.element, 'play-send').click()
-    await vi.waitFor(() => expect(view.element.textContent).toContain('sent to Arcade Studio'))
-    expect(client.stage).toHaveBeenCalledWith(local)
-    view.dispose()
+    const actions = { close: noop, share: noop }
+    for (const current of [state, menuState()]) {
+      const modal = showEditorMenu(current, port, actions)
+      expect(modal.querySelector('[data-action="editor-playground"]')).toBeNull()
+      expect(action(modal, 'menu-save')).toBeTruthy()
+    }
   })
 
   it('filters private drafts by type, previews, confirms replacement and separately confirms withdrawal', async () => {
     const catalog = { live: [card], drafts: [draft, coins] }
     const request = vi.fn(async (_body?: Record<string, unknown>, route?: string) => route?.includes('?') ? { ...draft, level } : catalog)
     const studio = createArcadeStudio(request)
+    expect(studio.element.textContent).toContain('More filters → Published')
     await studio.refresh()
     const slot = () => requireFixture(studio.element.querySelector<HTMLElement>('[data-kind="time-bomb"]'))
     const picker = requireFixture(slot().querySelector('select'))

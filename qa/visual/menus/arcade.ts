@@ -25,7 +25,7 @@ export function arcadePreview() {
       { name: 'Mika', mine: false, car: 'green', count: 8, timeMs: 15201, distance: 0 },
       { ...best, name: 'JulienQC', mine: true },
     ] }),
-    stage: unavailable, submit: unavailable,
+    publishedDrafts: unavailable, stage: unavailable, submit: unavailable,
   }, live)
   const view = panel.show({ type: 'arcade', card }, { dispatch: noop, snapshot: menuState }, new TrackGeometryService(), noop)
   return onDispose(view.element, view.dispose)

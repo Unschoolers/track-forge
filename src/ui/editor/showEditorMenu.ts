@@ -9,13 +9,12 @@ import type { Track } from '@/domain/model'
 export function showEditorMenu(state: AppSnapshot, controller: UiControllerPort, actions: {
   close(): void
   share(track: Track): void
-  playground(): void
 }) {
   const track = state.currentTrack
   const saved = track && !isSharedTrack(track) && !isSeededTrack(track) && state.tracks.some(item => item.id === track.id)
   return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
     close: actions.close,
-    ...(state.playgroundAuthor ? { playground: actions.playground } : {}),
+    ...(state.editor.objectives ? { game: state.editor.objectives.kind } : {}),
     review: () => controller.dispatch({ type: 'open-editor-menu', section: 'review' }),
     setRouteKind: (routeKind) => controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
     setEnvironment: environmentId => controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } }),
@@ -23,14 +22,14 @@ export function showEditorMenu(state: AppSnapshot, controller: UiControllerPort,
       const track = controller.snapshot().currentTrack
       if (track) actions.share(track)
     },
-    publish: state.currentTrack && !isSeededTrack(state.currentTrack) ? () => {
+    publish: !state.editor.objectives && state.currentTrack && !isSeededTrack(state.currentTrack) ? () => {
       const track = controller.snapshot().currentTrack
       if (track) controller.dispatch({ type: 'open-track-publication', track })
     } : undefined,
     save: () =>
       controller.dispatch({ type: 'save-current-track' }),
     race: () =>
-      controller.dispatch({ type: 'race-current-track' }),
+      controller.dispatch(state.editor.objectives ? { type: 'test-drive-editor' } : { type: 'race-current-track' }),
     saveAs: () =>
       controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
     tagEditor: saved ? createSavedTagEditor(track, tags =>

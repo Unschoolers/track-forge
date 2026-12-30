@@ -1,3 +1,4 @@
+import { GAMES } from '@/ui/playground/catalog'
 import type { AppSnapshot } from '@/application/appState'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { zoneBrushForEnvironment } from '@/domain/editor/zoneBrush'
@@ -107,13 +108,16 @@ function editorDiagnosticTrack(
 }
 
 export function createEditorTopbar(
-  state: Pick<AppSnapshot, 'currentTrack'>,
+  state: Pick<AppSnapshot, 'currentTrack'> & Partial<Pick<AppSnapshot, 'editor'>>,
   actions: Pick<EditorFrameActions, 'home' | 'menu'>,
 ): HTMLElement {
   const topbar = element('header', 'topbar')
+  const game = state.editor?.objectives
+  const title = element('span', 'topbar-title', state.currentTrack?.name ?? 'NO TRACK')
+  if (game) title.prepend(element('small', 'editor-game-name', GAMES[game.kind].name))
   topbar.append(
     editorIconButton('home', 'home', 'Home', actions.home),
-    element('span', 'topbar-title', state.currentTrack?.name ?? 'NO TRACK'),
+    title,
     editorIconButton('menu', 'editor-menu', 'Editor menu', actions.menu),
   )
   return topbar
@@ -201,7 +205,7 @@ function drawingHint({ editor, editorUi, notice }: EditorStatusState, drivableSt
   if (editorUi?.tool !== 'draw' || notice) return
   if (!editor.points.length) return editor.routeKind === 'circuit' ? 'Draw your first turn' : 'Swipe to draw your first stretch of road'
   if (!drivableStroke || editor.history.at(-1)?.points.length !== 0 || circuitWithinSnapRange(editor.points)) return
-  return 'Drag Drive or draw to the checkered marker'
+  return editor.objectives ? 'Tap Play or keep drawing' : 'Drag Drive or draw to the checkered marker'
 }
 
 function draftHint(state: EditorStatusState, path: TrackGeometry['path']): string | undefined {
@@ -216,6 +220,7 @@ export function createEditorStatus(
   camera: EditorFrameActions['camera'],
 ): HTMLElement {
   if (isSharedTrack(state.currentTrack)) return standardStatus(state)
+  if (state.editor.objectives?.kind === 'coin-rush' && !state.editor.points.length) return standardStatus(state)
   const hint = draftHint(state, geometry.path)
   if (hint) {
     const panel = element('div', 'status-pill', hint)
@@ -239,7 +244,11 @@ function brushHint({ editorUi, editor }: EditorStatusState): string | undefined 
 }
 
 function readyHint(state: EditorStatusState): string {
-  return state.editorUi && state.editor.points.length > 1 ? 'Tap Drive or drag it to your start' : 'Track ready'
+  const game = state.editor.objectives
+  if (!game) return state.editorUi && state.editor.points.length > 1 ? 'Tap Drive or drag it to your start' : 'Track ready'
+  if (game.kind === 'time-bomb') return state.editorUi?.arcadeTool ? 'Tap a section · Unused time carries over' : 'Set section times in Times'
+  if (game.kind === 'coin-rush') return game.coins.length ? 'Collect as many coins as you can' : 'Place your first coin in Props'
+  return game.unplaced ? 'Place a landing target in Props' : 'Aim for the target on your first jump'
 }
 
 function standardStatus(
@@ -261,6 +270,7 @@ export function createEditorTrackActions(
   actions: Pick<EditorFrameActions, 'save' | 'load' | 'race' | 'edit' | 'testDrive'>,
   readOnly: boolean,
   hasRoad: boolean,
+  shortcut?: { label: string; open(): void },
 ): HTMLElement {
   const editorActions = element('div', 'editor-actions')
   const add = (control: HTMLButtonElement, label: string) => {
@@ -272,13 +282,14 @@ export function createEditorTrackActions(
   if (!readOnly) add(editorIconButton('clear', 'clear-track', 'Clear track',
     () => actions.edit({ type: 'clear' }), 'icon-button danger'), 'Clear')
   add(editorIconButton('load', 'load-track', 'Load track', actions.load), 'Open')
-  add(editorIconButton('start', 'editor-race', 'Race', actions.race,
+  if (shortcut) add(editorIconButton('arcade', 'game-objects', shortcut.label, shortcut.open), shortcut.label)
+  else add(editorIconButton('start', 'editor-race', 'Race', actions.race,
     readOnly ? 'icon-button accent' : 'icon-button'), 'Race')
   if (!readOnly) {
-    const drive = editorIconButton('race', 'editor-test-drive', 'Test drive', () => actions.testDrive(), 'icon-button accent')
-    drive.title = 'Tap to drive or drag onto the road to choose your start'
+    const drive = editorIconButton('race', 'editor-test-drive', shortcut ? 'Play mini-game' : 'Test drive', () => actions.testDrive(), 'icon-button accent')
+    drive.title = shortcut ? 'Play mini-game' : 'Tap to drive or drag onto the road to choose your start'
     drive.disabled = !hasRoad
-    add(drive, 'Drive')
+    add(drive, shortcut ? 'Play' : 'Drive')
   }
   return editorActions
 }

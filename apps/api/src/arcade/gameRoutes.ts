@@ -1,13 +1,13 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { isArcadeKind, MAX_ARCADE_LABEL } from '../../../../src/domain/playground/arcade.js'
+import { isArcadeDraftKey, isArcadeKind, MAX_ARCADE_LABEL } from '../../../../src/domain/playground/arcade.js'
 import { registeredGameUser, gamePrincipal, gameUser } from '../auth/auth.js'
 import { isRehearsalOwner } from '../progression/rehearsalOwner.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { logBackendException } from '../infrastructure/backendException.js'
-import { getConfig } from '../infrastructure/config.js'
+import { getConfig, type ApiConfig } from '../infrastructure/config.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
-import { readArcadeBoard, readArcadeCatalog, readArcadeCourse, recordArcadeBest, stageArcade } from './store.js'
+import { readArcadeBoard, readArcadeCatalog, readArcadeCourse, readPublishedArcadeDrafts, recordArcadeBest, stageArcade } from './store.js'
 import { validateArcadeLevel, verifyArcadeProof } from './verifier.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 
@@ -29,7 +29,36 @@ function validName(value: unknown): string {
   return value.trim()
 }
 
+function stageSave(body: Record<string, unknown>) {
+  if (!Object.hasOwn(body, 'draftKey') && !Object.hasOwn(body, 'generation')) {
+    fields(body, ['action', 'name', 'level'])
+    return undefined
+  }
+  fields(body, ['action', 'name', 'level', 'draftKey', 'generation'])
+  const { draftKey, generation } = body
+  if (!isArcadeDraftKey(draftKey) ||
+      typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation <= 0)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Arcade draft key or save generation.')
+  return { draftKey: draftKey.toLowerCase(), generation }
+}
+
+async function arcadeOwner(config: ApiConfig, request: HttpRequest, deniedMessage: string): Promise<string> {
+  const principal = await gamePrincipal(request, config.googleClientId)
+  if (!await isRehearsalOwner(config, principal)) throw new HttpError(HTTP_STATUS.forbidden, deniedMessage)
+  return process.env.TRACKFORGE_ADMIN_GOOGLE_SUB?.trim() ?? principal.userId
+}
+
+async function getPublishedDrafts(request: HttpRequest, origin: string | undefined, scope: string) {
+  if (scope !== 'published' || request.query.size !== 1)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Arcade draft history request.')
+  const config = getConfig()
+  const owner = await arcadeOwner(config, request, 'Arcade draft history is restricted to the configured owner.')
+  return response(HTTP_STATUS.ok, { published: await readPublishedArcadeDrafts(config, owner) }, origin)
+}
+
 async function getArcade(request: HttpRequest, origin: string | undefined) {
+  const drafts = single(request.query, 'drafts')
+  if (drafts !== undefined) return getPublishedDrafts(request, origin, drafts)
   const config = getConfig()
   const owner = await gameUser(request, config.googleClientId)
   const kind = single(request.query, 'kind')
@@ -44,15 +73,16 @@ async function getArcade(request: HttpRequest, origin: string | undefined) {
 }
 
 async function stageArcadeRequest(request: HttpRequest, body: Record<string, unknown>, origin: string | undefined) {
-  fields(body, ['action', 'name', 'level'])
+  const save = stageSave(body)
   const config = getConfig()
-  const principal = await gamePrincipal(request, config.googleClientId)
-  if (!await isRehearsalOwner(config, principal)) throw new HttpError(HTTP_STATUS.forbidden, 'Arcade staging is restricted to the configured owner.')
+  const owner = await arcadeOwner(config, request, 'Arcade staging is restricted to the configured owner.')
   const name = validName(body.name)
   const checked = await validateArcadeLevel(body.level)
   if (!checked) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Arcade course.')
-  const owner = process.env.TRACKFORGE_ADMIN_GOOGLE_SUB?.trim() ?? principal.userId
-  return response(HTTP_STATUS.ok, await stageArcade(config, owner, { name, kind: checked.kind, level: checked.level, now: Date.now() }), origin)
+  const draft = await stageArcade(config, owner, {
+    name, kind: checked.kind, level: checked.level, now: Date.now(), ...(save ? { save } : {}),
+  })
+  return response(HTTP_STATUS.ok, draft, origin)
 }
 
 async function submitArcade(request: HttpRequest, body: Record<string, unknown>, origin: string | undefined) {

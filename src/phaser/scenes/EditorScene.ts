@@ -1,3 +1,4 @@
+import { arcadeEditorChanged, arcadeFramingPoints, arcadeInputFor, drawArcadeEditor } from '@/phaser/rendering/arcadeEditor'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
@@ -237,6 +238,7 @@ export class EditorScene extends Phaser.Scene {
             },
       editor: () =>
         this.currentSnapshot?.editor ?? this.controller.snapshot().editor,
+      arcade: () => arcadeInputFor(this.controller, () => this.trackGeometry()),
       path: () => this.trackGeometry().path,
       polygonContains: (point, polygon) => Phaser.Geom.Polygon.Contains(
         new Phaser.Geom.Polygon([...polygon]), point.x, point.y,
@@ -452,7 +454,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private initialFrame(snapshot: AppSnapshot): Parameters<typeof applyEditorCameraAction>[1] {
-    if (!snapshot.editor.points.length) return 'fit'
+    if (snapshot.editor.objectives || !snapshot.editor.points.length) return 'fit'
     const position = editorIssues(snapshot, this.trackGeometry().path)[0]?.position
     return position ? { issueIndex: 0, position } : 'fit'
   }
@@ -466,7 +468,7 @@ export class EditorScene extends Phaser.Scene {
       applyEditorCameraAction(
         this.editorCamera,
         cameraAction,
-        path.length ? path : snapshot.editor.points,
+        arcadeFramingPoints(snapshot.editor, path),
         framingRoad ? this.fitViewport() : this.viewport(),
       ),
     )
@@ -489,6 +491,7 @@ export class EditorScene extends Phaser.Scene {
       renderState,
       cameraChanged,
     )
+    this.overlayRenderPending ||= arcadeEditorChanged(oldSnapshot, snapshot)
     this.renderChanges(changes)
     // A drawing gesture can end without changing the final points reference.
     // Restore committed material layers even in that case.
@@ -807,13 +810,11 @@ export class EditorScene extends Phaser.Scene {
     if (!openStrokeHint(snapshot.editor, geometry.path)) {
       renderEditorIssues(this.overlayGraphics, geometry.path, editorIssues(snapshot, geometry.path), this.editorCamera.zoom)
     }
+    if (snapshot.editor.objectives) drawArcadeEditor(this.overlayGraphics, snapshot, geometry, this.editorCamera.zoom)
     this.renderSelectedScenery(snapshot)
     this.lastOverlayZoom = this.editorCamera.zoom
-    renderRecoveryCheckpoints(
-      this.overlayGraphics, geometry.path,
-      resolveRecoveryCheckpoints(geometry.path, snapshot.editor.recoveryCheckpoints),
-      this.editorCamera.zoom,
-    )
+    renderRecoveryCheckpoints(this.overlayGraphics, geometry.path,
+      resolveRecoveryCheckpoints(geometry.path, snapshot.editor.recoveryCheckpoints), this.editorCamera.zoom)
   }
 
   private scenerySelection(snapshot: AppSnapshot) {

@@ -1,5 +1,5 @@
+import { editorLibrary } from './editor/arcadeLibrary'
 import { ArcadeLauncher } from './screens/arcadeLauncher'
-import { canAuthorPlayground } from '@/application/playground/access'
 import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
 import { garageLaunchActions, garageRematchMode } from './garageLaunchActions'
 import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
@@ -55,7 +55,6 @@ import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { showEditorMenu } from './editor/showEditorMenu'
-import { PlaygroundLauncher } from './editor/playgroundLauncher'
 import { showEditorReview } from './editor/showEditorReview'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { attachMenuSounds } from '@/ui/menuSound'
@@ -105,7 +104,6 @@ export class DomUiHost implements UiHost {
   private previousSnapshot: AppSnapshot | undefined
   private readonly dialogs = new DialogController()
   private readonly arcade = new ArcadeLauncher()
-  private readonly playground = new PlaygroundLauncher()
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
   private readonly updates: UpdateGate
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
@@ -344,7 +342,7 @@ export class DomUiHost implements UiHost {
       unreadInbox: this.inboxIndicator.unread,
       availableUpdate: Boolean(this.updates.available),
       editorDiagnosticsMemo: this.editorDiagnosticsMemo,
-      playground: this.playground.panel, arcade: this.arcade,
+      arcade: this.arcade,
       setCleanup: cleanup => { this.screenCleanup = cleanup },
     })
     this.captureBufferedViewState(state, lobbyTrack)
@@ -802,7 +800,8 @@ export class DomUiHost implements UiHost {
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
       close,
-      create: () => this.controller.dispatch({ type: 'start-track-draft' }),
+      create: () => this.controller.dispatch(state.playgroundAuthor ? { type: 'open-track-name', purpose: 'create' } : { type: 'start-track-draft' }),
+      ...(state.playgroundAuthor ? { arcade: editorLibrary(this.controller, this.runtime.cloudProgress) } : {}),
       ...(this.runtime.nearby ? { receiveNearby: () => this.controller.dispatch({ type: 'scan-nearby-track' }) } : {}),
       discover: this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-track-market' }) : undefined,
       toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
@@ -841,14 +840,15 @@ export class DomUiHost implements UiHost {
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
       close,
-      submit: (name, tags) => {
+      choose: game => this.controller.dispatch({ type: 'start-track-draft', ...(game ? { game } : {}) }),
+      submit: (name, tags, game) => {
         if (overlay.purpose === 'first-save') {
           this.controller.dispatch({ type: 'save-new-track', name, tags })
           return
         }
         this.controller.dispatch({
           type: overlay.purpose === 'rename' ? 'rename-track' : overlay.purpose === 'save-as' ? 'save-as-track' : 'create-track',
-          name,
+          name, ...(game ? { game } : {}),
         })
       },
     })
@@ -978,14 +978,8 @@ export class DomUiHost implements UiHost {
       this.overlayCleanup = review.dispose
       return review.element
     }
-    if (state.overlay.type === 'editor-menu' && state.overlay.section === 'playground' && canAuthorPlayground(state) && this.playground.panel && state.currentTrack) {
-      const view = this.playground.panel.show(state.currentTrack, state.overlay.result, this.controller, this.runtime.geometry, this.runtime.cloudProgress)
-      this.overlayCleanup = view.dispose
-      return view.element
-    }
     return showEditorMenu(state, this.controller, {
       close, share: track => this.openTrackShare(track),
-      playground: () => void this.playground.open(this.controller, message => this.showTransientNotice(message)),
     })
   }
 

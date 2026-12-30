@@ -98,6 +98,18 @@ describe('Arcade replay verification', () => {
     expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls: [[3600, 0, 1, 0, 0]] })).toBeNull()
   })
 
+  it('preserves validated objective scale and rejects malformed or unplaced server rules', () => {
+    const scaled = { track: straight, rules: { kind: 'coin-rush', coins: [{ x: 140, y: 150, scale: 1.5 }] } } satisfies PlaygroundLevel
+    const scaledStored = staged(scaled).stored
+    expect(scaledStored.rules).toEqual({ kind: 'coin-rush', coins: [{ x: 140, y: 150, scale: 1.5 }] })
+    for (const scale of [0, 0.49, 1.51, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(validateArcadeLevel(encoded({ ...scaled, rules: { ...scaled.rules, coins: [{ x: 140, y: 150, scale }] } }))).toBeNull()
+    }
+    const unplaced = { track: encodeStoredCourse(jump.track), rules: { kind: 'precision-jump', target: { x: 1290, y: -24 }, unplaced: true } }
+    expect(validateArcadeLevel(unplaced)).toBeNull()
+    expect(verifyArcadeProof(unplaced, { version: 2, build: blueDriver, controls: [[1, 0, 0, 0, 0]] })).toBeNull()
+  })
+
   it('derives Precision Jump distance and time from the real landing and rejects a miss', () => {
     const { stored, proof, result, progress } = drive(jump)
     expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })

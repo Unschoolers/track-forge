@@ -37,6 +37,32 @@ describe('Arcade account boundary', () => {
     expect(playgroundAuthor(practiceOnly)).toBeUndefined()
   })
 
+  it('sends the local draft identity and generation when staging an edited save', async () => {
+    const { answer, client, posted } = connection({ ...driver, ownerPremium: true })
+    answer({ ...card, createdAt: 2 })
+    const edited = { ...saved, draftKey: 'f5f62be1-014c-4f45-83c7-d9c971b26bbc', generation: 3 }
+    await client.stage(edited)
+    await client.stage(edited)
+    const request = {
+      action: 'stage', name: card.name, level,
+      draftKey: 'f5f62be1-014c-4f45-83c7-d9c971b26bbc', generation: 3,
+    }
+    expect(posted).toEqual([request, request])
+  })
+
+  it('reads validated published draft generations only for the owner', async () => {
+    const { answer, client, routes } = connection({ ...driver, ownerPremium: true })
+    const published = [{ draftKey: 'f5f62be1-014c-4f45-83c7-d9c971b26bbc', generation: 3 }]
+    answer({ published })
+    expect(await client.publishedDrafts()).toEqual(published)
+    expect(routes).toEqual(['arcade?drafts=published'])
+    answer({ published: [{ draftKey: 'bad', generation: 3 }] })
+    await expect(client.publishedDrafts()).rejects.toThrow('Invalid published Arcade draft')
+    const member = connection(driver)
+    await expect(member.client.publishedDrafts()).rejects.toThrow('Administrator access required')
+    expect(member.routes).toEqual([])
+  })
+
   it('exposes no upload operation for ordinary members or guests and cannot post across a changed account', async () => {
     const player = connection(driver)
     await expect(player.client.stage(saved)).rejects.toThrow()

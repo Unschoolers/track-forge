@@ -6,6 +6,7 @@ import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { createUiSurface, button as uiButton } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createMenuDock } from '@/ui/menu/menuLayout'
+import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 
 const fakeGlass = { createSpring: () => ({ set: vi.fn(), stop: vi.fn() }) }
@@ -467,6 +468,21 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelector('.track-icon-action lg-panel')?.getAttribute('radius')).toBe(className === 'editor-menu-modal' ? 'capsule' : undefined)
     cleanup()
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+  })
+
+  it('mounts both selector lenses in the actual track settings layout', async () => {
+    const { root } = setup()
+    const noop = vi.fn()
+    const menu = createEditorMenuModal('Test track', 'grass', 'circuit', {
+      close: noop, share: noop, save: noop, race: noop, saveAs: noop, rename: noop,
+      home: noop, setRouteKind: noop, setEnvironment: noop,
+    })
+    root.append(menu)
+    const cleanup = attachMenuGlass(root, menu, loadGlass)
+    try {
+      await waitForUpdate(() => expect(menu.querySelectorAll('.editor-menu-select-surface > lg-panel')).toHaveLength(2))
+      expect(menu.querySelector('.editor-menu-settings > lg-panel')).toBeNull()
+    } finally { cleanup() }
   })
 
   it('does not load optics on low quality or reduced transparency', () => {

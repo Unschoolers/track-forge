@@ -1,3 +1,4 @@
+import { createEditorState } from '@/domain/editor/editorState'
 import { isPlayerIdentity, type PlayerIdentity } from './multiplayer/playerIdentity'
 import { isStarterAvatarId, profileAvatarOptions } from '@/domain/progression/profileAvatars'
 import { profileAvatarContext } from './progression/profileAvatarContext'
@@ -38,21 +39,34 @@ export class AppNavigation {
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
+  private homeTrack({ cup, currentTrack }: AppSnapshot): AppSnapshot['currentTrack'] {
+    if (cup) return this.dependencies.cupFlow.previousTrack
+    if (currentTrack?.inboxChallengeOrigin) return this.dependencies.library.select(currentTrack.id) ?? null
+    return currentTrack
+  }
+
+  private goHome(): void {
+    const state = this.state
+    const leavingArcade = state.mode === 'editor' && Boolean(state.editor.objectives)
+    const track = leavingArcade ? state.tracks[0] ?? null : this.homeTrack(state)
+    this.dependencies.update({
+      ...state,
+      mode: 'home',
+      currentTrack: track,
+      ...raceAgainTrackFields(this.dependencies.race.resolveLastRace()?.track),
+      raceAgainSelection: undefined,
+      ...(leavingArcade
+        ? { editor: createEditorState(track?.points, track?.trees, track?.start, track?.terrain, track ?? {}) }
+        : { cup: null, paused: false }),
+      overlay: { type: 'none' },
+      notice: null,
+    })
+  }
+
   dispatchModeNavigation(command: AppCommand): boolean {
     switch (command.type) {
       case 'go-home':
-        this.dependencies.update({
-          ...this.state,
-          mode: 'home',
-          ...raceAgainTrackFields(this.dependencies.race.resolveLastRace()?.track),
-          raceAgainSelection: undefined,
-          currentTrack: this.state.cup ? this.dependencies.cupFlow.previousTrack : this.state.currentTrack?.inboxChallengeOrigin
-            ? this.dependencies.library.select(this.state.currentTrack.id) ?? null : this.state.currentTrack,
-          cup: null,
-          paused: false,
-          overlay: { type: 'none' },
-          notice: null,
-        })
+        this.goHome()
         break
       case 'open-editor':
         this.dependencies.trackFlow.openEditor()

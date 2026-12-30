@@ -1,3 +1,4 @@
+import { ArcadeRows, type ArcadeLibrary } from '@/ui/editor/arcadeLibrary'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createMasteryStrip, trackMastery } from '@/ui/components/masteryStars'
@@ -19,6 +20,7 @@ import { TRACK_TAGS, classifyGhostDuration, type TrackTagId } from '@/domain/tra
 import { formatRaceTime } from '@/ui/format'
 
 export interface TrackLibraryActions {
+  readonly arcade?: ArcadeLibrary
   readonly share: (track: Track) => void
   readonly publish?: (track: Track) => void
   readonly discover?: (() => void) | undefined
@@ -34,7 +36,7 @@ export interface TrackLibraryActions {
   readonly delete: (track: Track) => void
 }
 
-type LibraryScope = 'all' | 'official' | 'mine' | 'downloaded'
+type LibraryScope = 'published' | 'all' | 'official' | 'mine' | 'downloaded'
 
 export interface TrackLibraryViewState {
   readonly searchQuery: string
@@ -50,7 +52,7 @@ export interface TrackLibraryViewState {
 }
 
 function selectedLibraryScope(modal: HTMLElement): LibraryScope {
-  const scopes = ['downloaded', 'mine', 'official'] as const
+  const scopes = ['published', 'downloaded', 'mine', 'official'] as const
   return scopes.find(scope => modal.querySelector(`[data-action="library-filter-${scope}"]`)?.getAttribute('aria-pressed') === 'true') ?? 'all'
 }
 
@@ -107,6 +109,7 @@ interface LibraryTrackFilters {
 }
 
 interface TrackCardContext {
+  readonly arcade?: ArcadeRows | undefined
   readonly state: AppSnapshot
   readonly actions: TrackLibraryActions
   readonly geometry: TrackGeometryService
@@ -138,6 +141,65 @@ interface TrackLibraryControls {
   readonly nextPage: HTMLButtonElement
   readonly pageLabel: HTMLElement
   readonly view: MutableLibraryView
+}
+
+interface LibraryMode {
+  readonly race: boolean
+  readonly racePicker: boolean
+  readonly nearbySelection: boolean
+  readonly nearbyHosting: boolean
+  readonly cupSelection: boolean
+  readonly choosingNearby: boolean
+}
+
+function libraryMode(purpose: Extract<AppSnapshot['overlay'], { type: 'track-library' }>['purpose']): LibraryMode {
+  const race = purpose !== 'edit'
+  const nearbySelection = purpose === 'nearby'
+  const nearbyHosting = purpose === 'nearby-host'
+  return { race, racePicker: purpose === 'race', nearbySelection, nearbyHosting,
+    cupSelection: purpose === 'cup', choosingNearby: nearbySelection || nearbyHosting }
+}
+
+function libraryTitle(mode: LibraryMode): string {
+  if (mode.cupSelection) return 'Add Cup track'
+  if (mode.nearbyHosting) return 'Choose a track to host'
+  if (mode.nearbySelection) return 'Choose the next track'
+  return mode.race ? 'Choose a track' : 'Creator workshop'
+}
+
+function libraryDescription(mode: LibraryMode, admin?: boolean): string {
+  if (!mode.race && admin) return 'Edit tracks and Arcade drafts. Find published games under More filters.'
+  if (mode.cupSelection) return 'Choose a track to add to your Cup.'
+  if (mode.nearbyHosting) return 'Select a circuit to open your nearby room.'
+  if (mode.nearbySelection) return 'Pick a track for everyone in the room.'
+  return mode.race ? 'Choose a circuit to race.' : 'Build a circuit, set a creator time, then publish it.'
+}
+
+function closeTrackLibrary(frame: ReturnType<typeof createModalFrame>, mode: LibraryMode, actions: TrackLibraryActions): void {
+  const openMenu = frame.body.querySelector<HTMLDetailsElement>('.track-card-overflow[open]')
+  if (!mode.race && openMenu && isCompactWorkshop()) {
+    openMenu.querySelector('summary')?.click()
+    return
+  }
+  actions.close()
+}
+
+function appendTrackLibraryFooter(frame: ReturnType<typeof createModalFrame>, mode: LibraryMode,
+  actions: TrackLibraryActions, fileInput: HTMLInputElement): void {
+  if (mode.race) {
+    frame.footer.append(
+      button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
+      mode.racePicker && actions.discover
+        ? button('DISCOVER', 'library-discover', actions.discover, 'button')
+        : button('BACK', 'library-back', actions.close, 'button'),
+    )
+    return
+  }
+  frame.footer.append(
+    button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
+    ...(actions.receiveNearby ? [button('RECEIVE NEARBY', 'nearby-receive-track', actions.receiveNearby, 'button')] : []),
+    button('＋ NEW TRACK', 'new-track', actions.create, 'button button-primary'),
+  )
 }
 
 function matchesLibraryScope(track: Track, scope: LibraryScope): boolean {
@@ -325,6 +387,7 @@ function createFavoriteButton(track: Track, context: TrackCardContext): HTMLButt
 
 function initialLibraryScope(state: AppSnapshot, initial: TrackLibraryViewState | undefined): LibraryScope {
   const scope = initial?.scope ?? 'all'
+  if (scope === 'published' && !(state.playgroundAuthor && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit')) return 'all'
   return scope === 'official' && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit' ? 'all' : scope
 }
 
@@ -347,6 +410,10 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   const count = element('p', 'track-library-count')
   const { discovery, discoveryToggle, updateDiscoveryToggle, changeDiscovery } = createLibraryDiscovery(view, initial, onChange)
   const { scopeControls, addScopeButton, updateScopeButtons } = createLibraryScope(view, onChange, updateDiscoveryToggle)
+  if (state.playgroundAuthor && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit') {
+    addScopeButton('Published', 'published', discovery)
+    updateScopeButtons()
+  }
   if (state.overlay.type === 'track-library' && state.overlay.purpose === 'race') {
     addScopeButton('Official circuits', 'official', discovery)
     updateScopeButtons()
@@ -413,7 +480,7 @@ function createLibraryScope(view: MutableLibraryView, onChange: () => void, upda
     const control = button(label, `library-filter-${scope}`, () => {
       view.scope = scope
       view.page = 0
-      if (scope === 'all') view.filter = 'all'
+      if (scope === 'all' || scope === 'published') view.filter = 'all'
       updateScopeButtons()
       updateFavoriteButton()
       updateDiscoveryToggle()
@@ -459,7 +526,7 @@ function createLibraryDiscovery(view: MutableLibraryView, initial: TrackLibraryV
   }, 'track-library-search-toggle track-library-discovery-toggle')
   discoveryToggle.setAttribute('aria-controls', discovery.id)
   const updateDiscoveryToggle = () => {
-    const active = Number(view.scope === 'official') + Number(view.environment !== 'all') + Number(view.ghostDuration !== 'all') + view.tags.size
+    const active = Number(view.scope === 'official' || view.scope === 'published') + Number(view.environment !== 'all') + Number(view.ghostDuration !== 'all') + view.tags.size
     discoveryToggle.setAttribute('aria-expanded', String(!discovery.hidden))
     discoveryToggle.setAttribute('aria-label', active ? `More filters (${active} active)` : 'More filters')
     discoveryToggle.title = discoveryToggle.getAttribute('aria-label') ?? 'More filters'
@@ -522,30 +589,11 @@ export function createTrackLibraryModal(
   if (state.overlay.type !== 'track-library') {
     throw new Error('Track library requires a track-library overlay')
   }
-  const race = state.overlay.purpose !== 'edit'
-  const racePicker = state.overlay.purpose === 'race'
-  const nearbySelection = state.overlay.purpose === 'nearby'
-  const nearbyHosting = state.overlay.purpose === 'nearby-host'
-  const cupSelection = state.overlay.purpose === 'cup'
-  const choosingNearby = nearbySelection || nearbyHosting
-  function closeLibrary(): void {
-    const openMenu = frame.body.querySelector<HTMLDetailsElement>('.track-card-overflow[open]')
-    if (!race && openMenu && isCompactWorkshop()) {
-      openMenu.querySelector('summary')?.click()
-      return
-    }
-    actions.close()
-  }
-  const frame = createModalFrame(
-    cupSelection ? 'Add Cup track' : nearbyHosting ? 'Choose a track to host' : nearbySelection ? 'Choose the next track' : race ? 'Choose a track' : 'Creator workshop',
-    cupSelection ? 'Choose a track to add to your Cup.' : nearbyHosting ? 'Select a circuit to open your nearby room.'
-      : nearbySelection ? 'Pick a track for everyone in the room.'
-        : race ? 'Choose a circuit to race.'
-          : 'Build a circuit, set a creator time, then publish it.',
-    closeLibrary,
-    race ? 'track-library-modal' : 'track-library-modal track-workshop-modal',
-    race ? 'back' : 'screen',
-  )
+  const mode = libraryMode(state.overlay.purpose)
+  const { race, racePicker, nearbyHosting, cupSelection, choosingNearby } = mode
+  const frame = createModalFrame(libraryTitle(mode), libraryDescription(mode, state.playgroundAuthor),
+    () => closeTrackLibrary(frame, mode, actions),
+    race ? 'track-library-modal' : 'track-library-modal track-workshop-modal', race ? 'back' : 'screen')
   frame.overlay.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
   const favorites = new Set(state.preferences.favoriteTrackIds ?? [])
   const libraryContent = element('div', 'track-library-content')
@@ -567,32 +615,26 @@ export function createTrackLibraryModal(
     if (!ghostTimes.has(track.id)) ghostTimes.set(track.id, actions.ghostTime?.(track))
     return ghostTimes.get(track.id)
   }
+  const arcade = !race && state.playgroundAuthor && actions.arcade ? new ArcadeRows(actions.arcade) : undefined
   const cardContext: TrackCardContext = {
+    arcade,
     state, actions, geometry, race, racePicker, choosingNearby, cupSelection, nearbyHosting, favorites, list, ghostTime: ghostTimeFor,
   }
-  const renderTracks = () => renderLibraryTracks(cardContext, controls, libraryTracks)
+  const renderTracks = () => {
+    const visible = arcade?.tracks(libraryTracks, controls.view.scope === 'published') ?? libraryTracks
+    renderLibraryTracks(cardContext, controls, visible, renderTracks)
+    arcade?.showProblem(list)
+  }
   renderTracks()
+  if (arcade) void arcade.fill(renderTracks)
 
   const fileInput = createLibraryFileInput(actions)
   frame.body.append(libraryContent, pager, fileInput)
-  if (!race) {
-    frame.footer.append(
-      button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
-      ...(actions.receiveNearby ? [button('RECEIVE NEARBY', 'nearby-receive-track', actions.receiveNearby, 'button')] : []),
-      button('＋ NEW TRACK', 'new-track', actions.create, 'button button-primary'),
-    )
-  } else {
-    frame.footer.append(
-      button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
-      racePicker && actions.discover
-        ? button('DISCOVER', 'library-discover', actions.discover, 'button')
-        : button('BACK', 'library-back', actions.close, 'button'),
-    )
-  }
+  appendTrackLibraryFooter(frame, mode, actions, fileInput)
   return frame.overlay
 }
 
-function renderLibraryTracks(cardContext: TrackCardContext, controls: TrackLibraryControls, libraryTracks: readonly Track[]): void {
+function renderLibraryTracks(cardContext: TrackCardContext, controls: TrackLibraryControls, libraryTracks: readonly Track[], refresh: () => void): void {
   const { state, favorites, list, ghostTime: ghostTimeFor } = cardContext
   const { search, count, pager, previousPage, nextPage, pageLabel, view } = controls
   const query = search.value.trim().toLocaleLowerCase()
@@ -625,7 +667,10 @@ function renderLibraryTracks(cardContext: TrackCardContext, controls: TrackLibra
     list.append(element('p', 'empty-state', libraryTracks.length === 0 ? 'No tracks saved yet.' : 'No circuits match this view.'))
     return
   }
-  for (const track of tracks) list.append(createTrackCard(track, OFFICIAL_TRACK_IDS.has(track.id), cardContext))
+  for (const track of tracks) {
+    const item = cardContext.arcade?.card(track, cardContext.geometry, refresh)
+    list.append(item ?? createTrackCard(track, OFFICIAL_TRACK_IDS.has(track.id), cardContext))
+  }
 }
 
 function createLibraryFileInput(actions: TrackLibraryActions): HTMLInputElement {

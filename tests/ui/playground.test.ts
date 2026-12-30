@@ -1,192 +1,184 @@
 // @vitest-environment jsdom
-import type { PlaygroundStore, SavedPlayground } from '@/application/ports/playgroundStore'
 import { describe, expect, it, vi } from 'vitest'
-import { menuState } from '../../qa/visual/menus/fixtures'
-import { PlaygroundPanel } from '@/ui/playground/panel'
-import { PlaygroundWorkshop } from '@/application/playground/workshop'
-import { starterLevel } from '@/domain/playground/levels'
-import { MAX_COINS } from '@/domain/playground/model'
-import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { menuState, noop } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
+import { arcadeEditor } from '@/application/editor/arcadeDraft'
+import { courseSections } from '@/application/playground/sections'
+import { initialObjectives } from '@/domain/editor/arcadeObjectives'
+import { createEditorState, reduceEditor, type EditorState } from '@/domain/editor/editorState'
+import { starterLevel } from '@/domain/playground/levels'
+import { MAX_COINS, type PlaygroundRules } from '@/domain/playground/model'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { EditorInputController } from '@/phaser/input/editorInput'
+import { arcadeDock } from '@/ui/editor/arcadeDock'
+import { createNameModal } from '@/ui/modals/nameModal'
+import { createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
 
-function editor(store?: PlaygroundStore) {
-  const state = menuState()
-  const controller = { dispatch: vi.fn(), snapshot: () => state }
-  const panel = new PlaygroundPanel(store)
-  const geometry = new TrackGeometryService()
-  const track = { ...requireFixture(state.currentTrack), points: [] }
-  const view = panel.show(track, undefined, controller, geometry)
-  const control = (action: string) => requireFixture(view.element.querySelector<HTMLButtonElement>(`[data-action="play-${action}"]`))
-  return { view, panel, controller, geometry, track, control }
+const geometry = new TrackGeometryService()
+const owner = { ...menuState(), playgroundAuthor: true as const }
+const time = starterLevel('time-bomb', 'grass')
+
+function action(node: HTMLElement, id: string) {
+  return requireFixture(node.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
 }
 
-describe('Playground objective editor', () => {
-  it('opens playable starters even on a blank draft, preserves independent changes and starts the chosen game', () => {
-    const { view, controller, track, control } = editor()
-    const fuse = requireFixture(view.element.querySelector<HTMLInputElement>('input[aria-label="Fuse"]'))
-    fuse.value = '9'
-    fuse.dispatchEvent(new Event('change'))
-    control('coin-rush').click()
-    const count = () => view.element.querySelectorAll('[data-play="coin"]').length
-    const initial = count()
-    expect(initial).toBeGreaterThan(1)
-    control('clear').click()
-    expect(control('start').disabled).toBe(true)
-    control('undo').click()
-    expect(count()).toBe(initial)
-    control('redo').click()
-    expect(count()).toBe(0)
-    control('precision-jump').click()
-    expect(view.element.querySelector('[data-play="target"]')).toBeTruthy()
-    expect(control('start').disabled).toBe(false)
-    control('time-bomb').click()
-    control('start').click()
-    expect(controller.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'test-drive-editor',
-      playground: expect.objectContaining({ rules: expect.objectContaining({ seconds: 9, kind: 'time-bomb' }) }) }))
-    expect(track.points).toHaveLength(0)
-    view.dispose()
+function change(input: HTMLInputElement, value: number) {
+  input.value = String(value)
+  input.dispatchEvent(new Event('change'))
+}
+
+function dock(rules: PlaygroundRules, index: number) {
+  const state = arcadeEditor(owner, time.track, rules)
+  const edit = vi.fn()
+  const arcadeTool = vi.fn()
+  const tool = rules.kind === 'time-bomb' ? 'checkpoint' : 'tree'
+  const mode = tool === 'checkpoint' ? 'times' : 'objects'
+  const element = arcadeDock(document.createElement('footer'), {
+    ...state, editorUi: { ...state.editorUi, tool, arcadeTool: { mode, index } },
+  }, geometry.get(time.track), { edit, arcadeTool })
+  return { element, edit, arcadeTool }
+}
+
+describe('one track editor', () => {
+  it('lets admins choose the game up front and keeps regular creation unchanged', () => {
+    const choose = vi.fn()
+    const overlay = { type: 'track-name', purpose: 'create', returnTo: { type: 'editor-menu' } } as const
+    const view = createNameModal({ ...owner, overlay }, { choose, close: noop, submit: noop })
+    expect(view.querySelector('select')).toBeNull()
+    action(view, 'kind-coin-rush').click()
+    expect(choose).toHaveBeenCalledWith('coin-rush')
+    const regular = createNameModal({ ...menuState(), overlay }, { choose, close: noop, submit: noop })
+    expect(regular.textContent).not.toContain('Coin Rush')
   })
 
-  it('sets the initial fuse and each checkpoint grant from the shared section map', () => {
-    const { view, controller, control } = editor()
-    const field = requireFixture(view.element.querySelector<HTMLInputElement>('#play-seconds'))
-    const enter = (seconds: number) => {
-      field.value = String(seconds)
-      field.dispatchEvent(new Event('change'))
-    }
-    const navigate = (direction: string) => requireFixture(view.element.querySelector<HTMLButtonElement>(`[data-action="analysis-${direction}"]`)).click()
-    const path = () => view.element.querySelector('.sector-map-highlight')?.getAttribute('d')
-    const initial = path()
-    expect(view.element.textContent).toContain('Start → CP 1')
-    enter(7)
-    navigate('next')
-    expect(view.element.textContent).toContain('CP 1 → CP 2')
-    expect(path()).not.toEqual(initial)
-    enter(12)
-    control('undo').click()
-    expect(field.value).toBe('5')
-    control('redo').click()
-    expect(field.value).toBe('12')
-    navigate('previous')
-    expect(field.value).toBe('7')
-    navigate('previous')
-    expect(view.element.textContent).toContain('CP 3 → Finish')
-    enter(300)
-    expect(control('start').disabled).toBe(true)
-    enter(8)
-    expect(view.element.textContent).toContain('32 s total')
-    control('start').click()
-    expect(controller.dispatch).toHaveBeenCalledWith(expect.objectContaining({
-      playground: expect.objectContaining({ rules: { kind: 'time-bomb', seconds: 7, bonus: 5, gateSeconds: [12, 5, 8] } }),
-    }))
-    view.dispose()
+  it('copies the open layout with a different game on Save As', () => {
+    const submit = vi.fn()
+    const state = arcadeEditor(owner, time.track, time.rules)
+    const view = createNameModal({ ...state, overlay: { type: 'track-name', purpose: 'save-as', returnTo: { type: 'editor-menu' } } },
+      { submit, close: noop })
+    expect(action(view, 'kind-time-bomb').getAttribute('aria-pressed')).toBe('true')
+    action(view, 'kind-precision-jump').click()
+    action(view, 'save-name').click()
+    expect(submit).toHaveBeenCalledWith('Playground Copy', [], 'precision-jump')
   })
 
-  it.each(['coin-rush', 'precision-jump'])('accepts whole seconds for %s and retains the chosen timer across edits', kind => {
-    const { view, controller, control } = editor()
-    control(kind).click()
-    const field = requireFixture(view.element.querySelector<HTMLInputElement>('#play-seconds'))
-    expect(field.value).toBe('60')
-    for (const value of ['1', '300', '0', '301', '2.5', '']) {
-      field.value = value
-      field.dispatchEvent(new Event('change'))
-      expect(field.value).toBe(value === '1' ? '1' : '300')
-    }
-    if (kind === 'coin-rush') {
-      control('clear').click()
-      expect(field.value).toBe('300')
-      control('undo').click()
-    }
-    control('start').click()
-    expect(controller.dispatch).toHaveBeenCalledWith(expect.objectContaining({
-      playground: expect.objectContaining({ rules: expect.objectContaining({ kind, seconds: 300 }) }),
-    }))
-    view.dispose()
+  it('edits a section on the road without changing the other grants', () => {
+    const { element, edit, arcadeTool } = dock(time.rules, 1)
+    expect(element.textContent).toContain('CP 1 → CP 2')
+    action(element, 'analysis-next').click()
+    expect(arcadeTool).toHaveBeenCalledWith({ mode: 'times', index: 2 })
+    change(requireFixture(element.querySelector<HTMLInputElement>('#play-seconds')), 17)
+    expect(edit).toHaveBeenCalledWith({ type: 'set-objectives', rules: { ...time.rules, gateSeconds: [17, 5, 5] } })
+    const selected = courseSections(time.track, geometry.get(time.track))
+    expect(selected.at({ x: 300, y: 25 })).toBe(1)
+    expect(selected.samples(1).length).toBeGreaterThan(1)
   })
 
-  it('shows the outcome with a retry action and offers a way back to the editor', () => {
-    const { panel, view, track, controller, geometry } = editor()
-    view.dispose()
-    const done = panel.show(track, { outcome: 'timeout', remaining: 0, collected: new Set(), count: 1 }, controller, geometry)
-    expect(done.element.textContent).toContain('Boom!')
-    expect(done.element.textContent).toContain('Play again')
-    done.element.querySelector<HTMLButtonElement>('[data-action="play-editor"]')?.click()
-    expect(controller.dispatch).toHaveBeenCalledWith({ type: 'close-overlay' })
-    done.dispose()
-  })
-
-  it('keeps coin edits bounded, erases the closest coin, and invalidates redo after a new edit', () => {
-    const workshop = new PlaygroundWorkshop()
-    workshop.kind = 'coin-rush'
-    const { track } = starterLevel('coin-rush', 'cityscape')
-    const draft = workshop.open(track, new TrackGeometryService())
-    for (let i = 0; i < MAX_COINS; i++) draft.place({ x: i * 100, y: 0 }, 5)
-    expect(draft.place({ x: 2, y: 500 }, 5)).toContain('Limit')
-    draft.place({ x: 96, y: 0 }, 5)
-    if (draft.level.rules.kind !== 'coin-rush') throw new Error('Wrong objective type')
-    expect(draft.level.rules.coins).not.toContainEqual({ x: 100, y: 0 })
-    draft.history(false)
-    expect(draft.canRedo).toBe(true)
-    draft.place({ x: 0, y: 0 }, 5)
-    expect(draft.canRedo).toBe(false)
-    expect(track).not.toHaveProperty('rules')
+  it.each(['coin-rush', 'precision-jump'] as const)('changes time and individual size for %s', kind => {
+    const rules = starterLevel(kind, 'grass').rules
+    const clock = dock(rules, -1)
+    const input = requireFixture(clock.element.querySelector<HTMLInputElement>('#play-seconds'))
+    change(input, 301)
+    expect(clock.edit).not.toHaveBeenCalled()
+    change(input, 89)
+    expect(clock.edit).toHaveBeenCalledWith({ type: 'set-objectives', rules: { ...rules, seconds: 89 } })
+    const item = dock(rules, 0)
+    change(requireFixture(item.element.querySelector<HTMLInputElement>('input[type=range]')), 130)
+    expect(item.edit.mock.calls[0]?.[0].rules).toMatchObject(kind === 'coin-rush' ?
+      { coins: expect.arrayContaining([expect.objectContaining({ scale: 1.3 })]) } : { target: { scale: 1.3 } })
+    action(item.element, 'remove-object').click()
+    expect(item.arcadeTool).toHaveBeenCalledWith({ mode: 'objects', index: -1 })
   })
 })
 
-function deviceStore() {
-  const items = new Map<string, SavedPlayground>()
-  const store: PlaygroundStore = {
-    list: async () => [...items.values()],
-    create: async (name, level) => {
-      const item = { id: String(items.size + 1), name, level, createdAt: 1 }
-      items.set(item.id, item)
-      return item
-    },
-    remove: async id => { items.delete(id) },
+function inputSession(rules: PlaygroundRules) {
+  let editor: EditorState = { ...createEditorState(), objectives: rules }
+  const message = vi.fn()
+  const select = vi.fn()
+  const input = new EditorInputController({
+    camera: { x: 0, y: 0, zoom: 1 }, editor: () => editor, tool: () => 'tree', surface: () => 'street',
+    sceneryChoice: () => 'tree', dispatch: command => { editor = reduceEditor(editor, command) },
+    arcade: () => ({ selection: { mode: 'objects', index: -1 }, geometry: () => geometry.get(time.track), message, select }),
+  })
+  const tap = (x: number) => {
+    input.pointerDown({ id: 1, x, y: 10 })
+    input.pointerUp({ id: 1, x, y: 10 })
   }
-  return { store, items }
+  return { input, tap, message, select, current: () => editor }
 }
 
-describe('My levels', () => {
-  it('saves a copy and reopens the same course in a new editor without touching the active track', async () => {
-    const { store, items } = deviceStore()
-    const first = editor(store)
-    first.control('coin-rush').click()
-    first.control('library').click()
-    const input = requireFixture(first.view.element.querySelector<HTMLInputElement>('#play-level-name'))
-    await vi.waitFor(() => expect(first.control('back').disabled).toBe(false))
-    input.value = '  Sunset  '
-    input.dispatchEvent(new Event('input'))
-    first.control('save').click()
-    await vi.waitFor(() => expect(first.view.element.textContent).toContain('Saved · Sunset'))
-    first.control('clear').click()
-    first.view.dispose()
-    const second = editor(store)
-    second.control('library').click()
-    await vi.waitFor(() => expect(second.view.element.textContent).toContain('Sunset'))
-    second.control('load').click()
-    expect(second.view.element.querySelectorAll('[data-play=coin]')).toHaveLength(5)
-    second.control('start').click()
-    expect(second.controller.dispatch).toHaveBeenCalledWith({ type: 'test-drive-editor', playground: items.get('1')?.level })
-    expect(second.track.points).toHaveLength(0)
-    second.view.dispose()
-  })
+it('places and drags a coin in one undo step per gesture, pinching never commits the preview', () => {
+  const { input, tap, current } = inputSession(initialObjectives('coin-rush'))
+  tap(100)
+  input.pointerDown({ id: 1, x: 100, y: 10 })
+  input.pointerMove({ id: 1, x: 190, y: 10 })
+  input.pointerUp({ id: 1, x: 200, y: 10 })
+  expect(current().objectives).toMatchObject({ coins: [{ x: 200 }] })
+  expect(current().history).toHaveLength(2)
+  expect(reduceEditor(current(), { type: 'undo' }).objectives).toMatchObject({ coins: [{ x: 100 }] })
+  input.pointerDown({ id: 1, x: 200, y: 10 })
+  input.pointerMove({ id: 1, x: 220, y: 10 })
+  input.pointerDown({ id: 2, x: 50, y: 10 })
+  expect(current().objectives).toMatchObject({ coins: [{ x: 200 }] })
+  expect(current().trees).toHaveLength(0)
+})
 
-  it('requires confirmation to remove a local level and preserves the draft', async () => {
-    const { store, items } = deviceStore()
-    await store.create('Hill', starterLevel('precision-jump', 'desert'))
-    const { view, control, track } = editor(store)
-    control('library').click()
-    await vi.waitFor(() => expect(view.element.textContent).toContain('Hill'))
-    control('delete').click()
-    control('cancel-delete').click()
-    expect(items.size).toBe(1)
-    control('delete').click()
-    control('confirm-delete').click()
-    await vi.waitFor(() => expect(view.element.textContent).toContain('No saved levels'))
-    expect(items.size).toBe(0)
-    control('back').click()
-    expect(track.points).toHaveLength(0)
-    view.dispose()
-  })
+it('respects the coin limit and keeps a single jump target', () => {
+  const full = inputSession({ kind: 'coin-rush', coins: Array.from({ length: MAX_COINS }, (_, i) => ({ x: i, y: 0 })) })
+  full.tap(600)
+  expect(full.message).toHaveBeenCalled()
+  const jump = inputSession(initialObjectives('precision-jump'))
+  jump.tap(100)
+  jump.tap(300)
+  expect(jump.current().objectives).toEqual({ kind: 'precision-jump', target: { x: 300, y: 10 } })
+})
+
+function library(archived = 2, offline = false) {
+  const saved = { id: '1', draftKey: 'draft', generation: 2, level: time, name: 'Midnight', createdAt: 8 }
+  const open = vi.fn()
+  const remove = vi.fn(async () => {})
+  const arcade = { load: async () => [saved], published: async () => {
+    if (offline) throw new Error('Offline')
+    return [{ draftKey: 'draft', generation: archived }]
+  }, open, remove }
+  const view = createTrackLibraryModal({ ...owner, tracks: [], overlay: { type: 'track-library', purpose: 'edit' } },
+    { arcade, close: noop, share: noop, create: noop, importFile: noop, selectForEdit: noop, selectForRace: noop, toggleFavorite: noop, delete: noop }, geometry)
+  return { view, open, remove, saved }
+}
+
+it('hides published versions without deleting them and opens them under Published', async () => {
+  const { view, open, remove, saved } = library()
+  await vi.waitFor(() => expect(view.querySelector('.track-list')?.textContent).toContain('No tracks'))
+  action(view, 'library-filter-published').click()
+  await vi.waitFor(() => expect(view.textContent).toContain('Midnight'))
+  action(view, 'edit-arcade-1').click()
+  expect(open).toHaveBeenCalledWith(saved)
+  action(view, 'library-filter-all').click()
+  expect(view.textContent).not.toContain('Midnight')
+  expect(remove).not.toHaveBeenCalled()
+})
+
+it('keeps newer drafts visible and requires confirmation for a local removal', async () => {
+  const { view, remove } = library(1)
+  await vi.waitFor(() => expect(view.textContent).toContain('Midnight'))
+  action(view, 'remove-arcade-1').click()
+  action(view, 'keep-arcade').click()
+  expect(remove).not.toHaveBeenCalled()
+  action(view, 'remove-arcade-1').click()
+  action(view, 'confirm-arcade').click()
+  await vi.waitFor(() => expect(view.textContent).not.toContain('Midnight'))
+  expect(remove).toHaveBeenCalledWith('1')
+})
+
+it('keeps local drafts accessible when publication status is unavailable', async () => {
+  const warning = vi.spyOn(console, 'warn').mockImplementation(noop)
+  try {
+    const { view, remove } = library(2, true)
+    await vi.waitFor(() => expect(view.textContent).toContain('Studio unavailable'))
+    expect(view.textContent).toContain('Midnight')
+    expect(remove).not.toHaveBeenCalled()
+    expect(warning).toHaveBeenCalledOnce()
+  } finally {
+    warning.mockRestore()
+  }
 })

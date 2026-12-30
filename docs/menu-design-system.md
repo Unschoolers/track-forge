@@ -9,7 +9,7 @@ Inspired by [Adopting Liquid Glass](https://developer.apple.com/documentation/te
 
 ## Course sections
 
-Race Analysis and Playground share `createSectorPicker` in `src/ui/components/sectorMap.ts`. The same arrows, interval label and highlighted path follow the driving direction from Start through the checkpoints to Finish. Analysis supplies lap deltas. Time Bomb supplies a whole-second control for the highlighted interval.
+Race Analysis and the Time Bomb editor share `createSectorNavigation` in `src/ui/components/sectorMap.ts`. The same arrows, interval label and highlighted path follow the driving direction from Start through the checkpoints to Finish. Analysis supplies lap deltas. Time Bomb uses the editor road as its map and supplies a whole-second control for the highlighted interval. Other Arcade objectives use the Props dock. The owner chooses a game at creation or Save As, and Save updates its private Studio draft.
 
 ## Mobile keyboard behavior
 

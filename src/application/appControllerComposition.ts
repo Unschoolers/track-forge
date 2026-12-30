@@ -83,6 +83,8 @@ export function createLibraryCoordinators(dependencies: AppControllerDependencie
     trackStore: dependencies.trackStore,
     geometry: dependencies.geometry,
     library,
+    arcadeStore: dependencies.arcadeStore,
+    cloud: dependencies.cloudProgress,
     hasCloud: Boolean(dependencies.cloudProgress),
     now,
     ...stateAccess,

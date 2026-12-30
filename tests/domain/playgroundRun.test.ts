@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrackPoint } from '@/domain/model'
 import { createPlaygroundRun } from '@/domain/playground/run'
+import { isDraftRules, isPlaygroundRules } from '@/domain/playground/levels'
 import { finishGateNumber, pendingTimingGateIndex } from '@/domain/race/arcadeTimingGate'
 import { RACE_TICK_SECONDS, stepRace } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
@@ -194,6 +195,24 @@ describe('Time Bomb playground run', () => {
 })
 
 describe('Coin Rush playground run', () => {
+  it('uses objective scale for pickup reach and validates public and draft objectives', () => {
+    const small = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 30, y: 0, scale: 0.5 }] })
+    const large = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 30, y: 0, scale: 1.5 }] })
+    const start = withPlayer(soloStage(), { x: 0, y: 0 })
+    small.step(start, COAST, RACE_TICK_SECONDS, RANDOM)
+    large.step(start, COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(small.read().count).toBe(0)
+    expect(large.read().count).toBe(1)
+    expect(isPlaygroundRules({ kind: 'coin-rush', coins: [{ x: 0, y: 0, scale: 1.5 }] })).toBe(true)
+    for (const scale of [0.49, 1.51, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(isPlaygroundRules({ kind: 'coin-rush', coins: [{ x: 0, y: 0, scale }] })).toBe(false)
+    }
+    expect(isPlaygroundRules({ kind: 'coin-rush', coins: [] })).toBe(false)
+    expect(isDraftRules({ kind: 'coin-rush', coins: [] })).toBe(true)
+    expect(isDraftRules({ kind: 'precision-jump', target: { x: 0, y: 0 }, unplaced: true })).toBe(true)
+    expect(isPlaygroundRules({ kind: 'precision-jump', target: { x: 0, y: 0 }, unplaced: true })).toBe(false)
+  })
+
   it('gathers a coin once, then completes early when the last coin is collected', () => {
     const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 0, y: 0 }, { x: 200, y: 0 }] })
     const start = withPlayer(soloStage(), { x: 0, y: 0 })
@@ -270,6 +289,26 @@ describe('Coin Rush playground run', () => {
 })
 
 describe('Precision Jump playground run', () => {
+  it('uses target scale for the deterministic landing radius', () => {
+    const target = { x: 340, y: 80 }
+    const base = soloStage({ jump: true })
+    const play = (scale: number) => {
+      const run = createPlaygroundRun({ kind: 'precision-jump', target: { ...target, scale } })
+      const lip = requireFixture(base.path.roadSurface.jumpLips[0])
+      const position = { x: lip.center.x - 3, y: 0 }
+      const support = base.path.roadSurface.at(lip.beforeIndex, position)
+      let state = withPlayer(base, { ...position, z: support.height, pathIndex: lip.beforeIndex, structureRunId: support.structureRunId,
+        angle: 0, speed: 180, vx: 180 })
+      for (let tick = 0; tick < 180 && state.phase === 'running'; tick++) state = run.step(state, DRIVE, RACE_TICK_SECONDS, RANDOM).state
+      return run.read().outcome
+    }
+    expect(play(0.5)).toBe('miss')
+    expect(play(1.5)).toBe('complete')
+    expect(isDraftRules({ kind: 'precision-jump', target: { x: 0, y: 0, scale: 0.5 } })).toBe(true)
+    expect(isDraftRules({ kind: 'precision-jump', target: { x: 0, y: 0 }, unplaced: true, extra: true })).toBe(true)
+    expect(isDraftRules({ kind: 'precision-jump', target: { x: 0, y: 0, scale: 2 }, unplaced: true })).toBe(false)
+  })
+
   it('uses a custom duration through the exact 300 second cap', () => {
     const run = createPlaygroundRun({ kind: 'precision-jump', seconds: 300, target: { x: 100, y: 0 } })
     const beforeLimit = { ...soloStage(), elapsed: 300 - 2 * RACE_TICK_SECONDS }

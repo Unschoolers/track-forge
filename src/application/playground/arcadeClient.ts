@@ -1,11 +1,29 @@
 import type { CloudAccountAccess, CloudAccountIdentity } from '../progression/cloudAccountAccess'
 import type { SavedPlayground } from '../ports/playgroundStore'
-import type { ArcadeCard } from '@/domain/playground/arcade'
+import { isArcadeDraftKey, type ArcadeCard } from '@/domain/playground/arcade'
 import { decodeArcadeBoard, decodeArcadeCatalog, decodeArcadeDraft, decodeArcadeLevel } from '@/domain/playground/arcadeWire'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { playgroundAuthor } from './access'
 
 export type ArcadeClient = ReturnType<typeof createArcadeClient>
+
+export interface PublishedArcadeDraft {
+  readonly draftKey: string
+  readonly generation: number
+}
+
+function decodePublishedDrafts(value: unknown): readonly PublishedArcadeDraft[] {
+  if (typeof value !== 'object' || value === null || !('published' in value) || !Array.isArray(value.published)) {
+    throw new Error('Invalid published Arcade drafts.')
+  }
+  return value.published.map(item => {
+    if (typeof item !== 'object' || item === null || !('draftKey' in item) || !('generation' in item) ||
+        !isArcadeDraftKey(item.draftKey) || typeof item.generation !== 'number' || !Number.isSafeInteger(item.generation) || item.generation < 1) {
+      throw new Error('Invalid published Arcade draft.')
+    }
+    return { draftKey: item.draftKey, generation: item.generation }
+  })
+}
 
 /** Bind requests to the account which opened Arcade, including launches and finishes across sign-ins. */
 export function createArcadeClient(access: CloudAccountAccess, account: () => CloudAccountIdentity | undefined) {
@@ -21,6 +39,10 @@ export function createArcadeClient(access: CloudAccountAccess, account: () => Cl
   const route = ({ kind, revision }: ArcadeCard) => `arcade?${new URLSearchParams({ kind, revision })}`
   return {
     active, ranked,
+    async publishedDrafts() {
+      if (!playgroundAuthor(account())) throw new Error('Administrator access required.')
+      return send('arcade?drafts=published', undefined, decodePublishedDrafts)
+    },
     catalog: (signal?: AbortSignal) => send('arcade', undefined, decodeArcadeCatalog, signal),
     course: (card: ArcadeCard, signal?: AbortSignal) => send(route(card), undefined, value => decodeArcadeLevel(value, card), signal),
     board: (card: ArcadeCard, signal?: AbortSignal) => send(`${route(card)}&board=1`, undefined, value => decodeArcadeBoard(value, card.revision), signal),
@@ -28,10 +50,14 @@ export function createArcadeClient(access: CloudAccountAccess, account: () => Cl
       if (!ranked()) throw new Error('Sign in to post a score.')
       return send('arcade', { action: 'submit', kind: card.kind, revision: card.revision, proof }, value => decodeArcadeBoard(value, card.revision))
     },
-    async stage({ name, level }: SavedPlayground) {
+    async stage({ name, level, draftKey, generation }: SavedPlayground) {
       if (!playgroundAuthor(account())) throw new Error('Administrator access required.')
       const snapshot = { rules: level.rules, track: encodeStoredCourse(level.track) }
-      return send('arcade', { action: 'stage', name, level: snapshot }, decodeArcadeDraft)
+      return send('arcade', {
+        action: 'stage', name, level: snapshot,
+        ...(draftKey === undefined ? {} : { draftKey }),
+        ...(generation === undefined ? {} : { generation }),
+      }, decodeArcadeDraft)
     },
   }
 }
