@@ -82,6 +82,34 @@ including the outside of each flight path. Profile frame pacing on a Galaxy
 S25 at Medium with the 120 FPS cap. The CPU cost of the terrace mesh alone
 cannot confirm the full race frame budget.
 
+### Meadow surface parallax
+
+In a moving Medium or High WebGL race, Meadow also projects the interior
+of each hill. The renderer samples the existing terrain height in 32-unit
+cells and averages adjacent samples at each grid vertex. The first plateau
+can shift up to 13 world units away from the camera centre and the second
+up to 26. At a 300-unit offset on an open plateau the shifts are about 12
+and 24 units. The 24 and 48 unit physical heights stay unchanged.
+
+Only raised ground tiles use the mesh pool. They read the same atlas frames
+and gutters as the flat tiles. The first and last rows of neighbouring tiles
+sample the same world coordinates. Road clearance fades the shift to zero
+before the shoulders, including split roads. The road, bridge and water
+layers keep their original coordinates. Painted zones have their own
+placement and animation and do not inherit this ground projection.
+
+The banks, placed trees, props, ground shadows and cover cue follow points
+on the projected triangles. Texture coordinates and anchor weights remain
+fixed while the camera moves. Leaf tips, butterflies and fireflies continue
+to animate. There is no extra texture page or per-frame texture bake.
+
+On the original Danger Crossover, move from the western tree at (521, 1236)
+to the flowers at (748, 1460), then follow the eastern boulders by the jump.
+Check the grass under each landmark as the camera changes direction and
+look for cracks at tile boundaries. Repeat at race zoom, close up and at
+night. Profile a full Medium race on the S25 before claiming 120 FPS.
+Reverting this presentation change leaves tracks and replays intact.
+
 ## Persistence and sharing
 
 Track model version 8 remains compatible: level 1 is represented exactly as

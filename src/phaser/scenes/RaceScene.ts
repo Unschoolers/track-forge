@@ -54,7 +54,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { buildTerrainPresentation, renderTerrainPrimitives } from '@/phaser/rendering/terrainRenderer'
 import { type StaticWorldBatch, chunkRaceTerrain, collectNearbyBatches, terrainChunkVisible, terrainVisibilityWindow, updateVisibleGraphics } from '@/phaser/rendering/raceTerrainChunks'
-import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
+import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
@@ -99,6 +99,7 @@ export class RaceScene extends Phaser.Scene {
   private raceSun: RaceSun | undefined
   private terrainEffects: RaceTerrainEffects | undefined
   private raceWeather: RaceWeatherRenderer | undefined
+  private projectTrees: ReturnType<typeof renderTrees>
   private propCover: ReturnType<typeof manualSceneryCover>
   private zoneRenderer: ReturnType<typeof raceZones>
   private environmentSceneryRenderer: SceneryRenderer | undefined
@@ -240,7 +241,6 @@ export class RaceScene extends Phaser.Scene {
     this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
     this.createWeather(geometry, night, track)
     this.createCheckpointLayers(geometry, initialRace, initialPlayer)
-    // Force the newly created lamps to use the real race viewport.
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
   }
@@ -258,10 +258,8 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, surface, this.textures)
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = new SceneryRenderer(
-      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
-      undefined,
-      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
-      surface,
+      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery), undefined,
+      this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery), surface,
     )
   }
 
@@ -354,7 +352,7 @@ export class RaceScene extends Phaser.Scene {
     if (!this.reducedMotion && surface !== 'snow') {
       this.terrainEffects = raceTerrainEffects(this, geometry, {
         surface, night, sun: !!this.raceSun, environment,
-        animate: quality !== 'low' && webgl,
+        animate: quality !== 'low' && webgl, elevation: this.updateRoadRibbonVisibility?.bitmap?.elevation,
       })
     }
     this.raceWeather = createRaceWeather(this, weather, geometry, {
@@ -379,6 +377,10 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
+  private terrainMotion(): boolean {
+    return !this.reducedMotion && this.snapshot?.preferences.graphicsQuality !== 'low' && this.game.renderer?.type === Phaser.WEBGL
+  }
+
   private createTerrainAndScenery(
     track: NonNullable<AppSnapshot['currentTrack']>,
     geometry: TrackGeometry,
@@ -387,12 +389,14 @@ export class RaceScene extends Phaser.Scene {
   ): boolean {
     this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(
       this, geometry, night, normalizeTrackEnvironmentId(track.environmentId),
-      { surface: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering, track },
+      { surface: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering, track,
+        motion: this.terrainMotion() },
     )
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)
     this.zoneRenderer = raceZones(this, track, geometry, night, !this.reducedMotion && this.snapshot?.preferences.graphicsQuality !== 'low')
-    this.propCover = manualSceneryCover(track)
+    if (this.environmentSceneryRenderer) this.environmentSceneryRenderer.elevation = bitmap?.elevation
+    this.propCover = manualSceneryCover(track, bitmap?.elevation)
     this.renderTrackTrees(track, geometry, night)
     if (bitmap && this.raceCamera) this.renderRaceBitmap(bitmap)
     return bitmap !== undefined
@@ -404,8 +408,7 @@ export class RaceScene extends Phaser.Scene {
     night: boolean,
     palette: ReturnType<typeof getTrackEnvironment>['day'],
   ): void {
-    // Complete race atlas includes terrain and projected hill shadows.
-    // Do not allocate any duplicate vector graphics when artwork is available.
+    // The complete atlas already includes terrain and projected hill shadows.
     const primitives = hasBitmap ? [] : buildTerrainPresentation(terrain, terrainDetailForView(terrain.authoredCellCount, 1))
     this.terrainChunks = chunkRaceTerrain(primitives).map(({ primitive, bounds }) => {
       const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
@@ -422,11 +425,9 @@ export class RaceScene extends Phaser.Scene {
   private renderTrackTrees(track: NonNullable<AppSnapshot['currentTrack']>, geometry: TrackGeometry, night: boolean): void {
     const sceneryGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery)
     const treeCanopies = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery)
-    // Trees are static during a race. Build once rather than rebuilding
-    // shadow commands and reallocating sprites as the camera moves.
-    renderTrees(
+    this.projectTrees = renderTrees(
       sceneryGraphics, track.trees, night, { terrainSurface: geometry.path.terrainSurface,
-      environment: normalizeTrackEnvironmentId(track.environmentId), viewBounds: undefined,
+      environment: normalizeTrackEnvironmentId(track.environmentId), elevation: this.updateRoadRibbonVisibility?.bitmap?.elevation,
       staticGpuBatch: this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
       canopyGraphics: treeCanopies,
       material: weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering },
@@ -435,7 +436,6 @@ export class RaceScene extends Phaser.Scene {
 
   private renderRaceBitmap(bitmap: RaceTrackVisibility['bitmap']): void {
     if (!bitmap || !this.raceCamera || !this.snapshot) return
-    // The initial camera is at the player's grid position before any follow step.
     const camera = this.cameraView(this.raceCamera, this.raceSession.snapshot().state?.countdown ?? 0)
     const view = {
       centerX: camera.x, centerY: camera.y,
@@ -880,25 +880,24 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer?.render(view, night, environmentId, snapshot.preferences?.graphicsQuality === 'low', activeTexturePaint(track))
     const viewport = groundViewportBounds(view)
     this.effectViewport = viewport
-    // Padded windows cover pending camera movement.
     this.updateTerrainVisibility(viewport)
     const inView = raceBoundsVisibility(view)
     updateVisibleGraphics(this.turnSignGraphics, inView)
     this.lampBatches = updateVisibleGraphics(this.nearbyLamps, inView)
     this.zoneRenderer?.cullChunks(inView)
-    // Atlas tile and fallback ribbon coverage use the padded window. Static
-    // vector markings can be culled more precisely without rebinding artwork.
-    if (this.updateRoadRibbonVisibility) {
-      const nextRoadWindow = terrainVisibilityWindow(viewport, this.roadVisibilityBounds)
-      if (nextRoadWindow) {
-        this.roadVisibilityBounds = nextRoadWindow
-        this.updateRoadRibbonVisibility(view, nextRoadWindow, inView)
-      } else {
-        // Prefetch heading changes and refresh camera-exact marking visibility.
-        this.updateRoadRibbonVisibility.refresh?.(view, this.roadVisibilityBounds, inView)
-      }
-    }
+    this.renderRoadWindow(view, viewport, inView)
+    this.projectTrees?.(view)
     this.environmentSceneryRenderer?.render(view, environmentId, track.scenery ?? EMPTY_SCENERY, night)
+  }
+
+  private renderRoadWindow(view: GroundViewport, viewport: WorldBounds, inView: ReturnType<typeof raceBoundsVisibility>): void {
+    const road = this.updateRoadRibbonVisibility
+    if (!road) return
+    const next = terrainVisibilityWindow(viewport, this.roadVisibilityBounds)
+    if (next) {
+      this.roadVisibilityBounds = next
+      road(view, next, inView)
+    } else road.refresh?.(view, this.roadVisibilityBounds, inView)
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -986,6 +985,7 @@ export class RaceScene extends Phaser.Scene {
     this.zoneRenderer?.destroy()
     this.propCover = undefined
     this.zoneRenderer = undefined
+    this.projectTrees = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
     this.terrainEffects?.destroy()

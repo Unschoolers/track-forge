@@ -1,3 +1,4 @@
+import type { MeadowElevation, ElevationAnchor } from './meadowElevation'
 import type { Track, Vector2 } from '@/domain/model'
 import { sceneryScale, TREE_SIZE } from '@/domain/track/sceneryTransform'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -25,13 +26,15 @@ export function zoneCoversPlayer(point: Vector2, items: readonly ZoneItem[]): bo
   return false
 }
 
-export function manualSceneryCover({ environmentId, trees, scenery }: Pick<Track, 'environmentId' | 'trees' | 'scenery'>) {
+export function manualSceneryCover(
+  { environmentId, trees, scenery }: Pick<Track, 'environmentId' | 'trees' | 'scenery'>, elevation?: MeadowElevation,
+) {
   if (!trees.length && !scenery?.length) return
-  const index = new ZonePointIndex<Vector2 & { radius: number }>()
+  const index = new ZonePointIndex<Vector2 & { radius: number; anchor: ElevationAnchor | undefined }>()
   let reach = 0
   function add({ x, y }: Vector2, radius: number) {
     reach = Math.max(reach, radius)
-    index.add({ x, y, radius })
+    index.add({ x, y, radius, anchor: elevation?.anchor(x, y) })
   }
   for (const tree of trees) add(tree, TREE_SIZE * sceneryScale(tree) * CORE.canopy)
   const art = getTrackEnvironment(environmentId).scenery
@@ -40,9 +43,11 @@ export function manualSceneryCover({ environmentId, trees, scenery }: Pick<Track
     if (shape && isTallProp(prop.kind)) add(prop, shape.radius * sceneryScale(prop) * CORE.prop)
   }
   if (!reach) return
+  reach += elevation?.padding ?? 0
   return (point: Vector2) => {
     for (const item of index.nearby(point, reach)) {
-      if (inside(point, item, item.radius)) return true
+      if (item.anchor && elevation) item.anchor.project(elevation.centerX, elevation.centerY)
+      if (inside(point, item.anchor ?? item, item.radius)) return true
     }
     return false
   }

@@ -1,3 +1,4 @@
+import type { MeadowElevation } from './meadowElevation'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import type { RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import type Phaser from 'phaser'
@@ -519,6 +520,7 @@ export class BitmapTileRenderer {
 }
 
 export interface MeadowBitmapRenderer {
+  readonly elevation?: MeadowElevation | undefined
   render(view: GroundViewport, bounds?: WorldBounds): void
   warmVisible(): void
   coverage(): readonly number[]

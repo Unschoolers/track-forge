@@ -1,10 +1,11 @@
+import type { MeadowElevation, ElevationAnchor } from './meadowElevation'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { terrainTerraceArt } from '@/presentation/environments/terraceAtlas'
 import { TERRACE_SHEET } from '@/presentation/environments/terraceBrush'
 import { terrainTerraceSpans, type TerraceSpan } from '@/presentation/environments/terraceRings'
-import { CAMERA_RADIUS, TerraceMotion, type TerraceAnchor as Anchor } from './terraceMotion'
+import { CAMERA_RADIUS, TerraceMotion, type TerraceAnchor } from './terraceMotion'
 import { chunkSpatialItems, type SpatialBatch, terrainChunkVisible } from './raceTerrainChunks'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import type { ZoneScene } from './zoneRenderTypes'
@@ -30,6 +31,27 @@ const { width, height, inset, step, details: garden, size: flower, last: insect,
 const GARDEN_TOP = 1 - garden / height
 const GARDEN_BOTTOM = GARDEN_TOP - flower / height
 let nextTexture = 0
+
+interface Anchor extends TerraceAnchor {
+  crest?: ElevationAnchor
+  foot?: ElevationAnchor
+}
+
+// A pair of consecutive spans shares its anchor. Bind the two sides once,
+// including the closing pair, so the growing edge stays on the moving soil.
+function bindBanks(spans: TerraceSpan[], elevation: MeadowElevation): void {
+  const visited = new Set<Anchor>()
+  function bind(a: Anchor) {
+    if (visited.has(a)) return
+    visited.add(a)
+    a.crest = elevation.anchor(a.crestX, a.crestY)
+    a.foot = elevation.anchor(a.toeX, a.toeY)
+  }
+  for (const span of spans) {
+    bind(span.a)
+    bind(span.b)
+  }
+}
 
 function anchorPadding(a: Anchor): number {
   if (a.flying) return PAD.flight
@@ -64,6 +86,13 @@ class TerraceMesh {
   }
 
   private edge(a: Anchor, u: number, top: number): void {
+    if (a.crest && a.foot) {
+      a.crest.project(this.cameraX, this.cameraY)
+      a.foot.project(this.cameraX, this.cameraY)
+      this.vertex(a.crest.x, a.crest.y, u, 1 - top)
+      this.vertex(a.foot.x, a.foot.y, u, 1 - top - strip / height)
+      return
+    }
     const dx = a.x - this.cameraX, dy = a.y - this.cameraY
     const scale = 1 / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
     const high = a.lift * scale, low = a.base * scale
@@ -89,8 +118,8 @@ class TerraceMesh {
     const dx = a.x - this.cameraX, dy = a.y - this.cameraY
     const scale = a.lift / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
     const reach = PLANT.size * a.reach
-    const x = a.crestX + dx * scale
-    const y = a.crestY + dy * scale
+    const x = a.crest?.x ?? a.crestX + dx * scale
+    const y = a.crest?.y ?? a.crestY + dy * scale
     const wave = Math.sin(this.time * PLANT.pace + a.wind)
     const gust = Math.sin(this.time * PLANT.gust + a.phase)
     const sway = PLANT.sway * wave + PLANT.bob * gust + dx * scale * PLANT.lift
@@ -105,10 +134,10 @@ class TerraceMesh {
 
   flier(a: Anchor): void {
     const dx = a.x - this.cameraX, dy = a.y - this.cameraY
-    const scale = a.lift * FLIGHT.height / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
+    const scale = a.lift * (a.crest ? FLIGHT.height - 1 : FLIGHT.height) / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
     const angle = this.time * FLIGHT.pace + a.phase
-    const x = a.crestX + dx * scale + FLIGHT.along * Math.cos(angle) + FLIGHT.curl * Math.sin(angle * FLIGHT.hover)
-    const y = a.crestY + dy * scale + FLIGHT.across * Math.sin(angle * FLIGHT.turn) + FLIGHT.hover * Math.cos(angle * FLIGHT.curl)
+    const x = (a.crest?.x ?? a.crestX) + dx * scale + FLIGHT.along * Math.cos(angle) + FLIGHT.curl * Math.sin(angle * FLIGHT.hover)
+    const y = (a.crest?.y ?? a.crestY) + dy * scale + FLIGHT.across * Math.sin(angle * FLIGHT.turn) + FLIGHT.hover * Math.cos(angle * FLIGHT.curl)
     const pulse = Math.sin(FLIGHT.pulse * this.time + a.phase)
     const span = this.night ? FLIGHT.full + FLIGHT.low * pulse : FLIGHT.wing
     const flap = this.night ? span : span * (1 + FLIGHT.tilt * Math.sin(this.time * FLIGHT.flutter + a.phase))
@@ -132,11 +161,12 @@ class TerraceMesh {
 }
 
 export function createTerrainTerraces(
-  scene: ZoneScene, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId,
+  scene: ZoneScene, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, elevation?: MeadowElevation,
 ) {
   const meadow = environment === 'grass'
   const spans = terrainTerraceSpans(geometry.path, environment)
   if (!spans.length) return
+  if (elevation) bindBanks(spans, elevation)
   const chunks = chunkSpatialItems(spans, span => [span.a, span.b], CHUNK, PAD.flight)
   const nearby: SpatialBatch<TerraceSpan>[] = []
   const plants: Anchor[] = [], fliers: Anchor[] = []

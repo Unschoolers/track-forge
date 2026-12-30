@@ -1,3 +1,5 @@
+import { meadowElevation } from './meadowElevation'
+import { MeadowSurface } from './meadowSurface'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import type { SurfaceWeathering } from '@/domain/race/weather'
@@ -128,10 +130,13 @@ class AtlasLayer {
   private bound: readonly AtlasFrame[] = []
   private visible = 0
 
-  constructor(private readonly scene: Phaser.Scene, private readonly depth: number, private readonly wet: boolean) {}
+  constructor(
+    private readonly scene: Phaser.Scene, private readonly depth: number, private readonly wet: boolean,
+    readonly relief?: MeadowSurface,
+  ) {}
 
   render(inView: (x: number, y: number) => boolean): void {
-    this.visible = 0
+    this.visible = this.relief?.render(inView) ?? 0
     for (let i = 0; i < this.bound.length; i++) {
       const image = this.images[i]
       if (!image) continue
@@ -155,7 +160,12 @@ class AtlasLayer {
         if (x >= window.left && x <= window.right && y >= window.top && y <= window.bottom) frames.push(frame)
       }
     }
-    groupRaceAtlasFrames(frames).forEach((entry, i) => {
+    groupRaceAtlasFrames(frames)
+    this.bindImages(this.relief?.bind(frames) ?? frames)
+  }
+
+  private bindImages(frames: AtlasFrame[]): void {
+    frames.forEach((entry, i) => {
       if (this.bound[i] === entry) return
       const { tile, texture, frame } = entry
       let image = this.images[i]
@@ -177,6 +187,7 @@ class AtlasLayer {
 
   coverage(): readonly number[] { return [this.visible, this.visible, this.frames.size] }
   destroy(): void {
+    this.relief?.destroy()
     for (const image of this.images) image.destroy()
     this.images.length = 0
     this.bound = []
@@ -302,6 +313,7 @@ export function* bakeRacePages<T>(job: RacePages<T>): Generator<number, void, vo
 }
 
 interface RaceAtlasAppearance {
+  readonly motion?: boolean | undefined
   readonly surface?: SurfaceWeathering
   readonly roadZones?: SceneryZones | undefined
 }
@@ -382,13 +394,16 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   const job = atlasJob(scene.textures, geometry, night, environment, appearance)
   for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, appearance)) { /* finish pending work */ }
   if (!job.available) return undefined
-  const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, appearance.surface === 'wet'))
+  const elevation = meadowElevation(geometry.path, environment, appearance.surface ?? 'none', !!appearance.motion)
+  const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, appearance.surface === 'wet',
+    elevation && depth === RACE_ATLAS_DEPTHS[1] ? new MeadowSurface(scene, depth, elevation) : undefined))
   const bridgeLayer = layers[4]
   if (!bridgeLayer) throw new Error('Missing race atlas bridge layer.')
   for (const frame of job.frames) {
     const layer = layers[frame.layer]
     if (!layer) throw new Error(`Invalid race atlas layer: ${frame.layer}`)
     layer.frames.set(tileKey(frame.tile), frame)
+    layer.relief?.register(frame.tile)
   }
   const activeLayers = layers.filter(layer => layer.frames.size > 0)
   let tileWindow: WorldBounds | undefined
@@ -404,8 +419,13 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   }
   scene.events.once('shutdown', destroy)
   return {
+    elevation,
     render(view: GroundViewport, bounds = groundViewportBounds(view)) {
       if (destroyed) return
+      if (elevation) {
+        elevation.centerX = view.centerX
+        elevation.centerY = view.centerY
+      }
       const inView = raceTileVisibility(view, GROUND_TILE_SIZE)
       tileWindow = bindAtlasWindow(activeLayers, bounds, tileWindow)
       for (const layer of activeLayers) layer.render(inView)

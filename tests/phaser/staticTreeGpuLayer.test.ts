@@ -1,7 +1,27 @@
 import { describe, expect, it, vi } from 'vitest'
-import type Phaser from 'phaser'
-import { raceTreeCanopyTint, renderStaticTreeCanopies, renderTrees, type TreePrimitive } from '@/phaser/rendering/treeRenderer'
+import Phaser from 'phaser'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { MeadowElevation } from '@/phaser/rendering/meadowElevation'
+import { buildTreePresentation, raceTreeCanopyTint, renderStaticTreeCanopies, renderTrees, type TreePrimitive } from '@/phaser/rendering/treeRenderer'
 import { raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+
+vi.mock('phaser', () => ({
+  default: {
+    Scene: class {
+      add = { graphics: () => ({ scene: this, clear: vi.fn(), fillStyle: vi.fn() }) }
+    },
+  },
+}))
+
+function treeScene(add: object) {
+  const scene = new Phaser.Scene()
+  Object.assign(scene.add, add)
+  return scene
+}
+
+function treeGraphics(scene: Phaser.Scene, depth = 1, fillEllipse = vi.fn()) {
+  return Object.assign(scene.add.graphics(), { depth, fillEllipse })
+}
 
 vi.mock('@/presentation/environments/sceneryBitmapArt', async importOriginal => ({
   ...await importOriginal<typeof import('@/presentation/environments/sceneryBitmapArt')>(),
@@ -25,7 +45,7 @@ describe('static race tree GPU batches', () => {
     const addMember = vi.fn()
     const layer = { addMember, setDepth: vi.fn().mockReturnThis() }
     const spriteGPULayer = vi.fn(() => layer)
-    const scene = { add: { spriteGPULayer } } as unknown as Phaser.Scene
+    const scene = treeScene({ spriteGPULayer })
     const canopy: TreePrimitive = {
       layer: 'canopy', x: 12, y: 32, radiusX: 28, radiusY: 28, rotation: Math.PI / 2, color: 0xffffff, alpha: 1, baseHeight: 0,
     }
@@ -39,6 +59,118 @@ describe('static race tree GPU batches', () => {
   })
 })
 
+function elevatedTrack() {
+  const hill = (row: number) => Array.from({ length: 25 }, (_, index) => ({
+    kind: 'hill' as const, level: 2 as const, column: 2 + index % 5, row: row + Math.floor(index / 5),
+  }))
+  const path = buildTrackGeometry({
+    routeKind: 'point-to-point',
+    points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }],
+    terrain: { cellSize: 32, cells: [...hill(6), ...hill(38)] },
+  }).path
+  return { terrainSurface: path.terrainSurface, elevation: new MeadowElevation(path) }
+}
+
+function treeGpuLayer() {
+  type Member = Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member>
+  const members: Member[] = []
+  return {
+    members,
+    get memberCount() { return members.length },
+    addMember: (member: Member) => members.push({ ...member }),
+    editMember: vi.fn((index: number, member: Member) => { members[index] = { ...member } }),
+    setDepth: vi.fn().mockReturnThis(),
+  }
+}
+
+function elevationRenderer() {
+  const canopy = treeGpuLayer()
+  const shadow = treeGpuLayer()
+  const ellipse = vi.fn((x: number, y: number, ..._appearance: number[]) => ({
+    x, y, visible: true,
+    setDepth: vi.fn().mockReturnThis(),
+    setSmoothness: vi.fn().mockReturnThis(),
+    setVisible(visible: boolean) { this.visible = visible },
+    setPosition: vi.fn(),
+  }))
+  const overlay = { visible: true, setDepth: vi.fn().mockReturnThis(), add: vi.fn(),
+    setVisible(visible: boolean) { this.visible = visible },
+  }
+  const spriteGPULayer = vi.fn((texture: string) => texture === 'tree' ? canopy : shadow)
+  const fillEllipse = vi.fn()
+  const scene = treeScene({ spriteGPULayer, ellipse, container: vi.fn(() => overlay) })
+  const graphics = treeGraphics(scene, 1, fillEllipse)
+  return { graphics, canopy, shadow, ellipse, fillEllipse, overlay }
+}
+
+const hillTree = { x: 128, y: 256, rotation: 45, season: 'autumn' as const }
+const plainTree = { x: -96, y: 256 }
+const nearHill = { centerX: 50, centerY: 200, width: 400, height: 400, zoom: 1, rotation: Math.PI / 6 }
+
+describe('camera-projected race tree members', () => {
+  it('requires no camera updates for a level tree beside raised terrain', () => {
+    const { graphics, fillEllipse, ellipse } = elevationRenderer()
+    const update = renderTrees(graphics, [plainTree], true, { staticGpuBatch: true, ...elevatedTrack() })
+
+    expect(update).toBeUndefined()
+    expect(fillEllipse).toHaveBeenCalledTimes(1)
+    expect(ellipse).not.toHaveBeenCalled()
+  })
+
+  it('keeps GPU shading and projects cast shadows independently at their terrain receivers', () => {
+    const { graphics, canopy, shadow } = elevationRenderer()
+    const options = elevatedTrack()
+    const edgeTree = { x: 216, y: 256 }
+    const trees = [plainTree, hillTree, edgeTree, { x: 128, y: 1280 }]
+    const update = renderTrees(graphics, trees, false, { staticGpuBatch: true, ...options })
+    const originalCanopy = canopy.members[1]
+    const originalShadow = shadow.members[1]
+    if (!update || typeof originalShadow?.x !== 'number' || typeof originalShadow.y !== 'number') {
+      throw new Error('Missing elevated GPU tree or shadow')
+    }
+    const crownAnchor = options.elevation.anchor(hillTree.x, hillTree.y)
+    const shadowAnchor = options.elevation.anchor(originalShadow.x, originalShadow.y)
+    crownAnchor.project(nearHill.centerX, nearHill.centerY)
+    shadowAnchor.project(nearHill.centerX, nearHill.centerY)
+
+    update(nearHill)
+
+    expect(canopy.editMember.mock.calls.map(([index]) => index)).toEqual([1, 2])
+    expect(shadow.editMember.mock.calls.map(([index]) => index)).toEqual([1])
+    expect(canopy.members[1]).toEqual({ ...originalCanopy, x: crownAnchor.x, y: crownAnchor.y })
+    expect(shadow.members[1]).toEqual({ ...originalShadow, x: shadowAnchor.x, y: shadowAnchor.y })
+    expect(shadowAnchor.x - originalShadow.x).not.toBe(crownAnchor.x - hillTree.x)
+
+    update(nearHill)
+    expect(canopy.editMember).toHaveBeenCalledTimes(2)
+    expect(shadow.editMember).toHaveBeenCalledTimes(1)
+    update({ ...nearHill, centerY: 1200 })
+    expect(canopy.editMember.mock.lastCall?.[0]).toBe(3)
+    expect(shadow.editMember.mock.lastCall?.[0]).toBe(3)
+  })
+
+  it('moves and culls the raised night ellipse while keeping level shadows in the original graphics', () => {
+    const { graphics, ellipse, fillEllipse, overlay } = elevationRenderer()
+    const options = elevatedTrack()
+    const trees = [plainTree, hillTree]
+    const update = renderTrees(graphics, trees, true, { staticGpuBatch: true, ...options })
+    const receiver = buildTreePresentation(trees, true, options.terrainSurface).filter(tree => tree.layer === 'shadow')[1]
+    if (!update || !receiver) throw new Error('Missing elevated night shadow')
+    const anchor = options.elevation.anchor(receiver.x, receiver.y)
+    anchor.project(nearHill.centerX, nearHill.centerY)
+
+    update(nearHill)
+
+    expect(fillEllipse).toHaveBeenCalledTimes(1)
+    expect(ellipse).toHaveBeenCalledWith(receiver.x, receiver.y, receiver.radiusX * 2, receiver.radiusY * 2, receiver.color, receiver.alpha)
+    expect(ellipse.mock.results[0]?.value.setPosition).toHaveBeenCalledWith(anchor.x, anchor.y)
+    expect(overlay.visible).toBe(true)
+    update({ ...nearHill, centerY: 2200 })
+    expect(overlay.visible).toBe(false)
+    expect(fillEllipse).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('race canopy grading', () => {
   it.each([{ night: false, material: 'none' }, { night: false, material: 'snow' }, { night: true, material: 'none' }] as const)(
     'shares four summer shapes between canopy and projected shadow without extra batches ($night / $material)',
@@ -49,9 +181,9 @@ describe('race canopy grading', () => {
         addMember: texture === 'tree' ? canopyMembers : shadowMembers,
         setDepth: vi.fn().mockReturnThis(),
       }))
-      const scene = { add: { spriteGPULayer } }
+      const scene = treeScene({ spriteGPULayer })
       const fillEllipse = vi.fn()
-      const graphics = { depth: 1, clear: vi.fn(), scene, fillStyle: vi.fn(), fillEllipse } as unknown as Phaser.GameObjects.Graphics
+      const graphics = treeGraphics(scene, 1, fillEllipse)
       renderTrees(graphics, samplePositions, night, { staticGpuBatch: true, material })
 
       const frames = samplePositions.map(raceTreeSpriteKind)
@@ -82,8 +214,8 @@ describe('race canopy grading', () => {
       setDisplaySize: vi.fn().mockReturnThis(), setRotation: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(),
       setVisible: vi.fn().mockReturnThis(),
     }
-    const scene = { add: { image: vi.fn(() => sprite) } }
-    const graphics = { depth: 1, clear: vi.fn(), scene } as unknown as Phaser.GameObjects.Graphics
+    const scene = treeScene({ image: vi.fn(() => sprite) })
+    const graphics = treeGraphics(scene)
     renderTrees(graphics, [tree], false)
     const frame = raceTreeSpriteKind(tree)
     expect(sprite.setTexture.mock.calls).toEqual([['shadow', frame], ['tree', frame]])
@@ -118,10 +250,9 @@ describe('race canopy grading', () => {
     const shadowMembers = vi.fn()
     const layer = (addMember: typeof canopyMembers) => ({ addMember, setDepth: vi.fn().mockReturnThis() })
     const spriteGPULayer = vi.fn((texture: string) => layer(texture === 'tree' ? canopyMembers : shadowMembers))
-    const scene = { add: { spriteGPULayer } }
-    const graphics = (depth: number) => ({ depth, clear: vi.fn(), scene }) as unknown as Phaser.GameObjects.Graphics
+    const scene = treeScene({ spriteGPULayer })
     const tree = { x: 24, y: 32, season: 'autumn' as const, scale: 0.5, rotation }
-    renderTrees(graphics(1), [tree], false, { staticGpuBatch: true, canopyGraphics: graphics(2) })
+    renderTrees(treeGraphics(scene, 1), [tree], false, { staticGpuBatch: true, canopyGraphics: treeGraphics(scene, 2) })
 
     const tint = raceTreeCanopyTint(tree, false, 'none')
     const frame = raceTreeSpriteKind(tree)

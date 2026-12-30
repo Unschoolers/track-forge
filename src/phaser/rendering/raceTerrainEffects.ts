@@ -1,3 +1,4 @@
+import type { MeadowElevation } from './meadowElevation'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
@@ -12,6 +13,7 @@ interface TerrainLighting {
   readonly sun: boolean
   readonly surface: SurfaceWeathering
   readonly animate: boolean
+  readonly elevation?: MeadowElevation | undefined
 }
 
 export interface RaceTerrainEffects {
@@ -21,13 +23,13 @@ export interface RaceTerrainEffects {
 }
 
 export function raceTerrainEffects(
-  scene: Phaser.Scene, geometry: TrackGeometry, { environment, night, sun, surface, animate }: TerrainLighting,
+  scene: Phaser.Scene, geometry: TrackGeometry, { environment, night, sun, surface, animate, elevation }: TerrainLighting,
 ): RaceTerrainEffects | undefined {
   const terrain = geometry.path.terrainSurface
   const lit = sun || (night && surface === 'wet' && animate)
   const water = lit && terrain.contours.some(contour => contour.kind === 'water')
     ? new WaterGlints(scene, terrain, surface === 'wet') : undefined
-  const hills = animate ? createTerrainTerraces(scene, geometry, night, environment) : undefined
+  const hills = animate ? createTerrainTerraces(scene, geometry, night, environment, elevation) : undefined
   if (!hills) return water
   if (!water) return hills
   return {

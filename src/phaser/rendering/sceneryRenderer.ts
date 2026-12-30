@@ -1,3 +1,5 @@
+import { createSceneryShadowEllipse } from './elevatedTrees'
+import type { MeadowElevation, ElevationAnchor } from './meadowElevation'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -31,6 +33,9 @@ function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
 
 /** Caches an overscanned world-space window until its tile boundary changes. */
 export class SceneryRenderer {
+  elevation: MeadowElevation | undefined
+  private readonly moving: { anchor: ElevationAnchor; target: { x: number; y: number } }[] = []
+  private readonly contacts: Phaser.GameObjects.Ellipse[] = []
   private key = ''
   private props: readonly SceneryProp[] | undefined
   private readonly shadows: Phaser.GameObjects.Image[] = []
@@ -42,6 +47,11 @@ export class SceneryRenderer {
     private readonly foreground?: Phaser.GameObjects.Graphics, private readonly material: SurfaceWeathering = 'none') {}
 
   render(view: GroundViewport, environmentId: TrackEnvironmentId, props: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
+    this.bindWindow(view, environmentId, props, night, preview)
+    if (this.moving.length) this.project(view)
+  }
+
+  private bindWindow(view: GroundViewport, environmentId: TrackEnvironmentId, props: readonly SceneryProp[], night: boolean, preview?: SceneryPreview): void {
     const bounds = groundViewportBounds(view)
     const left = Math.floor(bounds.left / GROUND_TILE_SIZE) - 1
     const top = Math.floor(bounds.top / GROUND_TILE_SIZE) - 1
@@ -104,6 +114,7 @@ export class SceneryRenderer {
         .setDisplaySize(contact, contact).setAlpha(CONTACT_OPACITY)
     }
     for (const shadow of this.shadows.splice(used)) shadow.destroy()
+    if (this.elevation) for (const shadow of this.shadows) this.bindImage(shadow)
   }
 
   private shadowSprite(index: number, key: string, prop: SceneryBitmapSprite): Phaser.GameObjects.Image {
@@ -145,11 +156,48 @@ export class SceneryRenderer {
     else sprite.setTexture(texture)
     sprite.setPosition(prop.x, prop.y).setDisplaySize(prop.size, prop.size)
     this.orientSprite(sprite, prop)
+    if (this.elevation) this.bindImage(sprite)
+  }
+
+  private clearBindings(): void {
+    this.moving.length = 0
+    for (const contact of this.contacts) contact.destroy()
+    this.contacts.length = 0
+  }
+
+  private stationary(graphics: Phaser.GameObjects.Graphics, primitives: readonly SceneryPrimitive[]) {
+    if (graphics !== this.graphics || !this.elevation) return primitives
+    this.clearBindings()
+    return primitives.filter(item => !this.bindContact(item))
+  }
+
+  private bindContact(item: SceneryPrimitive): boolean {
+    if (item.kind !== 'ellipse') return false
+    const anchor = this.elevation?.anchor(item.x, item.y)
+    if (!anchor?.raised) return false
+    const target = createSceneryShadowEllipse(this.graphics, { ...item, alpha: item.alpha ?? 1 })
+    target.setRotation(item.rotation ?? 0)
+    this.contacts.push(target)
+    this.moving.push({ target, anchor })
+    return true
+  }
+
+  private bindImage(target: Phaser.GameObjects.Image): void {
+    const anchor = this.elevation?.anchor(target.x, target.y)
+    if (anchor?.raised) this.moving.push({ target, anchor })
+  }
+
+  private project(view: GroundViewport): void {
+    for (const { target, anchor } of this.moving) {
+      anchor.project(view.centerX, view.centerY)
+      target.x = anchor.x
+      target.y = anchor.y
+    }
   }
 
   private drawPrimitives(graphics: Phaser.GameObjects.Graphics, primitives: readonly SceneryPrimitive[]): void {
     graphics.clear()
-    for (const primitive of primitives) {
+    for (const primitive of this.stationary(graphics, primitives)) {
       graphics.fillStyle(primitive.color, primitive.alpha ?? 1)
       if (primitive.kind === 'ellipse') {
         if (primitive.rotation) {
@@ -174,6 +222,8 @@ export class SceneryRenderer {
   }
 
   destroy(): void {
+    this.clearBindings()
+    this.elevation = undefined
     for (const shadow of this.shadows.splice(0)) shadow.destroy()
     for (const sprite of this.sprites.splice(0)) sprite.destroy()
     this.uprightSprites.length = 0
