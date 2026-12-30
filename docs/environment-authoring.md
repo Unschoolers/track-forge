@@ -368,9 +368,10 @@ ground shadows in the world-aligned pass.
   - Keep the sandstone bench and scree below the moving mesa cap. Separate
     the highest palm fronds from the smaller palms. Sway uses a 250 ms
     clock with a placement phase. Camera projection follows every frame.
-- Layer the Kids’ Room silhouettes inside their existing landmark bounds.
-  Keep spectator pennants in the existing poses so animation reuses the same
-  sheet and frame count.
+- Keep [Kids’ Room](kids-room-environment.md#race-motion) bases in the
+  existing stamp bounds. Register moving parts in `kidsRoom/roomAtlas.ts`.
+  Keep broad scenes aligned with `floorPlan.ts` and use the swept bounds of
+  the train or crane when indexing and culling across chunks.
 
 Retain the stamp size, cache key and placement footprint. Check the day and
 night atlas at game scale for clipped edges, then inspect the full course for

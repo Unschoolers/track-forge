@@ -25,7 +25,7 @@ export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, 
   const environmentId = normalizeTrackEnvironmentId(track.environmentId)
   if (!zones?.length || !supportsSceneryZones(environmentId)) return
   const placement = createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environmentId)
-  return environmentId === 'kids-room' ? { ...placement, scenes: roomScenes(zones, geometry) } : placement
+  return environmentId === 'kids-room' ? { ...placement, scenes: roomScenes(zones, geometry, track) } : placement
 }
 
 function drawFlyoverZone(ctx: CanvasRenderingContext2D, item: ZoneItem, stamp: HTMLCanvasElement, scale = ZONE_STAMP_SCALE): void {

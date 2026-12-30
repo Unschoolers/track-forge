@@ -183,7 +183,7 @@ function paintFairyLights(ctx: CanvasRenderingContext2D, night: boolean): void {
   }
 }
 
-export function drawFort(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawFort(ctx: CanvasRenderingContext2D, variant: number, night: boolean, moving = false): void {
   const plan = FORT_PLANS[variant] ?? STANDARD
   ctx.save()
   softArtShadow(ctx, FORT_SHADOW, night, CAST_SHADOW)
@@ -191,12 +191,21 @@ export function drawFort(ctx: CanvasRenderingContext2D, variant: number, night: 
   ctx.strokeStyle = flatArtColor('#c79d78', night)
   ctx.stroke(new Path2D(CORNER_STAKES))
   for (const stake of STAKES) fillArtEllipse(ctx, { ...stake, rx: 1.6, ry: 2.1 }, flatArtColor('#ad876c', night))
+  drawCanopy(ctx, variant, night)
+  paintFlaps(ctx, plan.palette.flap, night)
+  for (const pillow of plan.pillows) paintPillow(ctx, pillow, night)
+  if (!moving) drawFortLights(ctx, night)
+  ctx.restore()
+}
+
+export function drawFortLights(ctx: CanvasRenderingContext2D, night: boolean): void {
+  paintBunting(ctx, night)
+  paintFairyLights(ctx, night)
+}
+
+export function drawCanopy(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const plan = FORT_PLANS[variant] ?? STANDARD
   paintRoofPanel(ctx, plan.palette, plan.left, night, ROOF_DEPTH.left)
   paintRoofPanel(ctx, { ...plan.palette, cloth: plan.palette.dark }, plan.right, night, ROOF_DEPTH.right)
   paintRidge(ctx, night)
-  paintFlaps(ctx, plan.palette.flap, night)
-  for (const pillow of plan.pillows) paintPillow(ctx, pillow, night)
-  paintBunting(ctx, night)
-  paintFairyLights(ctx, night)
-  ctx.restore()
 }

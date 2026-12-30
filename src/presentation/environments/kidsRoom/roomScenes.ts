@@ -1,3 +1,4 @@
+import { roomActions, type RoomAction, type RoomObstacles } from './roomActions'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
 import { zoneCellIndex, type ZoneCellIndex } from '@/domain/track/zoneCellIndex'
@@ -38,21 +39,24 @@ const INK = { faint: .28, full: .96, solidAt: MAX_ZONE_DENSITY * DENSITY_THRESHO
 export interface SceneTile {
   readonly bounds: WorldBounds
   readonly signature: string
-  paint(ctx: CanvasRenderingContext2D, night: boolean): void
+  paint(ctx: CanvasRenderingContext2D, night: boolean, moving?: boolean): void
 }
 
-export type SceneTiles = (window?: WorldBounds, allowed?: ReadonlyMap<string, number>) => ReadonlyMap<string, SceneTile>
+export interface SceneTiles {
+  (window?: WorldBounds, allowed?: ReadonlyMap<string, number>): ReadonlyMap<string, SceneTile>
+  actions?(window?: WorldBounds): RoomAction[]
+}
 
 // A brush edit replaces a layer instance. Keep only the last lighting
 // state of each reusable panel, independent of the authored track.
-const panels = new Map<RoomKind, { night: boolean; pattern: CanvasPattern }>()
+const panels = new Map<RoomKind, { night: boolean; moving: boolean; pattern: CanvasPattern }>()
 
-function panel(ctx: CanvasRenderingContext2D, kind: RoomKind, night: boolean): CanvasPattern {
+function panel(ctx: CanvasRenderingContext2D, kind: RoomKind, night: boolean, moving: boolean): CanvasPattern {
   const cached = panels.get(kind)
-  if (cached?.night === night) return cached.pattern
+  if (cached?.night === night && cached.moving === moving) return cached.pattern
   const { canvas, context } = createArtCanvas(PANEL.width, PANEL.height)
   context.save()
-  SCENES[kind](context, night)
+  SCENES[kind](context, night, moving)
   context.restore()
   const random = createGroundTileRandom(PANEL.width, MATERIAL.seed)
   for (let i = 0; i < MATERIAL.grain; i++) {
@@ -62,7 +66,7 @@ function panel(ctx: CanvasRenderingContext2D, kind: RoomKind, night: boolean): C
   const { scale, x, y } = FLOOR_PLAN[kind]
   const pattern = repeatPattern(ctx, canvas)
   pattern.setTransform({ a: scale, d: scale, e: x, f: y })
-  panels.set(kind, { night, pattern })
+  panels.set(kind, { night, moving, pattern })
   return pattern
 }
 
@@ -133,10 +137,10 @@ interface Area {
 }
 
 const BINDING = { shade: 26, trim: 14, stitch: 7, seam: 3, thread: 8, gap: 8 }
-function paintArea(ctx: CanvasRenderingContext2D, { kind, opacity, path, trim }: Area, night: boolean): void {
+function paintArea(ctx: CanvasRenderingContext2D, { kind, opacity, path, trim }: Area, night: boolean, moving: boolean): void {
   ctx.save()
   ctx.globalAlpha = opacity
-  ctx.fillStyle = panel(ctx, kind, night)
+  ctx.fillStyle = panel(ctx, kind, night, moving)
   ctx.fill(path)
   ctx.clip(path)
   ctx.strokeStyle = '#150e3090'
@@ -194,7 +198,7 @@ let revision = 0
 
 /** Scene masks share the static scenery budget. Every tile includes its
  * neighbors for the texture gutter and for corners straddling tile edges. */
-export function roomScenes(zones: SceneryZones, geometry: TrackGeometry): SceneTiles {
+export function roomScenes(zones: SceneryZones, geometry: TrackGeometry, obstacles?: RoomObstacles): SceneTiles {
   const index = zoneCellIndex(zones)
   const version = revisions.get(geometry) ?? ++revision
   revisions.set(geometry, version)
@@ -204,10 +208,10 @@ export function roomScenes(zones: SceneryZones, geometry: TrackGeometry): SceneT
     const signature = [version, ...Array.from(index.inBounds(region), c => `${c.x},${c.y},${c.kind},${c.density}`)].join('|')
     return {
       bounds, signature,
-      paint(ctx, night) {
+      paint(ctx, night, moving = false) {
         ctx.save()
         const join = new Path2D()
-        for (const area of roomAreas(index, region, join)) paintArea(ctx, area, night)
+        for (const area of roomAreas(index, region, join)) paintArea(ctx, area, night, moving)
         stitchScenes(ctx, join, night)
         clear ??= clearance(geometry)
         clear(ctx)
@@ -215,7 +219,7 @@ export function roomScenes(zones: SceneryZones, geometry: TrackGeometry): SceneT
       },
     }
   }
-  return (window, allowed) => {
+  const tilesFor: SceneTiles = (window, allowed) => {
     const tiles = new Map<string, SceneTile>()
     for (const cell of window ? index.inBounds(window) : index.cells) {
       if (!isRoomKind(cell.kind)) continue
@@ -228,4 +232,6 @@ export function roomScenes(zones: SceneryZones, geometry: TrackGeometry): SceneT
     }
     return tiles
   }
+  tilesFor.actions = window => roomActions(index, geometry, obstacles, window)
+  return tilesFor
 }

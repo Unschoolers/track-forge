@@ -1,6 +1,7 @@
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -17,10 +18,12 @@ import * as presentation from '@/presentation/environments/zonePresentation'
 import { paintCityLayer } from '@/presentation/environments/cityscape/cityRelief'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import { DESERT_FEATURES, isDesertFeature } from '@/presentation/environments/desert/catalog'
+import type { RoomAction } from '@/presentation/environments/kidsRoom/roomActions'
+import type { Subject } from '@/presentation/environments/kidsRoom/roomAtlas'
 import { createZonePlacement, MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, createReliefBase, createCityBase, createDistrictBody, createMeadowBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
+const { canvasContext, createStamp, createReliefBase, createCityBase, createDistrictBody, createMeadowBase, createRoomBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
   canvasContext: {
     putImageData: vi.fn(), createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
     arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn(), rect: vi.fn(), clip: vi.fn() },
@@ -30,6 +33,7 @@ const { canvasContext, createStamp, createReliefBase, createCityBase, createDist
   createCityBase: vi.fn(() => ({})),
   createDistrictBody: vi.fn(() => ({})),
   createMeadowBase: vi.fn(() => ({})),
+  createRoomBase: vi.fn(() => ({})),
   createTowerBase: vi.fn(() => ({})),
   drawArt: vi.fn(),
   drawCraneStamp: vi.fn(),
@@ -60,6 +64,7 @@ vi.mock('@/presentation/environments/zoneStamps', () => ({
   createCityBase,
   createDistrictBody,
   createMeadowBase,
+  createRoomBase,
   createTowerBase,
   drawCraneStamp,
   zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature === 'casino' || item.feature.endsWith('-block') ? item.angle : 0,
@@ -73,6 +78,17 @@ vi.mock('@/presentation/environments/meadow/meadowAtlas', async original => ({
     }
   },
 }))
+vi.mock('@/presentation/environments/kidsRoom/roomAtlas', async original => {
+  const atlas = await original<typeof import('@/presentation/environments/kidsRoom/roomAtlas')>()
+  return {
+    ...atlas,
+    roomAtlas: function* (items: readonly Subject[], night: boolean) {
+      const { plans, page } = atlas.planRoomAtlas(items, night)
+      yield
+      return { canvas: { width: page.width, height: page.height }, plans }
+    },
+  }
+})
 vi.mock('@/presentation/environments/cityscape/cityRelief', async original => ({
   ...await original<typeof import('@/presentation/environments/cityscape/cityRelief')>(),
   paintCityLayer: vi.fn(),
@@ -129,10 +145,12 @@ class MeshStub {
   readonly destroy = vi.fn()
 }
 
-function rendererFixture(canvas = false, environment?: 'grass' | 'cityscape') {
+function rendererFixture(canvas = false, environment?: TrackEnvironmentId) {
   const camera = { width: 200, height: 100, zoom: 1, scrollX: 0, scrollY: 80, rotation: 0 }
   const setTrim = vi.fn()
-  const textures = { create: vi.fn((_key: string, _canvas: HTMLCanvasElement) => ({ add: vi.fn((): { setTrim: typeof setTrim } | null => ({ setTrim })) })), remove: vi.fn() }
+  const textures = { create: vi.fn((_key: string, _canvas: HTMLCanvasElement) => ({
+    add: vi.fn((_name: string, _source: number, _x: number, _y: number, _width: number, _height: number): { setTrim: typeof setTrim } | null => ({ setTrim })),
+  })), remove: vi.fn() }
   const images: ImageStub[] = []
   const add = { image: vi.fn((x: number, y: number, _key: string, _frame: string) => {
     const image = new ImageStub(x, y)
@@ -614,6 +632,199 @@ it('keeps Meadow on the static path for Canvas and still rendering', () => {
   expect(createMeadowBase).not.toHaveBeenCalled()
   expect(createStamp).toHaveBeenCalledWith(item, true, 0)
   still.renderer.destroy()
+})
+
+const fort: ZoneItem = { ...fern, kind: 'kids-cozy', feature: 'blanket-fort', size: 96 }
+const express: RoomAction = { action: 'express', x: 380, y: 128, length: 420, angle: 0, phase: 0 }
+
+function roomBoard() {
+  const paint = vi.fn()
+  const actions = vi.fn(() => [express])
+  const tile = { bounds: { left: 0, top: 0, right: 256, bottom: 256 }, signature: 'room', paint }
+  const scenes = Object.assign(() => new Map([['0:0', tile]]), { actions })
+  return { scenes, paint, actions }
+}
+
+it('packs adjacent full Kids’ Room race tiles into one guttered atlas and rebakes it for night', () => {
+  const { renderer, textures, add, camera } = rendererFixture(false, 'kids-room')
+  const tiles = Array.from({ length: 4 }, (_, index) => {
+    const x = index * 256
+    return [`${index}:0`, {
+      bounds: { left: x, top: 0, right: x + 256, bottom: 256 }, signature: `room-${index}`, paint: vi.fn(),
+    }] as const
+  })
+  const actions = vi.fn(() => [])
+  const scenes = Object.assign(() => new Map(tiles), { actions })
+  const coverage = {
+    distanceByTile: new Map(tiles.map(([key], index) => [key, index])),
+    placementWindow: { left: 0, top: 0, right: 1024, bottom: 256 },
+  }
+
+  Array.from(renderer.prepare([], false, true, coverage, scenes))
+  expect(textures.create).toHaveBeenCalledOnce()
+  const first = textures.create.mock.calls[0]
+  if (!first) throw new Error('Missing room page')
+  const [key, canvas] = first
+  expect(canvas).toMatchObject({ width: 260, height: 260 })
+  expect(canvas.width * canvas.height).toBe(4 * 130 * 130)
+  const texture = textures.create.mock.results[0]
+  if (texture?.type !== 'return') throw new Error('Missing registered room texture')
+  const frames = texture.value.add.mock.calls
+  expect(frames).toHaveLength(4)
+  expect(new Set(frames.map(([name]) => name)).size).toBe(4)
+  expect(frames.map(([, , x, y, width, height]) => [x, y, width, height])).toEqual([
+    [1, 1, 128, 128], [131, 1, 128, 128], [1, 131, 128, 128], [131, 131, 128, 128],
+  ])
+
+  renderer.updateWindow({ left: 0, top: 0, right: 200, bottom: 100 })
+  camera.scrollX = 256
+  renderer.updateWindow({ left: 256, top: 0, right: 456, bottom: 100 })
+  expect(textures.create).toHaveBeenCalledOnce()
+  expect(add.image).toHaveBeenCalledExactlyOnceWith(128, 128, key, '0:0')
+  expect(add.image.mock.results[0]?.value.setTexture).toHaveBeenCalledWith(key, '1:0')
+
+  Array.from(renderer.prepare([], true, true, coverage, scenes))
+  expect(textures.create).toHaveBeenCalledTimes(2)
+  expect(textures.remove).toHaveBeenCalledTimes(1)
+  for (const [, tile] of tiles) {
+    expect(tile.paint).toHaveBeenNthCalledWith(1, expect.anything(), false, true)
+    expect(tile.paint).toHaveBeenNthCalledWith(2, expect.anything(), true, true)
+  }
+  renderer.updateWindow({ left: 256, top: 0, right: 456, bottom: 100 })
+  expect(textures.create).toHaveBeenCalledTimes(2)
+  renderer.destroy()
+  expect(textures.remove).toHaveBeenCalledTimes(2)
+})
+
+it('culls and disposes both sides of a transparent road without new textures', () => {
+  const { renderer, textures, images } = rendererFixture(false, 'kids-room')
+  const { scenes } = roomBoard()
+  scenes.actions.mockReturnValue([])
+  tilePixels.mockImplementationOnce((width, height) => {
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    for (let y = 10; y < height - 10; y++) {
+      pixels.fill(255, width * y * 4, (width * y + 32) * 4)
+      pixels.fill(255, (width * y + 98) * 4, width * (y + 1) * 4)
+    }
+    return pixels
+  })
+  const window = { left: 0, top: 0, right: 256, bottom: 256 }
+  Array.from(renderer.prepare([], false, true, { distanceByTile: new Map([['0:0', 0]]), placementWindow: window }, scenes))
+  renderer.updateWindow(window)
+  expect(textures.create).toHaveBeenCalledOnce()
+  const [near, far] = images
+  expect(near?.setDisplaySize).toHaveBeenCalledWith(64, 256)
+  expect(far?.setDisplaySize).toHaveBeenCalledWith(64, 256)
+  renderer.cullChunks(bounds => bounds.left > 100)
+  expect(near?.visible).toBe(false)
+  expect(far?.visible).toBe(true)
+  renderer.destroy()
+  expect(near?.destroy).toHaveBeenCalledOnce()
+  expect(far?.destroy).toHaveBeenCalledOnce()
+  expect(textures.remove).toHaveBeenCalledOnce()
+})
+
+it('keeps partial, Canvas, and editor Kids’ Room tiles on the per-tile texture path', () => {
+  const makeScenes = (bounds: readonly { left: number; top: number; right: number; bottom: number }[]) => {
+    const tiles = bounds.map((tileBounds, index) => [
+      `${index}:0`, { bounds: tileBounds, signature: `room-${index}`, paint: vi.fn() },
+    ] as const)
+    return Object.assign(() => new Map(tiles), { actions: vi.fn(() => []) })
+  }
+  const fullBounds = Array.from({ length: 4 }, (_, index) => ({
+    left: index * 256, top: 0, right: (index + 1) * 256, bottom: 256,
+  }))
+
+  const partialScenes = makeScenes([{ left: 0, top: 0, right: 256, bottom: 256 }, { left: 256, top: 0, right: 384, bottom: 256 }])
+  const partial = rendererFixture(false, 'kids-room')
+  Array.from(partial.renderer.prepare([], false, true, undefined, partialScenes))
+  expect(partial.textures.create).toHaveBeenCalledTimes(2)
+  expect(partial.textures.create.mock.calls.map(([, canvas]) => [canvas.width, canvas.height])).toEqual([
+    [514, 514], [258, 514],
+  ])
+  partial.renderer.destroy()
+
+  const canvas = rendererFixture(true, 'kids-room')
+  Array.from(canvas.renderer.prepare([], false, true, undefined, makeScenes(fullBounds)))
+  expect(canvas.textures.create).toHaveBeenCalledTimes(4)
+  expect(canvas.textures.create.mock.calls.every(([, textureCanvas]) => textureCanvas.width === 514 && textureCanvas.height === 514)).toBe(true)
+  canvas.renderer.destroy()
+
+  const editor = rendererFixture(false, 'kids-room')
+  editor.renderer.renderPlacement({
+    itemsIn: vi.fn(() => []), scenes: makeScenes(fullBounds),
+  }, false, { left: 0, top: 0, right: 1024, bottom: 256 })
+  expect(editor.textures.create).toHaveBeenCalledTimes(4)
+  expect(editor.textures.create.mock.calls.every(([, textureCanvas]) => textureCanvas.width === 514 && textureCanvas.height === 514)).toBe(true)
+  editor.renderer.destroy()
+})
+
+it('binds and culls Kids’ Room landmarks and a train that can enter view from another tile', () => {
+  const { renderer, add, camera, view, windowForCamera, textures } = rendererFixture(false, 'kids-room')
+  const far = { ...fort, x: 1152 }
+  const { scenes, paint } = roomBoard()
+  Array.from(renderer.prepare([fort, far], true, true, undefined, scenes))
+  expect(paint).toHaveBeenCalledExactlyOnceWith(expect.anything(), true, true)
+  expect(createRoomBase).toHaveBeenCalledWith(fort, true)
+  expect(createRoomBase).toHaveBeenCalledWith(far, true)
+  expect(createStamp).not.toHaveBeenCalled()
+  const roomKeys = textures.create.mock.calls.map(([key]) => key).filter(key => key.endsWith(':room'))
+  const [key] = roomKeys
+  expect(roomKeys).toHaveLength(1)
+  expect(add.mesh2d).not.toHaveBeenCalled()
+
+  renderer.updateWindow(windowForCamera())
+  expect(add.mesh2d.mock.calls.map(([x, y, sheet]) => [x, y, sheet]))
+    .toEqual([[fort.x, fort.y, key], [express.x, express.y, key]])
+  const [landmark, train] = add.mesh2d.mock.results.map(({ value }) => value)
+  const trainVertices = add.mesh2d.mock.calls[1]?.[3]
+  if (!landmark || !train || !trainVertices) throw new Error('Missing Kids’ Room meshes')
+  expectOverCars(landmark)
+  expectUnderCars(train)
+  expect(renderer.covers(fort)).toBe(true)
+  expect(renderer.covers(express)).toBe(false)
+  const entrance = [...trainVertices]
+
+  renderer.cullChunks(() => false)
+  expect([landmark.visible, train.visible]).toEqual([false, false])
+  renderer.update(650)
+  expect(trainVertices).toEqual(entrance)
+  renderer.cullChunks(raceBoundsVisibility(view()))
+  expect([landmark.visible, train.visible]).toEqual([true, true])
+  renderer.update(650)
+  expect(trainVertices).not.toEqual(entrance)
+  const uploads = textures.create.mock.calls.length
+
+  camera.scrollX = far.x - camera.width / 2
+  renderer.updateWindow(windowForCamera())
+  expect(landmark.destroy).toHaveBeenCalledOnce()
+  expect(train.destroy).toHaveBeenCalledOnce()
+  expect(add.mesh2d).toHaveBeenLastCalledWith(far.x, far.y, key, expect.any(Array), expect.any(Array))
+  expect(textures.create).toHaveBeenCalledTimes(uploads)
+  expect(textures.remove).not.toHaveBeenCalled()
+
+  renderer.destroy()
+  expect(textures.remove.mock.calls.filter(([removed]) => removed === key)).toHaveLength(1)
+  expect(add.mesh2d.mock.results.every(({ value }) => value.destroy.mock.calls.length === 1)).toBe(true)
+})
+
+it.each([
+  ['static WebGL', false, false],
+  ['Canvas', true, true],
+] as const)('uses complete Kids’ Room stamps and board art in %s', (_label, canvas, animate) => {
+  const { renderer, add, textures, windowForCamera } = rendererFixture(canvas, 'kids-room')
+  const { scenes, paint, actions } = roomBoard()
+  Array.from(renderer.prepare([fort], true, animate, undefined, scenes))
+  renderer.updateWindow(windowForCamera())
+  renderer.update(650)
+
+  expect(createStamp).toHaveBeenCalledExactlyOnceWith(fort, true, 0)
+  expect(paint).toHaveBeenCalledExactlyOnceWith(expect.anything(), true, false)
+  expect(actions).not.toHaveBeenCalled()
+  expect(createRoomBase).not.toHaveBeenCalled()
+  expect(textures.create.mock.calls.some(([key]) => key.endsWith(':room'))).toBe(false)
+  expect(add.mesh2d).not.toHaveBeenCalled()
+  renderer.destroy()
 })
 
 it('projects a single full Park crown above its base and keeps the fan animation separate', () => {

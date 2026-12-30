@@ -1,6 +1,8 @@
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
+import type { RoomAction } from '@/presentation/environments/kidsRoom/roomActions'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
 import type { ProjectedGeometry } from './projectedGeometry'
+import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { zoneLayerDepth } from './sceneryHeight'
 import type { ZoneMesh, ZoneScene } from './zoneRenderTypes'
 
@@ -13,13 +15,13 @@ interface Landmark {
 
 /** One texture per loaded route, one mesh per nearby landmark. Only the
  * camera-relative vertex positions and visible faces change during play. */
-export class ProjectedScenery {
-  private readonly active = new Map<ZoneItem, Landmark>()
+export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
+  private readonly active = new Map<T, Landmark>()
 
   constructor(
     private readonly scene: ZoneScene, private readonly key: string, canvas: HTMLCanvasElement,
-    private readonly build: (item: ZoneItem) => ProjectedGeometry | undefined,
-    private readonly elevation: (item: ZoneItem) => number,
+    private readonly build: (item: T) => ProjectedGeometry | undefined,
+    private readonly elevation: (item: T) => number,
   ) {
     const texture = scene.textures.create(key, canvas)
     if (!texture) throw new Error('Could not register scenery atlas')
@@ -29,7 +31,7 @@ export class ProjectedScenery {
     }
   }
 
-  private create(item: ZoneItem, geometry: ProjectedGeometry): Landmark {
+  private create(item: T, geometry: ProjectedGeometry): Landmark {
     const { x, y, scale, vertices, indices } = geometry
     const camera = this.scene.cameras.main
     geometry.project(camera.scrollX + camera.width * HALF, camera.scrollY + camera.height * HALF, 0)
@@ -38,11 +40,12 @@ export class ProjectedScenery {
     mesh.useOrderedIndices = true
     mesh.setScale(scale)
     mesh.setRotation(item.angle)
-    mesh.setDepth(zoneLayerDepth(item) + this.elevation(item))
+    const base = 'action' in item ? WORLD_RENDER_DEPTH.environmentScenery : zoneLayerDepth(item)
+    mesh.setDepth(base + this.elevation(item))
     return { geometry, mesh, bounds: geometry.footprint() }
   }
 
-  bind(wanted: ReadonlySet<ZoneItem>): void {
+  bind(wanted: ReadonlySet<T>): void {
     for (const [item, landmark] of this.active) {
       if (wanted.has(item)) continue
       landmark.mesh.destroy()
