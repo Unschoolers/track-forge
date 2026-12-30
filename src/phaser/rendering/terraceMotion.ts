@@ -3,7 +3,7 @@ import { CITY_FRAMES as CITY } from '@/presentation/environments/cityscape/terra
 import { DESERT_FRAMES as DESERT } from '@/presentation/environments/desert/terraceArt'
 import { ROOM_FRAMES as ROOM } from '@/presentation/environments/kidsRoom/terraceArt'
 import type { TerraceSpan } from '@/presentation/environments/terraceRings'
-import { elevationScale, type ElevationAnchor } from './terrainElevation'
+import type { ElevationAnchor } from './terrainElevation'
 
 export type TerraceAnchor = TerraceSpan['a'] & {
   crest?: ElevationAnchor
@@ -23,6 +23,7 @@ const TOY = {
 const ORBIT = { pace: 1.07, lift: .73, x: 45, y: 34, shadow: 7, small: 14, large: 19, bank: 1.8, dive: 2.25 }
 const LIFT = { tall: 1.23 }
 interface Pen {
+  readonly parallax: number
   sprite(frame: number, x: number, y: number, half: number, angle: number): void
 }
 
@@ -49,7 +50,7 @@ export class TerraceMotion {
       return
     }
     const dx = a.x - cx, dy = a.y - cy
-    const scale = elevationScale(dx, dy, a.lift)
+    const scale = a.lift * this.pen.parallax
     this.dx = dx * scale
     this.dy = dy * scale
     this.x = a.crestX + this.dx

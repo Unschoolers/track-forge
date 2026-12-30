@@ -93,6 +93,49 @@ describe('Race terrain atlas surface', () => {
     }
   })
 
+  it.each([1, 2] as const)('keeps level %i square as it crosses the camera, including off-grid anchors', level => {
+    const field = elevation(level)
+    const patch = new TerrainPatch({ x: -1, y: -2, variant: 0 }, field)
+    const points: number[] = []
+    patch.bind(points, frame)
+    // Column 1, row 6. All four vertices lie on the open plateau.
+    const start = (6 * 9 + 1) * 4
+    const a = field.anchor(-218, -312.25)
+    const b = field.anchor(-186, -280.25)
+    const width = (cx: number, cy: number) => {
+      patch.project(points, cx, cy)
+      a.project(cx, cy)
+      b.project(cx, cy)
+      const side = Number(points[start + 4]) - Number(points[start])
+      expect(side).toBeGreaterThan(32)
+      expect(Number(points[start + 37]) - Number(points[start + 1])).toBeCloseTo(side, 5)
+      expect(points[start + 5]).toBe(points[start + 1])
+      expect(points[start + 36]).toBe(points[start])
+      expect(b.x - a.x).toBeCloseTo(side, 5)
+      expect(b.y - a.y).toBeCloseTo(side, 5)
+      return side
+    }
+    expect(width(-208, -304)).toBeCloseTo(width(-520, -520), 5)
+  })
+
+  it('preserves the height ratio and displacement budget at wide aspect ratios through zooms and turns', () => {
+    const view = { centerX: -2000, centerY: -300, width: 3840, height: 1080, zoom: 1, minimumZoom: 1, rotation: 0 }
+    const shift = (level: 1 | 2) => {
+      const field = elevation(level)
+      const point = field.anchor(-207.25, -303.75)
+      field.setView(view)
+      point.project(view.centerX, view.centerY)
+      const dx = point.x + 207.25
+      expect(dx).toBeGreaterThan(0)
+      expect(dx).toBeLessThanOrEqual(field.padding)
+      field.setView({ ...view, rotation: Math.PI / 2, zoom: 1.3 })
+      point.project(view.centerX, view.centerY)
+      expect(point.x + 207.25).toBeCloseTo(dx, 5)
+      return dx
+    }
+    expect(shift(2)).toBeCloseTo(2 * shift(1), 5)
+  })
+
   it.each([[8, 8, 0], [24, 24, 40]])('projects the anchor at (%i,%i) on its own triangle', (x, y, corner) => {
     const field = elevation(2)
     const patch = new TerrainPatch({ x: -1, y: -1, variant: 0 }, field)

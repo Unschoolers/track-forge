@@ -1,7 +1,7 @@
 import type Phaser from 'phaser'
 import { WORLD_ELEVATION } from '@/domain/config'
 import { GROUND_TILE_SIZE, type GroundTile } from '@/presentation/environments/groundTexture'
-import { elevationScale, type TerrainElevation } from './terrainElevation'
+import type { TerrainElevation } from './terrainElevation'
 
 const STEP = WORLD_ELEVATION.cellSize
 const CELLS = GROUND_TILE_SIZE / STEP
@@ -35,7 +35,7 @@ export class TerrainPatch {
   readonly top: number
   readonly lifts = new Float32Array(SIDE * SIDE)
 
-  constructor(tile: GroundTile, elevation: TerrainElevation) {
+  constructor(tile: GroundTile, private readonly elevation: TerrainElevation) {
     this.left = tile.x * GROUND_TILE_SIZE
     this.top = tile.y * GROUND_TILE_SIZE
     for (let row = 0; row < SIDE; row++) {
@@ -58,12 +58,13 @@ export class TerrainPatch {
   }
 
   project(points: number[], centerX: number, centerY: number): void {
+    const parallax = this.elevation.parallax
     for (let i = 0; i < this.lifts.length; i++) {
       const lift = this.lifts[i]
       if (!lift) continue
       const x = this.left + (i % SIDE) * STEP, y = this.top + Math.floor(i / SIDE) * STEP
       const dx = x - centerX, dy = y - centerY
-      const scale = elevationScale(dx, dy, lift)
+      const scale = lift * parallax
       points[i * STRIDE] = x + dx * scale
       points[i * STRIDE + 1] = y + dy * scale
     }

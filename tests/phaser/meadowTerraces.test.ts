@@ -9,7 +9,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { TerraceMotion } from '@/phaser/rendering/terraceMotion'
 import { DESERT_FRAMES } from '@/presentation/environments/desert/terraceArt'
 import { createTerrainTerraces } from '@/phaser/rendering/terrainTerraces'
-import { TerrainElevation } from '@/phaser/rendering/terrainElevation'
+import { TerrainElevation, terrainParallax } from '@/phaser/rendering/terrainElevation'
 import type { ZoneMesh, ZoneScene } from '@/phaser/rendering/zoneRenderTypes'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainTerraceSpans } from '@/presentation/environments/terraceRings'
@@ -253,7 +253,7 @@ describe('terrain terrace meshes', () => {
 
 it.each([.9, 1.1])('roots desert plants at reach %s while keeping parallax and rolling tumbleweed', reach => {
   const sprite = vi.fn()
-  const brush = new TerraceMotion({ sprite }, 'desert', false)
+  const brush = new TerraceMotion({ sprite, parallax: terrainParallax(128, 128) }, 'desert', false)
   const sample = terrainTerraceSpans(geometryWithHills(true).path, 'desert')[0]
   if (!sample) throw new Error('Missing desert bank')
   const anchor = { ...sample.a, index: 4, reach, upper: false, phase: 0, wind: 0 }

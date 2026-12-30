@@ -422,10 +422,7 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
     elevation,
     render(view: GroundViewport, bounds = groundViewportBounds(view)) {
       if (destroyed) return
-      if (elevation) {
-        elevation.centerX = view.centerX
-        elevation.centerY = view.centerY
-      }
+      elevation?.setView(view)
       const inView = raceTileVisibility(view, GROUND_TILE_SIZE)
       tileWindow = bindAtlasWindow(activeLayers, bounds, tileWindow)
       for (const layer of activeLayers) layer.render(inView)

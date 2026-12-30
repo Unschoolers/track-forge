@@ -1,4 +1,4 @@
-import { elevationScale, type TerrainElevation } from './terrainElevation'
+import { terrainParallax, type TerrainElevation } from './terrainElevation'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
@@ -58,6 +58,7 @@ function anchorPadding(a: Anchor): number {
 class TerraceMesh {
   readonly vertices: number[] = []
   readonly indices: number[] = []
+  parallax = 0
   private cursor = 0
   private previous: Anchor | undefined
   private cameraX = 0
@@ -95,8 +96,7 @@ class TerraceMesh {
       return
     }
     const dx = a.x - this.cameraX, dy = a.y - this.cameraY
-    const scale = elevationScale(dx, dy, 1)
-    const high = a.lift * scale, low = a.base * scale
+    const high = a.lift * this.parallax, low = a.base * this.parallax
     this.vertex(a.crestX + dx * high, a.crestY + dy * high, u, 1 - top)
     this.vertex(a.toeX + dx * low, a.toeY + dy * low, u, 1 - top - strip / height)
   }
@@ -117,7 +117,7 @@ class TerraceMesh {
 
   foliage(a: Anchor): void {
     const dx = a.x - this.cameraX, dy = a.y - this.cameraY
-    const scale = elevationScale(dx, dy, a.lift)
+    const scale = a.lift * this.parallax
     const reach = PLANT.size * a.reach
     const x = a.crest?.x ?? a.crestX + dx * scale
     const y = a.crest?.y ?? a.crestY + dy * scale
@@ -135,7 +135,7 @@ class TerraceMesh {
 
   flier(a: Anchor): void {
     const dx = a.x - this.cameraX, dy = a.y - this.cameraY
-    const scale = elevationScale(dx, dy, a.lift * (a.crest ? FLIGHT.height - 1 : FLIGHT.height))
+    const scale = a.lift * this.parallax * (a.crest ? FLIGHT.height - 1 : FLIGHT.height)
     const angle = this.time * FLIGHT.pace + a.phase
     const x = (a.crest?.x ?? a.crestX) + dx * scale + FLIGHT.along * Math.cos(angle) + FLIGHT.curl * Math.sin(angle * FLIGHT.hover)
     const y = (a.crest?.y ?? a.crestY) + dy * scale + FLIGHT.across * Math.sin(angle * FLIGHT.turn) + FLIGHT.hover * Math.cos(angle * FLIGHT.curl)
@@ -204,6 +204,7 @@ export function createTerrainTerraces(
       const x = camera.scrollX + camera.width * HALF, y = camera.scrollY + camera.height * HALF
       const cos = Math.cos(angle), sin = Math.sin(angle)
       const hw = camera.width * HALF / camera.zoom, hh = camera.height * HALF / camera.zoom
+      shape.parallax = elevation?.parallax ?? terrainParallax(hw, hh)
       shape.start(x, y, time)
       let gardens = 0, wings = 0
       for (const chunk of nearby) {

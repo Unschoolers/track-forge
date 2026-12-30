@@ -87,10 +87,19 @@ cannot confirm the full race frame budget.
 Meadow, Cityscape, Desert and Kids’ Room project the interior of each hill
 in Medium and High WebGL races with motion enabled outside snow. The
 renderer samples the existing terrain height in 32-unit cells and averages
-adjacent samples at each grid vertex. The first plateau
-can shift up to 13 world units away from the camera centre and the second
-up to 26. At a 300-unit offset on an open plateau the shifts are about 12
-and 24 units. The 24 and 48 unit physical heights stay unchanged.
+adjacent samples at each grid vertex. Each open plateau uses one scale
+across the entire view. Level 1 moves up to 3.25% faster than flat ground
+and Level 2 up to 6.5% faster. Straight lines on a plateau stay straight
+as they cross the camera centre. The physical heights remain 24 and 48
+world units.
+
+The scale uses the widest race view so camera turns and speed changes
+do not change the magnification. Divide the lift (13 or 26) by the larger
+of 400 world units and half the viewport diagonal at minimum zoom plus
+two grid cells. This keeps visible displacement within the existing
+culling margin on wide displays. Only slopes and shoulder transitions
+interpolate between scales. Scenery anchors combine the three corner
+weights once and use the same scale as the surface on every frame.
 
 Only raised ground tiles use the mesh pool. They read the same atlas frames
 and gutters as the flat tiles. The first and last rows of neighbouring tiles
@@ -115,7 +124,9 @@ look for cracks at tile boundaries. In the other environments use a
 temporary copy of the same terrain with appropriate props. Watch both
 levels and the jump from the same viewpoints by day and night, close up
 and at race zoom. Check that light pools and shadows move with the surface
-and that the animated fixtures stay attached. Profile a full Medium race
+and that the animated fixtures stay attached. Pan across concrete joints
+and ruled paper at fixed zoom and angle to check for bending or changes in
+spacing. Profile a full Medium race
 on the S25 before claiming 120 FPS.
 Reverting this presentation change leaves tracks and replays intact.
 
