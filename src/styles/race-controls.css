@@ -32,10 +32,11 @@
 /* Keep the pause/timing row and the device edges clear. The layout editor
    uses the same containing block, including in an immersive WebView. */
 .race-controls[data-size='custom'] {
-  top: calc(env(safe-area-inset-top) + 136px);
+  --control-top: 136px;
+  top: calc(env(safe-area-inset-top) + var(--control-top));
 }
 @media (orientation: landscape) {
-  .race-controls[data-size='custom'] { top: calc(env(safe-area-inset-top) + 88px); }
+  .race-controls[data-size='custom'] { --control-top: 88px; }
 }
 .race-controls[data-size='custom'] .race-boost-control {
   position: absolute;

@@ -64,6 +64,7 @@ See [Paired road splitters](docs/road-splitters.md) for drawing, joining and edi
 - **Options → Controls → Control size → Custom** opens the touch HUD editor.
   Drag a control to move it. Pinch it or select it and move the size slider.
   Choose **Manual pedals** to place Gas or **Buttons** to place the two arrows.
+  The Minimap area stays clear as you move and resize controls.
   **Save** applies your layout to races on this device. Rotate to edit the other
   orientation. **Reset** restores the current arrangement to its starting layout,
   and Back discards unsaved edits. Standard and Large keep your custom layouts.

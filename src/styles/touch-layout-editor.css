@@ -57,6 +57,28 @@
   .touch-layout-tools .modal-title { display: none; }
   .touch-layout-tools .setup-section.touch-layout-size { grid-template-columns: auto minmax(0, 1fr) auto; }
 }
+/* The editor has no lap clock. Allow for both best-lap and split rows
+   above the map, and its 4px inline margin on devices with a cutout. */
+.touch-layout-minimap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: calc(var(--minimap-size) + 4px);
+  height: calc(112px + var(--minimap-size) - var(--control-top));
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .2rem;
+  border: 1px dashed var(--menu-control-border);
+  border-radius: var(--radius-md);
+  color: var(--menu-control-ink);
+  font: 650 .75rem var(--menu-control-font);
+  pointer-events: none;
+}
+.touch-layout-minimap svg { width: 1.4rem; height: 1.4rem; }
+@media (orientation: portrait) {
+  .touch-layout-minimap { left: 0; right: auto; }
+}
 #ui-root .touch-layout-preview[data-layout='drag'] .steering-pad { pointer-events: auto; }
 .touch-layout-preview [data-action^='position-'] { cursor: grab; touch-action: none; }
 .touch-layout-preview [data-action^='position-']:active { cursor: grabbing; }

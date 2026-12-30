@@ -27,6 +27,12 @@ function setSize(root: HTMLElement, size: number) {
 
 function geometry(this: HTMLElement) {
   if (this.matches('.race-controls')) return new DOMRect(10, 120, 360, 600)
+  if (this.matches('.touch-layout-minimap, .race-minimap')) {
+    if (this.hidden) return new DOMRect(0, 0, 0, 0)
+    return window.innerWidth > window.innerHeight
+      ? new DOMRect(260, 135, 100, 110)
+      : new DOMRect(20, 135, 100, 110)
+  }
   if (this.matches('.steering-pad')) return new DOMRect(20, 560, 120, 120)
   if (this.matches('.throttle-button')) return new DOMRect(290, 640, 80, 80)
   if (this.matches('.brake-button')) return new DOMRect(200, 640, 80, 80)
@@ -34,18 +40,24 @@ function geometry(this: HTMLElement) {
   return new DOMRect(this.dataset.action?.endsWith('left') ? 10 : 80, 620, 60, 100)
 }
 
-function editor(overrides: Partial<Preferences> = {}) {
-  const state = menuState()
+function mockViewport(width = 380, height = 740) {
   let resize = noop
+  const observe = vi.fn()
   const disconnect = vi.fn()
-  vi.stubGlobal('innerWidth', 380)
-  vi.stubGlobal('innerHeight', 740)
+  vi.stubGlobal('innerWidth', width)
+  vi.stubGlobal('innerHeight', height)
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) { resize = callback }
-    observe = noop
+    observe = observe
     disconnect = disconnect
   })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(geometry)
+  return { observe, disconnect, resize: () => resize() }
+}
+
+function editor(overrides: Partial<Preferences> = {}, width = 380, height = 740) {
+  const state = menuState()
+  const viewport = mockViewport(width, height)
   const preferences = vi.fn<(value: Preferences) => void>()
   const modal = createOptionsModal({
     ...state, overlay: { type: 'options', returnTo: 'race' }, preferences: { ...state.preferences, ...overrides },
@@ -53,8 +65,8 @@ function editor(overrides: Partial<Preferences> = {}) {
   document.body.append(modal)
   action(modal, 'options-tab-controls').click()
   action(modal, 'controlSize-custom').click()
-  resize()
-  return { modal, preferences, disconnect, resize: () => resize() }
+  viewport.resize()
+  return { modal, preferences, ...viewport }
 }
 
 function drag(control: HTMLElement, dx: number, dy: number) {
@@ -130,5 +142,53 @@ describe('Custom HUD layout', () => {
     expect(race.element.querySelector('.race-controls[data-positioned]')).toBeNull()
     race.destroy()
     expect(disconnect).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['portrait', 380, 740, 'ArrowLeft'],
+    ['landscape', 860, 480, 'ArrowRight'],
+  ] as const)('keeps the wheel clear of the %s map during drag, resize and nudges', (_name, width, height, key) => {
+    const { modal } = editor({}, width, height)
+    const wheel = action(modal, 'position-steering')
+    const area = requireFixture(modal.querySelector('.race-controls')).getBoundingClientRect()
+    const map = requireFixture(modal.querySelector('.touch-layout-minimap')).getBoundingClientRect()
+    const gap = () => {
+      const left = area.left + Number.parseFloat(wheel.style.getPropertyValue('--control-x'))
+      const right = left + Number.parseFloat(wheel.style.getPropertyValue('--control-width'))
+      return Math.max(left - map.right, map.left - right)
+    }
+    const start = wheel.getBoundingClientRect()
+    drag(wheel, map.left + map.width / 2 - start.left - start.width / 2,
+      map.top + map.height / 2 - start.top - start.height / 2)
+    expect(gap()).toBeCloseTo(4)
+    setSize(modal, 145)
+    expect(wheel.style.getPropertyValue('--control-width')).toBe('174px')
+    expect(gap()).toBeCloseTo(4)
+    wheel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    expect(gap()).toBeCloseTo(4)
+  })
+
+  it('moves a conflicting saved wheel when the race map appears without rewriting the layout', () => {
+    const { resize, observe } = mockViewport()
+    const state = menuState()
+    const layout = { steering: { x: 0, y: 0, size: 100 } }
+    const preferences: Preferences = { ...state.preferences, controlSize: 'custom',
+      touchLayouts: { 'portrait-drag-auto-left': layout } }
+    const runtime = createUiRuntime()
+    const race = createRaceHud({ ...state, preferences }, runtime.raceSession, runtime.raceControls, { pause: noop })
+    document.body.append(race.element)
+    const map = requireFixture(race.element.querySelector<HTMLElement>('.race-minimap'))
+    const wheel = requireFixture(race.element.querySelector<HTMLElement>('.steering-pad'))
+    expect(observe).toHaveBeenCalledWith(map)
+    expect(observe).toHaveBeenCalledWith(map.parentElement)
+    map.hidden = true
+    resize()
+    expect(wheel.style.getPropertyValue('--control-x')).toBe('0px')
+    map.hidden = false
+    resize()
+    // The map ends 110px inside the controls. The closest free spot is just to its right.
+    expect(wheel.style.getPropertyValue('--control-x')).toBe('114px')
+    expect(preferences.touchLayouts?.['portrait-drag-auto-left']?.steering).toEqual({ x: 0, y: 0, size: 100 })
+    race.destroy()
   })
 })

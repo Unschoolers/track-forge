@@ -91,9 +91,12 @@ in Manual pedals mode, and Recover. A tap selects a control for the size slider.
 Keep a 48 CSS pixel minimum hit target. Check that a control dragged across
 another one can reach either side without hiding the other control.
 
-- Rotate with unsaved edits. Save both orientations, reload, and compare their
-  centers and hit areas in a race. Check simultaneous steering, throttle and
-  braking, the Boost Practice button, and the pause button on a short phone.
+- Drag Recover onto the marked Minimap area. Resize it and nudge it toward
+  the map. Check for at least 4 CSS pixels of clearance in both orientations.
+- Rotate with unsaved edits. Save both orientations, resume, then reload and
+  choose Race Again → Start Race. Compare centers and hit areas in each race.
+  Check simultaneous steering, throttle and braking, the Boost Practice button,
+  and the pause button on a short phone.
 - Verify Back cancels, Reset affects only the visible arrangement, and switching
   between Standard, Large and Custom retains previously saved layouts. Check
   both steering hands and both pedal modes. A new combination starts at Standard.
@@ -105,7 +108,10 @@ Custom layouts live in the local preference snapshot. Each orientation, steering
 mode, pedal mode and steering hand has its own entry. Coordinates are fractions
 of the available travel after subtracting control dimensions and safe insets.
 The editor and race measure the same Standard controls and resolve collisions on
-mount and viewport changes. There is no layout work on the race frame path.
+mount and viewport changes. The editor leaves room for the timing rows above
+the map. When the map appears or the HUD resizes, the race checks its actual
+bounds and moves conflicting controls without rewriting saved preferences.
+There is no layout work on the race frame path.
 Malformed layouts leave the other preferences intact. The existing presets
 need no layout data or observer. The wheel lift and hint described below apply
 to the presets. Custom keeps the same canvas steering response.

@@ -52,16 +52,18 @@ function placeControls(area: DOMRect, targets: Target[], layout: TouchLayout, re
   return placed
 }
 
-/** Read Standard's real, responsive CSS geometry once per mount or viewport change.
+/** Read Standard's real, responsive CSS geometry only when the HUD geometry changes.
  * Very small windows can require a smaller arrangement than the saved one. */
-export function layoutTouchControls(view: Controls, preferences: Preferences, layout: TouchLayout) {
+export function layoutTouchControls(view: Controls, preferences: Preferences, layout: TouchLayout, minimap: HTMLElement) {
   const bar = view.element
   delete bar.dataset.positioned
   const area = bar.getBoundingClientRect()
   const targets = activeTouchControls(preferences).map(id => ({
     id, node: view[id], base: relativeBox(area, view[id]),
   }))
-  const reserved = view.boostControl.hidden ? [] : [relativeBox(area, view.boostControl)]
+  const reserved: Box[] = []
+  if (!minimap.hidden) reserved.push(relativeBox(area, minimap))
+  if (!view.boostControl.hidden) reserved.push(relativeBox(area, view.boostControl))
   let placed = placeControls(area, targets, layout, reserved)
   if (!placed.length) placed = placeControls(area, targets, {}, reserved)
   if (!placed.length) {
@@ -71,16 +73,19 @@ export function layoutTouchControls(view: Controls, preferences: Preferences, la
   }
   for (const { node, box } of placed) paintBox(node, box)
   if (placed.length) bar.dataset.positioned = ''
-  return { area, placed }
+  return { area, placed, reserved }
 }
 
-export function watchRaceLayout(view: Controls, preferences: Preferences): (() => void) | undefined {
+export function watchRaceLayout(view: Controls, preferences: Preferences, minimap: HTMLElement): (() => void) | undefined {
   if (preferences.controlSize !== 'custom') return undefined
   const observer = new ResizeObserver(() => {
     const layout = preferences.touchLayouts?.[touchLayoutKey(preferences)]
-    if (layout) layoutTouchControls(view, preferences, layout)
+    if (layout || !minimap.hidden) layoutTouchControls(view, preferences, layout ?? {}, minimap)
     else delete view.element.dataset.positioned
   })
   observer.observe(view.element)
+  // The map appears after loading. Extra timing rows can move it without resizing it.
+  observer.observe(minimap)
+  if (minimap.parentElement) observer.observe(minimap.parentElement)
   return () => observer.disconnect()
 }
