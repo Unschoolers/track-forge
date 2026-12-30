@@ -57,8 +57,12 @@ function createPreview(preferences: Preferences) {
     view[id].dataset.action = `position-${id}`
     view[id].setAttribute('aria-label', `Move ${LABELS[id]}`)
   }
-  const minimap = createUiSurface('div', 'touch-layout-minimap')
-  minimap.append(createHomeNavigationIcon('tracks'), element('span', undefined, 'Minimap'))
+  // The glass surface becomes relatively positioned when its lens mounts.
+  // Keep the reserved rectangle independent of that styling.
+  const minimap = element('div', 'touch-layout-minimap')
+  const label = createUiSurface('div', 'touch-layout-minimap-label')
+  label.append(createHomeNavigationIcon('tracks'), element('span', undefined, 'Minimap'))
+  minimap.append(label)
   view.element.append(minimap)
   return { ...view, minimap }
 }

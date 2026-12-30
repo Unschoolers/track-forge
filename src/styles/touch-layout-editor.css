@@ -66,14 +66,15 @@
   width: calc(var(--minimap-size) + 4px);
   height: calc(112px + var(--minimap-size) - var(--control-top));
   display: grid;
+  pointer-events: none;
+}
+.touch-layout-minimap-label {
+  display: grid;
   place-content: center;
   justify-items: center;
   gap: .2rem;
-  border: 1px dashed var(--menu-control-border);
-  border-radius: var(--radius-md);
   color: var(--menu-control-ink);
   font: 650 .75rem var(--menu-control-font);
-  pointer-events: none;
 }
 .touch-layout-minimap svg { width: 1.4rem; height: 1.4rem; }
 @media (orientation: portrait) {

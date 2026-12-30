@@ -128,6 +128,16 @@ test('home optics and Options layout remain accessible', async ({ page }, testIn
         expect(await body.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
         expect(await measure()).toEqual(baseline)
       }
+      await options.locator('[data-action="controlSize-custom"]').click()
+      const preview = page.locator('.touch-layout-preview[data-positioned]')
+      const map = preview.locator('.touch-layout-minimap')
+      await expect(map.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      const area = await preview.boundingBox()
+      const marker = await map.boundingBox()
+      expect(marker.y).toBeCloseTo(area.y, 0)
+      const left = viewport.width < viewport.height ? area.x : area.x + area.width - marker.width
+      expect(marker.x).toBeCloseTo(left, 0)
+      await page.locator('[data-action="cancel-touch-layout"]').click()
     }
   })
 })
