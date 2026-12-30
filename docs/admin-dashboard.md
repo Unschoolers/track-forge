@@ -285,7 +285,7 @@ for storage, cache, privacy, and rollout requirements.
 
 ## Arcade Studio
 
-The dashboard controls the live lineup under **Studio → Arcade Studio**. In the game, choose a mini-game under **New Track** and use **Save** to update a private draft. Older local copies stay on their device until explicitly saved. Publishing hides the saved revision from the editor. Reopen it under **More filters → Published**. Preview each course under its game, then confirm publication, replacement or withdrawal. Each publication has a new leaderboard. See [Arcade tracks and Studio](playground.md) for the rules and verification steps.
+The dashboard controls the live lineup under **Studio → Arcade Studio**. In the game, choose a mini-game under **New Track → Point to point** and use **Save** to update a private draft. Older local copies stay on their device until explicitly saved. Publishing hides the saved revision from the editor. Reopen it under **More filters → Published**. Preview each course under its game, then confirm publication, replacement or withdrawal. Each publication has a new leaderboard. See [Arcade tracks and Studio](playground.md) for the rules and verification steps.
 
 - The game route `trackforge/arcade` requires a game account. Only the configured Google owner, including a verified linked account, can stage a snapshot. Only registered accounts can post. The dashboard route `trackforge/admin/arcade` uses the independent admin origin and owner session.
 - Staged course copies and live selections use dedicated non-player partitions of the existing inbox container. Score rows use one records partition per published edition. No Arcade data goes through the marketplace, regular track sync, weekly Cup, or currency flows.

@@ -30,9 +30,10 @@ function moreRoad(state: DraftState, path: TrackGeometry['path']): DraftTip {
 
 function closeCircuit(state: DraftState, issueIndex: number): DraftTip {
   const last = state.editor.points.at(-1)
+  const alternative = state.editor.objectives ? '' : ' or choose point-to-point'
   return {
     title: 'Close the circuit',
-    detail: `Move the end within ${EDITOR_LIMITS.closeDistance} world units of the start or choose point-to-point.`,
+    detail: `Move the end within ${EDITOR_LIMITS.closeDistance} world units of the start${alternative}.`,
     ...(last ? { position: { x: last.x, y: last.y } } : {}),
     issueIndex,
   }
@@ -49,7 +50,9 @@ function issueTip(issue: TrackIssue, issueIndex: number): DraftTip {
 /** Use the current compiled path, including edits that have not yet been saved. */
 export function draftGuidance(state: DraftState, { path }: TrackGeometry): readonly DraftTip[] {
   if (!state.editor.points.length) {
-    return [{ title: 'Draw your road', detail: 'Add road points to start a circuit or point-to-point route.', tool: 'draw' }]
+    const detail = state.editor.routeKind === 'point-to-point'
+      ? 'Draw from the start to a separate finish.' : 'Draw a loop back to the start.'
+    return [{ title: 'Draw your road', detail, tool: 'draw' }]
   }
   const tips: DraftTip[] = []
   for (const [index, issue] of editorIssues(state, path).entries()) {

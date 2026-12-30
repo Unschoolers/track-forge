@@ -9,7 +9,7 @@ import {
   normalizeTrackName,
   type TrackNameResult,
 } from '@/application/library/trackName'
-import type { Track, TrackId } from '@/domain/model'
+import type { RouteKind, Track, TrackId } from '@/domain/model'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 import { isSeededTrack, type TrackCreator } from '@/domain/track/trackCreator'
 import { allocateUniqueTrackName } from '@/application/library/uniqueTrackName'
@@ -48,10 +48,10 @@ export class TrackLibraryService {
   }
 
   /** New editor drafts stay in memory until the first deliberate save. */
-  createDraft(creator?: TrackCreator): TrackMutationResult {
+  createDraft(creator?: TrackCreator, routeKind?: RouteKind): TrackMutationResult {
     const track = this.emptyTrack('Untitled track', creator)
     if (this.dependencies.trackStore.find(track.id)) return { ok: false, message: 'Track could not be created.' }
-    return { ok: true, track }
+    return { ok: true, track: routeKind ? { ...track, routeKind } : track }
   }
 
   private emptyTrack(name: string, creator?: TrackCreator): Track {

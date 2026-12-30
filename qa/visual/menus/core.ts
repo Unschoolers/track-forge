@@ -126,7 +126,11 @@ export const coreMenus = {
     review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
   arcade: arcadePreview,
-  'editor-new-track': () => createTrackKindModal(noop, noop),
+  'editor-new-track': () => createTrackKindModal(noop, noop, false),
+  'editor-arcade-track': () => activate(createTrackKindModal(noop, noop, true), 'kind-point-to-point'),
+  'editor-copy-track': () => activate(createNameModal({
+    ...menuState(), playgroundAuthor: true, overlay: { type: 'track-name', purpose: 'save-as', returnTo: { type: 'editor-menu' } },
+  }, { close: noop, submit: noop }), 'kind-point-to-point'),
   'editor-review': () => editorReviewPreview(true), 'editor-review-ready': () => editorReviewPreview(false),
   'editor-review-detail': () => editorReviewPreview(false),
   'editor-exit': () => createEditorExitModal({ save: noop, saveAs: noop, discard: noop, cancel: noop }),

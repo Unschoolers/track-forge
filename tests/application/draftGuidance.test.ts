@@ -17,6 +17,12 @@ describe('draft guidance', () => {
     expect(tips).toEqual([expect.objectContaining({ title: 'Draw your road', tool: 'draw' })])
   })
 
+  it('guides a new point-to-point draft toward a separate finish', () => {
+    const editor = { ...createEditorState(), routeKind: 'point-to-point' as const }
+    const tips = draftGuidance({ currentTrack: null, editor }, geometry.get(completeTrack))
+    expect(tips[0]?.detail).toContain('separate finish')
+  })
+
   it('explains the circuit snap distance for an open circuit', () => {
     const points = completeTrack.points.slice(0, 28)
     const track = { ...completeTrack, points }
@@ -24,6 +30,10 @@ describe('draft guidance', () => {
     const tip = draftGuidance(state, geometry.get(track))[0]
     expect(tip?.title).toBe('Close the circuit')
     expect(tip?.detail).toContain('74 world units')
+    expect(tip?.detail).toContain('choose point-to-point')
+    const objectives = { kind: 'coin-rush' as const, coins: [] }
+    const legacy = draftGuidance({ ...state, editor: { ...state.editor, objectives } }, geometry.get(track))
+    expect(legacy[0]?.detail).toBe('Move the end within 74 world units of the start.')
     expect(tip?.position).toEqual({ x: points.at(-1)?.x, y: points.at(-1)?.y })
   })
 

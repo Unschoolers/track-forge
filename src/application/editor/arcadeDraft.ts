@@ -29,9 +29,10 @@ export function arcadeEditor(state: AppSnapshot, track: Track, objectives: Playg
     editorUi: { ...editorUi, tool: 'draw', arcadeTool: undefined, selectedPoint: null, selectedCrossing: null, selectedScenery: null } }
 }
 
-export function arcadeCopy(state: AppSnapshot, fresh: Track, name: string, game: PlaygroundRules['kind']): PlaygroundLevel {
-  const rules = state.editor.objectives?.kind === game ? state.editor.objectives : initialObjectives(game)
-  return { track: arcadeLayout(state.currentTrack ?? fresh, fresh, name), rules }
+export function arcadeCopy(source: Track, objectives: PlaygroundRules | undefined, fresh: Track, name: string,
+  game: PlaygroundRules['kind']): PlaygroundLevel {
+  const rules = objectives?.kind === game ? objectives : initialObjectives(game)
+  return { track: arcadeLayout(source, fresh, name), rules }
 }
 
 async function upload(storage: ArcadeStorage, item: SavedPlayground, state: AppSnapshot): Promise<string> {

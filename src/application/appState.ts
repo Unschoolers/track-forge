@@ -37,7 +37,7 @@ import type {
 /** Application navigation state; host adapters consume this instead of owning it. */
 export type AppMode = 'home' | 'editor' | 'race'
 import type { WeatherId } from '@/domain/race/weather'
-import type { CreatorGhostChallenge, LightingMode, RoadStructure, Track, TrackId, Tree } from '@/domain/model'
+import type { CreatorGhostChallenge, LightingMode, RoadStructure, RouteKind, Track, TrackId, Tree } from '@/domain/model'
 import type {
   EditorCommandRejection,
 } from '@/domain/editor/editorConstraints'
@@ -339,7 +339,7 @@ export type AppCommand =
     }
   | { readonly type: 'open-editor-menu'; readonly section?: 'review' }
   | { readonly type: 'save-current-track' }
-  | { readonly type: 'save-as-track'; readonly name: string; readonly game?: ArcadeCard['kind'] }
+  | { readonly type: 'save-as-track'; readonly name: string; readonly routeKind?: RouteKind; readonly game?: ArcadeCard['kind'] }
   | { readonly type: 'resolve-editor-exit'; readonly choice: 'save' | 'save-as' | 'discard' | 'cancel' }
   | { readonly type: 'select-editor-scenery'; readonly target: ScenerySelection | null }
   | { readonly type: 'preview-scenery-rotation'; readonly target: ScenerySelection; readonly rotation: number | null }
@@ -383,7 +383,7 @@ export type AppCommand =
       readonly action: EditorCameraAction
     }
   | { readonly type: 'create-track'; readonly name: string }
-  | { readonly type: 'start-track-draft'; readonly game?: ArcadeCard['kind'] }
+  | { readonly type: 'start-track-draft'; readonly routeKind?: RouteKind; readonly game?: ArcadeCard['kind'] }
   | { readonly type: 'edit-arcade-track'; readonly saved: SavedPlayground }
   | { readonly type: 'arcade-tool'; readonly selection?: ArcadeTool }
   | { readonly type: 'save-new-track'; readonly name: string; readonly tags: readonly import('@/domain/track/trackDiscovery').TrackTagId[] }

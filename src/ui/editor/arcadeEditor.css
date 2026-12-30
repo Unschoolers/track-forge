@@ -1,14 +1,28 @@
+.track-picker, .track-modes { display: grid; gap: .55rem; }
+.track-modes:empty { display: none; }
+.track-kind-modal .modal-footer .button { width: 100%; }
 .track-kinds { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
 .track-kinds .track-kind { display: flex; flex-direction: column; align-items: center; text-transform: none; white-space: normal; gap: .35rem; padding: .75rem .4rem; min-width: 0; }
-.track-name-modal .track-kind { justify-content: center; }
-.track-kind-modal .track-kind { min-height: 8.5rem; }
+.track-name-modal .track-kind.button { justify-content: center; padding-inline: .35rem; }
+.track-name-modal .name-form:has(.track-picker) .name-error:empty { display: none; }
+.track-kind-modal .track-kind { min-height: 7rem; }
+.track-name-modal .track-kind :is(.editor-icon, small) { display: none; }
+.track-modes .track-kind { min-height: 44px; justify-content: center; }
 .track-kind .editor-icon { width: 1.75rem; height: 1.75rem; color: var(--menu-accent); }
 .track-kind strong { font-size: clamp(.92rem, 3.8vw, 1.08rem); }
 .track-kind small { font-size: .8rem; color: var(--dialog-muted); font-weight: 500; max-width: 17em; line-height: 1.25; }
-.track-kind[aria-pressed='true'] { color: var(--menu-accent); border-color: currentColor; }
+.track-kind[aria-pressed='true'] .editor-icon { color: currentColor; }
 @media (max-height: 460px) and (min-width: 540px) {
   .track-kind-modal .track-kind { display: grid; grid-template-columns: auto 1fr; min-height: 5rem; text-align: left; gap: .2rem .5rem; }
   .track-kind-modal .editor-icon { grid-row: span 2; }
+  .track-kind-modal .track-modes .track-kinds { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .track-kind-modal .track-modes .track-kind { display: flex; min-height: 44px; padding: .25rem; }
+  .track-kind-modal .track-modes .editor-icon, .track-kind-modal .track-modes .name-label { display: none; }
+  .track-kind-modal .track-modes strong { font-size: .85rem; }
+}
+@media (max-width: 359px) {
+  .track-name-modal .track-kind.button { min-height: 44px; padding: .3rem; }
+  .track-name-modal .track-kind strong { font-size: .85rem; }
 }
 
 .track-card.arcade-track > .icon-button { position: absolute; right: .35rem; top: .35rem; }
@@ -61,15 +75,16 @@
 }
 
 @media (max-height: 460px) and (min-width: 520px) {
-  .track-kind-modal .modal-header, .track-kind-modal .modal-body { padding: .5rem 1rem; }
+  .modal-overlay.track-kind-modal :is(.modal-header, .modal-body, .modal-footer) { padding: .4rem .85rem; }
   .track-kind-modal .modal-subtitle { display: none; }
   .track-name-modal:has(.track-kinds) .modal-card { width: min(40rem,100%); }
   .track-name-modal:has(.track-kinds) :is(.modal-header,.modal-body,.modal-footer) { padding: .42rem .85rem; }
   .track-name-modal:has(.track-kinds) .modal-subtitle { max-width: none; font-size: .8rem; margin-top: .2rem; }
-  .track-name-modal .name-form:has(.track-kinds) { grid-template-columns: auto 1fr; align-items: center; }
-  .track-name-modal .track-kinds { grid-column: 1 / -1; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .4rem; }
+  .track-name-modal .name-form:has(.track-kinds) { grid-template-columns: auto 1fr; align-items: center; gap: .25rem .55rem; }
+  .track-name-modal .track-picker { grid-column: 1 / -1; gap: .35rem; }
+  .track-name-modal .track-modes .name-label { display: none; }
+  .track-name-modal .track-modes .track-kinds { grid-template-columns: repeat(4,minmax(0,1fr)); gap: .4rem; }
   .track-name-modal .track-kind.button { min-height: 44px; padding: .25rem; }
   .track-name-modal .track-kind strong { font-size: .85rem; }
   .track-name-modal .name-error { grid-column: 1 / -1; }
-  .track-name-modal .name-error:empty { display: none; }
 }

@@ -8,8 +8,8 @@ import { requiresEditorExitConfirmation } from '@/application/editor/editorExitP
 import { clearSceneryCopy } from '@/application/editor/editorUiReducer'
 import type { TrackLibraryService, TrackMutationResult } from '@/application/library/trackLibraryService'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
-import { createEditorState } from '@/domain/editor/editorState'
-import type { TrackId } from '@/domain/model'
+import { copyTrackRoute, createEditorState } from '@/domain/editor/editorState'
+import type { RouteKind, Track, TrackId } from '@/domain/model'
 import { normalizeTrackTags } from '@/domain/track/trackDiscovery'
 
 interface EditorExitDependencies extends ArcadeStorage {
@@ -39,7 +39,7 @@ export class EditorExitFlow {
 
   openArcade(game: PlaygroundRules['kind'], saved?: SavedPlayground): void {
     if (!this.state.playgroundAuthor) return
-    const created = this.dependencies.library.createDraft()
+    const created = this.dependencies.library.createDraft(undefined, 'point-to-point')
     if (!created.ok) {
       this.update({ ...this.state, notice: created.message })
       return
@@ -82,8 +82,8 @@ export class EditorExitFlow {
     return true
   }
 
-  startDraft(): void {
-    const result = this.dependencies.library.createDraft(this.dependencies.creator())
+  startDraft(routeKind?: RouteKind): void {
+    const result = this.dependencies.library.createDraft(this.dependencies.creator(), routeKind)
     if (!result.ok) {
       this.update({ ...this.state, notice: result.message })
       return
@@ -222,16 +222,28 @@ export class EditorExitFlow {
     if (destination) this.dependencies.dispatch(destination)
   }
 
-  saveAs(name: string, game?: PlaygroundRules['kind']): void {
-    if (this.state.mode !== 'editor' || this.state.overlay.type !== 'track-name' ||
-        this.state.overlay.purpose !== 'save-as' || !this.state.currentTrack) return
-    if (game) {
-      const result = this.dependencies.library.createDraft()
-      if (result.ok) this.persistArcade(arcadeCopy(this.state, result.track, name, game), true)
-      else this.update({ ...this.state, notice: result.message })
+  private saveArcadeCopy(source: Track, name: string, game: PlaygroundRules['kind']): void {
+    const result = this.dependencies.library.createDraft()
+    if (!result.ok) {
+      this.update({ ...this.state, notice: result.message })
       return
     }
-    this.dependencies.persist(this.dependencies.library.saveAs(this.state.currentTrack, name, this.dependencies.creator()), result => {
+    this.persistArcade(arcadeCopy(source, this.state.editor.objectives, result.track, name, game), true)
+  }
+
+  saveAs(name: string, game?: PlaygroundRules['kind'], routeKind?: RouteKind): void {
+    if (this.state.mode !== 'editor' || this.state.overlay.type !== 'track-name' ||
+        this.state.overlay.purpose !== 'save-as' || !this.state.currentTrack) return
+    const source = copyTrackRoute(this.state.editor, this.state.currentTrack, game ? 'point-to-point' : routeKind)
+    if ('code' in source) {
+      this.update({ ...this.state, notice: source.message })
+      return
+    }
+    if (game) {
+      this.saveArcadeCopy(source, name, game)
+      return
+    }
+    this.dependencies.persist(this.dependencies.library.saveAs(source, name, this.dependencies.creator()), result => {
       if (!result.ok) {
         this.update({ ...this.state, notice: result.message })
         return

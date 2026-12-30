@@ -1,3 +1,4 @@
+import type { RouteKind } from '@/domain/model'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -5,48 +6,79 @@ import { GAMES, type GameKind } from '@/ui/playground/catalog'
 import { editorIcon } from './editorIcons'
 import './arcadeEditor.css'
 
-const LABELS = {
-  race: 'Build a circuit or point-to-point race',
-  'coin-rush': 'Place coins and set a time limit',
-  'precision-jump': 'Build a ramp and place the target',
-  'time-bomb': 'Set the fuse between checkpoints',
+const ROUTES = {
+  circuit: { name: 'Circuit', hint: 'Race laps around a loop' },
+  'point-to-point': { name: 'Point to point', hint: 'Separate start and finish' },
 }
 
-export type PickGame = (game?: GameKind) => void
+export type PickTrack = (routeKind: RouteKind, game?: GameKind) => void
 
-export function trackTypes(choose: PickGame, selected?: GameKind, compact = false) {
+function choices<T extends string>(label: string, options: readonly T[], selected: T,
+  render: (option: T, control: HTMLButtonElement) => void, choose: (option: T) => void) {
   const list = createUiSurface('div', 'track-kinds', 'dense')
   list.setAttribute('role', 'group')
-  list.setAttribute('aria-label', 'Track type')
-  const controls = new Map<string, HTMLButtonElement>()
-  const select = (id: string) => {
+  list.setAttribute('aria-label', label)
+  const controls = new Map<T, HTMLButtonElement>()
+  const select = (id: T) => {
     for (const [key, control] of controls) control.setAttribute('aria-pressed', String(id === key))
   }
-  for (const kind of ['race', ...ARCADE_KINDS] as const) {
-    const name = kind === 'race' ? 'Race' : GAMES[kind].name
-    const control = button('', `kind-${kind}`, () => {
-      if (compact) select(kind)
-      choose(kind === 'race' ? undefined : kind)
-    }, 'button track-kind')
-    if (!compact) {
-      const icon = editorIcon('race')
-      if (kind !== 'race') {
-        icon.replaceChildren(document.createElementNS('http://www.w3.org/2000/svg', 'path'))
-        icon.firstElementChild?.setAttribute('d', GAMES[kind].icon)
-      }
-      control.append(icon)
-    }
-    control.append(element('strong', '', name))
-    if (!compact) control.append(element('small', '', LABELS[kind]))
-    controls.set(kind, control)
+  for (const option of options) {
+    const control = button('', `kind-${option}`, () => {
+      select(option)
+      choose(option)
+    }, 'button toggle-button track-kind')
+    render(option, control)
+    controls.set(option, control)
     list.append(control)
   }
-  if (compact) select(selected ?? 'race')
+  select(selected)
   return list
 }
 
-export function createTrackKindModal(choose: PickGame, close: () => void) {
-  const frame = createModalFrame('New track', 'Choose what to build.', close, 'track-kind-modal', 'dismiss')
-  frame.body.append(trackTypes(choose))
+function routeLabel(allowGames: boolean, kind: RouteKind, control: HTMLButtonElement) {
+  const { name, hint } = ROUTES[kind]
+  const detail = allowGames && kind === 'point-to-point' ? 'Standard race or mini-game' : hint
+  control.append(editorIcon(kind), element('strong', '', name), element('small', '', detail))
+}
+
+function gameLabel(kind: GameKind | 'race', control: HTMLButtonElement) {
+  const icon = editorIcon('start')
+  if (kind !== 'race') icon.firstElementChild?.setAttribute('d', GAMES[kind].icon)
+  control.append(icon, element('strong', '', kind === 'race' ? 'Standard race' : GAMES[kind].name))
+}
+
+export function trackPicker(allowGames: boolean, initialRoute: RouteKind, initialGame?: GameKind) {
+  let game = initialGame
+  let routeKind: RouteKind = game ? 'point-to-point' : initialRoute
+  const picker = createUiSurface('div', 'track-picker', 'dense')
+  const modes = createUiSurface('div', 'track-modes', 'dense')
+  const showModes = () => {
+    modes.replaceChildren()
+    if (!allowGames || routeKind !== 'point-to-point') return
+    modes.append(element('span', 'name-label', 'Game'),
+      choices('Game', ['race', ...ARCADE_KINDS] as const, game ?? 'race', gameLabel, next => {
+        game = next === 'race' ? undefined : next
+      }))
+  }
+  const label = (kind: RouteKind, control: HTMLButtonElement) => routeLabel(allowGames, kind, control)
+  if (!initialGame) picker.append(choices('Route type', ['circuit', 'point-to-point'], routeKind, label, next => {
+    if (routeKind === next) return
+    routeKind = next
+    game = undefined
+    showModes()
+  }))
+  showModes()
+  picker.append(modes)
+  return { picker, read: () => ({ routeKind, game }) }
+}
+
+export function createTrackKindModal(choose: PickTrack, close: () => void, allowGames: boolean) {
+  const frame = createModalFrame('New track', 'Choose a route.', close, 'track-kind-modal', 'dismiss')
+  const options = trackPicker(allowGames, 'circuit')
+  frame.body.append(options.picker)
+  frame.footer.append(button('Create track', 'create-draft', () => {
+    const { routeKind, game } = options.read()
+    choose(routeKind, game)
+  }, 'button button-primary'))
   return frame.overlay
 }

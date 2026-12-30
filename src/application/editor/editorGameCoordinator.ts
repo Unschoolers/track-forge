@@ -3,7 +3,7 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
 import type { TrackLibraryService, TrackMutationResult } from '@/application/library/trackLibraryService'
 import type { QuestEvent } from '@/domain/progression/quests'
-import type { Track } from '@/domain/model'
+import type { RouteKind, Track } from '@/domain/model'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -47,7 +47,7 @@ export class EditorGameCoordinator {
 
   isDirty(): boolean { return this.editorExitFlow.isDirty() }
 
-  startDraft(): void { this.editorExitFlow.startDraft() }
+  startDraft(routeKind?: RouteKind): void { this.editorExitFlow.startDraft(routeKind) }
 
   cancelExit(): void { this.editorExitFlow.resolve('cancel') }
 
@@ -141,7 +141,7 @@ export class EditorGameCoordinator {
         this.saveCurrentTrack()
         break
       case 'save-as-track':
-        this.editorExitFlow.saveAs(command.name, command.game)
+        this.editorExitFlow.saveAs(command.name, command.game, command.routeKind)
         break
       case 'save-new-track':
         this.editorExitFlow.saveNew(command.name, command.tags)

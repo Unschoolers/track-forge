@@ -48,13 +48,23 @@ describe('Arcade publishing', () => {
       const modal = showEditorMenu(current, port, actions)
       expect(modal.querySelector('[data-action="editor-playground"]')).toBeNull()
       expect(action(modal, 'menu-save')).toBeTruthy()
+      expect(modal.querySelector('[data-action="menu-route-kind"]')).toBeTruthy()
     }
+  })
+
+  it.each(['time-bomb', 'coin-rush', 'precision-jump'] as const)('keeps Environment but removes Route type for %s', kind => {
+    const state = menuState()
+    const editor = { ...state.editor, objectives: starterLevel(kind, 'grass').rules }
+    const modal = showEditorMenu({ ...state, editor, playgroundAuthor: true }, controller(), { close: noop, share: noop })
+    expect(modal.querySelector('[data-action="menu-route-kind"]')).toBeNull()
+    expect(modal.querySelector('[data-action="menu-environment"]')).toBeTruthy()
   })
 
   it('filters private drafts by type, previews, confirms replacement and separately confirms withdrawal', async () => {
     const catalog = { live: [card], drafts: [draft, coins] }
     const request = vi.fn(async (_body?: Record<string, unknown>, route?: string) => route?.includes('?') ? { ...draft, level } : catalog)
     const studio = createArcadeStudio(request)
+    expect(studio.element.textContent).toContain('New Track → Point to point')
     expect(studio.element.textContent).toContain('More filters → Published')
     await studio.refresh()
     const slot = () => requireFixture(studio.element.querySelector<HTMLElement>('[data-kind="time-bomb"]'))

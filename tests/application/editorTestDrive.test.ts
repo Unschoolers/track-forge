@@ -1,3 +1,4 @@
+import { splitStage } from '../fixtures/splitStage'
 import { requireFixture } from '../fixtures/requireFixture'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
@@ -115,6 +116,116 @@ function createArcadeStore() {
 }
 
 describe('editor test drive', () => {
+  it.each(['coin-rush', 'precision-jump', 'time-bomb'] as const)('locks a new %s draft to point to point', game => {
+    const { controller } = createFixture()
+    controller.dispatch({ type: 'start-track-draft', game })
+    expect(controller.snapshot().editor.objectives?.kind).toBe(game)
+    expect(controller.snapshot().currentTrack).toMatchObject({
+      routeKind: 'point-to-point', start: { ratio: 0, reversed: false },
+    })
+    controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind: 'circuit' } })
+    expect(controller.snapshot().currentTrack?.routeKind).toBe('point-to-point')
+    expect(controller.snapshot().editor.routeKind).toBe('point-to-point')
+  })
+
+  it('creates a regular point-to-point draft without Arcade objectives', () => {
+    const { controller } = createFixture(false)
+    controller.dispatch({ type: 'start-track-draft', routeKind: 'point-to-point' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', editor: { routeKind: 'point-to-point' } })
+    expect(controller.snapshot().currentTrack).toMatchObject({ routeKind: 'point-to-point', start: { ratio: 0, reversed: false } })
+    expect(controller.snapshot().editor.objectives).toBeUndefined()
+  })
+
+  it('keeps a circuit source unchanged when Save As creates a point-to-point mini-game', async () => {
+    const { store, create } = createArcadeStore()
+    const { controller } = createFixture(true, store)
+    controller.dispatch({ type: 'open-editor' })
+    const source = controller.snapshot().currentTrack
+    if (!source) throw new Error('Missing source circuit fixture.')
+    controller.dispatch({ type: 'open-track-name', purpose: 'save-as' })
+    controller.dispatch({ type: 'save-as-track', name: 'Sprint mini-game', game: 'coin-rush' })
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledWith('Sprint mini-game', expect.objectContaining({
+      track: expect.objectContaining({ routeKind: 'point-to-point', start: { ratio: 0, reversed: false } }),
+    }))
+    await vi.waitFor(() => expect(controller.snapshot().currentTrack?.name).toBe('Sprint mini-game'))
+    expect(controller.snapshot().editor.routeKind).toBe('point-to-point')
+    expect(controller.snapshot().currentTrack?.points).toEqual(source.points)
+    expect(source.start).toEqual({ ratio: 0.4, reversed: true })
+    expect(source.routeKind).toBeUndefined()
+  })
+
+  it('can copy a circuit as a standard point-to-point race without changing the original', () => {
+    const { controller, trackStore } = createFixture()
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'open-track-name', purpose: 'save-as' })
+    controller.dispatch({ type: 'save-as-track', name: 'Sprint race', routeKind: 'point-to-point' })
+    expect(trackStore.save).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Sprint race', routeKind: 'point-to-point', start: { ratio: 0, reversed: false },
+    }))
+    expect(controller.snapshot().editor.objectives).toBeUndefined()
+    expect(circuit.start).toEqual({ ratio: 0.4, reversed: true })
+  })
+
+  it.each([
+    [circuit.points.slice(0, -1), 'Move the split away from the start'],
+    [circuit.points, 'The alternate road crosses another road'],
+  ] as const)('checks split safety before saving a mini-game copy of circuit case %#', (points, message) => {
+    const { store, create, update } = createArcadeStore()
+    const { controller, geometry } = createFixture(true, store)
+    const { path } = geometry.get({ ...circuit, points })
+    const entry = requireFixture(splitAnchorAtSample(path, 0))
+    const exit = requireFixture(splitAnchorAtSample(path, 42))
+    const track: Track = { ...circuit, points, splits: [{ id: 'start-detour', entry, exit,
+      interior: [{ x: 255, y: 60, surface: 'street' }] }] }
+    const compiled = geometry.get(track).path
+    expect(validateTrack(track, compiled.totalLength, compiled).ready).toBe(true)
+    const saved = savedArcade()
+    controller.dispatch({ type: 'edit-arcade-track', saved: { ...saved, level: { ...saved.level, track } } })
+    controller.dispatch({ type: 'open-track-name', purpose: 'save-as' })
+    controller.dispatch({ type: 'save-as-track', name: 'Sprint', game: 'time-bomb' })
+    expect(controller.snapshot().notice).toBe(message)
+    expect(controller.snapshot().currentTrack?.splits).toEqual(track.splits)
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('rejects changing an open split route to a circuit on a new race copy', () => {
+    const { store, create, update } = createArcadeStore()
+    const { controller, trackStore } = createFixture(true, store)
+    const original = savedArcade()
+    const saved = { ...original, level: { ...original.level, track: splitStage() } }
+    controller.dispatch({ type: 'edit-arcade-track', saved })
+    const before = controller.snapshot().currentTrack
+    controller.dispatch({ type: 'open-track-name', purpose: 'save-as' })
+    controller.dispatch({ type: 'save-as-track', name: 'Open circuit', routeKind: 'circuit' })
+    expect(controller.snapshot().notice).toContain('Keep the circuit closed')
+    expect(controller.snapshot().currentTrack).toBe(before)
+    expect(controller.snapshot().overlay.type).toBe('track-name')
+    expect(trackStore.save).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('preserves old Arcade circuits through Save with explicit route = %s', async explicit => {
+    const { store, update } = createArcadeStore()
+    const { controller } = createFixture(true, store)
+    const original = savedArcade()
+    const track = explicit ? { ...circuit, routeKind: 'circuit' as const } : circuit
+    const saved = { ...original, level: { ...original.level, track } }
+    controller.dispatch({ type: 'edit-arcade-track', saved })
+    controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind: 'point-to-point' } })
+    expect(controller.snapshot().currentTrack?.routeKind).toBe(track.routeKind)
+    expect(controller.snapshot().editor.routeKind).toBe('circuit')
+    expect(controller.snapshot().currentTrack?.start).toEqual(track.start)
+    controller.dispatch({ type: 'save-current-track' })
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce())
+    const stored = requireFixture(update.mock.calls[0])
+    expect(stored[0].id).toBe(saved.id)
+    expect(stored[2].track.routeKind).toBe(track.routeKind)
+    expect(stored[2].track.start).toEqual(track.start)
+  })
+
   it('starts the selected Arcade game and confirms an objectives-only exit', () => {
     const { controller } = createFixture()
     controller.dispatch({ type: 'start-track-draft', game: 'coin-rush' })
