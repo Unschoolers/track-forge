@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Wheeligans · Depth lab</title>
+  <link rel="stylesheet" href="./lab.css">
+</head>
+<body id="app">
+<main class="tf-menu" data-ui-material="glass" data-menu-material="static">
+  <div class="tf-menu-media"></div>
+  <div id="stage" data-ui-surface="live">
+    <p id="message" role="status">Open a .trackforge file with hills to start.</p>
+  </div>
+  <section aria-label="Preview controls">
+    <header>
+      <div><small>WHEELIGANS</small><h1>Depth lab</h1></div>
+      <input type="file" id="file" hidden accept=".json,.trackforge">
+      <button type="button" class="button" id="open">Open track</button>
+    </header>
+    <div class="row file"><strong id="course">No track selected</strong><span id="levels"></span></div>
+    <fieldset disabled>
+      <div class="row">
+        <button type="button" class="button button-primary" id="play"><span id="play-label">Play</span></button>
+        <input type="range" aria-label="Drive position" min="0" step="1" value="0" id="position">
+        <button type="button" class="button" id="zoom" aria-pressed="false">Close-up</button>
+      </div>
+      <div class="row">
+        <select id="environment" aria-label="Environment" class="button">
+          <option value="grass">Meadow</option><option value="kids-room">Kids’ Room</option>
+          <option value="desert">Desert</option><option value="cityscape">Cityscape</option>
+        </select>
+        <button type="button" class="button" aria-pressed="false" id="night">Night</button>
+        <button type="button" class="button" aria-pressed="false" id="lower">L1 only</button>
+      </div>
+      <div class="row"><strong id="triplet">100 / 108 / 118</strong><span>px per 100 road px</span></div>
+      <fieldset class="rates" id="first" aria-label="Level 1"><b>L1</b></fieldset>
+      <fieldset class="rates" id="second" aria-label="Level 2"><b>L2</b></fieldset>
+      <div class="row">
+        <button type="button" class="button" id="swap"><span id="swap-label">Compare B</span></button>
+        <button type="button" class="button" id="replay">Replay</button>
+        <button type="button" class="button" id="reset">Reset</button>
+      </div>
+    </fieldset>
+    <footer id="hint">Local preview only. Your saved track stays unchanged.</footer>
+  </section>
+</main>
+<script type="module" src="./lab.ts"></script>
+</body>
+</html>
