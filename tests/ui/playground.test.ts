@@ -40,15 +40,58 @@ function dock(rules: PlaygroundRules, index: number) {
 }
 
 describe('one track editor', () => {
-  it('lets admins choose the game up front and keeps regular creation unchanged', () => {
+  const overlay = { type: 'track-name', purpose: 'create', returnTo: { type: 'editor-menu' } } as const
+
+  it.each(['time-bomb', 'coin-rush', 'precision-jump'] as const)('offers %s only after the admin selects point to point', game => {
     const choose = vi.fn()
-    const overlay = { type: 'track-name', purpose: 'create', returnTo: { type: 'editor-menu' } } as const
     const view = createNameModal({ ...owner, overlay }, { choose, close: noop, submit: noop })
     expect(view.querySelector('select')).toBeNull()
+    expect(view.querySelector('[aria-label="Game"]')).toBeNull()
+    expect(action(view, 'kind-circuit').getAttribute('aria-pressed')).toBe('true')
+    action(view, 'kind-point-to-point').click()
+    expect(action(view, 'kind-race').getAttribute('aria-pressed')).toBe('true')
+    action(view, `kind-${game}`).click()
+    expect(action(view, 'kind-race').getAttribute('aria-pressed')).toBe('false')
+    expect(choose).not.toHaveBeenCalled()
+    action(view, 'create-draft').click()
+    expect(choose).toHaveBeenCalledWith('point-to-point', game)
+  })
+
+  it('clears a game when switching back to a circuit and defaults back to a standard race', () => {
+    const choose = vi.fn()
+    const view = createNameModal({ ...owner, overlay }, { choose, close: noop, submit: noop })
+    action(view, 'kind-point-to-point').click()
     action(view, 'kind-coin-rush').click()
-    expect(choose).toHaveBeenCalledWith('coin-rush')
+    action(view, 'kind-circuit').click()
+    expect(view.querySelector('[aria-label="Game"]')).toBeNull()
+    action(view, 'create-draft').click()
+    expect(choose).toHaveBeenCalledWith('circuit', undefined)
+    action(view, 'kind-point-to-point').click()
+    action(view, 'create-draft').click()
+    expect(choose).toHaveBeenLastCalledWith('point-to-point', undefined)
+  })
+
+  it('lets regular creators choose either route without exposing mini-games', () => {
+    const choose = vi.fn()
     const regular = createNameModal({ ...menuState(), overlay }, { choose, close: noop, submit: noop })
+    expect(regular.querySelector('[aria-label="Game"]')).toBeNull()
+    action(regular, 'kind-point-to-point').click()
+    expect(regular.querySelector('[aria-label="Game"]')).toBeNull()
     expect(regular.textContent).not.toContain('Coin Rush')
+    action(regular, 'create-draft').click()
+    expect(choose).toHaveBeenCalledWith('point-to-point', undefined)
+  })
+
+  it('offers games only on a point-to-point copy of an ordinary circuit', () => {
+    const submit = vi.fn()
+    const view = createNameModal({
+      ...owner, editor: createEditorState(), overlay: { ...overlay, purpose: 'save-as' },
+    }, { submit, close: noop })
+    expect(view.querySelector('[aria-label="Game"]')).toBeNull()
+    action(view, 'kind-point-to-point').click()
+    action(view, 'kind-coin-rush').click()
+    action(view, 'save-name').click()
+    expect(submit).toHaveBeenCalledWith(expect.any(String), [], 'coin-rush')
   })
 
   it('copies the open layout with a different game on Save As', () => {
@@ -56,6 +99,7 @@ describe('one track editor', () => {
     const state = arcadeEditor(owner, time.track, time.rules)
     const view = createNameModal({ ...state, overlay: { type: 'track-name', purpose: 'save-as', returnTo: { type: 'editor-menu' } } },
       { submit, close: noop })
+    expect(view.querySelector('[aria-label="Route type"]')).toBeNull()
     expect(action(view, 'kind-time-bomb').getAttribute('aria-pressed')).toBe('true')
     action(view, 'kind-precision-jump').click()
     action(view, 'save-name').click()

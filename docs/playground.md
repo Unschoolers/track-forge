@@ -2,13 +2,15 @@
 
 **Players** open **Home → Arcade → Mini Games** after the first course is published. The menu lists only live games. Guests can play and read scores. Registered players can choose **Verify & post** after an eligible run. Leaving without posting discards that run. The server stores only each player's best verified score for the current edition and shows the top ten and the player's best.
 
-**The owner** opens **Creator Workshop → New Track** and chooses Race, Time Bomb, Coin Rush or Precision Jump. The title shows the current game. Edit the road, scenery and objectives on one canvas with shared undo and redo. **Play** runs the current draft with your Garage setup. Finish or tap **Edit** to return to that exact draft. Pause freezes the simulation clock and restart resets the attempt.
+In **Creator Workshop → New Track**, choose **Circuit** or **Point to point**. Both create standard races by default. Only the owner sees the optional game choices under **Point to point**. Select **Time Bomb**, **Coin Rush** or **Precision Jump**, then tap **Create track**.
+
+The title shows the current game. Edit the road, scenery and objectives on one canvas with shared undo and redo. **Play** runs the current draft with your Garage setup. Finish or tap **Edit** to return to that exact draft. Pause freezes the simulation clock and restart resets the attempt.
 
 ## Making a course
 
 | Game | In the editor | During play |
 | --- | --- | --- |
-| Time Bomb | Draw a sprint or circuit with usable checkpoints. Open **Times**. Tap a road section or use the Race Analysis arrows to highlight it and set its seconds. Choose **Checkpoints** to change the gates. Allow up to 300 seconds in total. | Start with the first section’s seconds. Each checkpoint adds the next section’s seconds to the unused time. Beat the fuse to defuse the bomb. |
+| Time Bomb | Draw a point-to-point route with usable checkpoints. Open **Times**. Tap a road section or use the Race Analysis arrows to highlight it and set its seconds. Choose **Checkpoints** to change the gates. Allow up to 300 seconds in total. | Start with the first section’s seconds. Each checkpoint adds the next section’s seconds to the unused time. Beat the fuse to defuse the bomb. |
 | Coin Rush | Open **Props → Coins** and tap to place up to 64 coins, including off the road. On an empty draft a temporary starting strip provides a spawn. | Collect as many different coins as possible before time runs out. Each pickup counts, even if you miss another coin. Collecting every coin ends the round early. |
 | Precision Jump | Draw a valid jump ramp and place the bullseye with **Props → Target**. | The first landing from a ramp gives the distance to the center. The default target has a radius of 80 world units. |
 
@@ -19,7 +21,8 @@ Select a coin or target to drag, resize or remove it. **Done** brings back the t
 ## Saving and reopening
 
 - **Save** writes the current Arcade track to this device, then sends a playable revision to the private Studio library. Further saves update that draft. Incomplete drafts and failed uploads stay on the device. Fix any issues or reconnect and use **Save** again. Older local levels stay local until explicitly saved.
-- **Save As** makes an independent copy. Keep the same game to copy the objectives, or choose another game to start with its defaults on the same layout. A Race copy uses ordinary track storage.
+- **Save As** makes an independent copy. On a regular track, choose **Point to point** to see the games. Keep the same game to copy its objectives or switch games to start with new objectives. A standard race copy uses ordinary track storage.
+- **Route type** stays available in the editor menu for regular tracks. Mini-games keep a fixed route. Existing Arcade circuits still open, play and save as circuits. Making a new mini-game copy of a circuit uses its first and last road points as start and finish. Check the endpoints and checkpoints before publishing. If the new route would break a split, Save As explains the conflict and leaves the original open.
 - **Open** shows ordinary tracks and working drafts. Publishing hides that saved revision from the default list the next time it opens, even after replacement or withdrawal. Use **More filters → Published** to reopen it. A new save puts the working copy back in the default list and leaves the live edition untouched. The editor shows all local drafts with a warning if it cannot check Studio. Older copies without a Studio key remain visible.
 - The trash control removes a local copy after confirmation. Studio retains its copy. Clearing the browser or app data removes local drafts. Other devices do not receive them automatically.
 

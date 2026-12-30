@@ -42,7 +42,7 @@ function createIdentity(trackName: string, actions: { readonly share: () => void
 }
 
 function createSettings(environmentId: TrackEnvironmentId, routeKind: RouteKind,
-  actions: { readonly setRouteKind: (routeKind: RouteKind) => void; readonly setEnvironment: (environmentId: TrackEnvironmentId) => void }): HTMLElement {
+  actions: { readonly game?: GameKind; readonly setRouteKind: (routeKind: RouteKind) => void; readonly setEnvironment: (environmentId: TrackEnvironmentId) => void }): HTMLElement {
   const ids = Object.keys(SCENERY_KINDS_BY_ENVIRONMENT) as TrackEnvironmentId[]
   // Each selector owns its lens. A group lens here would suppress both.
   const settings = createUiSurface('section', 'editor-menu-settings', 'dense')
@@ -51,6 +51,8 @@ function createSettings(environmentId: TrackEnvironmentId, routeKind: RouteKind,
     settingSelect('Environment', 'menu-environment', environmentId,
       ids.map(id => ({ value: id, label: getTrackEnvironment(id).label })), actions.setEnvironment),
     element('p', 'editor-menu-environment-note', 'Changing environments hides other themes’ paint and zones. Switch back to restore them.'),
+  )
+  if (!actions.game) settings.append(
     settingSelect<RouteKind>('Route type', 'menu-route-kind', routeKind,
       [{ value: 'circuit', label: 'Circuit' }, { value: 'point-to-point', label: 'Point to point' }], actions.setRouteKind),
   )

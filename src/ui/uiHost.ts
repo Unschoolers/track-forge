@@ -800,7 +800,7 @@ export class DomUiHost implements UiHost {
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
       close,
-      create: () => this.controller.dispatch(state.playgroundAuthor ? { type: 'open-track-name', purpose: 'create' } : { type: 'start-track-draft' }),
+      create: () => this.controller.dispatch({ type: 'open-track-name', purpose: 'create' }),
       ...(state.playgroundAuthor ? { arcade: editorLibrary(this.controller, this.runtime.cloudProgress) } : {}),
       ...(this.runtime.nearby ? { receiveNearby: () => this.controller.dispatch({ type: 'scan-nearby-track' }) } : {}),
       discover: this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-track-market' }) : undefined,
@@ -840,15 +840,15 @@ export class DomUiHost implements UiHost {
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
       close,
-      choose: game => this.controller.dispatch({ type: 'start-track-draft', ...(game ? { game } : {}) }),
-      submit: (name, tags, game) => {
+      choose: (routeKind, game) => this.controller.dispatch({ type: 'start-track-draft', routeKind, ...(game ? { game } : {}) }),
+      submit: (name, tags, game, routeKind) => {
         if (overlay.purpose === 'first-save') {
           this.controller.dispatch({ type: 'save-new-track', name, tags })
           return
         }
         this.controller.dispatch({
-          type: overlay.purpose === 'rename' ? 'rename-track' : overlay.purpose === 'save-as' ? 'save-as-track' : 'create-track',
-          name, ...(game ? { game } : {}),
+          type: overlay.purpose === 'save-as' ? 'save-as-track' : 'rename-track',
+          name, ...(game ? { game } : {}), ...(routeKind ? { routeKind } : {}),
         })
       },
     })

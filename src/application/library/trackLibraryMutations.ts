@@ -32,7 +32,7 @@ export class TrackLibraryMutations {
         this.saveTags(command)
         break
       case 'start-track-draft':
-        this.dependencies.editor.startDraft()
+        this.dependencies.editor.startDraft(command.routeKind)
         break
       case 'create-track':
         this.dependencies.transactions.completePersistence(this.library.create(command.name, this.dependencies.creator()), result => this.applyTrackMutation(result, true))

@@ -96,7 +96,7 @@ export function createArcadeStudio(request: Request) {
   const geometry = new TrackGeometryService()
   let pending = false
   let version = 0
-  root.append(element('p', '', 'Choose a game under New Track and save it in the editor. Publish one course per game here. Reopen published tracks in the editor under More filters → Published.'), status, slots)
+  root.append(element('p', '', 'Choose a game under New Track → Point to point and save it in the editor. Publish one course per game here. Reopen published tracks in the editor under More filters → Published.'), status, slots)
 
   async function preview(item: ArcadeDraft) {
     const value = await request(undefined, `arcade?draft=${encodeURIComponent(item.revision)}`)

@@ -435,6 +435,14 @@ export function applyEditorCommand(
   return validateEditorChange(state, reduceEditorUnchecked(state, command), command.type)
 }
 
+// Save As must check the new endpoints against split junctions without editing the original or its undo stack.
+export function copyTrackRoute(state: EditorState, track: Track, routeKind?: RouteKind): Track | EditorCommandRejection {
+  if (!routeKind || routeKind === state.routeKind) return track
+  const route = { routeKind, start: { ratio: 0, reversed: false } }
+  const { rejection } = validateEditorChange(state, { ...state, ...route }, 'set-route-kind')
+  return rejection ?? { ...track, ...route }
+}
+
 function validateEditorChange(state: EditorState, next: EditorState, kind: EditorCommand['type']): EditorCommandResult {
   if (invalidRoadLength(state, next, kind)) {
     return { state, rejection: ROAD_LENGTH_REJECTION }
@@ -515,7 +523,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
     return state.objectives?.kind === rules.kind && rules !== state.objectives ? patchEditorState(state, { objectives: rules }) : state
   },
   'set-route-kind'(state, command) {
-    return state.routeKind === command.routeKind ? state : patchEditorState(state, { routeKind: command.routeKind })
+    return state.objectives || state.routeKind === command.routeKind ? state : patchEditorState(state, { routeKind: command.routeKind })
   },
   'toggle-recovery-checkpoint'(state, command) {
     const updated = toggleAuthoredCheckpoint(state.recoveryCheckpoints, command.ratio)

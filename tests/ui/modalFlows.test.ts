@@ -555,14 +555,21 @@ describe('modal application flows', () => {
     host.destroy()
   })
 
-  it('creates, renames, and confirms deletion through dialogs', () => {
-    const { root, port, update } = setup(state({ type: 'track-library', purpose: 'edit' }))
+  it('chooses a route before starting a regular draft', () => {
+    const { root, port, update, host } = setup(state({ type: 'track-library', purpose: 'edit' }))
 
     root.querySelector<HTMLButtonElement>('[data-action="new-track"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'start-track-draft',
-    })
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-name', purpose: 'create' })
+    update(state({ type: 'track-name', purpose: 'create', returnTo: { type: 'track-library', purpose: 'edit' } }))
+    root.querySelector<HTMLButtonElement>('[data-action="kind-point-to-point"]')?.click()
+    expect(root.querySelector('[data-action="kind-coin-rush"]')).toBeNull()
+    root.querySelector<HTMLButtonElement>('[data-action="create-draft"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'start-track-draft', routeKind: 'point-to-point' })
+    host.destroy()
+  })
 
+  it('names and tags a track on first save', () => {
+    const { root, port, update, host } = setup(state({ type: 'track-library', purpose: 'edit' }))
     update(
       { ...state({
         type: 'track-name',
@@ -582,8 +589,11 @@ describe('modal application flows', () => {
       name: 'Coastal Run',
       tags: ['technical', 'jumps', 'bridges'],
     })
+    host.destroy()
+  })
 
-    update(state({ type: 'track-library', purpose: 'edit' }))
+  it('confirms deletion of a saved track through the library', () => {
+    const { root, port, update, host } = setup(state({ type: 'track-library', purpose: 'edit' }))
     root
       .querySelector<HTMLButtonElement>('[data-action="delete-ready"]')
       ?.click()
@@ -599,6 +609,7 @@ describe('modal application flows', () => {
     expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
     root.querySelector<HTMLButtonElement>('[data-action="confirm-track-delete"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
+    host.destroy()
   })
 
   it('commits independent music and effects endpoints and restores them in a fresh Options modal', () => {

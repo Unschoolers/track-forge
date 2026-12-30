@@ -23,6 +23,8 @@ async function openBlankTrack(page, options) {
   await enterTrackForge(page)
   await openTrackCreator(page)
   await page.getByRole('button', { name: /new track/i }).click()
+  await expect(action(page, 'kind-circuit')).toHaveAttribute('aria-pressed', 'true')
+  await activate(action(page, 'create-draft'), options.input)
   await page.locator('[data-screen="editor"]').waitFor()
   if ((await page.evaluate(EDITOR)).environmentId !== options.editor) {
     await action(page, 'editor-menu').click()
