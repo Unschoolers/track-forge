@@ -202,6 +202,7 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
   await inboxMigration.consolidate(merges, owner)
 } }) : undefined
 const controller = new AppController({
+  arcadeStore: async () => new (await import('./infrastructure/storage/indexedDbPlaygroundStore')).IndexedDbPlaygroundStore(),
   feedback,
   nearby,
   cupStore,

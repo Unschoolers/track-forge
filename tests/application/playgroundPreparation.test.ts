@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Preferences } from '@/application/ports/storage'
-import { ObjectiveDraft, PlaygroundWorkshop } from '@/application/playground/workshop'
-import { preparePlayground } from '@/application/playground/prepare'
+import { playableCourse, preparePlayground } from '@/application/playground/prepare'
 import { isPlaygroundRules, objectivePoints, starterLevel } from '@/domain/playground/levels'
+import { editObject } from '@/domain/editor/arcadeObjectives'
+import { createEditorState, reduceEditor, type EditorState } from '@/domain/editor/editorState'
 import { stepRaceTick } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -13,6 +14,11 @@ const preferences: Pick<Preferences, 'car' | 'difficulty' | 'playerBuilds'> = {
   car: 'blue', difficulty: 'normal',
 }
 const random = { next: () => 0.5 }
+
+function editorFor(level: PlaygroundLevel): EditorState {
+  return { ...createEditorState(level.track.points, level.track.trees, level.track.start, level.track.terrain, level.track),
+    objectives: level.rules }
+}
 
 describe('Playground preparation', () => {
   it.each(['time-bomb', 'coin-rush', 'precision-jump'] as const)('prepares %s with a playable transient drive', kind => {
@@ -42,21 +48,24 @@ describe('Playground preparation', () => {
     expect(race.timingGates?.length).toBeGreaterThanOrEqual(2)
   })
 
-  it('provides a temporary starting strip on a blank Coin Rush draft and removes it when the author draws a road', () => {
-    const workshop = new PlaygroundWorkshop()
+  it('uses a temporary Coin Rush strip for play only and omits it after the author draws a road', () => {
     const { track } = starterLevel('coin-rush', 'grass')
     const blank = { ...track, points: [], recoveryCheckpoints: [] }
     const geometry = new TrackGeometryService()
-    workshop.open(blank, geometry)
-    workshop.kind = 'coin-rush'
-    workshop.source = 'draft'
-    const draft = workshop.open(blank, geometry)
-    draft.place({ x: 104, y: 120 }, 5)
-    expect(preparePlayground(draft.level, preferences, geometry)).toHaveProperty('track')
+    const initialRules = { kind: 'coin-rush', coins: [] } as const
+    const editor = editorFor({ track: blank, rules: initialRules })
+    const rules = editObject(initialRules, -1, { x: 104, y: 120 })
+    const updated = reduceEditor(editor, { type: 'set-objectives', rules })
+    const temporary = playableCourse(blank, 'coin-rush')
+    expect(temporary.points.length).toBeGreaterThan(0)
+    const prepared = preparePlayground({ track: blank, rules: updated.objectives ?? rules }, preferences, geometry)
+    expect(prepared).toHaveProperty('track')
+    if ('error' in prepared) throw new Error(prepared.error)
+    expect(prepared.track.points.length).toBeGreaterThan(0)
     expect(blank.points).toHaveLength(0)
-    const edited = workshop.open(track, geometry)
-    expect(edited.level.track).toBe(track)
-    expect(objectivePoints(edited.level.rules)).toEqual([{ x: 104, y: 120 }])
+    expect(temporary).not.toBe(blank)
+    expect(playableCourse(track, 'coin-rush')).toBe(track)
+    expect(objectivePoints(updated.objectives ?? rules)).toEqual([{ x: 104, y: 120 }])
   })
 
   it('rejects a coin placed in water', () => {
@@ -98,13 +107,27 @@ describe('Playground preparation', () => {
   it.each(['coin-rush', 'precision-jump'] as const)('keeps the %s timer when placing or undoing objectives', kind => {
     const level = starterLevel(kind, 'grass')
     const rules = { ...level.rules, seconds: 95 }
-    const draft = new ObjectiveDraft({ ...level, rules })
-    draft.place({ x: 30, y: 40 }, 5)
-    expect(draft.level.rules.seconds).toBe(95)
-    draft.history(false)
-    expect(draft.level.rules).toEqual(rules)
-    draft.history(true)
-    expect(draft.level.rules.seconds).toBe(95)
+    const editor = editorFor({ ...level, rules })
+    const placedRules = editObject(rules, -1, { x: 30, y: 40 })
+    const placed = reduceEditor(editor, { type: 'set-objectives', rules: placedRules })
+    expect(placed.objectives?.seconds).toBe(95)
+    const undone = reduceEditor(placed, { type: 'undo' })
+    expect(undone.objectives).toEqual(rules)
+    const redone = reduceEditor(undone, { type: 'redo' })
+    expect(redone.objectives?.seconds).toBe(95)
+    expect(objectivePoints(redone.objectives ?? rules)).toContainEqual({ x: 30, y: 40 })
+  })
+
+  it('places and undoes a Precision Jump target through editor objective history', () => {
+    const level = starterLevel('precision-jump', 'grass')
+    const rules = { kind: 'precision-jump', target: { x: 0, y: 0 }, seconds: 95, unplaced: true } as const
+    const editor = editorFor({ ...level, rules })
+    const placedRules = editObject(rules, -1, { x: 1200, y: -24, scale: 1.25 })
+    const placed = reduceEditor(editor, { type: 'set-objectives', rules: placedRules })
+    expect(placed.objectives).toEqual({ kind: 'precision-jump', target: { x: 1200, y: -24, scale: 1.25 }, seconds: 95 })
+    expect(isPlaygroundRules(placed.objectives)).toBe(true)
+    expect(reduceEditor(placed, { type: 'undo' }).objectives).toEqual(rules)
+    expect(reduceEditor(placed, { type: 'redo' }).objectives).toEqual(placedRules)
   })
 
   it('requires a bounded grant for each playable section and a total within the replay limit', () => {

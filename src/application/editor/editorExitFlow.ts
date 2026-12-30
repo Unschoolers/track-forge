@@ -1,3 +1,7 @@
+import type { SavedPlayground } from '@/application/ports/playgroundStore'
+import type { PlaygroundLevel, PlaygroundRules } from '@/domain/playground/model'
+import { initialObjectives } from '@/domain/editor/arcadeObjectives'
+import { arcadeCopy, arcadeEditor, arcadeLayout, saveArcadeDraft, type ArcadeStorage } from './arcadeDraft'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { EditorSession } from '@/application/editor/editorSession'
 import { requiresEditorExitConfirmation } from '@/application/editor/editorExitPolicy'
@@ -8,7 +12,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import type { TrackId } from '@/domain/model'
 import { normalizeTrackTags } from '@/domain/track/trackDiscovery'
 
-interface EditorExitDependencies {
+interface EditorExitDependencies extends ArcadeStorage {
   readonly snapshot: () => AppSnapshot
   readonly update: (state: AppSnapshot) => void
   readonly dispatch: (command: AppCommand) => void
@@ -24,6 +28,7 @@ interface EditorExitDependencies {
 /** Owns pending editor navigation and the save/discard/cancel transaction. */
 export class EditorExitFlow {
   private pendingEditorExit: AppCommand | null = null
+  private arcadeSave: SavedPlayground | undefined
   private newDraftId: TrackId | undefined
 
   constructor(private readonly dependencies: EditorExitDependencies) {}
@@ -31,6 +36,51 @@ export class EditorExitFlow {
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
   private update(state: AppSnapshot): void { this.dependencies.update(state) }
+
+  openArcade(game: PlaygroundRules['kind'], saved?: SavedPlayground): void {
+    if (!this.state.playgroundAuthor) return
+    const created = this.dependencies.library.createDraft()
+    if (!created.ok) {
+      this.update({ ...this.state, notice: created.message })
+      return
+    }
+    const track = saved ? arcadeLayout(saved.level.track, created.track, saved.name) : created.track
+    this.arcadeSave = saved ? { ...saved, level: { ...saved.level, track } } : undefined
+    this.newDraftId = saved ? undefined : track.id
+    this.dependencies.editorSession.discardPendingSave()
+    const state = { ...this.state, ...this.dependencies.librarySnapshot() }
+    this.update(arcadeEditor(state, track, saved?.level.rules ?? initialObjectives(game)))
+  }
+
+  private persistArcade(level: PlaygroundLevel, copy: boolean): void {
+    if (!this.state.playgroundAuthor) {
+      this.update({ ...this.state, notice: 'Sign in as admin to save this track.' })
+      return
+    }
+    const previous = copy ? undefined : this.arcadeSave
+    const pending = saveArcadeDraft(this.dependencies, this.state, level, previous)
+    this.dependencies.persist(pending, result => {
+      if (!result.saved) {
+        this.update({ ...this.state, notice: result.error })
+        return
+      }
+      const { saved, notice } = result
+      this.arcadeSave = saved
+      this.newDraftId = undefined
+      const currentTrack = { ...level.track, name: saved.name }
+      const state = copy ? arcadeEditor({ ...this.state, ...this.dependencies.librarySnapshot() }, currentTrack, level.rules) : this.state
+      this.update({ ...state, currentTrack, overlay: { type: 'none' }, notice })
+      if (this.pendingEditorExit) this.finish()
+    })
+  }
+
+  saveArcade(name?: string): boolean {
+    const { currentTrack, editor } = this.state
+    if (!editor.objectives || !currentTrack) return false
+    const track = name === undefined ? currentTrack : { ...currentTrack, name }
+    this.persistArcade({ track, rules: editor.objectives }, false)
+    return true
+  }
 
   startDraft(): void {
     const result = this.dependencies.library.createDraft(this.dependencies.creator())
@@ -53,6 +103,7 @@ export class EditorExitFlow {
   saveNew(name: string, values: unknown): void {
     const { overlay, currentTrack } = this.state
     if (overlay.type !== 'track-name' || overlay.purpose !== 'first-save' || !currentTrack || currentTrack.id !== this.newDraftId) return
+    if (this.saveArcade(name)) return
     const renamed = this.dependencies.library.renameDraft(currentTrack, name)
     if (!renamed.ok) {
       this.update({ ...this.state, notice: renamed.message })
@@ -88,6 +139,11 @@ export class EditorExitFlow {
 
   isDirty(): boolean {
     const track = this.state.currentTrack
+    const rules = this.state.editor.objectives
+    if (rules) {
+      const saved = this.arcadeSave?.level
+      return !saved || JSON.stringify(rules) !== JSON.stringify(saved.rules) || this.dependencies.editorSession.isDirty(track, saved.track)
+    }
     return !!track && this.dependencies.editorSession.isDirty(track, this.dependencies.trackStore.find(track.id))
   }
 
@@ -114,39 +170,50 @@ export class EditorExitFlow {
       return
     }
     if (choice === 'save') {
-      if (this.openFirstSave()) return
-      this.dependencies.persist(this.dependencies.editorSession.save(this.state.currentTrack), saved => {
-        if (!saved) {
-          const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
-          this.update({ ...this.state, notice: conflict
-            ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
-            : 'Save unavailable.' })
-          return
-        }
-        this.update({ ...this.state, ...this.dependencies.librarySnapshot(), overlay: { type: 'none' }, notice: null })
-        this.finish()
-      })
+      this.saveBeforeExit()
       return
-    } else {
-      const trackId = this.state.currentTrack?.id
-      const saved = trackId ? this.dependencies.library.select(trackId) : undefined
-      // Discard is an explicit choice to abandon the draft. Even if its saved
-      // baseline was deleted, allow navigation rather than trapping the user.
-      this.newDraftId = undefined
-      this.dependencies.editorSession.discardPendingSave()
-      this.update({
-        ...this.state,
-        ...this.dependencies.librarySnapshot(),
-        currentTrack: saved ?? null,
-        editorUi: clearSceneryCopy(this.state.editorUi),
-        editor: saved
-          ? createEditorState(saved.points, saved.trees, saved.start, saved.terrain, saved)
-          : createEditorState([], []),
-        overlay: { type: 'none' },
-        notice: null,
-      })
     }
+    this.discardBeforeExit()
     this.finish()
+  }
+
+  private saveBeforeExit(): void {
+    if (this.openFirstSave() || this.saveArcade()) return
+    this.dependencies.persist(this.dependencies.editorSession.save(this.state.currentTrack), saved => {
+      if (!saved) {
+        const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
+        this.update({ ...this.state, notice: conflict
+          ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
+          : 'Save unavailable.' })
+        return
+      }
+      this.update({ ...this.state, ...this.dependencies.librarySnapshot(), overlay: { type: 'none' }, notice: null })
+      this.finish()
+    })
+  }
+
+  private discardBeforeExit(): void {
+    if (this.state.editor.objectives && this.arcadeSave) {
+      const { track, rules } = this.arcadeSave.level
+      this.update(arcadeEditor(this.state, track, rules))
+      return
+    }
+    const trackId = this.state.currentTrack?.id
+    const saved = trackId ? this.dependencies.library.select(trackId) : undefined
+    // Allow navigation even when the draft's saved baseline was deleted.
+    this.newDraftId = undefined
+    this.dependencies.editorSession.discardPendingSave()
+    this.update({
+      ...this.state,
+      ...this.dependencies.librarySnapshot(),
+      currentTrack: saved ?? null,
+      editorUi: clearSceneryCopy(this.state.editorUi),
+      editor: saved
+        ? createEditorState(saved.points, saved.trees, saved.start, saved.terrain, saved)
+        : createEditorState([], []),
+      overlay: { type: 'none' },
+      notice: null,
+    })
   }
 
   private finish(): void {
@@ -155,9 +222,15 @@ export class EditorExitFlow {
     if (destination) this.dependencies.dispatch(destination)
   }
 
-  saveAs(name: string): void {
+  saveAs(name: string, game?: PlaygroundRules['kind']): void {
     if (this.state.mode !== 'editor' || this.state.overlay.type !== 'track-name' ||
         this.state.overlay.purpose !== 'save-as' || !this.state.currentTrack) return
+    if (game) {
+      const result = this.dependencies.library.createDraft()
+      if (result.ok) this.persistArcade(arcadeCopy(this.state, result.track, name, game), true)
+      else this.update({ ...this.state, notice: result.message })
+      return
+    }
     this.dependencies.persist(this.dependencies.library.saveAs(this.state.currentTrack, name, this.dependencies.creator()), result => {
       if (!result.ok) {
         this.update({ ...this.state, notice: result.message })

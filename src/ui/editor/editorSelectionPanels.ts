@@ -174,7 +174,7 @@ function rotationControl(
   return rotationLabel
 }
 
-function sizeControl(scale: number, update: (value: number) => void): HTMLElement {
+export function sizeControl(scale: number, update: (value: number) => void, label = 'Scenery size'): HTMLElement {
   const sizeLabel = element('label', 'point-tension-label scenery-size-label')
   const sizeText = element('span', '', `Size: ${Math.round(scale * 100)}%`)
   const size = document.createElement('input')
@@ -184,7 +184,7 @@ function sizeControl(scale: number, update: (value: number) => void): HTMLElemen
   size.step = String(Math.round(SCENERY_SCALE_STEP * 100))
   size.value = String(Math.round(scale * 100))
   size.dataset.action = 'scenery-scale'
-  size.setAttribute('aria-label', 'Scenery size')
+  size.setAttribute('aria-label', label)
   size.setAttribute('aria-valuetext', `${size.value}%`)
   size.addEventListener('input', () => {
     sizeText.textContent = `Size: ${size.value}%`

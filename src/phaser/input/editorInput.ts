@@ -1,3 +1,4 @@
+import { beginArcadeGesture, type ArcadeInput } from './arcadeInput'
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 import { EditorTextureInput, type EditorTextureInputDependencies } from './editorTextureInput'
 import { indexTerrainCells, terrainPreviewBucketKey, type TerrainCellPreview, type TerrainImpactPreview, type TerrainStroke } from './editorTerrainPreview'
@@ -107,6 +108,7 @@ export interface EditorInputDependencies extends EditorRoadInput, EditorTextureI
   readonly decoration?: () => RoadDecorationBrush
   readonly structure?: () => RoadStructure
   readonly terrainBrush?: () => TerrainBrush
+  readonly arcade?: () => ArcadeInput | undefined
   readonly sceneryChoice?: () => EditorSceneryChoice
   readonly inspectingScenery?: () => boolean
   readonly sceneryVariant?: () => SceneryVariant | undefined
@@ -160,6 +162,7 @@ export class EditorInputController {
   private checkpointGesture: { start: PointerSample; mark: number | undefined; dragging: boolean } | undefined
   private drawStartIndex = 0
   private pendingDrawStart: { screen: Vector2; world: Vector2 } | undefined
+  private arcadeGesture: ReturnType<typeof beginArcadeGesture>
   private sceneryGesture: SceneryGesture | undefined
   private terrainPreviewRevision = 0
   private terrainStroke: TerrainStroke | undefined
@@ -204,8 +207,8 @@ export class EditorInputController {
       this.split.pointerDown(pointer)
       return
     }
-    this.gestureHasTransaction = this.gestureTool !== 'pan' &&
-      !(this.gestureTool === 'tree' && this.dependencies.sceneryChoice)
+    if (this.startArcadeGesture(pointer)) return
+    this.gestureHasTransaction = this.usesTransaction()
     if (this.gestureHasTransaction) {
       this.dependencies.dispatch({ type: 'begin-gesture' })
     }
@@ -215,6 +218,18 @@ export class EditorInputController {
     } else {
       this.applyTool(pointer, 'down')
     }
+  }
+
+  private usesTransaction() {
+    return this.gestureTool !== 'pan' && !(this.gestureTool === 'tree' && this.dependencies.sceneryChoice)
+  }
+
+  private startArcadeGesture(pointer: PointerSample): boolean {
+    this.arcadeGesture = beginArcadeGesture(this.dependencies, this.worldPosition(pointer))
+    if (!this.arcadeGesture) return false
+    this.gestureHasTransaction = true
+    this.dependencies.dispatch({ type: 'begin-gesture' })
+    return true
   }
 
   private belowDragThreshold(pointer: PointerSample): boolean {
@@ -245,6 +260,10 @@ export class EditorInputController {
     }
     if (this.gestureTool === 'split') {
       this.split.pointerMove(pointer)
+      return
+    }
+    if (this.arcadeGesture) {
+      this.arcadeGesture.move(this.worldPosition(pointer))
       return
     }
     const previous = this.lastScreen
@@ -296,6 +315,11 @@ export class EditorInputController {
   }
 
   private finishActiveTool(pointer: PointerSample): void {
+    if (this.arcadeGesture) {
+      this.arcadeGesture.finish(this.worldPosition(pointer))
+      this.arcadeGesture = undefined
+      return
+    }
     if (this.sceneryGesture) this.updateSceneryGesture(pointer)
     if (this.gestureTool === 'draw') this.finishDrawStroke(pointer)
     if (this.gestureTool === 'checkpoint') this.finishCheckpointGesture(pointer)
@@ -351,6 +375,7 @@ export class EditorInputController {
 
   private abortGesture(): void {
     if (this.activePointer === undefined) return
+    this.arcadeGesture = undefined
     this.split.abort()
     this.texture.reset()
     this.terrainStroke = undefined

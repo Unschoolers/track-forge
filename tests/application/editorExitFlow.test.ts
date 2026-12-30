@@ -6,6 +6,7 @@ import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import type { TrackStore } from '@/application/ports/storage'
 import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 
 it('guards only active editor drafts and discards a missing persisted record before resuming navigation', () => {
@@ -32,6 +33,7 @@ it('guards only active editor drafts and discards a missing persisted record bef
   }
   const dispatch = vi.fn()
   const flow = new EditorExitFlow({
+    geometry: new TrackGeometryService(),
     snapshot: () => state,
     update: next => { state = next },
     dispatch,

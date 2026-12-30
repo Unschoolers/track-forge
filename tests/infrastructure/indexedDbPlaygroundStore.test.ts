@@ -39,6 +39,15 @@ function memoryTransaction(records: Map<number, unknown>, nextKey: () => number)
           return id
         })
       },
+      put(value: Record<string, unknown>) {
+        const copy = structuredClone(value)
+        return queue(() => {
+          const id = copy.id
+          if (typeof id !== 'number') throw new Error('Missing saved ID.')
+          pending.set(id, copy)
+          return id
+        })
+      },
       delete: (key: number) => queue(() => pending.delete(key)),
     }),
     abort() {
@@ -182,12 +191,58 @@ describe('local Playground storage', () => {
     }
   })
 
+  it('updates an existing save in place, increments its generation, and rejects stale edits', async () => {
+    memoryFactory()
+    const store = new IndexedDbPlaygroundStore()
+    const first = await store.create('Arena', starter)
+    const changed = { ...starter, rules: { kind: 'coin-rush', seconds: 81, coins: [{ x: 20, y: 50 }] } } as const
+    const updated = await store.update(first, 'Edited arena', changed)
+    expect(updated).toMatchObject({ id: first.id, draftKey: first.draftKey, generation: 2, name: 'Edited arena' })
+    expect(await store.list()).toEqual([updated])
+    await expect(store.update(first, 'Stale edit', starter)).rejects.toThrow('changed in another window')
+    expect(await store.list()).toEqual([updated])
+  })
+
+  it('adds draft identity on the first update of an older local record', async () => {
+    const { records } = memoryFactory()
+    const store = new IndexedDbPlaygroundStore()
+    const saved = await store.create('Legacy arena', starter)
+    const legacy = { ...records.get(Number(saved.id)) as Record<string, unknown> }
+    delete legacy.draftKey
+    delete legacy.generation
+    records.set(Number(saved.id), legacy)
+    const [listed] = await store.list()
+    expect(listed).not.toHaveProperty('draftKey')
+    expect(listed).not.toHaveProperty('generation')
+    const updated = await store.update(requireFixture(listed), 'Legacy edited', starter)
+    expect(updated).toMatchObject({ id: saved.id, name: 'Legacy edited', generation: 1 })
+    expect(updated.draftKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  })
+
+  it('stores incomplete objectives and empty course geometry as local drafts', async () => {
+    memoryFactory()
+    const base = starterLevel('coin-rush', 'grass')
+    const level: PlaygroundLevel = {
+      track: { ...base.track, points: [] },
+      rules: { kind: 'coin-rush', coins: [] },
+    }
+    const saved = await new IndexedDbPlaygroundStore().create('Incomplete draft', level)
+    expect(await new IndexedDbPlaygroundStore().list()).toEqual([saved])
+    const jump = starterLevel('precision-jump', 'grass')
+    const incompleteJump: PlaygroundLevel = {
+      track: { ...jump.track, points: [] },
+      rules: { kind: 'precision-jump', unplaced: true, target: { x: 0, y: 0 } },
+    }
+    const jumpDraft = await new IndexedDbPlaygroundStore().create('Unplaced jump target', incompleteJump)
+    expect(await new IndexedDbPlaygroundStore().list()).toContainEqual(jumpDraft)
+  })
+
   it('checks save names and validates track and objective data before opening storage', async () => {
     const { open } = memoryFactory()
     const store = new IndexedDbPlaygroundStore()
     await expect(store.create('  ', starter)).rejects.toThrow('Playground name')
     await expect(store.create('a'.repeat(PLAYGROUND_NAME_LIMIT + 1), starter)).rejects.toThrow('Playground name')
-    await expect(store.create('Arena', { ...starter, rules: { kind: 'coin-rush', coins: [] } })).rejects.toThrow('Invalid Playground')
+    await expect(store.create('Arena', { ...starter, rules: { kind: 'coin-rush', coins: [{ x: Infinity, y: 0 }] } })).rejects.toThrow('Invalid Playground')
     await expect(store.create('Arena', { ...starter, track: { ...starter.track, name: '' } })).rejects.toThrow('Invalid Playground')
     expect(open).not.toHaveBeenCalled()
     await expect(store.create(` ${'a'.repeat(PLAYGROUND_NAME_LIMIT)} `, starter)).resolves.toMatchObject({ name: 'a'.repeat(PLAYGROUND_NAME_LIMIT) })

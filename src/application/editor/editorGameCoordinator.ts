@@ -1,9 +1,9 @@
+import { adjustCheckpointTimes, playgroundGates } from '@/application/playground/sections'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
 import type { TrackLibraryService, TrackMutationResult } from '@/application/library/trackLibraryService'
 import type { QuestEvent } from '@/domain/progression/quests'
 import type { Track } from '@/domain/model'
-import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -14,9 +14,10 @@ import { isEditorUiCommand, reduceEditorUi } from './editorUiReducer'
 import { projectEditorCommand, projectSceneryRotation } from './editorCommandProjection'
 import { canAuthorPlayground } from '@/application/playground/access'
 
-interface EditorGameDependencies {
+import type { ArcadeStorage } from './arcadeDraft'
+
+interface EditorGameDependencies extends ArcadeStorage {
   readonly trackStore: TrackStore
-  readonly geometry: TrackGeometryService
   readonly library: TrackLibraryService
   readonly hasCloud: boolean
   readonly now: () => number
@@ -71,6 +72,9 @@ export class EditorGameCoordinator {
 
   private get editorExitFlow(): EditorExitFlow {
     this.editorExitFlowInstance ??= new EditorExitFlow({
+      geometry: this.dependencies.geometry,
+      arcadeStore: this.dependencies.arcadeStore,
+      cloud: this.dependencies.cloud,
       snapshot: () => this.state,
       update: (state) => this.dependencies.update(state),
       dispatch: (command) => this.dependencies.dispatch(command),
@@ -87,6 +91,11 @@ export class EditorGameCoordinator {
 
   dispatchEditorUi(command: AppCommand): boolean {
     if (!isEditorUiCommand(command)) return false
+    const rules = this.state.editor.objectives
+    if (rules && rules.kind !== 'time-bomb' && command.type === 'set-editor-tool' && command.tool === 'tree') {
+      this.openArcadeTool({ type: 'arcade-tool', selection: { mode: 'objects', index: -1 } })
+      return true
+    }
     this.dependencies.update({
       ...this.state,
       editorUi: reduceEditorUi(this.state.editorUi, command, this.state.editor.environmentId),
@@ -94,15 +103,36 @@ export class EditorGameCoordinator {
     return true
   }
 
-  private openMenu(section?: 'review' | 'playground'): void {
+  private openMenu(section?: 'review'): void {
     const state = this.state
     if (state.mode !== 'editor') return
-    if (section === 'playground' && !canAuthorPlayground(state)) return
     if (section && (isSharedTrack(state.currentTrack) || state.editor.gestureStart)) return
     this.dependencies.update({ ...state, overlay: section ? { type: 'editor-menu', section } : { type: 'editor-menu' }, notice: null })
   }
 
+  private openArcadeTool(command: Extract<AppCommand, { type: 'arcade-tool' }>) {
+    const { editor, editorUi } = this.state
+    if (!editor.objectives || !canAuthorPlayground(this.state)) return
+    const selection = command.selection
+    const tool = editor.objectives.kind === 'time-bomb' ? 'checkpoint' : 'tree'
+    const track = this.state.currentTrack
+    const needsGates = tool === 'checkpoint' && (!track || !playgroundGates(editor, this.dependencies.geometry.get(track)).length)
+    const ui = reduceEditorUi(editorUi, { type: 'set-editor-tool', tool }, editor.environmentId)
+    const { sceneryCopy: _copy, ...rest } = ui
+    this.dependencies.update({ ...this.state, editorUi: { ...rest, selectedScenery: null, arcadeTool: needsGates ? undefined : selection },
+      notice: needsGates ? 'Place a checkpoint to set section times.' : null })
+  }
+
+  private dispatchArcadeDraft(command: AppCommand): boolean {
+    if (command.type === 'start-track-draft' && command.game) this.editorExitFlow.openArcade(command.game)
+    else if (command.type === 'edit-arcade-track') this.editorExitFlow.openArcade(command.saved.level.rules.kind, command.saved)
+    else if (command.type === 'arcade-tool') this.openArcadeTool(command)
+    else return false
+    return true
+  }
+
   dispatchEditorFlow(command: AppCommand): boolean {
+    if (this.dispatchArcadeDraft(command)) return true
     switch (command.type) {
       case 'open-editor-menu':
         this.openMenu(command.section)
@@ -111,7 +141,7 @@ export class EditorGameCoordinator {
         this.saveCurrentTrack()
         break
       case 'save-as-track':
-        this.editorExitFlow.saveAs(command.name)
+        this.editorExitFlow.saveAs(command.name, command.game)
         break
       case 'save-new-track':
         this.editorExitFlow.saveNew(command.name, command.tags)
@@ -147,7 +177,7 @@ export class EditorGameCoordinator {
       if (this.state.mode === 'editor') this.dependencies.dispatch({ type: 'open-track-name', purpose: 'save-as' })
       return
     }
-    if (this.editorExitFlow.openFirstSave()) return
+    if (this.editorExitFlow.openFirstSave() || this.editorExitFlow.saveArcade()) return
     this.dependencies.persist(this.editorSession.save(track), saved => {
       this.dependencies.update({
         ...this.state,
@@ -161,7 +191,15 @@ export class EditorGameCoordinator {
 
   private edit(command: EditorCommand): void {
     if (!this.state.currentTrack) return
+    if (this.state.editor.objectives && !canAuthorPlayground(this.state)) return
     const patch = projectEditorCommand(this.state, this.editorSession, command)
-    if (patch) this.dependencies.update({ ...this.state, ...patch })
+    if (!patch) return
+    if (command.type === 'toggle-recovery-checkpoint' && patch.editor?.objectives?.kind === 'time-bomb') {
+      const track = this.state.currentTrack
+      const editor = adjustCheckpointTimes(patch.editor, track, this.dependencies.geometry.get(track))
+      this.dependencies.update({ ...this.state, ...patch, editor })
+      return
+    }
+    this.dependencies.update({ ...this.state, ...patch })
   }
 }

@@ -1,3 +1,4 @@
+import { createPlaygroundHeader } from './playground/hud'
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import { bindHomeDialogue } from './screens/homeDialogue'
@@ -26,7 +27,6 @@ interface ScreenContext {
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
   arcade?: import('./screens/arcadeLauncher').ArcadeLauncher
-  playground?: import('./playground/panel').PlaygroundPanel | undefined
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
   setCleanup(cleanup: () => void): void
 }
@@ -76,7 +76,7 @@ function previewActions(context: ScreenContext) {
   if (setup?.arcade && context.arcade?.panel) return { header: context.arcade.panel.header }
   const edit = () => context.controller.dispatch({ type: 'exit-editor-test-drive' })
   const game = setup?.playground
-  return game && context.playground ? { edit, header: context.playground.header } : { edit }
+  return game ? { edit, header: createPlaygroundHeader } : { edit }
 }
 
 export function createHostScreen(state: AppSnapshot, context: ScreenContext): HTMLElement {
@@ -201,6 +201,7 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'save-current-track',
             }),
           load: () => openLibrary('edit'),
+          arcadeTool: selection => context.controller.dispatch({ type: 'arcade-tool', ...(selection ? { selection } : {}) }),
           tool: (tool) =>
             context.controller.dispatch({
               type: 'set-editor-tool',

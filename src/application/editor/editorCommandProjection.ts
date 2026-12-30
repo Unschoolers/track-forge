@@ -10,6 +10,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 type EditState = Pick<AppSnapshot, 'editor' | 'editorUi' | 'currentTrack' | 'tracks'>
 type EditPatch = Partial<Pick<AppSnapshot, 'editor' | 'editorUi' | 'mode' | 'currentTrack' | 'tracks' | 'notice'>>
+const SCENERY_SELECTION_COMMANDS = new Set<EditorCommand['type']>(['set-tree-season', 'transform-scenery', 'move-tree', 'move-scenery-prop'])
 
 /** Project a domain edit into application state without owning navigation or events. */
 export function projectEditorCommand(
@@ -24,10 +25,11 @@ export function projectEditorCommand(
   const { editor, track } = result
   if (editor === state.editor) return null
   const selection = state.editorUi.selectedScenery
-  const preservesScenerySelection = command.type === 'set-tree-season' || command.type === 'transform-scenery' || command.type === 'move-tree' || command.type === 'move-scenery-prop'
+  const preservesScenerySelection = SCENERY_SELECTION_COMMANDS.has(command.type)
   const editorUi = selection && !preservesScenerySelection && (editor.trees !== state.editor.trees || editor.scenery !== state.editor.scenery)
     ? { ...state.editorUi, selectedScenery: null } : state.editorUi
-  if (!track) return { editor, editorUi }
+  if (!track) return editorOnlyPatch(editorUi, editor, state)
+  if (editor.objectives) return { editorUi, currentTrack: track, editor, notice: null }
   return {
     editorUi,
     mode: 'editor',
@@ -36,6 +38,10 @@ export function projectEditorCommand(
     editor,
     notice: null,
   }
+}
+
+function editorOnlyPatch(editorUi: EditorUiState, editor: AppSnapshot['editor'], state: EditState) {
+  return editor.objectives !== state.editor.objectives ? { editor, editorUi, notice: null } : { editor, editorUi }
 }
 
 type RotationCommand = Extract<AppCommand, { type: 'preview-scenery-rotation' }>

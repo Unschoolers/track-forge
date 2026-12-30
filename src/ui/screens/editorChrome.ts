@@ -1,3 +1,5 @@
+import { arcadeDock, objectLabel } from '@/ui/editor/arcadeDock'
+import type { ArcadeTool } from '@/application/appState'
 import type { ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush } from '@/domain/track/texturePaint'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
@@ -32,6 +34,7 @@ import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { element } from '@/ui/dom'
 
 export interface EditorChromeActions extends EditorFrameActions {
+  readonly arcadeTool?: (selection?: ArcadeTool) => void
   readonly copyScenery: (copy: Tree | SceneryProp | null) => void
   readonly editorViewport: UiRuntime['editorViewport']
   readonly dismissScenery: () => void
@@ -79,16 +82,31 @@ export function createEditorChrome(
     screen.append(createEditorTrackActions(actions, true, false))
     return screen
   }
-  const dock = state.editorUi.sceneryCopy
-    ? sceneryCopyDock(state.editorUi.sceneryCopy, () => actions.copyScenery(null))
-    : createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
-  screen.dataset.editorDockLayout = dock.dataset.layout
-  screen.append(dock, createEditorTrackActions(actions, false, state.editor.points.length > 1), ...createEditorSelectionPanels(state, actions, geometry))
+  addEditableTools(screen, state, actions, geometry)
+  const game = state.editor.objectives
   const drive = screen.querySelector<HTMLButtonElement>('[data-action="editor-test-drive"]')
-  if (drive && !drive.disabled && actions.editorViewport) {
+  if (!game && drive && !drive.disabled && actions.editorViewport) {
     bindDrivePlacement({ screen, drive, geometry, state, ...actions.editorViewport, start: actions.testDrive })
   }
   const diagnostics = createEditorDiagnostics(state, actions, geometry, diagnosticsMemo)
   if (diagnostics) screen.append(diagnostics)
   return screen
+}
+
+function buildEditorDock(state: AppSnapshot, actions: EditorChromeActions, geometry: TrackGeometry) {
+  const baseDock = state.editorUi.sceneryCopy
+    ? sceneryCopyDock(state.editorUi.sceneryCopy, () => actions.copyScenery(null))
+    : createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
+  const game = state.editor.objectives
+  return game && !state.editorUi.selectedScenery && !state.editorUi.sceneryCopy ? arcadeDock(baseDock, state, geometry, actions) : baseDock
+}
+
+function addEditableTools(screen: HTMLElement, state: AppSnapshot, actions: EditorChromeActions, geometry: TrackGeometry) {
+  const dock = buildEditorDock(state, actions, geometry)
+  const game = state.editor.objectives
+  if (game) screen.dataset.editorGame = game.kind
+  const shortcut = game && { label: objectLabel(game), open: () => actions.arcadeTool?.(game.kind === 'time-bomb'
+    ? { mode: 'times', index: 0 } : { mode: 'objects', index: -1 }) }
+  screen.dataset.editorDockLayout = dock.dataset.layout
+  screen.append(dock, createEditorTrackActions(actions, false, state.editor.points.length > 1 || game?.kind === 'coin-rush', shortcut), ...createEditorSelectionPanels(state, actions, geometry))
 }

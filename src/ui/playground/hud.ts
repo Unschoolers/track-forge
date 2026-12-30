@@ -1,3 +1,4 @@
+import './playground.css'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { createUiSurface, element } from '@/ui/dom'

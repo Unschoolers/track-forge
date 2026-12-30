@@ -29,6 +29,7 @@ import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { safeSector, sectorSetup } from './sectorPractice'
 import { prepareEditorTestDrive } from './editorTestDrive'
+import { previewSummary } from '@/domain/playground/summary'
 import { showDetonation } from '@/application/playground/detonation'
 import { canAuthorPlayground } from '@/application/playground/access'
 import type { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
@@ -121,7 +122,8 @@ export class RaceGameCoordinator {
 
   dispatchEditorTestDrive(command: AppCommand): boolean {
     if (command.type === 'test-drive-editor') {
-      if (command.playground) void this.launchPlayground(command.playground)
+      const { editor, currentTrack } = this.state
+      if (editor.objectives && currentTrack) void this.launchPlayground({ track: currentTrack, rules: editor.objectives })
       else this.startEditorTestDrive(command.startIndex)
       return true
     }
@@ -227,16 +229,23 @@ export class RaceGameCoordinator {
       overlay: { type: 'arcade', card: context.card, ...(result?.outcome ? { result } : {}), ...(proof !== undefined ? { proof } : {}) } }
   }
 
-  private async launchPlayground(level: import('@/domain/playground/model').PlaygroundLevel): Promise<void> {
-    const { overlay, currentTrack } = this.state
-    if (!canAuthorPlayground(this.state) || overlay.type !== 'editor-menu' || overlay.section !== 'playground') return
+  private isCurrentPlaygroundRequest({ editor, overlay, currentTrack }: AppSnapshot): boolean {
+    const state = this.state
+    return state.editor === editor && canAuthorPlayground(state) && state.overlay === overlay &&
+      state.currentTrack === currentTrack && !this.dependencies.isDestroyed?.()
+  }
+
+  private async launchPlayground(level: PlaygroundLevel): Promise<void> {
+    const state = this.state
+    const { overlay } = state
+    if (!canAuthorPlayground(state) || !this.canStartPreview()) return
     try {
       const { prepareAttempt } = await import('../playground/launch')
-      if (!canAuthorPlayground(this.state) || this.state.overlay !== overlay || this.state.currentTrack !== currentTrack || this.dependencies.isDestroyed?.()) return
+      if (!this.isCurrentPlaygroundRequest(state)) return
       this.startEditorTestDrive(undefined, prepareAttempt(level, this.state.preferences, this.dependencies.geometry))
     } catch (error) {
       console.error('Playground launch failed.', error)
-      if (this.state.overlay === overlay) this.dependencies.update({ ...this.state, notice: 'Could not load Playground. Try again.' })
+      if (this.state.overlay === overlay) this.dependencies.update({ ...this.state, notice: 'Could not load this game. Try again.' })
     }
   }
 
@@ -312,7 +321,7 @@ export class RaceGameCoordinator {
     const restored = { ...state, ...draft, mode: 'editor' as const, editorTestDrive: undefined, paused: false }
     if (game) {
       const result = game.read()
-      return { ...restored, overlay: { type: 'editor-menu', section: 'playground', ...(result.outcome ? { result } : {}) }, notice: null }
+      return { ...restored, overlay: { type: 'none' }, notice: result.outcome ? previewSummary(game.rules, result) : null }
     }
     return { ...restored, overlay: { type: 'none' }, notice }
   }

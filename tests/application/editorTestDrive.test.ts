@@ -1,6 +1,8 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
+import type { PlaygroundStore, SavedPlayground } from '@/application/ports/playgroundStore'
+import { createArcadeClient } from '@/application/playground/arcadeClient'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { handleAndroidBack } from '@/application/androidBackNavigation'
 import { AppController } from '@/application/appController'
@@ -42,16 +44,26 @@ function timeOutPreview(race: RaceSession, game: PlaygroundRun): void {
   expect(game.read().outcome).toBe('timeout')
 }
 
-function createFixture(playgroundAuthor = true) {
+function createFixture(playgroundAuthor = true, arcadeStore?: PlaygroundStore) {
   const account: CloudAccount = { userId: 'driver', accountKind: 'registered', ...(playgroundAuthor ? { ownerPremium: true as const } : {}), progress: {
     driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
     equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
   } }
   const accountResponse = () => Promise.resolve(account)
+  let failArcadeStage = false
+  const arcadeRequests = vi.fn()
+  const arcade = createArcadeClient({
+    owner: () => account.userId, epoch: () => 1,
+    request: async (path, init, decode) => {
+      arcadeRequests(path, init)
+      if (failArcadeStage) throw new Error('Studio unavailable')
+      return decode(Response.json({ kind: 'coin-rush', name: 'Arcade copy', revision: 'revision-1', createdAt: 100 }), account.userId)
+    },
+  }, () => account)
   const cloud = {
     snapshot: () => account, signIn: accountResponse, refresh: accountResponse, initialize: accountResponse,
     claim: accountResponse, equipOutfit: accountResponse, paint: accountResponse, signOut: () => Promise.resolve(),
-    startCareerRace: vi.fn(), finishCareerRace: vi.fn(), recordActivity: vi.fn(),
+    startCareerRace: vi.fn(), finishCareerRace: vi.fn(), recordActivity: vi.fn(), arcade: () => Promise.resolve(arcade),
   } satisfies CloudProgressPort
   const trackStore = {
     list: () => [circuit], find: (id) => id === circuit.id ? circuit : undefined, save: vi.fn(() => true), remove: vi.fn(() => true),
@@ -70,12 +82,13 @@ function createFixture(playgroundAuthor = true) {
   const controller = new AppController({ geometry, trackStore, scoreStore: scores, raceSession: race, cloudProgress: cloud,
     cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage, isOnline: () => true,
     preferencesStore: { load: () => preference, save: savePreferences }, lastRaceStore: { save: saveLastRace, load: () => null },
+    ...(arcadeStore ? { arcadeStore: () => Promise.resolve(arcadeStore) } : {}),
     createTrackId: () => asTrackId('draft'), now: () => 1000 })
   controller.setCloudForeground(false)
   onTestFinished(() => controller.destroy())
   const writes = [trackStore.save, scores.record, ghosts.record, drivingTicks, flushDrivingTime, saveLastRace, savePreferences,
     cloud.startCareerRace, cloud.finishCareerRace, cloud.recordActivity, storage.set, storage.remove]
-  return { controller, race, geometry, trackStore, writes, ghosts }
+  return { controller, race, geometry, trackStore, writes, ghosts, arcadeRequests, failStage: () => { failArcadeStage = true }, arcadeStore }
 }
 
 function drawStraightDraft(controller: AppController): void {
@@ -85,7 +98,133 @@ function drawStraightDraft(controller: AppController): void {
   }
 }
 
+function savedArcade(kind: ArcadeCard['kind'] = 'coin-rush'): SavedPlayground {
+  return { id: `local-${kind}`, name: 'Saved arcade course', level: starterLevel(kind, 'grass'), createdAt: 100 }
+}
+
+function createArcadeStore() {
+  let id = 0
+  const create = vi.fn(async (name: string, level: SavedPlayground['level']) => ({
+    id: `local-created-${++id}`, name, level: { ...level, track: { ...level.track, name } }, createdAt: 1000,
+  }))
+  const update = vi.fn(async (previous: SavedPlayground, name: string, level: SavedPlayground['level']) => ({
+    ...previous, name, level: { ...level, track: { ...level.track, name } },
+  }))
+  const store: PlaygroundStore = { list: vi.fn(async () => []), create, update, remove: vi.fn(async () => undefined) }
+  return { store, create, update }
+}
+
 describe('editor test drive', () => {
+  it('starts the selected Arcade game and confirms an objectives-only exit', () => {
+    const { controller } = createFixture()
+    controller.dispatch({ type: 'start-track-draft', game: 'coin-rush' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, editor: { objectives: { kind: 'coin-rush', coins: [] } } })
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules: { kind: 'coin-rush', coins: [{ x: 10, y: 20 }] } } })
+    controller.dispatch({ type: 'go-home' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'editor-exit' })
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'cancel' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' },
+      editor: { objectives: { kind: 'coin-rush', coins: [{ x: 10, y: 20 }] } } })
+  })
+
+  it('creates a local Arcade save from first Save, stages playable objectives and isolates regular tracks', async () => {
+    const { store, create, update } = createArcadeStore()
+    const { controller, trackStore, arcadeRequests } = createFixture(true, store)
+    controller.dispatch({ type: 'start-track-draft', game: 'coin-rush' })
+    for (const x of [0, 245, 490]) controller.dispatch({ type: 'editor', command: { type: 'add-point', point: { x, y: 0, surface: 'street' } } })
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules: { kind: 'coin-rush', coins: [{ x: 0, y: 0, scale: 1.25 }] } } })
+    controller.dispatch({ type: 'save-current-track' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'track-name', purpose: 'first-save' })
+    controller.dispatch({ type: 'save-new-track', name: 'New arcade save', tags: [] })
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(arcadeRequests).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledWith('New arcade save', expect.objectContaining({ rules: { kind: 'coin-rush', coins: [{ x: 0, y: 0, scale: 1.25 }] } }))
+    expect(update).not.toHaveBeenCalled()
+    expect(trackStore.save).not.toHaveBeenCalled()
+    expect(arcadeRequests.mock.calls[0]?.[0]).toBe('arcade')
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, currentTrack: { name: 'New arcade save' } })
+  })
+
+  it('updates an edited Arcade save, while Save As creates a second local copy', async () => {
+    const { store, create, update } = createArcadeStore()
+    const { controller, trackStore, arcadeRequests } = createFixture(true, store)
+    const saved = savedArcade()
+    controller.dispatch({ type: 'edit-arcade-track', saved })
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules: { kind: 'coin-rush', coins: [{ x: 180, y: 150 }] } } })
+    controller.dispatch({ type: 'save-current-track' })
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce())
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ id: saved.id }), saved.name,
+      expect.objectContaining({ rules: { kind: 'coin-rush', coins: [{ x: 180, y: 150 }] } }))
+    expect(create).not.toHaveBeenCalled()
+    expect(trackStore.save).not.toHaveBeenCalled()
+
+    controller.dispatch({ type: 'open-track-name', purpose: 'save-as' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'track-name', purpose: 'save-as' })
+    controller.dispatch({ type: 'save-as-track', name: 'Arcade copy', game: 'coin-rush' })
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledWith('Arcade copy', expect.objectContaining({ rules: { kind: 'coin-rush', coins: [{ x: 180, y: 150 }] } }))
+    expect(update).toHaveBeenCalledOnce()
+    expect(arcadeRequests).toHaveBeenCalledTimes(2)
+    expect(trackStore.save).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unplaced Precision Jump locally without staging and preserves a local save when staging fails', async () => {
+    const { store, create, update } = createArcadeStore()
+    const { controller, arcadeRequests, failStage, trackStore } = createFixture(true, store)
+    const saved = savedArcade('precision-jump')
+    controller.dispatch({ type: 'edit-arcade-track', saved })
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules: { kind: 'precision-jump', target: { x: 1200, y: -10 }, unplaced: true } } })
+    controller.dispatch({ type: 'save-current-track' })
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce())
+    expect(arcadeRequests).not.toHaveBeenCalled()
+
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules: { kind: 'precision-jump', target: { x: 1290, y: -24 } } } })
+    failStage()
+    controller.dispatch({ type: 'save-current-track' })
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('Studio update failed'))
+    expect(create).not.toHaveBeenCalled()
+    expect(arcadeRequests).toHaveBeenCalledOnce()
+    expect(trackStore.save).not.toHaveBeenCalled()
+  })
+
+  it('does not let a nonadmin select or open a saved Arcade game', () => {
+    const { controller } = createFixture(false)
+    controller.dispatch({ type: 'start-track-draft', game: 'coin-rush' })
+    controller.dispatch({ type: 'edit-arcade-track', saved: savedArcade() })
+    expect(controller.snapshot().mode).toBe('home')
+    expect(controller.snapshot().editor.objectives).toBeUndefined()
+  })
+
+  it('keeps Time Bomb grants on their checkpoints after insertion, removal and undo', () => {
+    const { controller } = createFixture()
+    const saved = savedArcade('time-bomb')
+    controller.dispatch({ type: 'edit-arcade-track', saved })
+    const rules = { kind: 'time-bomb', seconds: 8, bonus: 5, gateSeconds: [3, 6, 9] } as const
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules } })
+    const toggle = { type: 'editor', command: { type: 'toggle-recovery-checkpoint', ratio: .4 } } as const
+    controller.dispatch(toggle)
+    expect(controller.snapshot().editor.objectives).toMatchObject({ gateSeconds: [3, 5, 6, 9] })
+    controller.dispatch(toggle)
+    expect(controller.snapshot().editor.objectives).toEqual(rules)
+    controller.dispatch({ type: 'editor', command: { type: 'undo' } })
+    expect(controller.snapshot().editor.objectives).toMatchObject({ gateSeconds: [3, 5, 6, 9] })
+  })
+
+  it('test drives the active objective rules and returns to the same editor with no overlay', async () => {
+    const { controller, race } = createFixture()
+    const saved = savedArcade()
+    controller.dispatch({ type: 'edit-arcade-track', saved })
+    const rules = { kind: 'coin-rush', coins: [{ x: 140, y: 150 }] } as const
+    controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules } })
+    controller.dispatch({ type: 'test-drive-editor' })
+    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } }))
+    expect(race.snapshot().setup?.playground?.rules).toEqual(rules)
+    for (let frame = 0; frame < 200 && controller.snapshot().mode !== 'editor'; frame++) race.advance(0.125, input)
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, editorTestDrive: undefined,
+      editor: { objectives: rules } })
+  })
+
   it('reviews an open draft and returns without writing or replacing any draft state', () => {
     const { controller, writes } = createFixture()
     drawStraightDraft(controller)
@@ -454,7 +593,7 @@ function exerciseRetry(controller: AppController, race: RaceSession, game: Playg
   expect(controller.snapshot()).toMatchObject({ paused: false, overlay: { type: 'none' } })
 }
 
-describe('Playground test drive', () => {
+describe('Arcade editor previews', () => {
   it('keeps the exact ordinary race step and never activates a game outside an editor preview', () => {
     const setup = { car: 'blue', difficulty: 'normal', laps: 1, mode: 'normal' } as const
     const playground: PlaygroundRun = { rules: starterLevel('time-bomb', 'grass').rules,
@@ -468,12 +607,13 @@ describe('Playground test drive', () => {
 
   it('pauses, restarts and finishes a real timed attempt before restoring the draft and undo history', async () => {
     const { controller, race, writes, ghosts } = createFixture()
-    controller.dispatch({ type: 'open-editor' })
+    const saved = savedArcade('time-bomb')
+    controller.dispatch({ type: 'edit-arcade-track', saved })
     const originalTreeCount = controller.snapshot().editor.trees.length
     controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 700, y: 900 } } })
     controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
     const draft = controller.snapshot()
-    const level = starterLevel('time-bomb', 'grass')
+    const { level } = saved
     if (level.rules.kind !== 'time-bomb') throw new Error('Missing Time Bomb starter rules.')
     const { seconds, bonus } = level.rules
     const checkpoints = requireFixture(level.track.recoveryCheckpoints).length
@@ -481,12 +621,11 @@ describe('Playground test drive', () => {
     const finishes: RaceResult[] = []
     race.subscribe(({ result }) => { if (result) finishes.push(result) })
 
-    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
-    controller.dispatch({ type: 'test-drive-editor', playground: level })
+    controller.dispatch({ type: 'test-drive-editor' })
     await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
     const firstRun = race.snapshot()
     const game = requireFixture(firstRun.setup?.playground)
-    expect(requireFixture(firstRun.track).id).toBe(level.track.id)
+    expect(requireFixture(firstRun.track).id).toBe(draft.currentTrack?.id)
     expect(game.read().remaining).toBe(seconds)
     expect(race.diagnosticsReport()).toBeNull()
 
@@ -497,20 +636,19 @@ describe('Playground test drive', () => {
       splits: Array.from({ length: checkpoints + 1 }, (_, index) => expect.objectContaining({ gate: index + 1 })) })])
     const playerTime = requireFixture(finishes[0]?.playerTime)
     const returned = controller.snapshot()
-    expect(returned).toMatchObject({ mode: 'editor', paused: false, overlay: { type: 'editor-menu', section: 'playground',
-      result: { outcome: 'complete', count: checkpoints } } })
+    expect(returned).toMatchObject({ mode: 'editor', paused: false, overlay: { type: 'none' }, notice: expect.stringContaining('Defused!') })
     expect(game.read().remaining).toBeCloseTo(seconds + checkpoints * bonus - playerTime, 7)
     expect(returned.currentTrack).toBe(draft.currentTrack)
     expect(returned.editor).toBe(draft.editor)
     expect(returned.editorUi).toBe(draft.editorUi)
     expect(race.snapshot().state).toBeNull()
 
-    controller.dispatch({ type: 'close-overlay' })
     controller.dispatch({ type: 'editor', command: { type: 'undo' } })
     expect(controller.snapshot().editor.trees).toHaveLength(originalTreeCount)
     controller.dispatch({ type: 'test-drive-editor' })
+    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
     expect(requireFixture(race.snapshot().track).id).toBe(requireFixture(draft.currentTrack).id)
-    expect(race.snapshot().setup?.playground).toBeUndefined()
+    expect(race.snapshot().setup?.playground?.read()).toMatchObject({ count: 0, remaining: seconds })
     race.advance(1.25, input)
     expect(race.snapshot().telemetry.elapsed).toBeGreaterThan(0)
     expect(game.read().outcome).toBe('complete')
@@ -522,9 +660,8 @@ describe('Playground test drive', () => {
 
   it('holds an editor Time Bomb timeout on the bound scene until detonation completes', async () => {
     const { controller, race } = createFixture()
-    controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
-    controller.dispatch({ type: 'test-drive-editor', playground: shortFuseLevel() })
+    controller.dispatch({ type: 'edit-arcade-track', saved: { ...savedArcade('time-bomb'), level: shortFuseLevel() } })
+    controller.dispatch({ type: 'test-drive-editor' })
     await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
     const game = requireFixture(race.snapshot().setup?.playground)
     let finish: (() => void) | undefined
@@ -542,7 +679,7 @@ describe('Playground test drive', () => {
 
       finish?.()
       expect(controller.snapshot()).toMatchObject({ mode: 'editor', editorTestDrive: undefined,
-        overlay: { type: 'editor-menu', section: 'playground', result: { outcome: 'timeout' } } })
+        overlay: { type: 'none' }, notice: 'Boom! The fuse ran out.' })
       expect(race.snapshot().state).toBeNull()
       const returned = controller.snapshot()
       finish?.()
@@ -582,9 +719,8 @@ describe('Playground test drive', () => {
 
   it('ignores an editor detonation callback after the preview is abandoned', async () => {
     const { controller, race } = createFixture()
-    controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
-    controller.dispatch({ type: 'test-drive-editor', playground: shortFuseLevel() })
+    controller.dispatch({ type: 'edit-arcade-track', saved: { ...savedArcade('time-bomb'), level: shortFuseLevel() } })
+    controller.dispatch({ type: 'test-drive-editor' })
     await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
     const game = requireFixture(race.snapshot().setup?.playground)
     let finish: (() => void) | undefined
@@ -592,8 +728,7 @@ describe('Playground test drive', () => {
     try {
       timeOutPreview(race, game)
       controller.dispatch({ type: 'exit-editor-test-drive' })
-      expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-menu', section: 'playground',
-        result: { outcome: 'timeout' } } })
+      expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, notice: 'Boom! The fuse ran out.' })
       const abandoned = controller.snapshot()
       finish?.()
       expect(controller.snapshot()).toBe(abandoned)
@@ -602,23 +737,22 @@ describe('Playground test drive', () => {
 
   it('cancels a pending lazy launch when the editor menu closes and allows another attempt', async () => {
     const { controller, race, writes } = createFixture()
-    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'edit-arcade-track', saved: savedArcade() })
     const draft = controller.snapshot()
-    const level = starterLevel('coin-rush', 'grass')
 
-    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
-    controller.dispatch({ type: 'test-drive-editor', playground: level })
+    controller.dispatch({ type: 'open-editor-menu' })
+    controller.dispatch({ type: 'test-drive-editor' })
     expect(race.snapshot().state).toBeNull()
     controller.dispatch({ type: 'close-overlay' })
     await vi.dynamicImportSettled()
     expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' } })
     expect(race.snapshot().state).toBeNull()
 
-    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
-    controller.dispatch({ type: 'test-drive-editor', playground: level })
+    controller.dispatch({ type: 'open-editor-menu' })
+    controller.dispatch({ type: 'test-drive-editor' })
     await vi.waitFor(() => expect(race.snapshot().setup?.playground?.rules.kind).toBe('coin-rush'))
     controller.dispatch({ type: 'exit-editor-test-drive' })
-    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-menu', section: 'playground' } })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' } })
     expect(controller.snapshot().editor).toBe(draft.editor)
     expect(controller.snapshot().currentTrack).toBe(draft.currentTrack)
     expect(race.snapshot().state).toBeNull()
@@ -665,12 +799,12 @@ describe('Playground test drive', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
-  it('blocks a nonowner from opening the authoring section or directly launching its editor command', async () => {
+  it('blocks a nonowner from switching an existing editor to Arcade', async () => {
     const { controller, race, writes } = createFixture(false)
     controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
-    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
-    controller.dispatch({ type: 'test-drive-editor', playground: starterLevel('coin-rush', 'grass') })
+    controller.dispatch({ type: 'start-track-draft', game: 'coin-rush' })
+    controller.dispatch({ type: 'edit-arcade-track', saved: savedArcade() })
+    expect(controller.snapshot().editor.objectives).toBeUndefined()
     await vi.dynamicImportSettled()
     expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' } })
     expect(race.snapshot().state).toBeNull()
