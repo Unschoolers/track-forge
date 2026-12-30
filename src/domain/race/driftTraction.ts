@@ -1,5 +1,9 @@
+import { clamp } from '@/domain/geometry/math'
+import type { CarId } from '@/domain/model'
+import { DRIFT_BRAKE_TAP, DRIFT_PROFILES, DRIFT_TRACTION } from './driftTuning'
 import type { DriverInput, RaceVehicle } from './raceState'
-import type { CarPhysicsSpec } from './vehiclePhysicsConfig'
+import type { VehicleDynamicsParameters } from './vehicleDynamics'
+import { steeringLimitAtSpeed, VEHICLE_DYNAMICS_TUNING, type CarPhysicsSpec, type VehicleDynamicsTuning } from './vehiclePhysicsConfig'
 
 /** Brake gesture memory is independent of the rear tires' sliding contact. */
 export interface DriftVehicle extends RaceVehicle {
@@ -7,43 +11,88 @@ export interface DriftVehicle extends RaceVehicle {
     readonly heldSeconds: number
     readonly direction: number
     readonly sliding: boolean
+    readonly rearSlip: number
   }
 }
 
-const TRACTION = {
-  contactSlipRadians: 0.012,
-  rotationSpeed: 5,
-  steeringLock: 0.65,
-  fullLoadSpeed: 130,
-  peakSlipRadians: 0.9,
-  initialGripLoss: 0.9,
-  gripRecovery: 0.6,
-  stabilityLoss: 0.98,
-} as const
+const SQUARED = 2
+const CUBED = 3
 
-/** Rear tire slip includes rotation about the centre of mass. At low slip and
- * after lifting or counter-steering the tires can carry lateral force again. */
+/** The Drift rack already accounts for speed. Leave shared solver tuning untouched. */
+let dynamics: VehicleDynamicsTuning | undefined
+
+export function driftDynamics(): VehicleDynamicsTuning {
+  dynamics ??= {
+    ...VEHICLE_DYNAMICS_TUNING,
+    steering: { ...VEHICLE_DYNAMICS_TUNING.steering, highSpeedReduction: 0 },
+  }
+  return dynamics
+}
+
+/** Soften the initial bite while preserving full brake pressure on a hold. */
+export function driftBrakePressure(pressure: number): number {
+  return pressure * (DRIFT_BRAKE_TAP.initialPressureScale + (1 - DRIFT_BRAKE_TAP.initialPressureScale) * pressure ** SQUARED)
+}
+
+/** Apply the Drift steering curve once, then blend into opposite lock. */
+export function driftSteeringLimit(car: CarId, speedRatio: number, counter: number): number {
+  const { lockRadians, lowSpeedLockRadians } = DRIFT_PROFILES[car]
+  const normal = steeringLimitAtSpeed(lockRadians, speedRatio, DRIFT_TRACTION.highSpeedReduction, lowSpeedLockRadians)
+  return normal + (DRIFT_TRACTION.counterLockRadians - normal) * counter
+}
+
+/** The loaded tire relaxes over distance as its contact patch rolls. Only
+ * measured axle slip can load it. No stored slip is used to award points. */
+function relaxedSlip(vehicle: DriftVehicle, input: DriverInput, slip: number, distance: number) {
+  if (input.braking || input.throttle <= 0) return 0
+  const length = DRIFT_PROFILES[vehicle.car].relaxationLength * clamp(input.throttle, 0, 1)
+  const previous = vehicle.driftContact?.rearSlip ?? 0
+  return Math.max(slip, previous * Math.exp(-distance / length))
+}
+
 export function rearTraction(
   vehicle: DriftVehicle, car: CarPhysicsSpec, input: DriverInput,
-  velocity: { forward: number; sideways: number }, release: boolean,
+  velocity: { forward: number; sideways: number; distance: number }, release: boolean,
 ) {
   const { forward, sideways } = velocity
-  const { steering, throttle } = input
+  if (!vehicle.grounded || forward <= 0 || (!release && !vehicle.driftContact?.sliding)) return undefined
   const axleVelocity = sideways - car.wheelbase * car.frontWeightBias * vehicle.yawRate
-  const rearSlip = Math.abs(Math.atan2(axleVelocity, forward))
-  const moving = vehicle.grounded && forward > 0
-  const rotating = Math.abs(vehicle.yawRate) * car.wheelbase > TRACTION.rotationSpeed
-  const slipping = rearSlip > TRACTION.contactSlipRadians || rotating
-  const sliding = moving && (release || (vehicle.driftContact?.sliding === true && slipping))
-  if (!sliding) return { sliding, rearGripScale: 1, stability: 1 }
+  const slip = Math.abs(Math.atan2(axleVelocity, forward))
+  const rearSlip = relaxedSlip(vehicle, input, slip, velocity.distance)
+  const rotating = Math.abs(vehicle.yawRate) * car.wheelbase > DRIFT_TRACTION.rotationSpeed
+  if (!release && !rotating && Math.max(slip, rearSlip) <= DRIFT_TRACTION.contactSlipRadians) return undefined
 
-  const drive = Math.max(0, Math.min(1, throttle))
-  const lock = Math.min(1, Math.abs(steering) / TRACTION.steeringLock)
-  const loading = Math.min(1, forward / TRACTION.fullLoadSpeed) * drive * lock
-  // Let the tires progressively recover as slip consumes the available
-  // longitudinal force. Only the bicycle model produces yaw and velocity.
-  const slipLoad = Math.min(1, rearSlip / TRACTION.peakSlipRadians)
-  const rearGripScale = 1 - loading * (TRACTION.initialGripLoss - TRACTION.gripRecovery * slipLoad)
-  const stability = 1 - loading * TRACTION.stabilityLoss
-  return { sliding, rearGripScale, stability }
+  const transfer = Math.min(1, slip / DRIFT_TRACTION.counterSlipRadians)
+  const counter = input.steering * axleVelocity > 0 ? transfer : 0
+  const load = drivenLoad(input, forward, transfer, DRIFT_PROFILES[vehicle.car].drivenSlipRetention) * (1 - counter * DRIFT_TRACTION.counterGripReturn)
+  return { slip, transfer, counter, load, rearSlip }
+}
+
+/** While steering crosses center, the powered rear axle still has lateral
+ * slip. Lifting or regaining grip removes this contribution without a timer. */
+function drivenLoad(input: DriverInput, forward: number, transfer: number, retention: number): number {
+  const steering = clamp(Math.abs(input.steering), 0, 1)
+  const throttle = clamp(input.throttle, 0, 1)
+  const carry = retention * throttle * transfer * (1 - steering) ** SQUARED
+  const demand = 1 - (1 - steering * throttle) ** CUBED * (1 - carry)
+  return Math.min(1, forward / DRIFT_TRACTION.fullLoadSpeed) * demand
+}
+
+export function driftParameters(
+  stock: VehicleDynamicsParameters, vehicle: DriftVehicle, forward: number, traction: ReturnType<typeof rearTraction>,
+): VehicleDynamicsParameters {
+  const lock = driftSteeringLimit(vehicle.car, Math.abs(forward) / stock.maxSpeed, traction?.counter ?? 0)
+  if (!traction) return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock }
+  const { load, slip, transfer } = traction
+  const profile = DRIFT_PROFILES[vehicle.car]
+  // Increasing tire slip restores rear authority. Fast entries need more yaw
+  // damping, while throttle and steering continuously control the tire load.
+  const slipLoad = Math.min(1, slip / DRIFT_TRACTION.peakSlipRadians)
+  const rearGripScale = 1 - load * (DRIFT_TRACTION.initialGripLoss - profile.gripRecovery * slipLoad ** CUBED)
+  const speedLoad = Math.max(1, (vehicle.speed / DRIFT_TRACTION.dampingSpeed) ** SQUARED)
+  const recovery = stock.recovery * (1 + (profile.yawDamping - 1) * load * speedLoad)
+  const release = (stock.lateralStability ?? 1) * (1 - transfer) + DRIFT_TRACTION.releaseStability * transfer
+  return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock, recovery,
+    lateralStability: release * (1 - load) + DRIFT_TRACTION.slidingStability * load,
+    driftAssist: { rearGripScale, yawRate: 0 } }
 }

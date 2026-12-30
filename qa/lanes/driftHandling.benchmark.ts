@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
+import { driftProfileTrace } from './driftProfileTrace'
 import {
   cars, createSetup, drive, simulate, summarize,
   DRIFT_HELD_BRAKE_TICKS, DRIFT_PROBE_SPEEDS,
@@ -62,11 +63,14 @@ it.each(cars)('reports actual tire slip and recovery telemetry for %s', car => {
     const inputs = [...prefix, ...Array.from({ length: DRIFT_SUSTAINED_TICKS }, () => drive(direction))]
     invalidGestures.push({ label, trace: summarize(simulate(setup.vehicle, setup.context, inputs, true).slice(prefix.length)) })
   }
-  const result = { car, turnResults, speedResults, straightBrake, heldBrake, inputVariants, invalidGestures }
+  const profile = driftProfileTrace(car)
+  const result = { car, profile, turnResults, speedResults, straightBrake, heldBrake, inputVariants, invalidGestures }
   console.log(`DRIFT_HANDLING_TRACE ${JSON.stringify(result)}`)
   expect([...turnResults.flatMap(turn => [turn.drift, turn.ordinary, turn.opposing, turn.release]),
     ...speedResults.map(result => result.trace), straightBrake, heldBrake,
     ...inputVariants.map(result => result.trace), ...invalidGestures.map(result => result.trace)]
     .every(trace => trace.finite)).toBe(true)
+  expect(profile.retained).toBe(true)
+  expect(profile.power.endSpeed).toBeGreaterThan(profile.power.startSpeed)
   expect(turnResults.every(turn => turn.signReversed)).toBe(true)
 })

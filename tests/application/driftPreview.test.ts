@@ -8,9 +8,11 @@ import { RaceSession } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { sprint } from '@/domain/race/driftLayouts'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { driftSprintInputs, type DriftSegment } from '../fixtures/driftInputs'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const originalTrack = createStarterTrack(asTrackId('before-drift'), 1)
@@ -19,7 +21,7 @@ const input = { steering: 0, throttle: 1, braking: false }
 const openDrift = { type: 'open-drift' } satisfies AppCommand
 const startDrift = { type: 'start-drift', layout: sprint, car: 'blue' } satisfies AppCommand
 
-function fixture(owner = true) {
+function fixture(owner = true, saved: Preferences = preferences) {
   const ordinary: CloudAccount = {
     userId: 'driver', accountKind: 'registered', progress: {
       driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
@@ -42,7 +44,7 @@ function fixture(owner = true) {
   const ghosts = { load: vi.fn(() => null), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
   const storage = { get: () => null, set: vi.fn(() => true), remove: vi.fn(() => true) }
   const lastRaceStore = { save: vi.fn(() => true), load: () => null }
-  const preferencesStore = { load: () => preferences, save: vi.fn(() => true) }
+  const preferencesStore = { load: () => saved, save: vi.fn(() => true) }
   const drivingTicks = vi.fn()
   const flushDrivingTime = vi.fn()
   const geometry = new TrackGeometryService()
@@ -64,6 +66,14 @@ async function launch(app: AppController): Promise<void> {
   expect(app.snapshot().overlay).toEqual({ type: 'drift' })
   app.dispatch(startDrift)
   await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } }))
+}
+
+function replay(race: RaceSession, segments: readonly DriftSegment[]): void {
+  for (const [duration, steering, brakeTicks] of segments) {
+    for (let tick = 0; tick < duration; tick++) {
+      race.advance(RACE_TICK_SECONDS, { ...input, steering, braking: tick < brakeTicks })
+    }
+  }
 }
 
 describe('owner Drift preview', () => {
@@ -128,17 +138,28 @@ describe('owner Drift preview', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
+  it('isolates the Drift profile from race garage builds in both directions', async () => {
+    const saved = { ...preferences, playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: {
+      speed: 3, acceleration: 10, handling: 10, braking: 1, offroad: 1,
+    } } }
+    const before = structuredClone(saved)
+    const { app, race, writes } = fixture(true, saved)
+    await launch(app)
+    expect(race.snapshot().setup?.playerTuning).toBeUndefined()
+    expect(race.snapshot().state?.playerPhysics).toBeUndefined()
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', result: { finished: true, score: 1130 } })
+    expect(saved).toEqual(before)
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
   it('returns the banked points from a valid finish and starts a fresh run on retry', async () => {
     const { app, race, writes } = fixture()
     await launch(app)
     race.advance(requireFixture(race.snapshot().state).countdown, input)
-    const segments = [[90, 0, 0], [52, -1, 6], [18, 0, 0], [93, 1, 6], [44, 0, 0], [211, -1, 6], [90, 0, 0]] as const
-    for (const [duration, steering, brakeTicks] of segments) {
-      for (let tick = 0; tick < duration; tick++) {
-        race.advance(RACE_TICK_SECONDS, { ...input, steering, braking: tick < brakeTicks })
-      }
-    }
-    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', result: { finished: true, score: 858 } })
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', result: { finished: true, score: 1130 } })
     app.dispatch(startDrift)
     await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
     expect(race.snapshot().setup?.driftTrial?.read().score.banked).toBe(0)
@@ -152,10 +173,7 @@ describe('owner Drift preview', () => {
     const trial = requireFixture(started.setup?.driftTrial)
     race.advance(requireFixture(started.state).countdown, input)
     // Drive the entry from the S-bend replay, then let the clock run out.
-    for (let tick = 0; tick < 90; tick++) race.advance(RACE_TICK_SECONDS, input)
-    for (let tick = 0; tick < 52; tick++) {
-      race.advance(RACE_TICK_SECONDS, { ...input, steering: -1, braking: tick < 6 })
-    }
+    replay(race, driftSprintInputs.slice(0, 2))
 
     const frameSeconds = 0.25
     const frameLimit = Math.ceil(sprint.seconds / frameSeconds)

@@ -6,6 +6,7 @@ import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
 import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { driftSprintInputs } from '../fixtures/driftInputs'
 
 const quiet: DriverInput = { steering: 0, throttle: 0, braking: false }
 const random = { next: () => 0.5 }
@@ -20,19 +21,6 @@ const timeoutPath = buildRoadPath(
 	'point-to-point',
 )
 const sBendSeconds = sprint.seconds
-const sBendSegments: readonly (readonly [
-	ticks: number,
-	steering: number,
-	brakingTicks: number,
-])[] = [
-	[90, 0, 0],
-	[52, -1, 6],
-	[18, 0, 0],
-	[93, 1, 6],
-	[44, 0, 0],
-	[211, -1, 6],
-	[90, 0, 0],
-]
 
 function createState(path = sBendPath, laps = 1): RaceState {
 	return createRace({ path, playerCar: 'blue', difficulty: 'normal', laps })
@@ -56,7 +44,7 @@ function replaySBend(trial: DriftTrial): {
 } {
 	let state = runningState(trial)
 	let finishEvents = 0
-	for (const [ticks, steering, brakingTicks] of sBendSegments) {
+	for (const [ticks, steering, brakingTicks] of driftSprintInputs) {
 		for (let tick = 0; tick < ticks; tick++) {
 			const result = advance(trial, state, {
 				steering,
@@ -86,9 +74,9 @@ describe('drift trial race step adapter', () => {
 		const run = trial.read()
 		expect(run).toMatchObject({
 			status: 'finished',
-			ticks: 576,
+			ticks: 605,
 			progress: { gate: 4 },
-			score: { multiplier: 2, banked: 858, pending: 0 },
+			score: { multiplier: 2, banked: 1130, pending: 0 },
 		})
 		const finishFraction = run.progress.finishFraction
 		if (finishFraction === undefined)

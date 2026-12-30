@@ -9,7 +9,8 @@ import type { SurfaceId } from '@/domain/model'
 import type { VehicleStepContext } from '@/domain/race/trackContext'
 import type { DriverInput, RaceVehicle } from '@/domain/race/raceState'
 import { stepVehicleDynamics } from '@/domain/race/vehicleDynamics'
-import { rearTraction, type DriftVehicle } from './driftTraction'
+import { DRIFT_BRAKE_TAP } from './driftTuning'
+import { driftDynamics, driftBrakePressure, driftParameters, rearTraction, type DriftVehicle } from './driftTraction'
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
 import {
   ARCADE_BRAKE_TIMING,
@@ -372,19 +373,21 @@ export function stepDriftVehicle(
   vehicle: DriftVehicle, input: DriverInput, context: VehicleStepContext, deltaSeconds: number,
 ): DriftVehicle {
   if (!vehicle.player || vehicle.finishedAt !== null) return vehicle
-  const motion = resolveVehicleMotion(vehicle, input, context, deltaSeconds, { speedLimit: Infinity })
-  const { contact, traction } = driftTireContact(vehicle, input, context, motion)
+  const base = resolveVehicleMotion(vehicle, input, context, deltaSeconds, { speedLimit: Infinity })
+  const { contact, traction, release, forward } = driftTireContact(vehicle, input, context, base)
+  const motion = release ? { ...base, driverPressure: 0, brakePressure: 0 } : base
+  const tapping = input.braking && contact.heldSeconds <= DRIFT_BRAKE_TAP.maximumTapSeconds
+  const brakePressure = tapping ? driftBrakePressure(motion.brakePressure) : motion.brakePressure
   const prepared = { motion, drift: NO_DRIFT, surfaceGrip: resolveSurfaceGrip(vehicle, context, motion),
     speedAssist: undefined, boost: undefined }
   const stock = buildDynamicsParameters(vehicle, input, context, prepared)
   const dynamics = stepVehicleDynamics(
     vehicle,
     { steering: input.steering, throttle: motion.braking ? 0 : input.throttle * (1 - motion.driverPressure),
-      braking: motion.braking, brakePressure: motion.brakePressure },
-    { ...stock, lateralStability: (stock.lateralStability ?? 1) * traction.stability,
-      driftAssist: { rearGripScale: traction.rearGripScale, yawRate: 0 } },
+      braking: motion.braking, brakePressure },
+    driftParameters(stock, vehicle, forward, traction),
     { grade: context.grade, roadTangent: context.tangent, contactLoad: vehicle.contactLoad },
-    { deltaSeconds: motion.dt },
+    { deltaSeconds: motion.dt, tuning: driftDynamics() },
   )
   return { ...applyVehicleDynamics(vehicle, input, context, prepared, dynamics), driftContact: contact }
 }
@@ -392,7 +395,7 @@ export function stepDriftVehicle(
 function driftTireContact(
   vehicle: DriftVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup,
 ) {
-  const { minimumForwardSpeed, minimumSteering, maximumTapSeconds } = BRAKE_TAP_DRIFT_TUNING
+  const { minimumForwardSpeed, minimumSteering, maximumTapSeconds } = DRIFT_BRAKE_TAP
   const x = Math.cos(vehicle.angle)
   const y = Math.sin(vehicle.angle)
   const forward = vehicle.vx * x + vehicle.vy * y
@@ -404,8 +407,9 @@ function driftTireContact(
   const valid = vehicle.grounded && context.onRoad && turning && forward >= minimumForwardSpeed
   const heldSeconds = nextTapHeldSeconds(input, valid, held, motion.dt, maximumTapSeconds)
   const release = valid && releasedBrakeTap(input, held, maximumTapSeconds)
-  const traction = rearTraction(vehicle, motion.car, input, { forward, sideways }, release)
-  return { contact: { heldSeconds, direction, sliding: traction.sliding }, traction }
+  const traction = rearTraction(vehicle, motion.car, input, { forward, sideways, distance: vehicle.speed * motion.dt }, release)
+  const contact = { heldSeconds, direction, sliding: Boolean(traction), rearSlip: traction?.rearSlip ?? 0 }
+  return { contact, traction, release, forward }
 }
 
 const TAP_ROUNDING = 1e-9
