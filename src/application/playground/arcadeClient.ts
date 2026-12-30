@@ -1,5 +1,4 @@
-import type { CloudAccount } from '../progression/cloudProgress'
-import type { CloudAccountAccess } from '../progression/cloudAccountAccess'
+import type { CloudAccountAccess, CloudAccountIdentity } from '../progression/cloudAccountAccess'
 import type { SavedPlayground } from '../ports/playgroundStore'
 import type { ArcadeCard } from '@/domain/playground/arcade'
 import { decodeArcadeBoard, decodeArcadeCatalog, decodeArcadeDraft, decodeArcadeLevel } from '@/domain/playground/arcadeWire'
@@ -9,7 +8,7 @@ import { playgroundAuthor } from './access'
 export type ArcadeClient = ReturnType<typeof createArcadeClient>
 
 /** Bind requests to the account which opened Arcade, including launches and finishes across sign-ins. */
-export function createArcadeClient(access: CloudAccountAccess, account: () => CloudAccount | undefined) {
+export function createArcadeClient(access: CloudAccountAccess, account: () => CloudAccountIdentity | undefined) {
   const owner = access.owner()
   const epoch = access.epoch()
   const active = () => Boolean(owner && owner === access.owner() && epoch === access.epoch() && !account()?.rehearsal)

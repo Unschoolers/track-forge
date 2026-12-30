@@ -1,3 +1,14 @@
+import type { AccountKind } from './accountKind'
+import type { SeasonRehearsal } from './cloudRehearsal'
+
+/** Endpoint clients can check account eligibility without depending on the cloud client itself. */
+export interface CloudAccountIdentity {
+  readonly userId: string
+  readonly accountKind?: AccountKind
+  readonly rehearsal?: SeasonRehearsal
+  readonly ownerPremium?: true
+}
+
 /** Endpoint clients share one authenticated account boundary, never their own token or retry state. */
 export type CloudAccountRequest = <T>(path: string, init: RequestInit,
   decode: (response: Response, userId: string) => Promise<T>, signal?: AbortSignal) => Promise<T>

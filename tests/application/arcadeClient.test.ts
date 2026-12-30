@@ -32,7 +32,8 @@ describe('Arcade account boundary', () => {
     answer({ ...card, createdAt: 2 })
     await client.stage(saved)
     expect(posted).toEqual([{ action: 'stage', name: card.name, level }])
-    expect(playgroundAuthor({ ...driver, cupPracticeAllowed: true })).toBeUndefined()
+    const practiceOnly: CloudAccount = { ...driver, cupPracticeAllowed: true }
+    expect(playgroundAuthor(practiceOnly)).toBeUndefined()
   })
 
   it('exposes no upload operation for ordinary members or guests and cannot post across a changed account', async () => {
