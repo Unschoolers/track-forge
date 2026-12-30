@@ -266,7 +266,7 @@ export function createTerrainTerraces(
       const x = camera.scrollX + camera.width * HALF, y = camera.scrollY + camera.height * HALF
       const cos = Math.cos(angle), sin = Math.sin(angle)
       const hw = camera.width * HALF / camera.zoom, hh = camera.height * HALF / camera.zoom
-      shape.parallax = elevation?.parallax ?? terrainParallax(hw, hh)
+      shape.parallax = terrainParallax(hw, hh)
       shape.start(x, y, time)
       let gardens = 0, wings = 0
       for (const chunk of nearby) {

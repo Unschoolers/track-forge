@@ -24,6 +24,27 @@ zone, changes the road or saves the draft. Close the review to stop its work.
 
 For repeatable screenshots run `npm run qa:menus -- --screens editor-review,editor-review-ready,editor-review-detail`.
 
+## Compare terrain depth at race zoom
+
+Run `npm run dev` and open `/qa/visual/depth/` on the local server. Choose a
+signed track export with hills. Scrub to a straight between two hills, then
+press **Play** or pause and switch between A and B. Each keeps its own pair
+of rates. Switching preserves distance, zoom and animation time. **Replay**
+starts from the last position you chose on the slider. Use **Night**
+and **Close-up** to inspect the top seam and the moving edge details.
+
+The numbers are screen pixels per 100 pixels of road travel at fixed zoom and
+heading. A starts at 100 / 108 / 118 and B at 100 / 106 / 112. The road and
+cliff foot stay at 100. Across a wide plateau the mesh, rim and prop roots
+share one rate. A four-cell average eases the projection near a shoulder or
+an elevation change, so a thin ridge between two roads can move less.
+
+The counts beside the name show the source hill cells. **L1 only** previews a
+copy with Level 2 lowered to Level 1. Changing material previews the same
+route across environments. All changes stay in memory. The lab uses the race
+terrain renderer, a scripted camera and a single car. Use a real Medium race
+on the target phone to measure frame pacing with the HUD, opponents and zones.
+
 ## Fast checks
 
 | Goal | Command |

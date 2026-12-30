@@ -43,9 +43,8 @@ export function manualSceneryCover(
     if (shape && isTallProp(prop.kind)) add(prop, shape.radius * sceneryScale(prop) * CORE.prop)
   }
   if (!reach) return
-  reach += elevation?.padding ?? 0
   return (point: Vector2) => {
-    for (const item of index.nearby(point, reach)) {
+    for (const item of index.nearby(point, reach + (elevation?.coverPadding(point) ?? 0))) {
       if (item.anchor && elevation) item.anchor.project(elevation.centerX, elevation.centerY)
       if (inside(point, item.anchor ?? item, item.radius)) return true
     }

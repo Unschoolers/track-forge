@@ -47,6 +47,8 @@ export function createSceneryShadowEllipse(graphics: Phaser.GameObjects.Graphics
 /** Camera-dependent members retain their existing GPU buffers and shading. */
 export class ElevatedTrees {
   private readonly chunks = new Map<string, TreeChunk>()
+  private displacement = 0
+  private readonly search = { left: 0, top: 0, right: 0, bottom: 0 }
   private readonly viewport = { left: 0, top: 0, right: 0, bottom: 0 }
 
   constructor(private readonly elevation: TerrainElevation) {}
@@ -59,6 +61,7 @@ export class ElevatedTrees {
       if (x === member.x && y === member.y) return
       // Refresh the old position too if it would survive a camera jump on screen.
       if (!visible(x, y, radius, viewport) && !visible(member.x, member.y, radius, viewport)) return
+      this.displacement = Math.max(this.displacement, Math.abs(x - tree.x), Math.abs(y - tree.y))
       member.x = x
       member.y = y
       layer.editMember(index, member)
@@ -86,6 +89,12 @@ export class ElevatedTrees {
     return view => {
       if (!validRaceViewport(view)) return
       groundViewportBounds(view, this.viewport)
+      // A GPU member can still be sitting at a previous projected position.
+      // Include that reach in the broad phase but test the actual viewport when drawing.
+      this.search.left = this.viewport.left - this.displacement
+      this.search.right = this.viewport.right + this.displacement
+      this.search.top = this.viewport.top - this.displacement
+      this.search.bottom = this.viewport.bottom + this.displacement
       for (let i = 0; i < chunks.length; i++) {
         const chunk = chunks[i]
         if (chunk) this.updateChunk(chunk, view)
@@ -95,8 +104,7 @@ export class ElevatedTrees {
 
   private track(tree: TreeFootprint, anchor: TreeAnchor, radius: number, draw: MovingTree['draw']): TreeChunk {
     const { x, y } = tree
-    const reach = radius + this.elevation.padding
-    const entry = { left: x - reach, top: y - reach, right: x + reach, bottom: y + reach, anchor, draw }
+    const entry = { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius, anchor, draw }
     const key = `${Math.floor(x / GROUND_TILE_SIZE)},${Math.floor(y / GROUND_TILE_SIZE)}`
     let chunk = this.chunks.get(key)
     if (!chunk) {
@@ -113,13 +121,13 @@ export class ElevatedTrees {
   }
 
   private updateChunk(chunk: TreeChunk, view: GroundViewport): void {
-    const nearby = terrainChunkVisible(chunk, this.viewport)
+    const nearby = terrainChunkVisible(chunk, this.search)
     const layer = chunk.ellipses
     if (layer && layer.visible !== nearby) layer.setVisible(nearby)
     if (!nearby) return
     for (let i = 0; i < chunk.trees.length; i++) {
       const tree = chunk.trees[i]
-      if (!tree || !terrainChunkVisible(tree, this.viewport)) continue
+      if (!tree || !terrainChunkVisible(tree, this.search)) continue
       tree.anchor.project(view.centerX, view.centerY)
       tree.draw(tree.anchor.x, tree.anchor.y, this.viewport)
     }

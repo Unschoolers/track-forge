@@ -1,3 +1,4 @@
+import type { TerrainRates } from './terrainElevation'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import Phaser from 'phaser'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
@@ -173,7 +174,8 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  { surface = 'none', track, motion }: {
+  { surface = 'none', track, motion, rates }: {
+    readonly rates?: TerrainRates | undefined
     readonly motion?: boolean | undefined
     readonly surface?: SurfaceWeathering
     readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance' | 'desertAppearance' | 'kidsRoomAppearance'>
@@ -181,7 +183,7 @@ export function renderRaceTrackGeometryBase(
 ): RaceTrackVisibility | undefined {
   const points = track?.points ?? []
   const roadZones = track ? activeSceneryZones(track) : undefined
-  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, { surface, roadZones, motion })
+  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, { surface, roadZones, motion, rates })
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
   // Complete atlas tiles include shoulders, road base and textured fill.
   // Only the untextured fallback needs the original ribbon graphics.
