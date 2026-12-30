@@ -109,7 +109,7 @@ describe('zone presentation contracts', () => {
     const profile = zonePlantingProfile('city-park')
     for (let variant = 0; variant < BROADLEAF_ATLAS.columns; variant++) {
       vi.clearAllMocks()
-      drawBroadleaf(art.context, variant, profile, night, 0)
+      drawBroadleaf(art.context, variant, profile, night, { turn: 0 })
       const draws = context.drawImage.mock.calls
       expect(draws[0]?.[0]).toBe(woodland)
       const x = variant * SCENERY_SPRITE_SIZE

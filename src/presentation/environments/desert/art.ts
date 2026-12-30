@@ -2,8 +2,8 @@ import { drawResortRoof } from './resortRoofs'
 import { desertSheet } from '../sceneryBitmapArt'
 import { DESERT_FEATURES, type DesertFeature } from './catalog'
 import { desertHabitat } from './habitat'
-import { drawDesertLotRelief } from './lotRelief'
-import { lightOutpost } from './outpostLighting'
+import { drawDesertLotRelief, drawDesertLotRoof, drawDesertLotWalls } from './lotRelief'
+import { lightOutpost, lightOutpostRoof } from './outpostLighting'
 import { resortIllumination, resortPlaza } from './lights'
 import { DESERT_SHEETS, paintOutpost } from './sheets'
 
@@ -17,8 +17,8 @@ const OUTPOST = { r: .51, g: .56, b: .75, haze: 11 }
 const SIGN = { min: 182, range: 42 }
 const POOL = { g: 120, blue: 32, range: 66 }
 const LAMP = { r: 195, g: 157, warm: 46, range: 43 }
-const ROOF = { width: 86, left: -43, top: -46 }
-const LOT = { width: 100, left: -50, top: -50 }
+export const RESORT_CELL = { width: 86, left: -43, top: -46 }
+export const LOT_CELL = { width: 100, left: -50, top: -50 }
 const NIGHT_BULB = { red: 1.18, green: .87, blue: .5 }
 const WATER_LIGHT = { red: .09, green: 1.08, blue: 1.42 }
 let scratch: Context | undefined
@@ -66,26 +66,63 @@ function cutout(feature: DesertFeature, variant: number, finish: number, night: 
   return ctx.canvas
 }
 
+interface Subject {
+  readonly feature: DesertFeature
+  readonly variant: number
+  readonly finish?: number
+}
+
+function cellSpace(ctx: Context, feature: DesertFeature): void {
+  const { left, top, width } = feature === 'casino' ? RESORT_CELL : LOT_CELL
+  ctx.translate(left, top)
+  ctx.scale(width / CELL, width / CELL)
+}
+
 export function drawDesertArt(ctx: Context, feature: DesertFeature, variant: number, finish: number, night: boolean): void {
-  const image = cutout(feature, variant, finish, night)
-  if (feature === 'mesa' || feature === 'palm') {
-    desertHabitat(ctx, feature, variant, night, image)
-    return
-  }
-  if (feature === 'casino') resortPlaza(ctx, variant, night)
-  const { left, top, width } = feature === 'casino' ? ROOF : LOT
+  drawDesertFoundation(ctx, { feature, variant, finish }, night, false)
+}
+
+function paintFootprint(ctx: Context, feature: DesertFeature, image: HTMLCanvasElement, night: boolean): void {
+  const { left, top, width } = feature === 'casino' ? RESORT_CELL : LOT_CELL
   ctx.save()
   ctx.shadowColor = night ? '#080d20df' : '#32180e9c'
   ctx.shadowBlur = 5
   ctx.shadowOffsetY = 3
   ctx.drawImage(image, left, top, width, width)
   ctx.restore()
+}
+
+export function drawDesertFoundation(ctx: Context, subject: Subject, night: boolean, split: boolean): void {
+  const { feature, variant, finish = 0 } = subject
+  const image = cutout(feature, variant, finish, night)
+  if (feature === 'mesa' || feature === 'palm') {
+    desertHabitat(ctx, feature, variant, night, { image, layer: split ? 'base' : 'full' })
+    return
+  }
+  if (feature === 'casino') resortPlaza(ctx, variant, night)
+  paintFootprint(ctx, feature, image, night)
   ctx.save()
-  ctx.translate(left, top)
-  ctx.scale(width / CELL, width / CELL)
-  if (feature === 'casino') drawResortRoof(ctx, variant, night)
+  cellSpace(ctx, feature)
+  if (feature === 'casino') {
+    if (!split) drawResortRoof(ctx, variant, night)
+  } else if (split) drawDesertLotWalls(ctx, feature, variant, night)
   else drawDesertLotRelief(ctx, feature, variant, night, image)
   ctx.restore()
   if (feature === 'casino') resortIllumination(ctx, variant, night)
-  else if (night) lightOutpost(ctx, feature, variant)
+  else if (night) lightOutpost(ctx, feature, variant, split)
+}
+
+/** Only the raised surfaces are sampled by the moving sprite. The original
+ * stamps remain complete in the editor, flyover and still races. */
+export function drawDesertTop(ctx: Context, { feature, variant, finish = 0 }: Subject, night: boolean): void {
+  if (feature === 'mesa' || feature === 'palm') {
+    desertHabitat(ctx, feature, variant, night, { image: cutout(feature, variant, finish, night), layer: 'top' })
+    return
+  }
+  ctx.save()
+  cellSpace(ctx, feature)
+  if (feature === 'casino') drawResortRoof(ctx, variant, night)
+  else drawDesertLotRoof(ctx, feature, variant, night, cutout(feature, variant, finish, night))
+  ctx.restore()
+  if (night && feature === 'roadhouse') lightOutpostRoof(ctx, variant)
 }

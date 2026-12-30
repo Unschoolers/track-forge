@@ -54,6 +54,11 @@
     "normal": "eab099cd5cfa55518716d8e09d6830cf857a858773ab9af6db6853ba52272922",
     "source": "55ee32e3a30a44d94b7c68320f5201200c9c5231a3cb0ecf2a7b7cf6acf4ebdb"
   },
+  "environments/scenery/desert-walls.webp": {
+    "baked": "25a1834b1ffac4900d2ac919ae8ac75c827dbce6a9b1cd283a46a1ba254c5d78",
+    "normal": "2bd3f08282447591cf7da592cde91059edf09180837e77d7bb9bd5aaf12d3066",
+    "source": "8164e4911351c5fb192c10e8f48a349fd2ea41e1347ccd43b3868aef1e9a73ee"
+  },
   "environments/scenery/desert.webp": {
     "baked": "eb9ab8f11bbb6ada90500a1981443c9297a653a650a22cebab49cbf47258477c",
     "normal": "0930a96328d80ea25f85fde7590358265d3cbbb29fd6c5fc43f6dea23cd5398c",

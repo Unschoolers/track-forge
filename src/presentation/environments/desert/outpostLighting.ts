@@ -138,7 +138,7 @@ function dinerTrim(ctx: Context, color: string): void {
   spill(ctx, curb, color, curbStrength)
 }
 
-function routeLighting(ctx: Context, variant: number): void {
+function routeLighting(ctx: Context, variant: number, split = false): void {
   const marquee = ROUTE[variant]
   if (!marquee) return
   const { x, y } = marquee.lamp
@@ -146,8 +146,14 @@ function routeLighting(ctx: Context, variant: number): void {
   spill(ctx, { from: marquee.lamp, to: { x: x - wash.across, y: y + wash.forward }, width: wash.width },
     COLORS.tungsten, wash.strength)
   fixture(ctx, { x: x + FLOODLIGHT.lensOffset, y }, COLORS.tungsten)
-  outline(ctx, marquee.sign, marquee.color)
   if (variant === VARIANT.gas) forecourt(ctx)
+  if (!split) routeSign(ctx, variant)
+}
+
+function routeSign(ctx: Context, variant: number): void {
+  const marquee = ROUTE[variant]
+  if (!marquee) return
+  outline(ctx, marquee.sign, marquee.color)
   if (variant === VARIANT.diner) dinerTrim(ctx, marquee.color)
 }
 
@@ -231,10 +237,22 @@ function enterAtlasCell(ctx: Context): void {
 }
 
 /** Paints fixture highlights and cast pools after the cached night lot. */
-export function lightOutpost(ctx: Context, feature: Outpost, variant: number): void {
+export function lightOutpost(ctx: Context, feature: Outpost, variant: number, split = false): void {
   enterAtlasCell(ctx)
-  STATIC[feature](ctx, variant)
+  STATIC[feature](ctx, variant, split)
   ctx.restore()
+}
+
+export function lightOutpostRoof(ctx: Context, variant: number): void {
+  enterAtlasCell(ctx)
+  routeSign(ctx, variant)
+  ctx.restore()
+}
+
+/** Keep the other lights on their sockets in the forecourt. */
+export function roofFixture(feature: Outpost, variant: number): boolean {
+  return feature === 'roadhouse' || (feature === 'hangar' && (variant === VARIANT.radar || variant === VARIANT.ufo ||
+    variant === VARIANT.abduction || variant === VARIANT.crash))
 }
 
 function routeMotion(ctx: Context, variant: number, frame: number): void {

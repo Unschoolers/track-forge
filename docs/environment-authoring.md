@@ -266,13 +266,35 @@ local drawing units. The helper accounts for canvas scale and shortens the
 projection at night. Small details turn with the finished stamp. Keep long
 ground shadows in the world-aligned pass.
 
-- Meadow crowns use the lit woodland sheet. Dark Forest grades the understory
-  before adding the smaller sunlit or moonlit branches. City trees use smaller
-  crowns over their grates.
+- Common broadleaves use four dedicated crowns from `broadleaf.webp` above
+  the shaded branches. Keep the manual prop sprites independent. City trees
+  scale with their grates and planting beds. Woodland pines, birches and Dark
+  Forest use the woodland sheet with their own light and understory.
+- Animated WebGL races separate the canopy from the bed. Keep the ground
+  shadow in the tile. Check that the crown still overlaps its boughs on
+  opposite sides of the camera. Trees use the same projection and visibility
+  window as buildings. The editor and still modes bake the complete tree.
 - Work in the original 192 px district cell. Match the upper hips and wings in
   `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
   Old Town and Meadow cottages share the painter. Keep the tower pool,
   helipad, bridge and radio mast open when editing `cityscape/towerRoofs.ts`.
+- For Downtown, trace the outline of each roof clockwise in its original
+  192 px cell in `cityscape/towerProfiles.ts`. Leave two separate footprints
+  under the skybridge. Align fan centres with the vents on the roof.
+  - In animated WebGL races, bake the plaza, contact shadow and entrance
+    lights into the street. Keep the original roof pigment and trim on the
+    raised layers. The editor, Low quality, reduced motion and Canvas use
+    the complete still stamp.
+  - `cityscape/towerAtlas.ts` packs the used finishes, one crown per design
+    and the shared glass, rotor and beacon into a single texture. Keep the
+    two-pixel gutters. The eight designs and six finishes fit in at most
+    8 × 8 cells of 136 px each (4.52 MiB of RGBA pixels).
+  - `TowerGeometry` projects each crown away from the camera centre by up
+    to a quarter of the lot size, scaled by the existing building height.
+    The roof and fans follow 91% of that shift. Connect the visible walls
+    to their fixed ground corners. Check both directions through the centre,
+    the mast at night and the road edge at race zoom. Cull from the fixed
+    footprint only while the projection moves strictly outwards.
 - In the freight yard, keep the cantilever over the road open. The working
   area stays behind the portal. The editor, Low quality and reduced motion
   use the complete still crane. In animated races, bake only the fixed
@@ -290,8 +312,21 @@ ground shadows in the world-aligned pass.
 - Work in the original 256 px Desert cell. The Strip uses
   `desert/resortRoofs.ts` for upper floors, inlay and domes. Paint the neon
   and signs last. Other Desert lots use `desert/lotRelief.ts` to raise
-  individual regions of the base art. Use one technique per lot so a buried
-  surface never gets sampled and shaded a second time.
+  individual regions of the base art. Keep the original complete stamp for
+  the editor, Canvas, reduced motion and Low quality.
+  - For animated WebGL races, trace clockwise wall runs in the same cell
+    coordinates. Keep courtyards open. Mark rooftop equipment as inset.
+    `desert-walls.webp` contains five horizontal bands for resorts, Route 66,
+    Ghost Town, hangars and rally tents. Use the lit and shaded versions
+    from the shared sheet. Roadside lamps stay fixed. Roof signs, radar and
+    saucer lights move with their mountings.
+  - `reliefAtlas.ts` packs just the used tops and wall finishes before the
+    countdown. Keep the complete Desert palette within 2048 × 2048. The
+    Desert atlas check measures transparent borders in both exposures.
+    Mesh vertices change in place while driving. Avoid new texture uploads.
+  - Keep the sandstone bench and scree below the moving mesa cap. Separate
+    the highest palm fronds from the smaller palms. Sway uses a 250 ms
+    clock with a placement phase. Camera projection follows every frame.
 - Layer the Kids’ Room silhouettes inside their existing landmark bounds.
   Keep spectator pennants in the existing poses so animation reuses the same
   sheet and frame count.

@@ -1,4 +1,8 @@
+import { drawTowerBase } from './districtArt'
 import { isRoomLandmark } from './kidsRoom/landmarks'
+import { drawDesertFoundation } from './desert/art'
+import { drawHabitat } from './meadowHabitatArt'
+import type { RaisedItem } from './reliefAtlas'
 import { isDesertFeature } from './desert/catalog'
 import { BOOM, drawHarborCrane } from './harborCrane'
 import { CURB_ACCESS } from './zoneItem'
@@ -155,14 +159,27 @@ function marshBed(item: Stamp): boolean {
   return item.feature === 'reeds' && item.kind === 'wetlands'
 }
 
-function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
-  const pixels = stampPixels(item.feature)
+export function createTowerBase({ variant, finish = 0 }: Stamp, night: boolean): HTMLCanvasElement {
+  const key = `tower-base:${variant}:${finish}:${night}`
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(STAMP.large)
+  drawTowerBase(context, variant, night, finish)
+  return retainStamp(key, canvas)
+}
+
+function stampSurface(pixels: number) {
   const { canvas, context } = createArtCanvas(pixels)
   context.translate(pixels * HALF, pixels * HALF)
   context.scale(pixels / STAMP.size, pixels / STAMP.size)
+  return { canvas, context }
+}
+
+function paintStamp(item: Stamp, night: boolean, frame: number, rotation: number): HTMLCanvasElement {
+  const { canvas, context } = stampSurface(stampPixels(item.feature))
   const { feature } = item
   if (item.kind === 'dark-forest' && crown(feature)) {
-    drawDarkCrown(context, feature, item.variant, night, rotation)
+    drawDarkCrown(context, feature, item.variant, night, { turn: rotation })
   } else if (isBedroomZoneFeature(feature)) drawBedroomToy(context, { ...item, feature }, night, rotation)
   else if (isKidsZoneFeature(feature)) drawZoneToy(context, { ...item, feature }, night, rotation)
   else if (isZonePlanting(feature)) drawPlanting(context, { ...item, feature }, night, rotation)
@@ -212,6 +229,23 @@ export function createZoneStamp(item: Stamp, night: boolean, frame: number): HTM
   const cached = cachedStamp(key)
   if (cached) return cached
   return retainStamp(key, paintStamp(item, night, frame, turn * (toy ? TOY_ROTATION_STEP : ROTATION_STEP)))
+}
+
+export function createReliefBase(item: RaisedItem, night: boolean): HTMLCanvasElement {
+  const { kind, feature, variant, finish = 0 } = item
+  const turn = Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
+  const key = ['base', kind, feature, variant, finish, turn, night].join(':')
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(stampPixels(feature))
+  if (isDesertFeature(feature)) drawDesertFoundation(context, { feature, variant, finish }, night, true)
+  else if (kind === 'dark-forest') drawDarkCrown(context, feature, variant, night, { turn: turn * ROTATION_STEP, baseOnly: true })
+  else if (feature === 'tree') drawZonePlanting(context, { kind, feature, variant }, night, turn * ROTATION_STEP, true)
+  else {
+    drawHabitat(context, feature, variant, night, true)
+    dressWoodland(context, item, night)
+  }
+  return retainStamp(key, canvas)
 }
 
 // Cache the narrow overhang separately so neighboring warehouses can share

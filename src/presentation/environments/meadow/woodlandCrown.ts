@@ -6,6 +6,7 @@ import type { PlantingProfile } from '../zonePlantingProfiles'
 import { meadowLight } from './planting'
 
 type Context = CanvasRenderingContext2D
+interface CrownPose { readonly turn: number; readonly baseOnly?: boolean }
 export type CrownSpecies = 'pine' | 'birch' | 'tree' | 'shrub'
 interface Bough {
   readonly x: number
@@ -122,15 +123,19 @@ function upperBranches(ctx: Context, species: CrownSpecies, variant: number, nig
 
 /** Build a single overhead stamp from the zone-only, normal-lit sheet.
  * The dark lower tier is visible through gaps in the smaller upper crown. */
-export function drawDarkCrown(ctx: Context, species: CrownSpecies, variant: number, night: boolean, turn: number): void {
+export function drawDarkCrown(ctx: Context, species: CrownSpecies, variant: number, night: boolean, { turn, baseOnly }: CrownPose): void {
   if (!Number.isInteger(variant) || variant < 0 || variant >= WOODLAND_ATLAS.columns) throw new Error('Unknown woodland variant')
   const time = night ? 'night' : 'day'
   softArtShadow(ctx, BANK, night, BANK.opacity)
   ctx.rotate(turn)
   lowerBranches(ctx, species, variant, night)
   grade(ctx, PALETTE[time], turn)
+  if (!baseOnly) drawDarkTop(ctx, species, variant, night, turn)
+}
+
+export function drawDarkTop(ctx: Context, species: CrownSpecies, variant: number, night: boolean, turn: number): void {
   upperBranches(ctx, species, variant, night)
-  grade(ctx, TIPS[time], turn)
+  grade(ctx, TIPS[night ? 'night' : 'day'], turn)
   if (night && species !== 'shrub') {
     for (const { x, y, halo } of GLINTS[variant] ?? []) meadowLight(ctx, x, y, halo, false)
   }
@@ -143,9 +148,9 @@ const CROWN = { x: -3, y: -3, side: 104, lift: 9 }
 
 /** A continuous crown retains the fine leaf edges at race scale. Keep the bed
  * and darker flanking branches below it so their tint never flattens the tips. */
-export function drawBroadleaf(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, turn: number): void {
+export function drawBroadleaf(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, { turn, baseOnly }: CrownPose): void {
   const time = night ? 'night' : 'day'
-  const scale = profile.bed === 'stone' ? CROWN_SCALE.park : profile.bed ? CROWN_SCALE.avenue : CROWN_SCALE.wild
+  const scale = crownScale(profile)
   ctx.save()
   ctx.scale(scale, scale)
   spreadBranches(ctx, variant, night)
@@ -153,6 +158,16 @@ export function drawBroadleaf(ctx: Context, variant: number, profile: PlantingPr
   const { shoot, body, edge } = profile.leaves
   if (profile.bed) grade(ctx, [`${shoot}38`, `${body}58`, `${edge}6d`], turn)
   grade(ctx, LEAF_SHADOW[time], turn)
+  if (!baseOnly) drawTreeTop(ctx, variant, profile, night, turn)
+}
+
+function crownScale(profile: PlantingProfile): number {
+  return profile.bed === 'stone' ? CROWN_SCALE.park : profile.bed ? CROWN_SCALE.avenue : CROWN_SCALE.wild
+}
+
+export function drawTreeTop(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, turn: number): void {
+  const time = night ? 'night' : 'day'
+  const scale = crownScale(profile)
   const px = SCENERY_SPRITE_SIZE
   const side = CROWN.side * scale
   const sheet = woodlandSheet(BROADLEAF_ATLAS)

@@ -73,7 +73,7 @@ const fixedScenery: PaintAsset[] = [
     path: `scenery/${id}.webp`, baked: url, normal: HALF, policy: FIXED,
     grid: { columns, rows, cell: SCENERY_SPRITE_SIZE },
   })),
-  ...[DESERT_SHEETS.habitat, DESERT_SHEETS.strip].map(sheet => ({
+  ...[DESERT_SHEETS.habitat, DESERT_SHEETS.strip, DESERT_SHEETS.walls].map(sheet => ({
     path: `scenery/${sheet.id}.webp`, baked: sheet.url, grid: sheet, policy: FIXED, normal: HALF,
   })),
 ]
