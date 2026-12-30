@@ -1,3 +1,4 @@
+import { hasCityLayer } from '@/presentation/environments/cityscape/cityRelief'
 import { isDesertFeature } from '@/presentation/environments/desert/catalog'
 import { trimZoneTile } from './zoneTileTrim'
 import type { SceneTile, SceneTiles } from '@/presentation/environments/kidsRoom/roomScenes'
@@ -6,7 +7,7 @@ import { zoneCellKey } from '@/domain/track/sceneryZones'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
-import { createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createCityBase, createTowerBase, createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 
 import { ZONE_CHUNK_SIZE as CHUNK_SIZE, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { MAX_RACE_ZONE_TEXTURES, OFF_ROAD_CHUNKS, ROAD_DETAIL_CHUNKS, type ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
@@ -166,8 +167,19 @@ function zoneChunkPixels(worldSize: number, divisor: number): number {
   return Math.round(worldSize / divisor) + GUTTER_SIDES * ZONE_CHUNK_GUTTER
 }
 
-function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night: boolean): void {
-  const source = createZoneStamp(item, night, 0)
+export interface ZoneMotion {
+  readonly enabled: boolean
+  readonly projectCity: boolean
+}
+
+function stampFor(item: ZoneItem, night: boolean, projectCity: boolean): HTMLCanvasElement {
+  if (projectCity && item.feature === 'downtown-block') return createTowerBase(item, night)
+  if (projectCity && item.feature !== 'tree' && hasCityLayer(item)) return createCityBase(item, night)
+  return createZoneStamp(item, night, 0)
+}
+
+function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night: boolean, projectCity: boolean): void {
+  const source = stampFor(item, night, projectCity)
   const size = item.size * ZONE_STAMP_SCALE
   const half = size * RADIUS_RATIO
   const angle = zoneSpriteRotation(item)
@@ -182,7 +194,7 @@ function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night:
   context.restore()
 }
 
-export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean, trimDesert: boolean, motion: boolean) {
+export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean, trimDesert: boolean, motion: ZoneMotion) {
   const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
   const trim = trimDesert && chunk.items.some(item => isDesertFeature(item.feature))
   const width = zoneChunkPixels(bounds.right - bounds.left, divisor)
@@ -193,8 +205,8 @@ export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean,
   chunk.scene?.paint(context, night)
   for (const item of chunk.items) drawBlockGround(context, item, night)
   for (const item of chunk.items) {
-    drawZoneStamp(context, item, night)
-    if (item.crane) drawCraneStamp(context, item, night, motion)
+    drawZoneStamp(context, item, night, motion.projectCity)
+    if (item.crane) drawCraneStamp(context, item, night, motion.enabled)
   }
   return trim ? trimZoneTile(context, bounds, divisor, ZONE_CHUNK_GUTTER) : { canvas, bounds }
 }

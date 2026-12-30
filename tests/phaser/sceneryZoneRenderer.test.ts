@@ -13,17 +13,20 @@ import { zoneMaskSelection } from '@/phaser/rendering/textureBrushCursor'
 import { EditorZoneLayer, raceZonePreview, raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import * as presentation from '@/presentation/environments/zonePresentation'
+import { paintCityLayer } from '@/presentation/environments/cityscape/cityRelief'
 import { groundViewportBounds } from '@/presentation/environments/groundTexture'
 import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
 import { createZonePlacement, MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
+const { canvasContext, createStamp, createCityBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
   canvasContext: {
     putImageData: vi.fn(), createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
-    arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn() },
+    arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn(), rect: vi.fn(), clip: vi.fn() },
   tilePixels: vi.fn((width: number, height: number) => new Uint8ClampedArray(width * height * 4).fill(255)),
   createStamp: vi.fn(() => ({})),
+  createCityBase: vi.fn(() => ({})),
+  createTowerBase: vi.fn(() => ({})),
   drawArt: vi.fn(),
   drawCraneStamp: vi.fn(),
   outpostMotion: vi.fn(),
@@ -49,8 +52,23 @@ vi.mock('@/presentation/environments/desert/outpostLighting', async importOrigin
 vi.mock('@/presentation/environments/zoneStamps', () => ({
   ZONE_STAMP_SCALE: 1.5,
   createZoneStamp: createStamp,
+  createCityBase,
+  createTowerBase,
   drawCraneStamp,
   zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature === 'casino' || item.feature.endsWith('-block') ? item.angle : 0,
+}))
+vi.mock('@/presentation/environments/cityscape/cityRelief', async original => ({
+  ...await original<typeof import('@/presentation/environments/cityscape/cityRelief')>(),
+  paintCityLayer: vi.fn(),
+}))
+vi.mock('@/presentation/environments/cityscape/towerAtlas', async original => ({
+  ...await original<typeof import('@/presentation/environments/cityscape/towerAtlas')>(),
+  towerAtlas: function* () {
+    return {
+      canvas: { width: 256, height: 256 },
+      frame: () => ({ u: 0, v: 0, w: 0.5, h: 0.5 }),
+    }
+  },
 }))
 
 const fern: ZoneItem = { x: 128, y: 128, size: 34, kind: 'forest', feature: 'shrub', phase: 0, variant: 0, angle: 0 }
@@ -72,7 +90,19 @@ class ImageStub {
   readonly setVisible = vi.fn((visible: boolean) => { this.visible = visible; return this })
 }
 
-function rendererFixture() {
+class MeshStub {
+  visible = true
+  useOrderedIndices = false
+  indicesOrdered: number[] | null = null
+
+  readonly setVisible = vi.fn((visible: boolean) => { this.visible = visible; return this })
+  readonly setDepth = vi.fn((_depth: number) => this)
+  readonly setRotation = vi.fn((_rotation: number) => this)
+  readonly setScale = vi.fn((_scale: number) => this)
+  readonly destroy = vi.fn()
+}
+
+function rendererFixture(canvas = false) {
   const camera = { width: 200, height: 100, zoom: 1, scrollX: 0, scrollY: 80, rotation: 0 }
   const setTrim = vi.fn()
   const textures = { create: vi.fn((_key: string, _canvas: HTMLCanvasElement) => ({ add: vi.fn((): { setTrim: typeof setTrim } | null => ({ setTrim })) })), remove: vi.fn() }
@@ -81,8 +111,8 @@ function rendererFixture() {
     const image = new ImageStub(x, y)
     images.push(image)
     return image
-  }) }
-  const scene = { add, textures, cameras: { main: camera } }
+  }), mesh2d: vi.fn((_x: number, _y: number, _key: string, _vertices: number[], _indices: number[]) => new MeshStub()) }
+  const scene = { add, textures, renderer: canvas ? { type: 1 } : { type: 2, gl: {} }, cameras: { main: camera } }
   const renderer = new SceneryZoneRenderer(scene)
   const view = () => ({
     centerX: camera.scrollX + camera.width / 2, centerY: camera.scrollY + camera.height / 2,
@@ -276,6 +306,97 @@ it('keeps dock cranes static when motion is disabled and switches to shared cran
   expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
 })
 
+it('projects animated Cityscape relief layers with the camera and releases their shared texture', () => {
+  const { renderer, render, textures, images, add, camera, windowForCamera } = rendererFixture()
+  const cityItems: ZoneItem[] = [
+    { ...fern, x: 35, y: 128, size: 116, kind: 'city-old-town', feature: 'old-town-block' },
+    { ...fern, x: 75, y: 128, size: 116, kind: 'city-industrial', feature: 'freight-block', crane: true },
+    { ...fern, x: 115, y: 128, size: 116, kind: 'city-industrial', feature: 'city-marina' },
+    { ...fern, x: 155, y: 128, size: 50, kind: 'city-park', feature: 'city-bench' },
+    { ...fern, x: 195, y: 128, size: 48, kind: 'spectators', feature: 'city-festival' },
+    { ...fern, x: 235, y: 128, size: 96, kind: 'city-park', feature: 'tree' },
+  ]
+
+  render(cityItems, false, true)
+  renderer.update(0)
+  const reliefKeys = textures.create.mock.calls.map(([key]) => key).filter(key => key.endsWith(':relief'))
+  expect(reliefKeys).toHaveLength(1)
+  const layers = images.filter((_, index) => add.image.mock.calls[index]?.[2] === reliefKeys[0])
+  expect(layers).toHaveLength(cityItems.length)
+  for (const item of cityItems) {
+    if (item.feature === 'tree') expect(createStamp).toHaveBeenCalledWith(item, false, 0)
+    else expect(createCityBase).toHaveBeenCalledWith(item, false)
+  }
+  expect(paintCityLayer).toHaveBeenCalledTimes(cityItems.length)
+
+  const initial = layers.map(image => image.x)
+  camera.scrollX += 24
+  renderer.update(0)
+  for (const [index, image] of layers.entries()) {
+    const shift = (initial[index] ?? NaN) - image.x
+    expect(shift).toBeGreaterThan(0)
+    expect(shift).toBeLessThan(24)
+  }
+  renderer.cullChunks(() => false)
+  const calls = () => layers.map(image => image.setPosition.mock.calls.length)
+  const before = calls()
+  camera.scrollX -= 24
+  renderer.update(0)
+  expect(calls()).toEqual(before)
+  renderer.cullChunks(() => true)
+  renderer.update(0)
+  expect(layers.map(image => image.x)).toEqual(initial)
+  renderer.updateWindow({ left: 900, right: 1100, top: 0, bottom: 200 })
+  expect(layers.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
+  renderer.updateWindow(windowForCamera())
+  expect(paintCityLayer).toHaveBeenCalledTimes(cityItems.length)
+  renderer.destroy()
+  expect(textures.remove).toHaveBeenCalledWith(reliefKeys[0])
+})
+
+it('shares paint by appearance, retains house finishes and skips stationary camera work', () => {
+  const { renderer, render, add, images, setTrim } = rendererFixture()
+  const house: ZoneItem = { ...fern, kind: 'city-old-town', feature: 'old-town-block', size: 118, variant: 3 }
+  const freight: ZoneItem = { ...house, kind: 'city-industrial', feature: 'freight-block' }
+  const pair = (item: ZoneItem) => [item, { ...item, finish: 2, angle: 1.2 }]
+  render([...pair(house), ...pair(freight)], true, true)
+  renderer.update(0)
+  const layers = images.filter((_, index) => add.image.mock.calls[index]?.[2].endsWith(':relief'))
+  expect(layers).toHaveLength(4)
+  expect(paintCityLayer).toHaveBeenCalledTimes(3)
+  // Two house finishes and one shared freight top keep the original pivot.
+  expect(setTrim).toHaveBeenCalledTimes(3)
+  expect(setTrim).toHaveBeenCalledWith(124, 124, 20, 20, 84, 84)
+  renderer.update(500)
+  for (const layer of layers) expect(layer.setPosition).toHaveBeenCalledTimes(1)
+  renderer.destroy()
+})
+
+it('keeps Cityscape relief out of Canvas motion and isolates Park trees from other trees and crowds', () => {
+  const staticRenderer = rendererFixture()
+  const staticBlock: ZoneItem = { ...fern, kind: 'city-old-town', feature: 'old-town-block' }
+  staticRenderer.render([staticBlock], false, false)
+  expect(staticRenderer.textures.create.mock.calls.some(([key]) => key.endsWith(':relief'))).toBe(false)
+  staticRenderer.renderer.destroy()
+
+  const canvas = rendererFixture(true)
+  const parkTree: ZoneItem = { ...fern, x: 100, y: 128, kind: 'city-park', feature: 'tree', size: 96 }
+  const forestTree: ZoneItem = { ...parkTree, x: 140, kind: 'forest' }
+  const fans: ZoneItem = { ...crowd, x: 180, y: 128 }
+  canvas.render([parkTree, forestTree, fans], false, true)
+  expect(canvas.textures.create.mock.calls.some(([key]) => key.endsWith(':relief'))).toBe(false)
+  expect(canvas.add.image.mock.calls.some(([, , key]) => key.endsWith(':relief'))).toBe(false)
+  expect(createCityBase).not.toHaveBeenCalled()
+  expect(createStamp).toHaveBeenCalledWith(expect.objectContaining({ kind: 'city-park', feature: 'tree' }), false, 0)
+  expect(createStamp).toHaveBeenCalledWith(expect.objectContaining({ kind: 'forest', feature: 'tree' }), false, 0)
+  expect(drawArt).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ feature: 'crowd' }), expect.anything(), false)
+  canvas.renderer.destroy()
+  const web = rendererFixture()
+  web.render([forestTree, fans], false, true)
+  expect(web.textures.create.mock.calls.some(([key]) => key.endsWith(':relief'))).toBe(false)
+  web.renderer.destroy()
+})
+
 it('rotates textured city blocks in the compositor while sharing their stamp', () => {
   const { renderer, render } = rendererFixture()
   const block: ZoneItem = { ...fern, kind: 'city-old-town', feature: 'old-town-block', variant: 3, angle: Math.PI / 2 }
@@ -283,6 +404,50 @@ it('rotates textured city blocks in the compositor while sharing their stamp', (
   expect(createStamp).toHaveBeenCalledExactlyOnceWith(block, false, 0)
   expect(canvasContext.translate).toHaveBeenCalledWith(block.x, block.y)
   expect(canvasContext.rotate).toHaveBeenCalledWith(block.angle)
+  renderer.destroy()
+})
+
+it('uses one shared tower atlas and camera-updated meshes for nearby downtown lots', () => {
+  const { renderer, render, textures, add, camera } = rendererFixture()
+  const first: ZoneItem = { ...fern, x: 48, y: 128, kind: 'city-downtown', feature: 'downtown-block', size: 120, variant: 2 }
+  const second: ZoneItem = { ...first, x: 148, angle: Math.PI / 4, variant: 4 }
+  const far: ZoneItem = { ...first, x: 10_000 }
+  render([first, second, far], false, true)
+
+  const towerTextures = textures.create.mock.calls.filter(([key]) => key.endsWith(':towers'))
+  expect(towerTextures).toHaveLength(1)
+  expect(add.mesh2d).toHaveBeenCalledTimes(2)
+  for (const lot of [first, second, far]) expect(createTowerBase).toHaveBeenCalledWith(lot, false)
+  expect(createStamp).not.toHaveBeenCalled()
+  renderer.update(0)
+  const vertexArrays = add.mesh2d.mock.calls.map(([, , , points]) => points)
+  const beforeTurn = vertexArrays.map(points => [...points])
+  camera.rotation = Math.PI / 2
+  renderer.update(0)
+  expect(vertexArrays).toEqual(beforeTurn)
+  camera.scrollX += 28
+  renderer.update(0)
+  expect(vertexArrays).not.toEqual(beforeTurn)
+  renderer.cullChunks(() => false)
+  expect(add.mesh2d.mock.results.map(({ value }) => value.visible)).toEqual([false, false])
+  renderer.updateWindow({ left: 9_900, right: 10_100, top: 0, bottom: 256 })
+  expect(add.mesh2d.mock.results.map(({ value }) => value.destroy.mock.calls.length)).toEqual([1, 1, 0])
+  expect(textures.create.mock.calls.filter(([key]) => key.endsWith(':towers'))).toHaveLength(1)
+  renderer.destroy()
+  expect(add.mesh2d.mock.results.map(({ value }) => value.destroy.mock.calls.length)).toEqual([1, 1, 1])
+  expect(textures.remove).toHaveBeenCalledWith(towerTextures[0]?.[0])
+})
+
+it.each([
+  ['static or reduced-motion race', false, false],
+  ['Canvas renderer', true, true],
+] as const)('does not create tower meshes for a %s', (_label, canvas, animate) => {
+  const { renderer, render, add, textures } = rendererFixture(canvas)
+  const tower: ZoneItem = { ...fern, kind: 'city-downtown', feature: 'downtown-block', size: 120 }
+  render([tower], false, animate)
+  expect(add.mesh2d).not.toHaveBeenCalled()
+  expect(createTowerBase).not.toHaveBeenCalled()
+  expect(textures.create.mock.calls.some(([key]) => key.endsWith(':towers'))).toBe(false)
   renderer.destroy()
 })
 

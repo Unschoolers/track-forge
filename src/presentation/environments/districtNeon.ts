@@ -100,16 +100,26 @@ export function districtAccent(feature: DistrictFeature, variant: number, finish
   return (variant + finish) % ALTERNATE ? TUBE.lagoon : TUBE.rose
 }
 
-/** Only drawn when baking a night stamp. The entrance shares the roof's
- * accent with the pool of reflected light on the matching street section. */
-export function drawDistrictNeon(ctx: CanvasRenderingContext2D, feature: DistrictFeature, variant: number, finish: number): void {
-  const color = districtAccent(feature, variant, finish)
-  if (!color) return
-  const { half, front, lip } = CANOPY
+type NeonContext = CanvasRenderingContext2D
+
+function startTubes(ctx: NeonContext): void {
   ctx.save()
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  if (feature === 'downtown-block') crown(ctx, variant, color)
+}
+
+export function drawTowerNeon(ctx: NeonContext, variant: number, finish: number): void {
+  const color = districtAccent('downtown-block', variant, finish)
+  if (!color) return
+  startTubes(ctx)
+  crown(ctx, variant, color)
+  ctx.restore()
+}
+
+/** The entrance remains above its pool of reflected light on the sidewalk. */
+export function drawEntranceNeon(ctx: NeonContext, color: string): void {
+  const { half, front, lip } = CANOPY
+  startTubes(ctx)
   ctx.beginPath()
   ctx.moveTo(-half, front - lip)
   ctx.lineTo(-half, front)
@@ -117,4 +127,11 @@ export function drawDistrictNeon(ctx: CanvasRenderingContext2D, feature: Distric
   ctx.lineTo(half, front - lip)
   tube(ctx, color)
   ctx.restore()
+}
+
+export function drawDistrictNeon(ctx: NeonContext, feature: DistrictFeature, variant: number, finish: number): void {
+  const color = districtAccent(feature, variant, finish)
+  if (!color) return
+  if (feature === 'downtown-block') drawTowerNeon(ctx, variant, finish)
+  drawEntranceNeon(ctx, color)
 }

@@ -238,11 +238,15 @@ function paintMoorings(ctx: CanvasRenderingContext2D, night: boolean): void {
   }
 }
 
-function paintPierLift(ctx: CanvasRenderingContext2D, night: boolean): void {
-  const { footOffset, y, footSize, rise, beam, rail, trolley, drum } = LIFT
+function paintPierFeet(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const { footOffset, y, footSize } = LIFT
   const half = footSize * HALF
   ctx.fillStyle = night ? '#33393d' : '#535657'
   for (const x of [-footOffset, footOffset]) ctx.fillRect(x - half, y - half, footSize, footSize)
+}
+
+function paintPierLift(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const { rise, beam, rail, trolley, drum } = LIFT
   raisedCutout(ctx, rise, night, () => {
     ctx.fillStyle = night ? '#866b43' : '#bb8e40'
     box(ctx, beam)
@@ -307,8 +311,7 @@ function paintHeadSignals(ctx: CanvasRenderingContext2D, night: boolean): void {
   }
 }
 
-/** A single water-facing stamp for the dock and its berthed boats. */
-export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawBerths(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const berths = BERTHS[variant] ?? BERTHS[0]
   const working = berths.some(Boolean)
   paintWaterLight(ctx, variant, night)
@@ -318,7 +321,16 @@ export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night
   paintMoorings(ctx, night)
   const accent = ACCENTS[variant] ?? ACCENTS[0]
   for (const [index, boat] of MARINA.hulls.entries()) paintBoat(ctx, boat, berths[index] ?? null, accent, night)
-  if (working) paintPierLift(ctx, night)
+  if (working) paintPierFeet(ctx, night)
+}
+
+export function drawPierLights(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  if (BERTHS[variant]?.some(Boolean)) paintPierLift(ctx, night)
   paintLamps(ctx, night)
   paintHeadSignals(ctx, night)
+}
+
+export function drawMarina(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  drawBerths(ctx, variant, night)
+  drawPierLights(ctx, variant, night)
 }
