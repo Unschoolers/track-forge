@@ -52,7 +52,7 @@ import { ProofCapture, type ProofCaptureResult } from '@/application/race/proofC
 import { finishSector, placeSectorPlayer } from './sectorPractice'
 import { placeEditorTestDrivePlayer, previewStep } from './editorTestDrive'
 
-import { cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
+import { usesEditorApproach, cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
 export type { RaceMode, RaceSetup, RaceSplit, RaceTelemetry, RaceStanding, RaceResult, RaceSessionSnapshot } from './raceSessionTypes'
 
 export interface RaceSessionPort {
@@ -300,7 +300,7 @@ export class RaceSession implements RaceSessionPort {
     const countdown = this.startsAt === undefined ? created.countdown : Math.max(0, (this.startsAt - this.monotonicNow()) / 1000)
     return {
       ...created,
-      countdown: setup.editorTestDrive ? EDITOR_TEST_DRIVE_COUNTDOWN_SECONDS : countdown,
+      countdown: usesEditorApproach(setup) ? EDITOR_TEST_DRIVE_COUNTDOWN_SECONDS : countdown,
       vehicles: created.vehicles.filter((vehicle) => vehicle.player),
     }
   }
@@ -494,11 +494,15 @@ export class RaceSession implements RaceSessionPort {
   resetPlayer(): void {
     const state = this.current.state
     if (!state || this.destroyed || !canRequestManualRecovery(this.current)) return
-    const recovered = recoverRacePlayer(state)
+    const recovered = this.current.setup?.driftTrial?.recover(state) ?? recoverRacePlayer(state)
     if (recovered === state) return
     this.recoveryCooldownUntilTick = state.tick + Math.ceil(MANUAL_RECOVERY_COOLDOWN_SECONDS / RACE_TICK_SECONDS)
     this.previousPresentationTick = null
     this.presentationDiscontinuities.clear()
+    this.publishRecovery(state, recovered)
+  }
+
+  private publishRecovery(state: RaceState, recovered: RaceState): void {
     const before = state.vehicles.find((vehicle) => vehicle.player)
     const after = recovered.vehicles.find((vehicle) => vehicle.player)
     if (!before || !after) return
@@ -508,14 +512,7 @@ export class RaceSession implements RaceSessionPort {
     this.diagnostics?.manualReset(recovered, after.id)
     if (this.current.setup?.mode === 'nearby') this.dependencies.nearby?.recovered()
     this.timing.recover()
-    this.publish(
-      this.buildSnapshot(
-        this.current.track,
-        this.current.setup,
-        recovered,
-        this.current.result,
-      ),
-    )
+    this.publish(this.buildSnapshot(this.current.track, this.current.setup, recovered, this.current.result))
   }
 
   setPaused(paused: boolean): void {

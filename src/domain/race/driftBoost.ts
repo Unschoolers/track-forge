@@ -76,7 +76,7 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value))
 }
 
-function qualifies(sample: DriftBoostSample, rules: DriftBoostRules): boolean {
+export function qualifies(sample: DriftBoostSample, rules: Pick<DriftBoostRules, 'minimumSpeed' | 'minimumSlipAngleDegrees' | 'maximumSlipAngleDegrees'>): boolean {
 	if (
 		!sample.onRoad ||
 		!sample.grounded ||

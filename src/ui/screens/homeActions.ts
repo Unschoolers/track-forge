@@ -13,6 +13,7 @@ export interface HomeActions {
   readonly guest?: boolean
   readonly edit: () => void
   readonly race: () => void
+  readonly drift?: () => void
   readonly raceAgain: () => void
   readonly discover?: (() => void) | undefined
   readonly nearby?: (() => void) | undefined

@@ -81,7 +81,15 @@ type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint'
 
 export type InboxNotificationNavigation = InboxNotificationTarget & { readonly owner: string; readonly epoch: number | undefined }
 
+export interface DriftOverlay {
+  readonly type: 'drift'
+  readonly layout?: import('@/domain/race/driftLayouts').Layout
+  readonly car?: CarId
+  readonly result?: { readonly finished: boolean; readonly score: number; readonly bestSlide: number }
+}
+
 export type AppOverlay =
+  | DriftOverlay
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'profile-topper'; readonly returnTo: OptionsOverlay }
@@ -229,6 +237,8 @@ export interface EditorUiState {
 }
 
 export type AppCommand =
+  | { readonly type: 'open-drift' }
+  | { readonly type: 'start-drift'; readonly layout: import('@/domain/race/driftLayouts').Layout; readonly car: CarId }
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
   | { readonly type: 'open-garage-appearance'; readonly car: CarId }
   | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly accountEpoch?: number | undefined }

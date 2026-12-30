@@ -1,0 +1,74 @@
+@import "../../../src/styles/tokens.css";
+@import "../../../src/styles/components.css";
+@import "../../../src/styles/menu-glass.css";
+@import "../../../src/styles/race-controls.css";
+
+* { box-sizing: border-box; }
+#app [hidden] { display: none; }
+body { margin: 0; color: var(--color-text); background: var(--color-bg); user-select: none; overscroll-behavior: none; }
+body {
+  --top: max(10px, env(safe-area-inset-top));
+  --left: max(10px, env(safe-area-inset-left));
+  --right: max(10px, env(safe-area-inset-right));
+  --bottom: max(10px, env(safe-area-inset-bottom));
+}
+main {
+  min-height: 100dvh; display: grid; place-items: center; isolation: isolate;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+}
+.tf-menu-media { position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(115deg, #101e2bcc, #080c13f5 75%), url('../../../src/assets/environments/cityscape/service-asphalt.webp') center / 640px; }
+#setup { width: min(100%, 1100px); display: flex; align-items: center; justify-content: center; gap: clamp(22px, 5vw, 80px); }
+.preview { flex: 1; min-width: 0; }
+header, .row { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+small { font: 850 11px var(--menu-control-font); letter-spacing: .14em; color: var(--menu-control-accent); }
+h1 { margin: 0; font: italic 800 clamp(42px, 7vw, 78px)/1 'Barlow Condensed', sans-serif; text-transform: uppercase; }
+p { margin: 0; line-height: 1.45; font-size: 14px; color: var(--menu-control-ink); }
+#layout { display: block; width: 100%; aspect-ratio: 16 / 11; margin-block: 12px; border-radius: var(--radius-lg); touch-action: none; cursor: grab; }
+#hint, .keys { font-size: 13px; text-align: center; color: var(--menu-control-pending); }
+.choices, #result { display: grid; width: min(44%, 385px); gap: clamp(12px, 2.4vh, 23px); }
+#result { width: min(92%, 350px); gap: 18px; text-align: center; }
+.button { font: 750 14px var(--menu-control-font); color: var(--color-text); padding: 6px 12px; min-height: 46px; }
+.row { margin-top: 6px; }
+.row .button { flex: 1; min-width: 0; padding-inline: 4px; }
+#app [data-menu-material] .button[aria-pressed="true"] { background: var(--menu-control-selected-fill); color: var(--menu-control-selection-ink); }
+#cars img { width: 100%; height: 38px; object-fit: contain; display: block; pointer-events: none; }
+#cars button { padding: 7px; }
+.button-primary { font-size: 18px; min-height: 52px; }
+#race, #world { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.race-hud { position: absolute; top: var(--top); left: var(--left); right: var(--right); justify-content: center; align-items: stretch; gap: clamp(4px, 1vw, 10px); }
+.race-hud .hud-card { width: min(25%, 145px); text-align: center; padding: 5px 3px; }
+.race-hud small { white-space: nowrap; font: italic 800 clamp(12px, 3vw, 16px) var(--race-display); letter-spacing: .06em; }
+.race-hud b { font: italic 800 clamp(22px, 6vw, 36px)/1 var(--race-display); }
+.race-hud .race-pause { flex: none; pointer-events: auto; cursor: pointer; padding: 0; display: grid; place-items: center; }
+#slide { color: var(--color-good); }
+#cue { position: absolute; top: 31%; width: 100%; font: italic 800 clamp(23px, 5vw, 42px) var(--race-display); text-align: center; text-shadow: 0 2px 5px #000; pointer-events: none; }
+#map { position: absolute; top: calc(76px + var(--top)); right: var(--right); width: clamp(98px, 19vmax, 170px); pointer-events: none; }
+.race-controls { position: absolute; bottom: var(--bottom); left: var(--left); right: var(--right); display: flex; align-items: flex-end; justify-content: space-between; }
+.race-pedals, .steering-buttons { display: flex; gap: 6px; align-items: end; }
+.race-pedals .recover-button { padding: 0; min-height: 44px; width: 44px; height: 44px; }
+.steering-pad, .touch-steer-hint { display: none; }
+@media (pointer: coarse) { .keys { display: none; } }
+@media (orientation: portrait) {
+  #setup { flex-direction: column; width: min(100%, 500px); gap: 15px; padding-inline: 6px; }
+  .preview, .choices { width: 100%; }
+  .choices { gap: 10px; }
+  #layout { width: auto; max-width: 100%; height: min(30dvh, 61vw); margin: 8px auto; }
+  .race-controls { --steer-button-width: min(16vw, 78px); --pedal-size: min(22vw, 102px); }
+  .race-pedals.manual .recover-button { position: absolute; bottom: calc(var(--pedal-size) + 10px); right: 0; }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #setup { gap: 20px; }
+  .choices { gap: 7px; width: 47%; }
+  .choices p { font-size: 12px; }
+  .button, .button-primary { min-height: 44px; }
+  #cars img { height: 30px; }
+  .row { margin-top: 3px; }
+  #layout { max-height: 65dvh; width: auto; max-width: 100%; margin: 5px auto; }
+  .race-controls { --pedal-size: min(24vh, 102px); }
+  .race-hud b { font-size: 25px; }
+  #map { top: calc(60px + var(--top)); width: min(33vh, 142px); }
+}
+
+.steer-button { font: 700 40px/1 var(--menu-control-font); }
+.race-pedals .recover-button::before { width: 22px; height: 22px; }

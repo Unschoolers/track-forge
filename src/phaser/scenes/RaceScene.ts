@@ -10,8 +10,8 @@ import { VehicleLightRenderer } from '@/phaser/rendering/vehicleLightRenderer'
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
 import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { GraphicsQuality } from '@/application/ports/storage'
-import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
-import { raceShopAppearance } from '@/application/race/raceShopAppearance'
+import { usesEditorApproach } from '@/application/race/raceSessionTypes'
+import { createDriftGround } from '@/phaser/rendering/driftGround'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { inputForPedals } from '@/phaser/input/raceInput'
@@ -52,7 +52,7 @@ import { type StaticWorldBatch, chunkRaceTerrain, collectNearbyBatches, terrainC
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
-import { racePlayerSkin, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { racePlayerAppearance, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { preloadTopperAtlas, TopperSpriteRenderer } from '@/phaser/rendering/topperSpriteRenderer'
 import { PaintRarityEffects } from '@/phaser/rendering/paintRarityEffects'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
@@ -83,7 +83,8 @@ const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, 
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 
 export class RaceScene extends Phaser.Scene {
-  private groundRenderer: GroundTextureRenderer | undefined
+  private editorApproach = false
+  private groundRenderer: Pick<GroundTextureRenderer, 'render' | 'destroy'> | undefined
   private raceSun: RaceSun | undefined
   private terrainEffects: RaceTerrainEffects | undefined
   private raceWeather: RaceWeatherRenderer | undefined
@@ -177,6 +178,7 @@ export class RaceScene extends Phaser.Scene {
     const night = setup?.lighting === 'night'
     const lowQuality = snapshot.preferences.graphicsQuality === 'low'
     const environment = normalizeTrackEnvironmentId(track.environmentId)
+    if (setup?.driftTrial) return
     preloadWetRoadNormal(this, environment, setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
     // Nearby arms a shared clock. Only a local launch can wait for more slices.
     if (setup && setup.mode !== 'nearby' && !setup.editorTestDrive) {
@@ -203,34 +205,45 @@ export class RaceScene extends Phaser.Scene {
     this.snapshot = this.controller.snapshot()
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
     const track = this.snapshot.currentTrack
-    const initialRace = this.raceSession.snapshot().state
+    const { state: initialRace, setup } = this.raceSession.snapshot()
+    this.editorApproach = usesEditorApproach(setup)
     if (!track || !initialRace) {
       this.controller.dispatch({ type: 'go-home' })
       return
     }
     const initialPlayer = initialRace.vehicles.find(vehicle => vehicle.player)
-    if (initialPlayer) this.raceCamera = createRaceCamera(initialPlayer, {
-      comfortMode: this.snapshot.preferences.comfortCameraEnabled === true,
-      viewport: this.logicalCameraViewport(),
-    })
-    this.recordRendererDimensions()
-    const night = this.raceSession.snapshot().setup?.lighting === 'night'
+    this.initializeView(initialPlayer, this.snapshot)
+    const night = setup?.lighting === 'night'
     this.desertParticles = normalizeTrackEnvironmentId(track.environmentId) === 'desert'
-    const environment = getTrackEnvironment(track.environmentId)
-    const palette = night ? environment.night : environment.day
+    const palette = getTrackEnvironment(track.environmentId)[night ? 'night' : 'day']
     const geometry = this.geometry.get(track)
-    this.createGroundLayers(geometry, night, palette)
+    this.cameras.main.setBackgroundColor(palette.raceGround)
+    this.cameras.main.setZoom(this.renderPixelRatio())
+    const trial = setup?.driftTrial
+    if (trial) {
+      this.groundRenderer = createDriftGround(this, geometry.path, trial.read().course)
+      this.renderGroundPresentation(false)
+    } else this.createGroundLayers(geometry, night)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
-    if (this.snapshot.editorTestDrive && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
-    const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
-    if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
-    this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
-    this.createWeather(geometry, night, track)
-    this.createCheckpointLayers(geometry, initialRace, initialPlayer)
+    if (!trial) {
+      const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
+      if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
+      this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
+      this.createWeather(geometry, night, track)
+      this.createCheckpointLayers(geometry, initialRace, initialPlayer)
+    }
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
+  }
+
+  private initializeView(initialPlayer: RaceVehicle | undefined, snapshot: AppSnapshot) {
+    this.recordRendererDimensions()
+    if (snapshot.editorTestDrive && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
+    if (initialPlayer) this.raceCamera = createRaceCamera(initialPlayer, {
+      comfortMode: snapshot.preferences.comfortCameraEnabled === true, viewport: this.logicalCameraViewport(),
+    })
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
@@ -247,9 +260,7 @@ export class RaceScene extends Phaser.Scene {
     this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }
 
-  private createGroundLayers(geometry: TrackGeometry, night: boolean, palette: ReturnType<typeof getTrackEnvironment>['day']): void {
-    this.cameras.main.setBackgroundColor(palette.raceGround)
-    this.cameras.main.setZoom(this.renderPixelRatio())
+  private createGroundLayers(geometry: TrackGeometry, night: boolean): void {
     this.raceSun = this.raceSun?.startIfReady(geometry.path.points)
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
     this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, surface, this.textures)
@@ -279,14 +290,11 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private recordRendererDimensions(): void {
-    if (this.frameDiagnostics) {
-      const canvas = this.game.canvas
-      const display = canvas.getBoundingClientRect()
-      this.frameDiagnostics.setRenderer(this.game.renderer.type === Phaser.WEBGL ? 'webgl' : 'canvas',
-        canvas.width, canvas.height, {
-          cssWidth: display.width, cssHeight: display.height, devicePixelRatio: window.devicePixelRatio,
-        })
-    }
+    if (!this.frameDiagnostics) return
+    const { canvas, renderer } = this.game
+    const display = canvas.getBoundingClientRect()
+    this.frameDiagnostics.setRenderer(renderer.type === Phaser.WEBGL ? 'webgl' : 'canvas', canvas.width, canvas.height,
+      { cssWidth: display.width, cssHeight: display.height, devicePixelRatio: window.devicePixelRatio })
   }
 
   private createVehicleLayers(snapshot: AppSnapshot, night: boolean, playerId: string | undefined): PlayerTireColors | undefined {
@@ -300,7 +308,7 @@ export class RaceScene extends Phaser.Scene {
     const garage = snapshot.quests?.ledger.paintGarage
     const nearbyPaints = this.raceSession.nearbyPaints?.()
     const lineup = setup?.mode === 'nearby' ? localLineupAppearance(nearbyPaints, setup.car) : undefined
-    const playerAppearance = lineup ?? this.racePlayerAppearance(snapshot, setup)
+    const playerAppearance = lineup ?? racePlayerAppearance(snapshot, setup)
     const skin = seasonalVehicleBitmap(playerAppearance.skin)
     this.topperSprites = new TopperSpriteRenderer(this, this.reducedMotion)
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, garage,
@@ -325,14 +333,6 @@ export class RaceScene extends Phaser.Scene {
   private createLightTrails(quality: GraphicsQuality, appearance: ShopAppearance, setup: RaceSetup | null): void {
     const color = shopAppearanceWithTrial(appearance, setup?.shopTrial)?.lightTrails
     if (!this.reducedMotion && (color || setup?.mode === 'nearby')) this.lightTrails = new RaceLightTrails(this, quality, color)
-  }
-
-  private racePlayerAppearance(snapshot: AppSnapshot, setup: RaceSetup | null) {
-    const car = setup?.car ?? snapshot.preferences.car
-    const skinTrial = setup?.skinTrial
-    if (!skinTrial) return raceShopAppearance(snapshot, car)
-    return equippedShopAppearance({ car, garage: snapshot.quests?.ledger.paintGarage,
-      skin: racePlayerSkin(car, snapshot.quests, skinTrial), wallet: undefined })
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean, track: NonNullable<AppSnapshot['currentTrack']>): void {
@@ -811,7 +811,7 @@ export class RaceScene extends Phaser.Scene {
 
   private cameraView(camera: RaceCameraState, countdown: number, player: Vector2 = camera) {
     const preferences = this.snapshot?.preferences
-    const preview = this.snapshot?.editorTestDrive
+    const preview = this.editorApproach
     const view: EditorCamera & { rotation?: number } = raceCameraView(camera, player, {
       ...this.logicalCameraViewport(),
       dynamicZoom: preferences?.dynamicZoomEnabled === true,
