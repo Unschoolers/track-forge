@@ -6,11 +6,11 @@ import { type GameKind, GAMES } from './catalog'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
-export function gameChoices(kind: GameKind, choose: (game: GameKind) => void) {
+export function gameChoices(kind: GameKind, choose: (game: GameKind) => void, available?: readonly GameKind[]) {
   const tabs = createUiSurface('nav', 'play-games')
   tabs.setAttribute('aria-label', 'Mini-game')
   for (const id of Object.keys(GAMES)) {
-    if (!isGame(id)) continue
+    if (!isGame(id) || (available && !available.includes(id))) continue
     const game = GAMES[id]
     const control = button('', `play-${id}`, () => choose(id), 'button play-game')
     const icon = document.createElementNS(SVG_NS, 'svg')

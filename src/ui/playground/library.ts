@@ -9,24 +9,26 @@ interface LibraryContext {
   store: PlaygroundStore
   level: PlaygroundLevel
   playable: boolean
+  stage?(item: SavedPlayground): Promise<void>
   back(): void
   open(saved: SavedPlayground): void
   removed(id: string): void
 }
 
-function levelRow(item: SavedPlayground, open: () => void, remove: () => void) {
+function levelRow(item: SavedPlayground, open: () => void, remove: () => void, stage?: () => void) {
   const row = element('div', 'play-saved-row')
   const load = button('', 'play-load', open, 'button play-load')
   const created = new Date(item.createdAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
   load.append(element('strong', '', item.name), element('small', '', `${GAMES[item.level.rules.kind].name} · ${created}`))
+  const send = stage ? [button('Send to Studio', 'play-send', stage, 'button play-send')] : []
   const ask = button('', 'play-delete', () => {
-    const cancel = button('Cancel', 'play-cancel-delete', () => row.replaceChildren(load, ask))
+    const cancel = button('Cancel', 'play-cancel-delete', () => row.replaceChildren(load, ...send, ask))
     const confirm = button('Delete', 'play-confirm-delete', remove, 'button button-danger')
     row.replaceChildren(element('strong', '', `Delete “${item.name}”?`), cancel, confirm)
   }, 'modal-close play-remove')
   ask.setAttribute('aria-label', `Delete ${item.name}`)
   ask.append(editorIcon('clear'))
-  row.append(load, ask)
+  row.append(load, ...send, ask)
   return row
 }
 
@@ -86,7 +88,12 @@ export function showLevelLibrary(frame: ModalFrame, context: LibraryContext): ()
     list.replaceChildren(element('h3', 'results-heading', 'On this device'))
     if (!items.length) list.append(element('p', 'play-help', 'No saved levels yet.'))
     for (const item of items) {
-      list.append(levelRow(item, () => context.open(item), () => void remove(item, items)))
+      const stage = context.stage
+      const send = stage ? () => void request(async () => {
+        await stage(item)
+        feedback.textContent = `“${item.name}” sent to Arcade Studio. Publish it there when ready.`
+      }, 'Could not send this level. Check your admin account and course settings.') : undefined
+      list.append(levelRow(item, () => context.open(item), () => void remove(item, items), send))
     }
   }
 

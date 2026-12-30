@@ -11,7 +11,7 @@ export function isLiveEventRoute(path: string): boolean {
 
 export function preserveProtocolError(path: string): boolean {
   return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path.startsWith('shop/') ||
-    ['profile/name/ensure', 'profile/name', 'driver-start', 'driver-finish', 'driver-receipt'].includes(path.split('?')[0] ?? '')
+    ['arcade', 'profile/name/ensure', 'profile/name', 'driver-start', 'driver-finish', 'driver-receipt'].includes(path.split('?')[0] ?? '')
 }
 
 export function accountFailureDetail(error: CloudHttpError): string {

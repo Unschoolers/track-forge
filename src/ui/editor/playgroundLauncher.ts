@@ -6,10 +6,11 @@ export class PlaygroundLauncher {
   panel?: PlaygroundPanel
 
   async open(controller: UiControllerPort, notify: (message: string) => void): Promise<void> {
-    const { overlay } = controller.snapshot()
+    const { overlay, playgroundAuthor } = controller.snapshot()
+    if (!playgroundAuthor) return
     try {
       const { PlaygroundPanel } = await import('../playground/panel')
-      if (controller.snapshot().overlay !== overlay) return
+      if (controller.snapshot().overlay !== overlay || !controller.snapshot().playgroundAuthor) return
       this.panel ??= new PlaygroundPanel()
       controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
     } catch (error) {

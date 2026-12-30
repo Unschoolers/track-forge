@@ -12,6 +12,7 @@ import { EditorSession } from './editorSession'
 import { EditorExitFlow } from './editorExitFlow'
 import { isEditorUiCommand, reduceEditorUi } from './editorUiReducer'
 import { projectEditorCommand, projectSceneryRotation } from './editorCommandProjection'
+import { canAuthorPlayground } from '@/application/playground/access'
 
 interface EditorGameDependencies {
   readonly trackStore: TrackStore
@@ -96,6 +97,7 @@ export class EditorGameCoordinator {
   private openMenu(section?: 'review' | 'playground'): void {
     const state = this.state
     if (state.mode !== 'editor') return
+    if (section === 'playground' && !canAuthorPlayground(state)) return
     if (section && (isSharedTrack(state.currentTrack) || state.editor.gestureStart)) return
     this.dependencies.update({ ...state, overlay: section ? { type: 'editor-menu', section } : { type: 'editor-menu' }, notice: null })
   }

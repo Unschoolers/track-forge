@@ -1,3 +1,5 @@
+import { ArcadeLauncher } from './screens/arcadeLauncher'
+import { canAuthorPlayground } from '@/application/playground/access'
 import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
 import { garageLaunchActions, garageRematchMode } from './garageLaunchActions'
 import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
@@ -102,6 +104,7 @@ export class DomUiHost implements UiHost {
   private mounted = false
   private previousSnapshot: AppSnapshot | undefined
   private readonly dialogs = new DialogController()
+  private readonly arcade = new ArcadeLauncher()
   private readonly playground = new PlaygroundLauncher()
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
   private readonly updates: UpdateGate
@@ -341,7 +344,7 @@ export class DomUiHost implements UiHost {
       unreadInbox: this.inboxIndicator.unread,
       availableUpdate: Boolean(this.updates.available),
       editorDiagnosticsMemo: this.editorDiagnosticsMemo,
-      playground: this.playground.panel,
+      playground: this.playground.panel, arcade: this.arcade,
       setCleanup: cleanup => { this.screenCleanup = cleanup },
     })
     this.captureBufferedViewState(state, lobbyTrack)
@@ -556,6 +559,13 @@ export class DomUiHost implements UiHost {
       case 'friends': return this.renderFriendsOverlay(state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
+      default: return this.renderPlayOverlay(state, close, existingRaceSetup)
+    }
+  }
+
+  private renderPlayOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
+    switch (state.overlay.type) {
+      case 'arcade': return this.renderArcadeOverlay(state.overlay, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
@@ -565,6 +575,12 @@ export class DomUiHost implements UiHost {
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
     }
+  }
+
+  private renderArcadeOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'arcade' }>, close: () => void) {
+    const view = this.arcade.panel?.show(overlay, this.controller, this.runtime.geometry, () => { this.arcade.invalidate(); close() })
+    this.overlayCleanup = view?.dispose
+    return view?.element
   }
 
   private renderTrackOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
@@ -917,6 +933,7 @@ export class DomUiHost implements UiHost {
         nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
       )
     }
+    if (state.arcade) return createPauseModal({ ...this.pauseActions(), arcade: true, abandon: () => this.controller.dispatch({ type: 'abandon-race' }) })
     if (state.editorTestDrive) {
       return createPauseModal({ ...this.pauseActions(), editorTestDrive: true, abandon: () => this.controller.dispatch({ type: 'exit-editor-test-drive' }) })
     }
@@ -961,8 +978,8 @@ export class DomUiHost implements UiHost {
       this.overlayCleanup = review.dispose
       return review.element
     }
-    if (state.overlay.type === 'editor-menu' && state.overlay.section === 'playground' && this.playground.panel && state.currentTrack) {
-      const view = this.playground.panel.show(state.currentTrack, state.overlay.result, this.controller, this.runtime.geometry)
+    if (state.overlay.type === 'editor-menu' && state.overlay.section === 'playground' && canAuthorPlayground(state) && this.playground.panel && state.currentTrack) {
+      const view = this.playground.panel.show(state.currentTrack, state.overlay.result, this.controller, this.runtime.geometry, this.runtime.cloudProgress)
       this.overlayCleanup = view.dispose
       return view.element
     }

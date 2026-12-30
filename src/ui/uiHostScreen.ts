@@ -25,6 +25,7 @@ interface ScreenContext {
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
+  arcade?: import('./screens/arcadeLauncher').ArcadeLauncher
   playground?: import('./playground/panel').PlaygroundPanel | undefined
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
   setCleanup(cleanup: () => void): void
@@ -56,11 +57,13 @@ function bindHomeIndicators(screen: HTMLElement, context: ScreenContext, state: 
   const refresh = () => updateOptionsSyncBadge(screen, homeSyncStatus(context.runtime))
   refresh()
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
+  const stopArcade = context.arcade?.bind(screen, context.runtime.cloudProgress, context.controller, state)
   const stopClock = bindHomeCupClock(screen)
   const stopDialogue = bindHomeDialogue(screen, state, context.runtime.homeDialogue)
   const stopMotion = bindHomeRacerMotion(screen, state)
   context.setCleanup(() => {
     unsubscribe?.()
+    stopArcade?.()
     stopClock?.()
     stopDialogue?.()
     stopMotion?.()
@@ -68,8 +71,10 @@ function bindHomeIndicators(screen: HTMLElement, context: ScreenContext, state: 
 }
 
 function previewActions(context: ScreenContext) {
+  const setup = context.runtime.raceSession.snapshot().setup
+  if (setup?.arcade && context.arcade?.panel) return { header: context.arcade.panel.header }
   const edit = () => context.controller.dispatch({ type: 'exit-editor-test-drive' })
-  const game = context.runtime.raceSession.snapshot().setup?.playground
+  const game = setup?.playground
   return game && context.playground ? { edit, header: context.playground.header } : { edit }
 }
 
@@ -90,7 +95,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
       context.runtime.raceSession,
       context.runtime.raceControls,
       {
-        ...(state.editorTestDrive ? previewActions(context) : {}),
+        ...(state.editorTestDrive || state.arcade ? previewActions(context) : {}),
         pause: () =>
           context.controller.dispatch({
             type: state.paused ? 'resume-race' : 'pause-race',

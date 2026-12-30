@@ -236,7 +236,7 @@ export class RaceSession implements RaceSessionPort {
     if (!prepared) return
     if (!isTransientPreview(prepared)) this.flushDrivingTime()
     setup = prepared
-    this.resetRunState(options.proofCapture, options.privateProof)
+    this.resetRunState(options.proofCapture, options.privateProof, setup.arcade)
     const routeKind = normalizeRouteKind(track.routeKind)
     setup = oneRunForOpenRoute(track, setup)
     this.startsAt = setup.mode === 'nearby' ? startsAt : undefined
@@ -267,9 +267,10 @@ export class RaceSession implements RaceSessionPort {
       ? this.dependencies.ghostStore?.load(track, setup)?.time : undefined
   }
 
-  private resetRunState(proofCapture?: ProofCapture, privateProof?: boolean): void {
+  private resetRunState(proofCapture?: ProofCapture, privateProof?: boolean, arcade?: true): void {
     this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
-    this.recoveryCooldownUntilTick = 0
+    // Arcade proofs disallow manual recovery. Set the cooldown once, outside the frame loop.
+    this.recoveryCooldownUntilTick = arcade ? Number.MAX_SAFE_INTEGER : 0
     this.playerRecoveryRevision = 0
     this.proofCapture = proofCapture ?? null
     this.privateProof = privateProof === true

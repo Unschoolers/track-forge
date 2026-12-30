@@ -282,3 +282,11 @@ sign-in, refresh or linking an existing player. Only quota definitions are
 cached briefly; atomic consumption is shared across API instances.
 See [authentication and stable player identity](authentication-foundation.md#account-creation-abuse-policy)
 for storage, cache, privacy, and rollout requirements.
+
+## Arcade Studio
+
+The dashboard controls the live lineup under **Studio → Arcade Studio**. Author levels in the game using the owner account, then use **Playground → My levels → Send to Studio**. Existing saved copies stay on that device. Preview each course under its game, then confirm publication, replacement or withdrawal. Each publication has a new leaderboard. See [Playground and Arcade](playground.md) for the rules and verification steps.
+
+- The game route `trackforge/arcade` requires a game account. Only the configured Google owner, including a verified linked account, can stage a snapshot. Only registered accounts can post. The dashboard route `trackforge/admin/arcade` uses the independent admin origin and owner session.
+- Staged course copies and live selections use dedicated non-player partitions of the existing inbox container. Score rows use one records partition per published edition. No Arcade data goes through the marketplace, regular track sync, weekly Cup, or currency flows.
+- Deploy the API with its bundled Arcade verifier before using Studio. Deploy the dashboard and game builds to expose their controls. A fresh environment has an empty lineup until the owner publishes a course.

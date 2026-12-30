@@ -1,4 +1,5 @@
 import type { PlaygroundLevel, PlaygroundProgress } from '@/domain/playground/model'
+import type { ArcadeCard } from '@/domain/playground/arcade'
 import type { ZoneBrush } from '@/domain/editor/zoneBrush'
 import type { TextureBrush } from '@/domain/track/texturePaint'
 import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
@@ -109,6 +110,7 @@ export type AppOverlay =
   | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu'; readonly section?: 'review' | 'playground'; readonly result?: PlaygroundProgress }
+  | { readonly type: 'arcade'; readonly card?: ArcadeCard; readonly result?: PlaygroundProgress; readonly proof?: unknown }
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
   | { readonly type: 'pause' }
@@ -123,6 +125,9 @@ export interface AppSnapshot {
   readonly shopTrial?: true | undefined
   /** Practice on the current editor draft, held only in memory. */
   readonly editorTestDrive?: true | undefined
+  /** Fixed published Arcade challenge while a run is active. */
+  readonly arcade?: ArcadeCard | undefined
+  readonly playgroundAuthor?: true | undefined
   readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined
   readonly rankedRun?: RankedRunStatus | undefined
@@ -256,6 +261,8 @@ export type AppCommand =
   | { readonly type: 'race-current-track' }
   | { readonly type: 'test-drive-editor'; readonly startIndex?: number; readonly playground?: PlaygroundLevel }
   | { readonly type: 'exit-editor-test-drive' }
+  | { readonly type: 'open-arcade'; readonly card?: ArcadeCard }
+  | { readonly type: 'play-arcade'; readonly card: ArcadeCard; readonly level: PlaygroundLevel }
   | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator'; readonly setupMode?: Preferences['raceMode'] }
   | { readonly type: 'start-ranked-race' }

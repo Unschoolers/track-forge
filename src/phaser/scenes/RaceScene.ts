@@ -246,7 +246,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
-    if (this.snapshot?.editorTestDrive && showPlaygroundObjectives(this, this.raceSession, this.controller)) return
+    if ((this.snapshot?.editorTestDrive || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller)) return
     this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
     this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }

@@ -15,7 +15,7 @@ export function showEditorMenu(state: AppSnapshot, controller: UiControllerPort,
   const saved = track && !isSharedTrack(track) && !isSeededTrack(track) && state.tracks.some(item => item.id === track.id)
   return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
     close: actions.close,
-    playground: actions.playground,
+    ...(state.playgroundAuthor ? { playground: actions.playground } : {}),
     review: () => controller.dispatch({ type: 'open-editor-menu', section: 'review' }),
     setRouteKind: (routeKind) => controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
     setEnvironment: environmentId => controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } }),

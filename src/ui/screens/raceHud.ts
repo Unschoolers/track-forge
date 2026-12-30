@@ -35,9 +35,10 @@ function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, con
     raceSession.resetPlayer()
   }
   const controlView = createRaceHudControls(state.preferences, recoverPlayer)
+  if (state.arcade) controlView.recover.hidden = true
   const checkpoint = createRaceHudCheckpoint(() => {
     if (raceSession.snapshot().state?.missedCheckpoint) recoverPlayer()
-  })
+  }, Boolean(state.arcade))
   header.element.append(feedback.banner)
   screen.append(header.element, feedback.slide, countdown.element,
     checkpoint.element, checkpoint.announcement, controlView.element)

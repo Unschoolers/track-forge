@@ -1,7 +1,12 @@
 import { rolldown } from 'rolldown'
 import { fileURLToPath } from 'node:url'
 const root = new URL('../../../', import.meta.url)
-for (const name of ['track-validator', 'race-verifier']) {
+const entries = {
+  'track-validator': ['validateTrack'],
+  'race-verifier': ['simulateReplay'],
+  'arcade-verifier': ['validateArcadeLevel', 'verifyArcadeProof'],
+}
+for (const [name, exports] of Object.entries(entries)) {
   const output = new URL(`../dist/apps/api/src/${name}.mjs`, import.meta.url)
   const bundle = await rolldown({
     input: fileURLToPath(new URL(`../validation/${name}.ts`, import.meta.url)),
@@ -14,6 +19,7 @@ for (const name of ['track-validator', 'race-verifier']) {
   // Azure loads these files in plain Node, not through Vite/Vitest. Verify that
   // the generated module evaluates before allowing it to be deployed.
   const loaded = await import(output.href)
-  const entry = name === 'track-validator' ? 'validateTrack' : 'simulateReplay'
-  if (typeof loaded[entry] !== 'function') throw new Error(`Missing server bundle entry: ${entry}`)
+  for (const entry of exports) {
+    if (typeof loaded[entry] !== 'function') throw new Error(`Missing server bundle entry: ${entry}`)
+  }
 }

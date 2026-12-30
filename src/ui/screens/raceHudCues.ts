@@ -56,7 +56,7 @@ export function createRaceHudCountdown(state: AppSnapshot) {
   return { element: countdown, update: renderCountdown }
 }
 
-export function createRaceHudCheckpoint(recoverMissedGate: () => void) {
+export function createRaceHudCheckpoint(recoverMissedGate: () => void, automaticOnly = false) {
   const checkpointWarning = element('div', 'checkpoint-warning')
   checkpointWarning.dataset.checkpointWarning = ''
   checkpointWarning.hidden = true
@@ -66,7 +66,9 @@ export function createRaceHudCheckpoint(recoverMissedGate: () => void) {
   const checkpointAnnouncement = element('span', 'visually-hidden')
   checkpointAnnouncement.setAttribute('aria-live', 'polite')
   const resetNow = raceActionButton('RESET NOW', 'reset-checkpoint', recoverMissedGate, 'button checkpoint-reset')
-  checkpointWarning.append(checkpointMessage, checkpointTimer, resetNow)
+  const directions = automaticOnly ? 'Return to the line or wait for the reset.' : 'Return to the line or reset now.'
+  checkpointWarning.append(checkpointMessage, checkpointTimer)
+  if (!automaticOnly) checkpointWarning.append(resetNow)
   const updateCheckpointWarning = (snapshot: RaceSessionSnapshot): void => {
     const missed = snapshot.state?.missedCheckpoint
     const visible = Boolean(missed && snapshot.telemetry.phase === 'running' && !snapshot.state?.paused)
@@ -77,7 +79,7 @@ export function createRaceHudCheckpoint(recoverMissedGate: () => void) {
         ? 'MISSED FINISH LINE' : `MISSED CHECKPOINT ${missed.gate}`
       if (checkpointMessage.textContent !== message) {
         setTextIfChanged(checkpointMessage, message)
-        setTextIfChanged(checkpointAnnouncement, `${message}. Return to the line or reset now.`)
+        setTextIfChanged(checkpointAnnouncement, `${message}. ${directions}`)
       }
       setTextIfChanged(checkpointTimer, `Reset in ${Math.max(0, Math.ceil(missed.remainingSeconds))} s`)
       return

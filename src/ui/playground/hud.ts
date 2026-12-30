@@ -52,7 +52,7 @@ function counter(game: PlaygroundRun, snapshot: RaceSessionSnapshot): string {
 export const createPlaygroundHeader: typeof createRaceHudHeader = (session, pauseRace, edit) => {
   const initial = session.snapshot()
   const game = initial.setup?.playground
-  if (!game || !edit) throw new Error('Playground requires an editor preview.')
+  if (!game) throw new Error('Missing mini-game session.')
   const { hud, fps, pause, minimap } = createHudChrome(session, pauseRace, objectiveRadar(game, initial))
   const position = createUiSurface('div', 'hud-card race-position', 'live')
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')
@@ -61,7 +61,8 @@ export const createPlaygroundHeader: typeof createRaceHudHeader = (session, paus
   const clock = element('strong', 'race-clock')
   const info = GAMES[game.rules.kind]
   stats.append(element('span', 'label', info.counter), score)
-  position.append(editAction(edit), stats)
+  if (edit && !initial.setup?.arcade) position.append(editAction(edit))
+  position.append(stats)
   timing.append(element('span', 'label', info.name.toUpperCase()), clock)
   hud.append(position, timing, pause, minimap.element, fps)
   const renderRaceTiming = (snapshot: RaceSessionSnapshot) => {

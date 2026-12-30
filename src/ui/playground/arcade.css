@@ -1,0 +1,37 @@
+.arcade-modal .modal-card { width: min(52rem, 100%); }
+.arcade-modal .modal-body, .arcade-layout, .arcade-main, .arcade-preview, .arcade-board, .arcade-entries {
+  min-width: 0; display: grid; align-content: start; gap: .65rem;
+}
+.arcade-modal .modal-body { padding: .75rem 1rem; }
+.arcade-modal .modal-body .play-games { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.arcade-modal .play-games > button { min-width: 0; display: grid; justify-items: center; padding: .4rem .1rem; gap: .2rem; font-size: .86rem; line-height: 1.1; text-transform: none; }
+.arcade-modal .play-game svg { width: 21px; height: 21px; }
+.arcade-single, .arcade-name { font: italic 800 1.25rem/1.15 var(--home-display, var(--menu-control-font)); margin: 0; overflow-wrap: anywhere; }
+.arcade-single { color: var(--tf-accent); }
+.arcade-preview .arcade-map { min-height: 0; height: clamp(7.5rem, 21dvh, 15rem); touch-action: auto; }
+.arcade-map .play-map { cursor: default; }
+.arcade-map .track-preview-route { stroke: #ffd195; }
+.arcade-board .play-help { color: #ffca96; }
+.arcade-board .play-help:empty, .arcade-main .play-feedback:empty, .arcade-entries:empty { display: none; }
+.arcade-board .results-heading { margin: 0; }
+.arcade-best { color: #97f3cd; font-variant-numeric: tabular-nums; }
+.arcade-rows { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+.arcade-rows li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; align-items: baseline; gap: .25rem; line-height: 1.3; padding-block: .42rem; border-top: 1px solid var(--color-line); }
+.arcade-rows li > span:first-child { color: var(--dialog-muted); }
+.arcade-rows li > span:nth-child(2) { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.arcade-rows li:first-child > span:first-child { color: #ffc567; }
+.arcade-modal .modal-footer { display: flex; gap: .5rem; }
+.arcade-modal .modal-footer .button { padding-inline: .25rem; font-size: .96rem; }
+@media (min-width: 560px) {
+  .arcade-layout { grid-template-columns: 1.15fr 1fr; gap: 1rem; }
+  .arcade-modal .play-games > button { display: flex; justify-content: center; align-items: center; gap: .5rem; font-size: 1rem; }
+}
+@media (max-height: 520px) {
+  .arcade-modal .modal-header, .arcade-modal .modal-footer { padding: .28rem .75rem; }
+  .arcade-modal .modal-body { padding: .25rem .75rem; }
+  .arcade-modal .modal-subtitle { display: none; }
+  .arcade-preview .arcade-map { height: clamp(3.35rem, 100dvh - 16.5rem, 9rem); }
+  .arcade-modal .play-game { min-height: 44px; }
+  .arcade-modal .modal-body, .arcade-main, .arcade-preview, .arcade-entries { gap: .25rem; }
+  .arcade-modal .play-help { font-size: .84rem; line-height: 1.2; }
+}

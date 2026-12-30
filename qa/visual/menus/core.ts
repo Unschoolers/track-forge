@@ -1,3 +1,4 @@
+import { arcadePreview } from './arcade'
 import { PlaygroundPanel } from '@/ui/playground/panel'
 import { editorReviewPreview } from './editorReview'
 import { trainingPreview, sectorResultPreview } from './analysis'
@@ -119,6 +120,7 @@ export const coreMenus = {
     close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
     review: noop, playground: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
+  arcade: arcadePreview,
   'editor-playground': () => {
     const panel = new PlaygroundPanel()
     const view = panel.show(track, undefined, { snapshot: menuState, dispatch: noop }, geometry)

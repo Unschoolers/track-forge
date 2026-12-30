@@ -1,6 +1,8 @@
-# Playground
+# Playground and Arcade
 
-Open **Editor menu → Playground**. Pick a starter course or the current draft, select a game, then tap **Play**. After a run, **Play again** repeats the challenge and **Edit track** returns to the same editor state. Use **Edit** while driving to abandon an attempt. Pause freezes the simulation clock and restart resets the attempt.
+**Players** open **Home → Arcade** after the first course is published. The menu lists only live games. Guests can play and read scores. Registered players can choose **Verify & post** after an eligible run. Leaving without posting discards that run. The server stores only each player's best verified score for the current edition and shows the top ten and the player's best.
+
+**The owner** signs in to the game with the configured admin account. Open **Editor menu → Playground**. Pick a starter course or the current draft, select a game, then tap **Play**. After a run, **Play again** repeats the challenge and **Edit track** returns to the same editor state. Use **Edit** while driving to abandon an attempt. Pause freezes the simulation clock and restart resets the attempt.
 
 ## Making a course
 
@@ -20,6 +22,27 @@ Levels stay on this device in the current app or browser profile. They do not sy
 
 Objective changes have their own undo and redo history per game and source. Save a copy before switching to another level, opening another track in Playground or reloading the app. Saving or sharing a track carries only the ordinary track data. Coin Rush tokens count toward the attempt score only.
 
+## Publishing and replacing a course
+
+1. Test a course in Playground. In **My levels**, save a copy and choose **Send to Studio** beside that copy. This sends a snapshot to the private library. Saving locally alone never uploads anything.
+2. Sign in to the separate admin dashboard. Open **Studio → Arcade Studio**. Each game offers only matching drafts. Select one, check the preview and confirm **Publish**.
+3. To override the live selection, send a new copy or choose a previous one. Check **Replace course** and confirm. The previous version stops accepting scores, and the published version gets a new leaderboard. The other games are unaffected.
+4. **Unpublish** removes one game from Home. With no live courses, the Arcade entry disappears on catalog refresh. The saved local copy and private Studio draft remain available.
+
+Studio checks the expected revision and Cosmos ETag. If a second admin window publishes first, refresh before making a new selection. Discovery reads names and revisions on Home with a short cache. Course and leaderboard reads check the publication again. A run already underway may finish locally, but can only post to its original live revision.
+
+## Verified scores
+
+All public games use stock Blue, normal difficulty, one run and fixed simulation steps. Playground previews can still use the editor driver's car and tuning. Pause freezes the run. Restart discards the input recording. Automatic recovery still follows the car rules. Manual recovery is disabled during ranked Arcade attempts.
+
+| Game | Eligible run | Rank order |
+| --- | --- | --- |
+| Time Bomb | Finish before the deadline | Lowest finish time |
+| Coin Rush | Collect at least one coin, then finish or reach the time limit | Most distinct coins, then earliest final pickup |
+| Precision Jump | First ramp landing within the target | Nearest to center, then fastest landing |
+
+The game sends only the course kind, publication revision and a bounded control recording. The API authenticates the player, loads that immutable course, replays the inputs in an isolated worker and computes the score. The submitted body cannot supply a track, tuning, score or player identity. The recording is transient. The player can retry an unconfirmed submission. Previous boards remain isolated by publication revision. Account removal includes Arcade records.
+
 ## Execution boundaries
 
 - The editor loads the panel on demand. Starting a game imports the launch code, which uses the editor test-drive checks, selected car and tuning. Attempts use the existing practice-only lifecycle. They produce no race records, ghosts, replay submissions, rewards or currency.
@@ -33,8 +56,11 @@ Objective changes have their own undo and redo history per game and source. Save
 2. Implement a policy in `run.ts` and register it in `playgroundPolicy`. Choose timed route or free driving. Use the provided before/after player state and events. Leave pause, retry, exit and session ownership to the shared runner.
 3. Add draft defaults in `src/application/playground/workshop.ts` and required course checks in `prepare.ts`. Add a corresponding entry to `src/ui/playground/catalog.ts`. The game picker is generated from the catalog.
 4. Extend the game-specific controls, map, counter, result and objective renderer where needed. Keep all game-specific rendering behind the existing lazy imports.
-5. Cover timing boundaries, recovery, restart, course validation and practice-only isolation. Run the focused suites below and preview the `editor-playground` menu in portrait and landscape. Verify a normal race after exiting.
+5. Register the publication kind in `src/domain/playground/arcade.ts`. Define proof eligibility, the server scorer and rank ordering, the course instructions and score format. Studio slots and the live picker follow the catalog.
+6. Cover timing boundaries, recovery, restart, course validation and practice-only isolation. Run the focused suites below and preview the `editor-playground` and `arcade` menus in portrait and landscape. Verify a normal race after exiting.
 
 ```sh
-npx vitest run tests/domain/playgroundRun.test.ts tests/application/playgroundPreparation.test.ts tests/application/editorTestDrive.test.ts tests/ui/playground.test.ts tests/infrastructure/indexedDbPlaygroundStore.test.ts
+npx vitest run tests/domain/playgroundRun.test.ts tests/application/playgroundPreparation.test.ts tests/application/editorTestDrive.test.ts tests/ui/playground.test.ts tests/infrastructure/indexedDbPlaygroundStore.test.ts tests/application/arcadeManualRecovery.test.ts tests/application/arcadeClient.test.ts tests/ui/arcade.test.ts
+npm --prefix apps/api run build
+(cd apps/api && npx vitest run tests/arcade)
 ```

@@ -1,3 +1,4 @@
+import { playgroundAuthor } from '@/application/playground/access'
 import { claimableDriverLevels } from '@/domain/progression/driverXp'
 import { PAINT_IDS } from '@/domain/progression/carPaint'
 import { CAR_IDS } from '@/domain/carId'
@@ -584,7 +585,7 @@ export class CloudGameCoordinator {
     const avatarOwner = this.cloudOwner()
     const { profileAvatarAccount: _oldAvatarOwner, selectedSeasonBackground: _oldBackground, ...withoutAvatarOwner } = next
     const background = selectedSeasonBackground(account)
-    const projected = { ...withoutAvatarOwner, ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}),
+    const projected = { ...withoutAvatarOwner, playgroundAuthor: playgroundAuthor(account), ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}),
       ...(background ? { selectedSeasonBackground: background } : {}), career,
       raceShopAppearances: this.raceShopAppearances(), ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner

@@ -1,3 +1,5 @@
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { SavedPlayground } from '@/application/ports/playgroundStore'
 import type { PlaygroundStore } from '@/application/ports/playgroundStore'
 import { IndexedDbPlaygroundStore } from '@/infrastructure/storage/indexedDbPlaygroundStore'
 import { showLevelLibrary } from './library'
@@ -82,7 +84,7 @@ export class PlaygroundPanel {
 
   constructor(private readonly store: PlaygroundStore = new IndexedDbPlaygroundStore()) {}
 
-  show(track: Track, result: PlaygroundProgress | undefined, controller: Pick<UiControllerPort, 'dispatch' | 'snapshot'>, geometry: TrackGeometryService) {
+  show(track: Track, result: PlaygroundProgress | undefined, controller: Pick<UiControllerPort, 'dispatch' | 'snapshot'>, geometry: TrackGeometryService, cloud?: CloudProgressPort) {
     const { workshop, store } = this
     const close = () => controller.dispatch({ type: 'close-overlay' })
     const frame = createModalFrame('Playground', '', close, 'editor-menu-modal playground-modal', 'dismiss')
@@ -95,10 +97,15 @@ export class PlaygroundPanel {
     play.append(playLabel)
     const levelsButton = button('My levels', 'play-library', library)
     const edit = button('Edit track', 'play-editor', close)
+    const stage = async (item: SavedPlayground) => {
+      const api = await cloud?.arcade?.()
+      if (!api || !controller.snapshot().playgroundAuthor) throw new Error('Administrator access required.')
+      await api.stage(item)
+    }
     function library() {
       disposeView?.()
       disposeView = showLevelLibrary(frame, {
-        store, level: draft.level, playable: !play.disabled,
+        store, ...(cloud?.arcade ? { stage } : {}), level: draft.level, playable: !play.disabled,
         back: () => display(),
         open: saved => { workshop.select(saved); display() },
         removed: id => { if (workshop.saved?.id === id) workshop.clearSaved() },

@@ -282,6 +282,7 @@ export interface CloudProgressPort {
   startSeasonRehearsal?(): Promise<CloudAccount>
   advanceSeasonRehearsal?(): Promise<CloudAccount>
   closeSeasonRehearsal?(): Promise<CloudAccount>
+  arcade?(): Promise<import('../playground/arcadeClient').ArcadeClient>
   vehicleSkinCatalog?(signal?: AbortSignal): Promise<readonly VehicleSkinCatalogItem[]>
   equipProfileAvatar?(avatarId: string | null): Promise<CloudAccount>
   equipSeasonBackground?(seasonId: string | null): Promise<CloudAccount>

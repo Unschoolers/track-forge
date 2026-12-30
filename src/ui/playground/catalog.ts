@@ -17,6 +17,7 @@ export const GAMES = {
 } satisfies Record<GameKind, { name: string; counter: string; icon: string; help: string }>
 
 const FUSE_DECIMALS = 2
+export const DISTANCE_DECIMALS = 2
 
 export function summary(rules: PlaygroundRules, result: PlaygroundProgress): string {
   if (result.outcome === 'water') return 'In the water. Try again.'
@@ -27,7 +28,7 @@ export function summary(rules: PlaygroundRules, result: PlaygroundProgress): str
   if (result.outcome === 'timeout') return rules.kind === 'time-bomb' ? 'Boom! The fuse ran out.' : 'Time’s up. Try the ramp again.'
   if (result.distance !== undefined) {
     const verdict = result.outcome === 'complete' ? 'On target!' : 'Missed!'
-    return `${verdict}  ${result.distance.toFixed(1)} units from center`
+    return `${verdict}  ${result.distance.toFixed(DISTANCE_DECIMALS)} units from center`
   }
   return `Defused!  ${result.remaining.toFixed(FUSE_DECIMALS)} s left`
 }

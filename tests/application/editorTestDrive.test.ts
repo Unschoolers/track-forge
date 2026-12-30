@@ -1,5 +1,6 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import type { PlaygroundRun } from '@/domain/playground/model'
+import type { ArcadeCard } from '@/domain/playground/arcade'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { handleAndroidBack } from '@/application/androidBackNavigation'
 import { AppController } from '@/application/appController'
@@ -28,8 +29,8 @@ const preference: Preferences = {
 }
 const input: DriverInput = { steering: 0, throttle: 1, braking: false }
 
-function createFixture() {
-  const account: CloudAccount = { userId: 'driver', accountKind: 'registered', progress: {
+function createFixture(playgroundAuthor = true) {
+  const account: CloudAccount = { userId: 'driver', accountKind: 'registered', ...(playgroundAuthor ? { ownerPremium: true as const } : {}), progress: {
     driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
     equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
   } }
@@ -527,6 +528,58 @@ describe('Playground test drive', () => {
     expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-menu', section: 'playground' } })
     expect(controller.snapshot().editor).toBe(draft.editor)
     expect(controller.snapshot().currentTrack).toBe(draft.currentTrack)
+    expect(race.snapshot().state).toBeNull()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('runs a published Arcade challenge as practice and returns Home with its result after retry', async () => {
+    const { controller, race, writes, ghosts } = createFixture()
+    const card: ArcadeCard = { kind: 'time-bomb', name: 'Sunday Sprint', revision: 'r1' }
+    const level = starterLevel(card.kind, 'grass')
+    controller.dispatch({ type: 'open-arcade', card })
+    expect(controller.snapshot().overlay).toEqual({ type: 'arcade', card })
+    controller.dispatch({ type: 'play-arcade', card, level })
+    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } }))
+    expect(race.snapshot().setup).toMatchObject({ arcade: true, editorTestDrive: true, playground: { rules: level.rules } })
+    expect(controller.snapshot().editorTestDrive).toBeUndefined()
+
+    controller.dispatch({ type: 'pause-race' })
+    const firstRun = race.snapshot().runId
+    controller.dispatch({ type: 'restart-race' })
+    expect(race.snapshot().runId).not.toBe(firstRun)
+    expect(race.snapshot().setup).toMatchObject({ arcade: true, editorTestDrive: true })
+    race.advance(1 / 60, input)
+    const beforeReset = race.snapshot()
+    race.resetPlayer()
+    expect(race.snapshot()).toBe(beforeReset)
+
+    for (let frame = 0; frame < 200 && race.snapshot().state; frame += 1) race.advance(0.125, input)
+    expect(controller.snapshot()).toMatchObject({ mode: 'home', arcade: undefined, overlay: { type: 'arcade', card,
+      result: { outcome: 'complete' }, proof: { version: 1, controls: expect.any(Array) } } })
+    expect(race.snapshot().state).toBeNull()
+
+    controller.dispatch({ type: 'play-arcade', card, level })
+    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } }))
+    expect(race.snapshot().setup?.playground?.read()).toMatchObject({ remaining: 20, count: 0 })
+    expect(race.snapshot().setup?.playground?.read()).not.toHaveProperty('outcome')
+    expect(handleAndroidBack(controller.snapshot(), command => controller.dispatch(command))).toBe(true)
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: true, overlay: { type: 'pause' } })
+    controller.dispatch({ type: 'abandon-race' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'home', arcade: undefined, overlay: { type: 'arcade', card } })
+    expect(controller.snapshot().overlay).not.toHaveProperty('result')
+    expect(controller.snapshot().overlay).not.toHaveProperty('proof')
+    expect(ghosts.load).not.toHaveBeenCalled()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('blocks a nonowner from opening the authoring section or directly launching its editor command', async () => {
+    const { controller, race, writes } = createFixture(false)
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+    controller.dispatch({ type: 'test-drive-editor', playground: starterLevel('coin-rush', 'grass') })
+    await vi.dynamicImportSettled()
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' } })
     expect(race.snapshot().state).toBeNull()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })

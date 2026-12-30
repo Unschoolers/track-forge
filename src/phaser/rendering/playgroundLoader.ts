@@ -11,7 +11,7 @@ export function showPlaygroundObjectives(scene: Phaser.Scene, session: RaceSessi
     if (active()) mountObjectives(scene, session, game)
   }).catch(error => {
     console.error('Could not draw Playground objectives.', error)
-    if (active()) controller.dispatch({ type: 'exit-editor-test-drive' })
+    if (active()) controller.dispatch({ type: setup?.arcade ? 'abandon-race' : 'exit-editor-test-drive' })
   })
   return true
 }

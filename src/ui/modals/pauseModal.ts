@@ -2,6 +2,7 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export function createPauseModal(actions: {
+  readonly arcade?: boolean
   readonly shopTrial?: boolean
   readonly editorTestDrive?: boolean
   readonly sectorPractice?: boolean
@@ -14,7 +15,12 @@ export function createPauseModal(actions: {
   readonly abandon: () => void
   readonly exportRace?: (() => void) | undefined
 }): HTMLElement {
+  if (actions.arcade) return createArcadePause(actions)
   if (actions.cupTraining || actions.sectorPractice) return createTrainingPause(actions)
+  return createDrivePause(actions)
+}
+
+function createDrivePause(actions: Parameters<typeof createPauseModal>[0]): HTMLElement {
   const trial = actions.editorTestDrive || actions.shopTrial
   const frame = createModalFrame(
     trial ? 'Test drive paused' : 'Race paused',
@@ -70,6 +76,17 @@ function createTrainingPause(actions: Parameters<typeof createPauseModal>[0]): H
     button('RESUME', 'resume-race', actions.resume, 'button button-primary'),
     button(sector ? 'RETRY SECTOR' : 'RESTART TRAINING', 'restart-race', actions.restart),
     button(sector ? 'HOME' : 'BACK TO CUP', 'abandon-race', actions.abandon),
+  )
+  return frame.overlay
+}
+
+function createArcadePause(actions: Parameters<typeof createPauseModal>[0]): HTMLElement {
+  const frame = createModalFrame('Arcade paused', 'The clock is stopped.', undefined, 'pause-modal')
+  frame.body.classList.add('menu-buttons')
+  frame.body.append(
+    button('RESUME', 'resume-race', actions.resume, 'button button-primary'),
+    button('RESTART', 'restart-race', actions.restart),
+    button('BACK TO ARCADE', 'abandon-race', actions.abandon),
   )
   return frame.overlay
 }

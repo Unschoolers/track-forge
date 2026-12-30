@@ -93,3 +93,8 @@
 .playground-modal .play-feedback:empty { display: none; }
 .playground-modal .name-input { min-width: 0; width: 100%; }
 .playground-modal.editor-menu-modal .modal-footer .button { padding-inline: .25rem; font-size: clamp(.81rem, 3.6vw, 1rem); }
+.playground-modal .play-send { flex: 0 0 6.25rem; font-size: .85rem; line-height: 1.1; text-transform: none; }
+@media (max-width: 440px) {
+  .playground-modal .play-saved-row:has(.play-send) { display: grid; grid-template-columns: minmax(0, 1fr) 44px; }
+  .playground-modal .play-send { grid-row: 2; grid-column: 1 / -1; }
+}

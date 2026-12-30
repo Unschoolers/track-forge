@@ -1,0 +1,13 @@
+.arcade-studio-slots { display: grid; gap: 1.25rem; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.arcade-studio-slot { min-width: 0; padding-top: .6rem; border-top: 1px solid var(--color-line); overflow-wrap: anywhere; }
+.arcade-studio-slot h2 { font-size: 1.24rem; }
+.arcade-studio-current { color: var(--tf-accent); font-weight: 700; }
+.arcade-studio-live { color: #92edc4; }
+.arcade-studio-slot .admin-actions > button { flex: 1 0 auto; }
+.arcade-studio-slot .arcade-studio-confirm { flex: 1 1 100%; }
+.arcade-studio-preview .arcade-map { height: 9.5rem; min-height: 0; touch-action: auto; }
+.arcade-studio-preview .play-map { cursor: default; }
+.arcade-studio-preview .play-help { color: var(--tf-muted); margin-block: .65rem; }
+.arcade-studio .admin-announcement-input { min-width: 0; max-width: 100%; }
+.arcade-studio .admin-announcement-field { grid-template-columns: minmax(0,1fr); }
+.arcade-studio-preview .track-preview-route { stroke: #ffd195; }

@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { createArcadeClient } from '@/application/playground/arcadeClient'
+import { playgroundAuthor } from '@/application/playground/access'
+import type { CloudAccount } from '@/application/progression/cloudProgress'
+import type { ArcadeCard } from '@/domain/playground/arcade'
+import { decodeArcadeBoard, decodeArcadeCatalog, decodeArcadeLevel } from '@/domain/playground/arcadeWire'
+import { starterLevel } from '@/domain/playground/levels'
+
+const card: ArcadeCard = { kind: 'coin-rush', revision: 'revision1', name: 'Gold rush' }
+const level = starterLevel('coin-rush', 'desert')
+const driver: CloudAccount = { accountKind: 'registered', userId: 'driver', progress: null }
+const saved = { id: 'device-private-id', name: card.name, level, createdAt: 1 }
+function connection(account: CloudAccount) {
+  let epoch = 1
+  const routes: string[] = []
+  const posted: unknown[] = []
+  let response: unknown
+  const client = createArcadeClient({
+    epoch: () => epoch, owner: () => account.userId,
+    request: async (path, init, decode) => {
+      routes.push(path)
+      if (typeof init.body === 'string') posted.push(JSON.parse(init.body))
+      return decode(Response.json(response), account.userId)
+    },
+  }, () => account)
+  return { client, routes, posted, answer: (value: unknown) => { response = value }, rotate: () => { epoch++ } }
+}
+
+describe('Arcade account boundary', () => {
+  it('keeps draft storage identifiers private and stages a frozen course through the owner account', async () => {
+    const { answer, client, posted } = connection({ ...driver, ownerPremium: true })
+    answer({ ...card, createdAt: 2 })
+    await client.stage(saved)
+    expect(posted).toEqual([{ action: 'stage', name: card.name, level }])
+    expect(playgroundAuthor({ ...driver, cupPracticeAllowed: true })).toBeUndefined()
+  })
+
+  it('exposes no upload operation for ordinary members or guests and cannot post across a changed account', async () => {
+    const player = connection(driver)
+    await expect(player.client.stage(saved)).rejects.toThrow()
+    player.rotate()
+    await expect(player.client.submit(card, {})).rejects.toThrow()
+    const guest = connection({ ...driver, accountKind: 'guest', ownerPremium: true })
+    await expect(guest.client.stage(saved)).rejects.toThrow()
+    await expect(guest.client.submit(card, {})).rejects.toThrow()
+    expect([...guest.routes, ...player.routes]).toEqual([])
+  })
+
+  it('fetches one revision and uploads only recorded controls for verification', async () => {
+    const { answer, client, posted, routes } = connection(driver)
+    answer({ live: [card] })
+    expect(await client.catalog()).toEqual([card])
+    answer({ ...card, level })
+    expect((await client.course(card)).rules).toEqual(level.rules)
+    answer({ revision: card.revision, entries: [] })
+    await client.board(card)
+    const proof = { version: 1, controls: [[3, 0, 1, 0, 0]] }
+    await client.submit(card, proof)
+    expect(routes).toEqual(['arcade', 'arcade?kind=coin-rush&revision=revision1', 'arcade?kind=coin-rush&revision=revision1&board=1', 'arcade'])
+    expect(posted).toEqual([{ action: 'submit', revision: card.revision, kind: card.kind, proof }])
+  })
+
+  it('rejects duplicate publication slots, mismatched courses and malformed or obsolete boards', () => {
+    expect(() => decodeArcadeCatalog({ live: [card, card] })).toThrow()
+    expect(() => decodeArcadeLevel({ ...card, level: starterLevel('time-bomb', 'grass') }, card)).toThrow()
+    expect(() => decodeArcadeLevel({ ...card, level, revision: 'old' }, card)).toThrow()
+    expect(() => decodeArcadeBoard({ entries: [], revision: 'old' }, card.revision)).toThrow()
+    expect(() => decodeArcadeBoard({ entries: [{ count: -1 }], revision: card.revision }, card.revision)).toThrow()
+  })
+})
