@@ -1,4 +1,5 @@
 import type { AvatarPlacements } from '@/application/avatarPlacement'
+import type { TouchLayouts } from '@/application/touchLayouts'
 import type { RaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
@@ -74,7 +75,9 @@ export interface Preferences {
   readonly avatarPlacements?: AvatarPlacements
   readonly steeringLayout?: 'drag' | 'buttons'
   readonly steeringHand?: 'left' | 'right'
-  readonly controlSize?: 'standard' | 'large'
+  readonly controlSize?: 'standard' | 'large' | 'custom'
+  /** Device-local overrides for the touch HUD. */
+  readonly touchLayouts?: TouchLayouts
   readonly steeringSensitivity?: SteeringSensitivity
   readonly pedalMode?: PedalMode
   readonly raceLaps?: RaceLapCount

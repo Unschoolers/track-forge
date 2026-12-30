@@ -14,6 +14,10 @@ import {
 } from '@/application/ports/storage'
 import { audioVolumes, DEFAULT_MUSIC_VOLUME, DEFAULT_SOUND_EFFECTS_VOLUME } from '@/application/audioVolume'
 import {
+  MAX_TOUCH_SIZE, MIN_TOUCH_SIZE,
+  type TouchControl, type TouchLayoutKey, type TouchLayouts, type TouchPlacement,
+} from '@/application/touchLayouts'
+import {
   isCarId,
   isDifficultyId,
 } from '@/domain/model'
@@ -54,14 +58,20 @@ function encodeBoolean(value: boolean): string {
   return value ? '1' : '0'
 }
 
-function readControls(read: (key: string) => string | null): Pick<Preferences, 'steeringLayout' | 'steeringHand' | 'controlSize' | 'steeringSensitivity' | 'pedalMode'> {
+function controlSize(value: string | null | undefined): NonNullable<Preferences['controlSize']> {
+  return value === 'large' || value === 'custom' ? value : 'standard'
+}
+
+function readControls(read: (key: string) => string | null): Pick<Preferences, 'steeringLayout' | 'steeringHand' | 'controlSize' | 'steeringSensitivity' | 'pedalMode' | 'touchLayouts'> {
   const sensitivity = read(STORAGE_KEYS.steeringSensitivity)
   const pedalMode = read(STORAGE_KEYS.pedalMode) ??
     (read(LEGACY_HANDLING_KEY) === 'simulation' ? 'manual' : 'auto')
+  const touchLayouts = parseTouchLayouts(read(STORAGE_KEYS.touchLayouts))
   return {
     steeringLayout: read(STORAGE_KEYS.steeringLayout) === 'buttons' ? 'buttons' : 'drag',
     steeringHand: read(STORAGE_KEYS.steeringHand) === 'right' ? 'right' : 'left',
-    controlSize: read(STORAGE_KEYS.controlSize) === 'large' ? 'large' : 'standard',
+    controlSize: controlSize(read(STORAGE_KEYS.controlSize)),
+    ...(touchLayouts ? { touchLayouts } : {}),
     steeringSensitivity: sensitivity === '0.75' ? 0.75 : sensitivity === '1.5' ? 1.5 : 1,
     pedalMode: pedalMode === 'manual' ? 'manual' : 'auto',
   }
@@ -75,7 +85,8 @@ function encodeDeviceOptions(preferences: Preferences): Record<string, string> {
   return {
     [STORAGE_KEYS.steeringLayout]: preferences.steeringLayout === 'buttons' ? 'buttons' : 'drag',
     [STORAGE_KEYS.steeringHand]: preferences.steeringHand === 'right' ? 'right' : 'left',
-    [STORAGE_KEYS.controlSize]: preferences.controlSize === 'large' ? 'large' : 'standard',
+    [STORAGE_KEYS.controlSize]: controlSize(preferences.controlSize),
+    [STORAGE_KEYS.touchLayouts]: JSON.stringify(mapTouchLayouts(preferences.touchLayouts, encodeTouchPlacement) ?? {}),
     [STORAGE_KEYS.steeringSensitivity]: String(preferences.steeringSensitivity ?? 1),
     [STORAGE_KEYS.car]: preferences.car,
     [STORAGE_KEYS.difficulty]: preferences.difficulty,
@@ -126,38 +137,123 @@ const SNAPSHOT_KEYS = [
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
+const MAX_SNAPSHOT_LENGTH = 128_000
+const MAX_SNAPSHOT_VALUE_LENGTH = 4096
+
+// New optional settings must not invalidate older authoritative snapshots.
+const OPTIONAL_SNAPSHOT_KEYS: readonly string[] = [
+  STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.frameRateLimit, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps,
+  STORAGE_KEYS.showGhost, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
+  STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
+]
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isSnapshotValue(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_SNAPSHOT_VALUE_LENGTH
+}
+
+function validateSnapshotRecord(record: Record<string, unknown>): Record<string, string> | null {
+  // An invalid optional layout must never discard unrelated settings in the commit.
+  const { [STORAGE_KEYS.touchLayouts]: touchLayouts, ...values } = record
+  const legacy = !Object.hasOwn(values, STORAGE_KEYS.pedalMode) && Object.hasOwn(values, LEGACY_HANDLING_KEY)
+  const presentKeys = SNAPSHOT_KEYS.filter(key =>
+    !OPTIONAL_SNAPSHOT_KEYS.includes(key) || Object.hasOwn(values, key))
+  const keys = legacy ? presentKeys.map(key =>
+    key === STORAGE_KEYS.pedalMode ? LEGACY_HANDLING_KEY : key) : presentKeys
+  if (Object.keys(values).length !== keys.length) return null
+
+  const valid: Record<string, string> = {}
+  for (const key of keys) {
+    const value = values[key]
+    if (!Object.hasOwn(values, key) || !isSnapshotValue(value)) return null
+    valid[key] = value
+  }
+  if (isSnapshotValue(touchLayouts)) valid[STORAGE_KEYS.touchLayouts] = touchLayouts
+  // The old atomic snapshot remains authoritative even if its mirrors failed.
+  if (legacy) valid[STORAGE_KEYS.pedalMode] = valid[LEGACY_HANDLING_KEY] === 'simulation' ? 'manual' : 'auto'
+  return valid
+}
 
 function snapshotValues(raw: string | null): Record<string, string> | null {
-  if (!raw || raw.length > 128_000) return null
+  if (!raw || raw.length > MAX_SNAPSHOT_LENGTH) return null
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    const envelope = parsed as Record<string, unknown>
-    const values = envelope.values
-    if (envelope.version !== 1 || !values || typeof values !== 'object' || Array.isArray(values)) return null
-    const record = values as Record<string, unknown>
-    const legacy = !Object.hasOwn(record, STORAGE_KEYS.pedalMode) &&
-      Object.hasOwn(record, LEGACY_HANDLING_KEY)
-    // New optional settings must not invalidate older authoritative snapshots.
-    const optionalKeys: readonly string[] = [
-      STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.frameRateLimit, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps,
-      STORAGE_KEYS.showGhost, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements, STORAGE_KEYS.reactionLoadout,
-      STORAGE_KEYS.profileAvatarId, STORAGE_KEYS.profileAvatarPendingOwner,
-    ]
-    const presentKeys = SNAPSHOT_KEYS.filter(key =>
-      !optionalKeys.includes(key) || Object.hasOwn(record, key))
-    const keys = legacy ? presentKeys.map(key =>
-      key === STORAGE_KEYS.pedalMode ? LEGACY_HANDLING_KEY : key) : presentKeys
-    if (Object.keys(record).length !== keys.length ||
-      !keys.every(key => Object.hasOwn(record, key) &&
-        typeof record[key] === 'string' && (record[key] as string).length <= 4096)) return null
-    const valid = record as Record<string, string>
-    if (!legacy) return valid
-    // The old atomic snapshot remains authoritative even if its mirrors failed.
-    return { ...valid, [STORAGE_KEYS.pedalMode]: valid[LEGACY_HANDLING_KEY] === 'simulation' ? 'manual' : 'auto' }
+    if (!isRecord(parsed) || parsed.version !== 1 || !isRecord(parsed.values)) return null
+    return validateSnapshotRecord(parsed.values)
   } catch {
     // A corrupt snapshot is not authoritative: older installations remain readable.
     return null
+  }
+}
+
+const TOUCH_LAYOUT_KEY_PATTERN = /^(portrait|landscape)-(drag|buttons)-(auto|manual)-(left|right)$/
+const TOUCH_CONTROLS: readonly TouchControl[] = ['steering', 'left', 'right', 'brake', 'throttle', 'recover']
+const TOUCH_COORDINATE_PRECISION = 10_000
+const TOUCH_PLACEMENT_FIELD_COUNT = 3
+
+function isTouchLayoutKey(key: string): key is TouchLayoutKey {
+  return TOUCH_LAYOUT_KEY_PATTERN.test(key)
+}
+
+function mapTouchLayout<T>(raw: unknown, mapPlacement: (value: unknown) => T | undefined): Partial<Record<TouchControl, T>> | undefined {
+  if (!isRecord(raw)) return undefined
+  const layout: Partial<Record<TouchControl, T>> = {}
+  for (const control of TOUCH_CONTROLS) {
+    if (!Object.hasOwn(raw, control)) continue
+    const placement = mapPlacement(raw[control])
+    if (placement !== undefined) layout[control] = placement
+  }
+  return Object.keys(layout).length ? layout : undefined
+}
+
+function mapTouchLayouts<T>(raw: unknown, mapPlacement: (value: unknown) => T | undefined): Partial<Record<TouchLayoutKey, Partial<Record<TouchControl, T>>>> | undefined {
+  if (!isRecord(raw)) return undefined
+  const layouts: Partial<Record<TouchLayoutKey, Partial<Record<TouchControl, T>>>> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isTouchLayoutKey(key)) continue
+    const layout = mapTouchLayout(value, mapPlacement)
+    if (layout) layouts[key] = layout
+  }
+  return Object.keys(layouts).length ? layouts : undefined
+}
+
+function isTouchCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= 1
+}
+
+function normalizeTouchPlacement(x: unknown, y: unknown, size: unknown): TouchPlacement | undefined {
+  if (!isTouchCoordinate(x) || !isTouchCoordinate(y) || typeof size !== 'number' ||
+    !Number.isInteger(size) || size < MIN_TOUCH_SIZE || size > MAX_TOUCH_SIZE) return undefined
+  return {
+    x: Math.round(x * TOUCH_COORDINATE_PRECISION) / TOUCH_COORDINATE_PRECISION,
+    y: Math.round(y * TOUCH_COORDINATE_PRECISION) / TOUCH_COORDINATE_PRECISION,
+    size,
+  }
+}
+
+// A tuple keeps all 16 layout variants within the existing per-value limit.
+function encodeTouchPlacement(raw: unknown): readonly [number, number, number] | undefined {
+  if (!isRecord(raw)) return undefined
+  const placement = normalizeTouchPlacement(raw.x, raw.y, raw.size)
+  return placement ? [placement.x, placement.y, placement.size] : undefined
+}
+
+function decodeTouchPlacement(raw: unknown): TouchPlacement | undefined {
+  if (!Array.isArray(raw) || raw.length !== TOUCH_PLACEMENT_FIELD_COUNT) return undefined
+  const [x, y, size] = raw
+  return normalizeTouchPlacement(x, y, size)
+}
+
+function parseTouchLayouts(raw: string | null): TouchLayouts | undefined {
+  if (!raw || !isSnapshotValue(raw)) return undefined
+  try {
+    const value: unknown = JSON.parse(raw)
+    return mapTouchLayouts(value, decodeTouchPlacement)
+  } catch {
+    return undefined
   }
 }
 
