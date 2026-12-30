@@ -8,6 +8,7 @@ import { createRace } from '@/domain/race/raceFactory'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
+import { COIN_RADIUS } from '@/domain/playground/model'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const COAST = { steering: 0, throttle: 0, braking: false }
@@ -230,6 +231,78 @@ describe('Coin Rush playground run', () => {
     expect(run.read().collected.size).toBe(0)
   })
 
+  it('completes on the actual forward finish with a partial pickup count and unvisited gates', () => {
+    const stage = soloStage()
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 0, y: 0 }, { x: 500, y: 0 }] })
+    const pickup = run.step(withPlayer(stage, { x: 0, y: 0 }), COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(run.read().count).toBe(1)
+
+    const finishGate = finishGateNumber(pickup.state)
+    expect(finishGate).toBeGreaterThan(1)
+    const crossed = run.step(approachGate(pickup.state, finishGate), COAST, RACE_TICK_SECONDS, RANDOM)
+
+    expect(crossed.events.filter(event => event.type === 'race-finished')).toEqual([{ type: 'race-finished', reason: 'finished' }])
+    expect(crossed.state.missedCheckpoint).toBeUndefined()
+    expect(run.read()).toMatchObject({ count: 1, outcome: 'complete' })
+    expect(crossed.state.phase).toBe('finished')
+    expect(requireFixture(crossed.state.vehicles[0]).finishedAt).not.toBeNull()
+  })
+
+  it('collects a first coin on the finish stripe before completing the partial score', () => {
+    const stage = soloStage()
+    const finishIndex = pendingTimingGateIndex(stage, finishGateNumber(stage))
+    const stripe = requireFixture(stage.path.points[finishIndex])
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [
+      { x: stripe.x + COIN_RADIUS, y: stripe.y }, { x: stripe.x + COIN_RADIUS + 1, y: stripe.y },
+    ] })
+    const crossed = run.step(approachGate(stage, finishGateNumber(stage)), COAST, RACE_TICK_SECONDS, RANDOM)
+
+    expect(run.read()).toMatchObject({ count: 1, collected: new Set([0]), outcome: 'complete' })
+    expect(crossed.state.phase).toBe('finished')
+  })
+
+  it('keeps driving when the first pickup occurs beyond a zero-coin crossing on the same tick', () => {
+    const stage = soloStage()
+    const stripe = requireFixture(stage.path.points.at(-1))
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [
+      { x: stripe.x + COIN_RADIUS + 1, y: stripe.y }, { x: 500, y: 300 },
+    ] })
+    const crossed = run.step(approachGate(stage, finishGateNumber(stage)), COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(run.read()).toMatchObject({ count: 1, outcome: undefined })
+    expect(crossed.state.phase).toBe('running')
+  })
+
+  it.each([1, 2] as const)('preserves legacy proof version %i finish behavior', version => {
+    const stage = soloStage()
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }, version)
+    const pickup = run.step(withPlayer(stage, { x: 0, y: 0 }), COAST, RACE_TICK_SECONDS, RANDOM)
+    const crossed = run.step(approachGate(pickup.state, finishGateNumber(pickup.state)), COAST, RACE_TICK_SECONDS, RANDOM)
+
+    expect(run.read()).toMatchObject({ count: 1, outcome: undefined })
+    expect(crossed.state.phase).toBe('running')
+  })
+
+  it('does not complete when the finish stripe is crossed in reverse or off the stripe', () => {
+    const stage = soloStage()
+    const finishIndex = pendingTimingGateIndex(stage, finishGateNumber(stage))
+    const stripe = requireFixture(stage.path.points[finishIndex])
+    const reverseRun = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 0, y: 0 }, { x: 500, y: 0 }] })
+    reverseRun.step(withPlayer(stage, { x: 0, y: 0 }), COAST, RACE_TICK_SECONDS, RANDOM)
+    const reverse = withPlayer(stage, { x: stripe.x + 2, y: stripe.y, pathIndex: finishIndex, angle: Math.PI, speed: 180, vx: -180 })
+    const reversed = reverseRun.step(reverse, DRIVE, RACE_TICK_SECONDS, RANDOM)
+
+    const offStripeRun = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 0, y: 0 }, { x: 500, y: 0 }] })
+    offStripeRun.step(withPlayer(stage, { x: 0, y: 0 }), COAST, RACE_TICK_SECONDS, RANDOM)
+    const offStripe = offStripeRun.step(withPlayer(approachGate(stage, finishGateNumber(stage)), { y: 500 }), COAST,
+      RACE_TICK_SECONDS, RANDOM)
+
+    expect(requireFixture(reversed.state.vehicles[0]).x).toBeLessThan(stripe.x)
+    expect(reverseRun.read().outcome).toBeUndefined()
+    expect(reversed.state.phase).toBe('running')
+    expect(offStripeRun.read().outcome).toBeUndefined()
+    expect(offStripe.state.phase).toBe('running')
+  })
+
   it('never collects a coin while flying', () => {
     const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 100, y: 0 }] })
     const state = withPlayer(soloStage(), { x: 100, y: 0, z: 24, verticalVelocity: 10, grounded: false })
@@ -249,7 +322,7 @@ describe('Coin Rush playground run', () => {
     expect(run.read().count).toBe(0)
   })
 
-  it('does not complete at the race finish or start a missed-checkpoint countdown', () => {
+  it('does not complete empty-handed at the finish or start a missed-checkpoint countdown', () => {
     const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 60, y: 0 }] })
     const stage = soloStage({ checkpoints: [] })
     const approach = approachGate(stage, finishGateNumber(stage))
