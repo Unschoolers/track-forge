@@ -250,6 +250,11 @@ async function purgeRecordPage(context: PurgeContext, rows: readonly Row[]): Pro
       context.recordBoard = row.leaderboardId
       return 'verified'
     }
+    if (row.kind === 'arcade-best' && isDigest(row.leaderboardId) && row.id === digest(userId)) {
+      await deleteOwned(records, row, row.leaderboardId)
+      budget.used++
+      continue
+    }
     if (row.kind !== 'personal-sync' || row.leaderboardId !== syncPartition) throw new Error('Unknown account record.')
     await deleteOwned(records, row, row.leaderboardId)
     budget.used++

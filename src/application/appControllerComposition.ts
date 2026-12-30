@@ -1,3 +1,4 @@
+import { playgroundAuthor } from '@/application/playground/access'
 import type { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { GarageFlow } from '@/application/race/garageFlow'
 import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
@@ -17,7 +18,7 @@ import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import { TrackLibraryFlow } from '@/application/library/trackLibraryFlow'
 import { TrackLibraryTransactions } from '@/application/library/trackLibraryTransactions'
-import { asTrackId } from '@/domain/model'
+import { asTrackId, type Track } from '@/domain/model'
 import { EditorGameCoordinator } from '@/application/editor/editorGameCoordinator'
 import type { AppControllerDependencies } from './appControllerDependencies'
 import type { AppCommand, AppSnapshot } from './appState'
@@ -170,6 +171,10 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
 
 type PlayerCoordinators = ReturnType<typeof createPlayerCoordinators>
 
+function initialEditor(track: Track | null) {
+  return createEditorState(track?.points ?? [], track?.trees ?? [], track?.start, track?.terrain, track ?? {})
+}
+
 /** Initial state must exist before attaching nearby and navigation coordinators. */
 export function createInitialAppState(dependencies: AppControllerDependencies, group: LibraryCoordinators, player: PlayerCoordinators): AppSnapshot {
   const { library, cloud, trackFlow } = group
@@ -182,19 +187,14 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
     quests: cloud.gameplayQuests(),
     raceShopAppearances: cloud.raceShopAppearances(),
     cupPracticeAllowed: cloud.hasCupPractice(),
+    playgroundAuthor: playgroundAuthor(dependencies.cloudProgress?.snapshot()),
     ...raceAgainTrackFields(race.resolveLastRace()?.track),
     cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
     paused: false,
     overlay: { type: 'none' },
     tracks,
     currentTrack,
-    editor: createEditorState(
-      currentTrack?.points ?? [],
-      currentTrack?.trees ?? [],
-      currentTrack?.start,
-      currentTrack?.terrain,
-      currentTrack ?? {},
-    ),
+    editor: initialEditor(currentTrack),
     editorUi: {
       tool: 'draw',
       surface: 'street',

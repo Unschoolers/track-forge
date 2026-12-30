@@ -55,7 +55,6 @@ const INVENTORY_FRESH_MS = 5 * 60_000
 
 class ExpiredCredential extends Error {}
 class TemporaryAccountFailure extends Error {}
-
 function requireCloudHttps(baseUrl: string): void {
   const url = new URL(baseUrl)
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
@@ -67,9 +66,7 @@ function requireCloudHttps(baseUrl: string): void {
 export class CloudProgressClient implements CloudProgressPort {
   readonly billing: BillingClient | undefined
   readonly shop?: ShopClient
-
   get emailOnly(): boolean { return this.identity.emailOnly === true }
-
   private token: string | undefined
   private credentialExpiresAt: number | null = null
   private lastCredentialMs: number | null = null
@@ -790,6 +787,10 @@ export class CloudProgressClient implements CloudProgressPort {
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) { return this.cup.cupLeaderboard(board, difficulty, signal, week) }
   cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> { return this.cup.cupRank(board, difficulty, signal, week) }
   officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> { return this.cup.officialCupAttempt(body, signal) }
+  async arcade() {
+    const { createArcadeClient } = await import('../playground/arcadeClient')
+    return createArcadeClient(this.accountAccess, () => this.snapshot())
+  }
   vehicleSkinCatalog(signal?: AbortSignal) {
     return readVehicleSkinCatalog(this.accountAccess, () => this.account?.cupPracticeAllowed === true, signal)
   }
@@ -838,7 +839,6 @@ export class CloudProgressClient implements CloudProgressPort {
     if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')
     return result
   }
-
   private async authenticatedRequest<T>(path: string, init: RequestInit, token: string, { generation, decode, signal, logicalPath = path }: {
     generation: number
     logicalPath?: string

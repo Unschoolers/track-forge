@@ -513,3 +513,11 @@
 .inbox-title { font-size: 1rem; margin: .2rem 0; }
 .inbox-unread { color: #ffbc99; font-size: .72rem; margin-inline-start: .65rem; }
 .inbox-description { margin: .4rem 0 .65rem; overflow-wrap: anywhere; }
+
+.home-modes:has([data-action='home-mode-cup']):has([data-action='home-mode-multiplayer']):has([data-action='home-arcade']) {
+  grid-template-columns: .74fr .94fr 1.4fr .96fr;
+}
+#app .home-screen .home-modes[data-ui-surface]:has([data-action='home-mode-cup']):has([data-action='home-mode-multiplayer']):has([data-action='home-arcade']) .tf-menu-action {
+  font-size: clamp(.83rem, 3.55vw, 1.14rem);
+}
+#app .home-screen .home-modes[data-ui-surface] [data-action='home-arcade'] { color: #8cebdc; }

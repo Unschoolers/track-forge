@@ -22,6 +22,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Home racer conversations](racer-dialogue.md) | Racer personality, contextual scripted dialogue and synced choice history |
 | [Dialogue bank pipeline](dialogue-bank-pipeline.md) | Curated racer lines, safe slots, cooldowns and offline asset production |
 | [Public track moderation](community-moderation.md) | Player controls, operator queue, and Play release checks |
+| [Playground](playground.md) | Admin authoring, Arcade Studio publication, verified scores, race isolation and adding games |
 | [Mobile gameplay QA](gameplay-qa.md) | Touch/browser scenarios and limitations |
 | [AI lane checker](ai-lane-checker.md) | Deterministic simulation diagnostics and regressions |
 | [AI difficulty tuning](ai-difficulty-tuning.md) | Hard-first calibration, Green's grip advantage, and Easy/Normal/Hard ordering |

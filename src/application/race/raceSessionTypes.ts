@@ -23,6 +23,9 @@ export interface RaceSetup {
   readonly shopTrial?: ShopAppearance
   /** Editor draft preview. Never contributes to records or progression. */
   readonly editorTestDrive?: true
+  /** Published Arcade attempt. Practice only and never manually recoverable. */
+  readonly arcade?: true
+  readonly playground?: import('@/domain/playground/model').PlaygroundRun
   readonly editorTestDriveStartIndex?: number
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
@@ -50,11 +53,11 @@ export interface RaceSetup {
 
 /** Test drives have no effect on records, ghosts or progression. */
 export function isRaceTestDrive(setup: RaceSetup | null | undefined): boolean {
-  return Boolean(setup?.sectorPractice || setup?.skinTrial || setup?.shopTrial || setup?.editorTestDrive)
+  return Boolean(setup?.sectorPractice || setup?.skinTrial || setup?.shopTrial || setup?.editorTestDrive || setup?.arcade)
 }
 
 export function isTransientPreview(setup: RaceSetup | null): boolean {
-  return Boolean(setup?.sectorPractice || setup?.shopTrial || setup?.editorTestDrive || setup?.cupTraining)
+  return Boolean(setup?.sectorPractice || setup?.shopTrial || setup?.editorTestDrive || setup?.arcade || setup?.cupTraining)
 }
 
 export interface RaceSplit { readonly lap: number; readonly gate: number; readonly time: number }

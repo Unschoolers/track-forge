@@ -1,3 +1,5 @@
+import { ArcadeLauncher } from './screens/arcadeLauncher'
+import { canAuthorPlayground } from '@/application/playground/access'
 import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
 import { garageLaunchActions, garageRematchMode } from './garageLaunchActions'
 import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
@@ -12,7 +14,6 @@ import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { garageEquipmentActions } from './garageEquipmentActions'
 import { ShopPresenter } from './shopPresenter'
-import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
@@ -53,8 +54,9 @@ import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
+import { showEditorMenu } from './editor/showEditorMenu'
+import { PlaygroundLauncher } from './editor/playgroundLauncher'
 import { showEditorReview } from './editor/showEditorReview'
-import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { attachMenuSounds } from '@/ui/menuSound'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
@@ -70,7 +72,6 @@ import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupActions, createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { isSharedTrack } from '@/domain/track/trackAccess'
 import { ToastNotifications } from '@/ui/toast'
 import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
@@ -103,6 +104,8 @@ export class DomUiHost implements UiHost {
   private mounted = false
   private previousSnapshot: AppSnapshot | undefined
   private readonly dialogs = new DialogController()
+  private readonly arcade = new ArcadeLauncher()
+  private readonly playground = new PlaygroundLauncher()
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
   private readonly updates: UpdateGate
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
@@ -341,6 +344,7 @@ export class DomUiHost implements UiHost {
       unreadInbox: this.inboxIndicator.unread,
       availableUpdate: Boolean(this.updates.available),
       editorDiagnosticsMemo: this.editorDiagnosticsMemo,
+      playground: this.playground.panel, arcade: this.arcade,
       setCleanup: cleanup => { this.screenCleanup = cleanup },
     })
     this.captureBufferedViewState(state, lobbyTrack)
@@ -555,6 +559,13 @@ export class DomUiHost implements UiHost {
       case 'friends': return this.renderFriendsOverlay(state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
+      default: return this.renderPlayOverlay(state, close, existingRaceSetup)
+    }
+  }
+
+  private renderPlayOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
+    switch (state.overlay.type) {
+      case 'arcade': return this.renderArcadeOverlay(state.overlay, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
@@ -564,6 +575,12 @@ export class DomUiHost implements UiHost {
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
     }
+  }
+
+  private renderArcadeOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'arcade' }>, close: () => void) {
+    const view = this.arcade.panel?.show(overlay, this.controller, this.runtime.geometry, () => { this.arcade.invalidate(); close() })
+    this.overlayCleanup = view?.dispose
+    return view?.element
   }
 
   private renderTrackOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
@@ -916,6 +933,7 @@ export class DomUiHost implements UiHost {
         nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
       )
     }
+    if (state.arcade) return createPauseModal({ ...this.pauseActions(), arcade: true, abandon: () => this.controller.dispatch({ type: 'abandon-race' }) })
     if (state.editorTestDrive) {
       return createPauseModal({ ...this.pauseActions(), editorTestDrive: true, abandon: () => this.controller.dispatch({ type: 'exit-editor-test-drive' }) })
     }
@@ -960,36 +978,15 @@ export class DomUiHost implements UiHost {
       this.overlayCleanup = review.dispose
       return review.element
     }
-    return this.editorMenu(state, close)
-  }
-
-  private editorMenu(state: AppSnapshot, close: () => void): HTMLElement {
-    const track = state.currentTrack
-    const saved = track && !isSharedTrack(track) && !isSeededTrack(track) && state.tracks.some(item => item.id === track.id)
-    return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
-      close,
-      review: () => this.controller.dispatch({ type: 'open-editor-menu', section: 'review' }),
-      setRouteKind: (routeKind) => this.controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
-      setEnvironment: environmentId => this.controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } }),
-      share: () => {
-        const track = this.controller.snapshot().currentTrack
-        if (track) this.openTrackShare(track)
-      },
-      publish: state.currentTrack && !isSeededTrack(state.currentTrack) ? () => {
-        const track = this.controller.snapshot().currentTrack
-        if (track) this.controller.dispatch({ type: 'open-track-publication', track })
-      } : undefined,
-      save: () =>
-        this.controller.dispatch({ type: 'save-current-track' }),
-      race: () =>
-        this.controller.dispatch({ type: 'race-current-track' }),
-      saveAs: () =>
-        this.controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
-      tagEditor: saved ? createSavedTagEditor(track, tags =>
-        this.controller.dispatch({ type: 'set-track-tags', id: track.id, tags })) : undefined,
-      rename: () => this.controller.dispatch({ type: 'open-track-name', purpose: 'rename' }),
-      home: () => this.controller.dispatch({ type: 'go-home' }),
-    }, isSharedTrack(state.currentTrack))
+    if (state.overlay.type === 'editor-menu' && state.overlay.section === 'playground' && canAuthorPlayground(state) && this.playground.panel && state.currentTrack) {
+      const view = this.playground.panel.show(state.currentTrack, state.overlay.result, this.controller, this.runtime.geometry, this.runtime.cloudProgress)
+      this.overlayCleanup = view.dispose
+      return view.element
+    }
+    return showEditorMenu(state, this.controller, {
+      close, share: track => this.openTrackShare(track),
+      playground: () => void this.playground.open(this.controller, message => this.showTransientNotice(message)),
+    })
   }
 
 }

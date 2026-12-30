@@ -1,13 +1,14 @@
+import type { CloudAccountIdentity } from './cloudAccountAccess'
 import { decodeSeasonBackgroundAwards, type SeasonBackgroundAward } from '@/domain/progression/seasonBackground'
 import { PASS_NAME } from '@/domain/gameBrand'
-import { decodeSeasonRehearsal, type SeasonRehearsal } from './cloudRehearsal'
+import { decodeSeasonRehearsal } from './cloudRehearsal'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeForgeProgress, FORGE_SPIN_BATCH_SIZE, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
 import { decodeSeasonDefinition, validateSeason, winterSeason, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { decodeSeasonPasses, decodeSpinRequest, decodeSpinBatchRequest, type SeasonPass } from '@/domain/progression/seasonProgress'
 import { confirmWheelBatchReceipts, confirmWheelReceipt } from '@/domain/progression/forgePassReceipt'
 import type { AccountChoice, AccountChoiceComparison } from '@/domain/progression/accountChoice'
-import { decodeAccountKind, type AccountKind } from './accountKind'
+import { decodeAccountKind } from './accountKind'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkinId'
 import { decodeSkinOwnership, type StudioSkinOwnership } from '@/domain/progression/vehicleOwnership'
 import { profileAvatarOptions } from '@/domain/progression/profileAvatars'
@@ -72,15 +73,11 @@ export interface CloudProgress {
   readonly revision: number
   readonly legacyImported: boolean
 }
-export interface CloudAccount {
+export interface CloudAccount extends CloudAccountIdentity {
   readonly currentSeason?: SeasonDefinition
-  readonly rehearsal?: SeasonRehearsal
   readonly billingAvailable?: true
   readonly premiumAvailable?: true
-  readonly ownerPremium?: true
   readonly rehearsalAvailable?: true
-  readonly userId: string
-  readonly accountKind?: AccountKind
   readonly acceptedCommunityPolicyVersion?: string
   readonly cupPracticeAllowed?: boolean
   readonly authOnly?: boolean
@@ -282,6 +279,7 @@ export interface CloudProgressPort {
   startSeasonRehearsal?(): Promise<CloudAccount>
   advanceSeasonRehearsal?(): Promise<CloudAccount>
   closeSeasonRehearsal?(): Promise<CloudAccount>
+  arcade?(): Promise<import('../playground/arcadeClient').ArcadeClient>
   vehicleSkinCatalog?(signal?: AbortSignal): Promise<readonly VehicleSkinCatalogItem[]>
   equipProfileAvatar?(avatarId: string | null): Promise<CloudAccount>
   equipSeasonBackground?(seasonId: string | null): Promise<CloudAccount>

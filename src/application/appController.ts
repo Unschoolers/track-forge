@@ -189,7 +189,7 @@ export class AppController {
       return
     }
     if (this.blockedBySession(command)) return
-    if (this.cupTraining.intercept(command) || this.race.dispatchEditorTestDrive(command) || this.race.dispatchShopTrial(command)) return
+    if (this.cupTraining.intercept(command) || this.race.dispatchArcade(command) || this.race.dispatchEditorTestDrive(command) || this.race.dispatchShopTrial(command)) return
     if (!this.officialCup.dispatch(command) && !this.cupPractice.dispatch(command)) this.commandHandlers.some(handle => handle(command))
   }
 
@@ -344,9 +344,9 @@ export class AppController {
 
   private update(next: AppSnapshot): void {
     const training = this.dependencies.raceSession.snapshot()?.setup?.cupTraining === true
-    const state = this.cupTraining.interrupt(this.race.interruptShopTrial(this.race.interruptEditorTestDrive(next)))
+    const state = this.cupTraining.interrupt(this.race.interruptShopTrial(this.race.interruptArcade(this.race.interruptEditorTestDrive(next))))
     const normalizedEditor = this.editorPresentation(state)
-    const practice = this.state.shopTrial || this.state.editorTestDrive || training
+    const practice = this.isTransientPractice(training)
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !practice
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
@@ -357,6 +357,10 @@ export class AppController {
     this.state = this.attachMastery(this.cupFlow.projectMenu(normalized))
     this.retryCareerOnTransition(enteringHome)
     this.finishStateTransition(this.state, enteringHome, leavingRace, closingNearby)
+  }
+
+  private isTransientPractice(training: boolean): boolean {
+    return Boolean(this.state.shopTrial || this.state.editorTestDrive || this.state.arcade || training)
   }
 
   private editorPresentation(state: AppSnapshot): AppSnapshot {

@@ -4,6 +4,8 @@ import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { raceAgainTrackFields } from '@/application/appState'
 import type { Track } from '@/domain/model'
+import type { ArcadeCard } from '@/domain/playground/arcade'
+import type { PlaygroundLevel } from '@/domain/playground/model'
 import type { LastRace, LastRaceStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { RaceSessionPort, RaceSessionSnapshot, RaceSetup } from './raceSession'
@@ -27,6 +29,8 @@ import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { safeSector, sectorSetup } from './sectorPractice'
 import { prepareEditorTestDrive } from './editorTestDrive'
+import { canAuthorPlayground } from '@/application/playground/access'
+import type { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
 import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
 interface RaceGameDependencies {
@@ -56,6 +60,9 @@ interface RaceGameDependencies {
 const DRIVE_TIME_DECIMALS = 2
 
 type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
+type ArcadeReturn = Pick<AppSnapshot, 'currentTrack'> & { readonly card: ArcadeCard; readonly proof: () => unknown }
+type ArcadeOverlay = Extract<AppSnapshot['overlay'], { readonly type: 'arcade' }>
+type PreparedArcadeAttempt = Exclude<ReturnType<typeof prepareArcadeAttempt>, { readonly error: string }>
 
 /** Orchestrates solo starts, race lifecycle, last-race persistence and terminal presentation. */
 export class RaceGameCoordinator {
@@ -66,6 +73,7 @@ export class RaceGameCoordinator {
   private shopTrial: ShopTrialContext | undefined
   private pendingShopTrial: AppSnapshot['overlay'] | undefined
   private editorTestDriveReturn: EditorTestDriveReturn | undefined
+  private arcadeReturn: ArcadeReturn | undefined
 
   constructor(private readonly dependencies: RaceGameDependencies) {}
 
@@ -112,34 +120,133 @@ export class RaceGameCoordinator {
 
   dispatchEditorTestDrive(command: AppCommand): boolean {
     if (command.type === 'test-drive-editor') {
-      this.startEditorTestDrive(command.startIndex)
+      if (command.playground) void this.launchPlayground(command.playground)
+      else this.startEditorTestDrive(command.startIndex)
       return true
     }
     if (!this.editorTestDriveReturn) return command.type === 'exit-editor-test-drive'
-    switch (command.type) {
-      case 'go-home':
-      case 'abandon-race':
-      case 'exit-editor-test-drive':
-        this.dependencies.update(this.leaveEditorTestDrive(this.state, null))
-        break
-      case 'restart-race':
-        this.dependencies.raceSession.restart()
-        this.dependencies.update({ ...this.state, paused: false, overlay: { type: 'none' } })
-        break
-      case 'pause-race':
-      case 'resume-race':
-        this.dispatchRaceLifecycle(command)
-        break
-      case 'close-overlay':
-        if (this.state.overlay.type === 'pause') this.dispatchRaceLifecycle({ type: 'resume-race' })
-        break
+    return this.dispatchPreview(command)
+  }
+
+  dispatchArcade(command: AppCommand): boolean {
+    if (this.arcadeReturn) return this.dispatchPreview(command)
+    if (command.type === 'play-arcade') {
+      void this.launchArcade(command.card, command.level)
+      return true
+    }
+    if (command.type !== 'open-arcade') return false
+    const { mode, overlay } = this.state
+    if (mode === 'home' && (overlay.type === 'none' || overlay.type === 'arcade')) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'arcade', ...(command.card ? { card: command.card } : {}) } })
     }
     return true
   }
 
-  private startEditorTestDrive(startIndex: number | undefined): void {
-    const { currentTrack, editor, editorUi, overlay, preferences, mode } = this.state
-    if (editor.gestureStart || mode !== 'editor' || (overlay.type !== 'none' && overlay.type !== 'editor-menu')) return
+  private dispatchPreview(command: AppCommand): boolean {
+    switch (command.type) {
+      case 'go-home':
+      case 'abandon-race':
+      case 'exit-editor-test-drive':
+        this.dependencies.update(this.arcadeReturn ? this.leaveArcade(this.state) : this.leaveEditorTestDrive(this.state, null))
+        return true
+      case 'restart-race':
+        this.dependencies.raceSession.restart()
+        this.dependencies.update({ ...this.state, paused: false, overlay: { type: 'none' } })
+        return true
+      case 'pause-race':
+      case 'resume-race':
+        this.dispatchRaceLifecycle(command)
+        return true
+      case 'close-overlay':
+        if (this.state.overlay.type === 'pause') this.dispatchRaceLifecycle({ type: 'resume-race' })
+        return true
+      default:
+        return true
+    }
+  }
+
+  private async launchArcade(card: ArcadeCard, level: PlaygroundLevel): Promise<void> {
+    const overlay = this.arcadeOverlay(card)
+    if (!overlay) return
+    const currentTrack = this.state.currentTrack
+    if (level.rules.kind !== card.kind) {
+      this.notifyArcadeFailure('This Arcade challenge is unavailable. Refresh and try again.')
+      return
+    }
+    try {
+      const { prepareArcadeAttempt } = await import('../playground/arcadeRun')
+      if (!this.isCurrentArcadeLaunch(overlay, currentTrack)) return
+      const attempt = prepareArcadeAttempt(level, this.dependencies.geometry)
+      if ('error' in attempt) {
+        this.notifyArcadeFailure(attempt.error)
+        return
+      }
+      if (!this.startPreparedArcade(card, attempt)) this.notifyArcadeFailure('Arcade could not start. Try again.')
+    } catch (error) {
+      console.error('Arcade launch failed.', error)
+      if (this.isCurrentArcadeLaunch(overlay, currentTrack)) this.notifyArcadeFailure('Could not load Arcade. Try again.')
+    }
+  }
+
+  private arcadeOverlay(card: ArcadeCard): ArcadeOverlay | undefined {
+    const { mode, overlay, arcade } = this.state
+    if (mode !== 'home' || overlay.type !== 'arcade' || arcade || !overlay.card) return undefined
+    return overlay.card.kind === card.kind && overlay.card.name === card.name && overlay.card.revision === card.revision ? overlay : undefined
+  }
+
+  private isCurrentArcadeLaunch(overlay: ArcadeOverlay, currentTrack: AppSnapshot['currentTrack']): boolean {
+    return this.state.mode === 'home' && this.state.overlay === overlay && this.state.currentTrack === currentTrack && !this.dependencies.isDestroyed?.()
+  }
+
+  private startPreparedArcade(card: ArcadeCard, attempt: PreparedArcadeAttempt): boolean {
+    const { proof, track, setup } = attempt
+    const { raceSession, nearbyBusy, update } = this.dependencies
+    if (nearbyBusy() || raceSession.snapshot().state || !this.startEditorTestDriveSession(track, { ...setup, arcade: true })) return false
+    this.arcadeReturn = { currentTrack: this.state.currentTrack, card, proof }
+    update({ ...this.state, mode: 'race', currentTrack: track, paused: false, overlay: { type: 'none' }, arcade: card, notice: null })
+    return true
+  }
+
+  private notifyArcadeFailure(notice: string): void {
+    this.dependencies.update({ ...this.state, notice })
+  }
+
+  interruptArcade(state: AppSnapshot): AppSnapshot {
+    return state.arcade && state.mode !== 'race' ? this.leaveArcade(state) : state
+  }
+
+  private leaveArcade(state: AppSnapshot): AppSnapshot {
+    const context = this.arcadeReturn
+    if (!context) return state
+    const game = this.dependencies.raceSession.snapshot().setup?.playground
+    const result = game?.read()
+    const proof = context.proof()
+    this.arcadeReturn = undefined
+    return { ...state, currentTrack: context.currentTrack, mode: 'home', arcade: undefined, paused: false,
+      overlay: { type: 'arcade', card: context.card, ...(result?.outcome ? { result } : {}), ...(proof !== undefined ? { proof } : {}) } }
+  }
+
+  private async launchPlayground(level: import('@/domain/playground/model').PlaygroundLevel): Promise<void> {
+    const { overlay, currentTrack } = this.state
+    if (!canAuthorPlayground(this.state) || overlay.type !== 'editor-menu' || overlay.section !== 'playground') return
+    try {
+      const { prepareAttempt } = await import('../playground/launch')
+      if (!canAuthorPlayground(this.state) || this.state.overlay !== overlay || this.state.currentTrack !== currentTrack || this.dependencies.isDestroyed?.()) return
+      this.startEditorTestDrive(undefined, prepareAttempt(level, this.state.preferences, this.dependencies.geometry))
+    } catch (error) {
+      console.error('Playground launch failed.', error)
+      if (this.state.overlay === overlay) this.dependencies.update({ ...this.state, notice: 'Could not load Playground. Try again.' })
+    }
+  }
+
+  private canStartPreview(): boolean {
+    const { mode, editor, overlay } = this.state
+    return mode === 'editor' && !editor.gestureStart && (overlay.type === 'none' || overlay.type === 'editor-menu')
+  }
+
+  private startEditorTestDrive(startIndex: number | undefined, attempt?: ReturnType<typeof prepareEditorTestDrive>): void {
+    if (!this.canStartPreview()) return
+    const { currentTrack, editor, editorUi, preferences } = this.state
     const { raceSession, geometry, nearbyBusy, update } = this.dependencies
     if (!currentTrack || isSharedTrack(currentTrack) || currentTrack.inboxChallengeOrigin) {
       update({ ...this.state, notice: 'Open an editable track to start a test drive.' })
@@ -149,7 +256,7 @@ export class RaceGameCoordinator {
       update({ ...this.state, notice: 'Finish or leave the current activity before starting a test drive.' })
       return
     }
-    const prepared = prepareEditorTestDrive(currentTrack, preferences, geometry, startIndex)
+    const prepared = attempt ?? prepareEditorTestDrive(currentTrack, preferences, geometry, startIndex)
     if ('error' in prepared) {
       update({ ...this.state, notice: prepared.error })
       return
@@ -177,6 +284,10 @@ export class RaceGameCoordinator {
 
   observeEditorTestDrive(snapshot: RaceSessionSnapshot): boolean {
     if (!snapshot.setup?.editorTestDrive) return false
+    if (snapshot.setup.arcade) {
+      if (this.arcadeReturn && snapshot.result) this.dependencies.update(this.leaveArcade(this.state))
+      return true
+    }
     const { result } = snapshot
     if (this.editorTestDriveReturn && result) {
       const notice = result.playerTime === null ? 'Test drive ended.' : `Test drive complete · ${result.playerTime.toFixed(DRIVE_TIME_DECIMALS)} s`
@@ -193,7 +304,13 @@ export class RaceGameCoordinator {
     const draft = this.editorTestDriveReturn
     if (!draft) return state
     this.editorTestDriveReturn = undefined
-    return { ...state, ...draft, mode: 'editor', editorTestDrive: undefined, paused: false, overlay: { type: 'none' }, notice }
+    const game = this.dependencies.raceSession.snapshot().setup?.playground
+    const restored = { ...state, ...draft, mode: 'editor' as const, editorTestDrive: undefined, paused: false }
+    if (game) {
+      const result = game.read()
+      return { ...restored, overlay: { type: 'editor-menu', section: 'playground', ...(result.outcome ? { result } : {}) }, notice: null }
+    }
+    return { ...restored, overlay: { type: 'none' }, notice }
   }
 
   dispatchShopTrial(command: AppCommand): boolean {

@@ -224,6 +224,7 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
     if (sub === owner) seed('tracks', { id: 'published', trackId: digest(JSON.stringify(['public-track-v1', sub, 'local-track'])),
       userId: sub, localTrackId: 'local-track', kind: 'public-track' })
     seed('records', { id: digest('score'), leaderboardId: syncKey(sub), userId: sub, kind: 'personal-sync' })
+    seed('records', { id: digest(sub), leaderboardId: digest('arcade-board'), userId: sub, kind: 'arcade-best' })
     seed('ghosts', { id: digest('ghost'), ghostId: syncKey(sub), userId: sub, kind: 'personal-sync' })
     seed('records', { id: digest(JSON.stringify(['casual-cup-best', board, sub])), leaderboardId: board, kind: 'casual-cup-best' })
     const ranked = digest(JSON.stringify(['player', sub]))
@@ -275,7 +276,9 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   expect(rows.players.has(`${owner}:${memoryId}`)).toBe(false)
   expect(rows.players.has(`${other}:${memoryId}`)).toBe(true)
   expect(rows.records.get(`${board}:cup-podium-final-v1`)).toBeDefined()
-  expect(rows.records.size).toBe(4)
+  expect(rows.records.has(`${digest('arcade-board')}:${digest(owner)}`)).toBe(false)
+  expect(rows.records.has(`${digest('arcade-board')}:${digest(other)}`)).toBe(true)
+  expect(rows.records.size).toBe(5)
   expect(rows.ghosts.size).toBe(3)
   expect(rows.tracks.size).toBe(1)
   expect([...rows.tracks.values()].some(row => row.kind === 'public-track' && row.userId === owner)).toBe(false)

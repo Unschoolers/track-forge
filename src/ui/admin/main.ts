@@ -1,3 +1,4 @@
+import { createArcadeStudio } from './arcadeStudio'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { createRacerClient } from './contentStudio/racerClient'
 import { shortcutDestination } from './adminShortcuts'
@@ -85,6 +86,7 @@ const destinations = [
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'content', label: 'Content Studio', action: 'admin-content-studio' },
   { id: 'seasons', label: 'Season Studio', action: 'admin-season-studio' },
+  { id: 'arcade', label: 'Arcade Studio', action: 'admin-arcade' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'shop', label: 'Shop Studio', action: 'admin-shop-studio' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
@@ -189,6 +191,7 @@ function mountRaceInspector(): void {
 function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn(tools, id) }
 
 let notificationsWorkspace: ReturnType<typeof createNotificationsWorkspace> | undefined
+let arcadeStudio: ReturnType<typeof createArcadeStudio> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let contentStudioPanel: ContentStudioPanelElement | undefined
 let seasonStudio: ReturnType<typeof createSeasonWorkspace> | undefined
@@ -250,8 +253,14 @@ function renderActiveTab(): void {
 
 function activePanel(): HTMLElement | undefined {
   if (tab === 'overview') return overviewView()
-  if (tab === 'cups') return cupPanel?.element
+  if (tab === 'moderation') return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
   if (tab === 'announcements') return notificationsWorkspace?.element
+  return studioPanel()
+}
+
+function studioPanel(): HTMLElement | undefined {
+  if (tab === 'arcade') { arcadeStudio ??= createArcadeStudio(request); return arcadeStudio.element }
+  if (tab === 'cups') return cupPanel?.element
   if (tab === 'seasons') {
     seasonStudio ??= createSeasonWorkspace(createRacerClient(request), live.readCalendar,
       week => { void openCupStudio('schedule', week) }, onSchedule => { refresh.hidden = !onSchedule }, request)
@@ -259,7 +268,6 @@ function activePanel(): HTMLElement | undefined {
   }
   if (tab === 'shop') return shopStudioView()
   if (tab === 'content') { contentStudioPanel ??= createContentStudioPanel(request); return contentStudioPanel }
-  return queue ? createModerationPanel(queue, showMonitoring, moderationActions()) : undefined
 }
 
 function shopStudioView(): HTMLElement {
@@ -298,6 +306,8 @@ function clearOwnerViews() {
   recent.clear()
   navigation.element.querySelector<HTMLDialogElement>('dialog[open]')?.close()
   notificationsWorkspace = undefined
+  arcadeStudio?.suspend()
+  arcadeStudio = undefined
   cupPanel = undefined
   contentStudioPanel?.dispose()
   contentStudioPanel = undefined
@@ -425,8 +435,7 @@ async function openCupStudio(view: 'schedule' | 'create' | 'drafts', week?: numb
 async function switchTab(next: typeof tab): Promise<void> {
   if (authBusy || !authenticated) return
   if (next === tab) { places.stop(); layout.content.scrollTop = 0; return }
-  if (tab === 'content') contentStudioPanel?.suspend()
-  if (tab === 'seasons') seasonStudio?.suspend()
+  suspendStudio()
   places.leave(tab)
   outcome.replaceChildren()
   account.open = false
@@ -436,6 +445,22 @@ async function switchTab(next: typeof tab): Promise<void> {
   refresh.disabled = false
   status.textContent = ''
   layout.content.scrollTop = 0
+  prepareWorkspace()
+  render()
+  if (tab === 'content') contentStudioPanel?.resume()
+  enterAdminWorkspace(list)
+  const ready = !isTool(tab) && tab !== 'races' ? refreshTab() : undefined
+  places.restore(tab, list)
+  await ready
+}
+
+function suspendStudio() {
+  if (tab === 'arcade') arcadeStudio?.suspend()
+  if (tab === 'content') contentStudioPanel?.suspend()
+  if (tab === 'seasons') seasonStudio?.suspend()
+}
+
+function prepareWorkspace() {
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
     cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), { recoveryRequest: body => request(body, 'operations/cup-verification'), racerClient: createRacerClient(request) })
@@ -445,27 +470,27 @@ async function switchTab(next: typeof tab): Promise<void> {
     notificationsWorkspace = createNotificationsWorkspace(body => request(body, 'inbox'), body => request(body, 'push-notifications'),
       () => session === epoch && authenticated && !authBusy && tab === 'announcements')
   }
-  render()
-  if (tab === 'content') contentStudioPanel?.resume()
-  enterAdminWorkspace(list)
-  const ready = !isTool(tab) && tab !== 'races' ? refreshTab() : undefined
-  places.restore(tab, list)
-  await ready
 }
+
 async function refreshTab(explicitRefresh = false): Promise<void> {
   if (explicitRefresh) decisionFeedback.clear()
   if (!authenticated || authBusy || tab === 'races') return
-  if (tab === 'seasons') return seasonStudio?.refresh(explicitRefresh)
-  if (tab === 'shop') return shopStudio?.refresh()
   if (isTool(tab)) {
     if (tab === 'market' && marketPanel) return marketPanel.refresh()
     mountTool(tab)
     return
   }
-  if (tab === 'content') return refreshContentStudio(explicitRefresh)
-  if (tab === 'cups') return cupPanel?.refresh()
   if (tab === 'announcements') return notificationsWorkspace?.refresh()
   if (tab === 'overview') return refreshHome(explicitRefresh)
+  return refreshStudio(explicitRefresh)
+}
+
+async function refreshStudio(explicitRefresh: boolean) {
+  if (tab === 'seasons') return seasonStudio?.refresh(explicitRefresh)
+  if (tab === 'shop') return shopStudio?.refresh()
+  if (tab === 'content') return refreshContentStudio(explicitRefresh)
+  if (tab === 'arcade') return arcadeStudio?.refresh()
+  if (tab === 'cups') return cupPanel?.refresh()
   return loadQueue()
 }
 function refreshContentStudio(explicit: boolean): Promise<void> {
