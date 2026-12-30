@@ -269,6 +269,23 @@ ground shadows in the world-aligned pass.
 - Meadow crowns use the lit woodland sheet. Dark Forest grades the understory
   before adding the smaller sunlit or moonlit branches. City trees use smaller
   crowns over their grates.
+- Animated Meadow WebGL races keep ground contact, paths, hooves and shadows
+  in the scenery tiles. Pair each entry in `meadow/meadowBase.ts` with its
+  raised artwork in `meadow/meadowPanels.ts`. Keep the still painter complete
+  for the editor, Canvas, Low quality and reduced motion.
+  - Each drawing uses local coordinates with 100 units per placement. Measure
+    the visible bounds across every pose, finish and light. Allow room for
+    shadow blur and glow. Rotate the trimmed canopy around its planting point.
+  - Share a single sheet per lighting pass. Key it by appearance, excluding
+    camera position, placement phase and orchard orientation. The full
+    catalogue must fit within 2048 × 2048 including transparent gutters.
+    Upload it before racing and reuse vertex and index buffers during play.
+  - Use elapsed time and the placement phase for wind, ripples, wings, sails,
+    chimney smoke, grazing and cheering. Keep the animated panels aligned with
+    their bases as the camera crosses the subject. Check all eight zones at
+    race zoom and close up by day and night. Exercise atlas packing, culling
+    and time jumps in `tests/phaser/meadowGeometry.test.ts` and
+    `tests/phaser/sceneryZoneRenderer.test.ts`.
 - Work in the original 192 px district cell. Match the upper hips and wings in
   `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
   Old Town and Meadow cottages share the painter. Keep the tower pool,

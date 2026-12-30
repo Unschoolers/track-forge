@@ -35,7 +35,7 @@ interface Farmstead {
 
 const HALF = .5
 const QUARTER_TURN = Math.PI * HALF
-const PLANS: readonly [Farmstead, Farmstead, Farmstead, Farmstead] = [
+export const FARM_PLANS: readonly [Farmstead, Farmstead, Farmstead, Farmstead] = [
   {
     roof: {
       x: -38, y: -44, width: 66, height: 48, ridge: 23, paint: '#b74435', trim: '#763b32',
@@ -424,16 +424,21 @@ function lantern(ctx: Context, { x, y }: Vector2, night: boolean): void {
 }
 
 /** An overhead barn, grain silo and fenced yard in the cached cutout. */
-export function drawFarmstead(ctx: Context, variant: number, night: boolean): void {
-  const index = Math.abs(Math.trunc(variant)) % PLANS.length
-  const plan = PLANS[index] ?? PLANS[0]
+export function drawBarnTop(ctx: Context, variant: number, night: boolean): void {
+  const plan = FARM_PLANS[variant] ?? FARM_PLANS[0]
+  shelter(ctx, plan.roof, createGroundTileRandom(variant, GROUND.seed), night)
+}
+
+export function drawFarmstead(ctx: Context, variant: number, night: boolean, baseOnly = false): void {
+  const index = Math.abs(Math.trunc(variant)) % FARM_PLANS.length
+  const plan = FARM_PLANS[index] ?? FARM_PLANS[0]
   const random = createGroundTileRandom(index, GROUND.seed)
   ctx.save()
   yard(ctx, plan, random, night)
   roofShadow(ctx, plan.roof, night)
   paddock(ctx, plan, night)
   barnEntry(ctx, plan.roof, night)
-  shelter(ctx, plan.roof, random, night)
+  if (!baseOnly) shelter(ctx, plan.roof, random, night)
   grainSilo(ctx, plan.silo, night)
   waterTrough(ctx, plan.trough, night)
   hayStack(ctx, plan.hay, index, night)

@@ -363,14 +363,28 @@ export function drawShopper(ctx: CanvasRenderingContext2D, position: Pick<Place,
 }
 
 export function drawZoneCrowd(ctx: CanvasRenderingContext2D, variant: number, frame: number, night: boolean): void {
-  const crowd = crowdFans(variant)
-  for (const fan of crowd) {
+  drawFanShadows(ctx, variant, night)
+  drawCheeringFans(ctx, variant, frame, night)
+  barrierPennants(ctx, variant, night)
+  crowdBarrier(ctx, variant, night)
+}
+
+function drawFanShadows(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  for (const fan of crowdFans(variant)) {
     softArtShadow(ctx, { ...CAST_SHADOW, x: fan.x + CAST_SHADOW.x, y: fan.y + CAST_SHADOW.y }, night, CAST_SHADOW.alpha)
     softArtShadow(ctx, { ...CONTACT_SHADOW, x: fan.x + CONTACT_SHADOW.x, y: fan.y + CONTACT_SHADOW.y }, night, CONTACT_SHADOW.alpha)
   }
-  for (const [index, fan] of crowd.entries()) {
-    paintFan(ctx, fan, frame, index, night)
-  }
-  barrierPennants(ctx, variant, night)
+}
+
+export function drawFanRail(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  drawFanShadows(ctx, variant, night)
   crowdBarrier(ctx, variant, night)
+}
+
+export function drawCheeringFans(ctx: CanvasRenderingContext2D, variant: number, frame: number, night: boolean): void {
+  for (const [index, fan] of crowdFans(variant).entries()) paintFan(ctx, fan, frame, index, night)
+}
+
+export function drawBunting(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  barrierPennants(ctx, variant, night)
 }
