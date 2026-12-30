@@ -1,16 +1,18 @@
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
-import { meadowTerraceArt, TERRACE_SHEET } from '@/presentation/environments/meadow/terraceArt'
-import { meadowTerraceSpans, type TerraceSpan } from '@/presentation/environments/meadow/terraceRings'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
+import { terrainTerraceArt } from '@/presentation/environments/terraceAtlas'
+import { TERRACE_SHEET } from '@/presentation/environments/terraceBrush'
+import { terrainTerraceSpans, type TerraceSpan } from '@/presentation/environments/terraceRings'
+import { CAMERA_RADIUS, TerraceMotion, type TerraceAnchor as Anchor } from './terraceMotion'
 import { chunkSpatialItems, type SpatialBatch, terrainChunkVisible } from './raceTerrainChunks'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import type { ZoneScene } from './zoneRenderTypes'
 
 const HALF = .5
-const CAMERA_RADIUS = 122
 // Crest, projection, then the maximum reach of the corresponding cutout.
 // Include the entire next segment for a bank crossing a viewport edge.
-const PAD = { bank: 70, leaves: 100, flight: 120 }
+const PAD = { bank: 70, leaves: 101, flight: 120 }
 const CHUNK = 12
 const TERRACE_OFFSET = .65
 const DEPTH = WORLD_RENDER_DEPTH.terrain + TERRACE_OFFSET
@@ -24,16 +26,14 @@ const FLIGHT = {
   flutter: 18, pulse: 3.1, full: 11, low: 4, wing: 5.6, tilt: .72, turn: 1.4,
   along: 18, across: 13, curl: 4.25, hover: 2.5, height: 1.38, pace: 1.17,
 }
-const { width, height, inset, step, garden, flower, insect, strip } = TERRACE_SHEET
+const { width, height, inset, step, details: garden, size: flower, last: insect, strip } = TERRACE_SHEET
 const GARDEN_TOP = 1 - garden / height
 const GARDEN_BOTTOM = GARDEN_TOP - flower / height
 let nextTexture = 0
 
-type Anchor = TerraceSpan['a']
-
 function anchorPadding(a: Anchor): number {
-  if (a.insect) return PAD.flight
-  return a.plant >= 0 ? PAD.leaves : PAD.bank
+  if (a.flying) return PAD.flight
+  return a.mounted ? PAD.leaves : PAD.bank
 }
 
 // Only the visible prefix is submitted. Reuse the same vertex and paired
@@ -74,6 +74,15 @@ class TerraceMesh {
   bank({ a, b, left, right, top }: TerraceSpan): void {
     this.edge(a, left, top)
     this.edge(b, right, top)
+  }
+
+  sprite(frame: number, x: number, y: number, half: number, angle: number): void {
+    const w = half * Math.cos(angle), h = half * Math.sin(angle)
+    const left = (inset + frame * step) / width, right = left + flower / width
+    this.vertex(x - w + h, y - h - w, left, GARDEN_TOP)
+    this.vertex(x - w - h, y - h + w, left, GARDEN_BOTTOM)
+    this.vertex(x + w + h, y + h - w, right, GARDEN_TOP)
+    this.vertex(x + w - h, y + h + w, right, GARDEN_BOTTOM)
   }
 
   foliage(a: Anchor): void {
@@ -122,25 +131,38 @@ class TerraceMesh {
   }
 }
 
-export function createMeadowTerraces(scene: ZoneScene, geometry: TrackGeometry, night: boolean) {
-  const spans = meadowTerraceSpans(geometry.path)
+export function createTerrainTerraces(
+  scene: ZoneScene, geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId,
+) {
+  const meadow = environment === 'grass'
+  const spans = terrainTerraceSpans(geometry.path, environment)
   if (!spans.length) return
   const chunks = chunkSpatialItems(spans, span => [span.a, span.b], CHUNK, PAD.flight)
   const nearby: SpatialBatch<TerraceSpan>[] = []
   const plants: Anchor[] = [], fliers: Anchor[] = []
-  const key = `meadow-terraces:${nextTexture++}`
-  const canvas = meadowTerraceArt(night)
+  const key = `terrain-terraces:${environment}:${nextTexture++}`
+  const canvas = terrainTerraceArt(environment, night)
   const texture = scene.textures.create(key, canvas)
   if (!texture?.add('__BASE', 0, 0, 0, canvas.width, canvas.height)) {
     if (texture) scene.textures.remove(key)
-    throw new Error('Missing Meadow terrace texture')
+    throw new Error('Missing terrain terrace texture')
   }
   const shape = new TerraceMesh(night)
+  const motion = new TerraceMotion(shape, environment, night)
   const mesh = scene.add.mesh2d(0, 0, key, shape.vertices, shape.indices)
   mesh.indicesOrdered = shape.indices
   mesh.useOrderedIndices = true
   mesh.setDepth(DEPTH)
   mesh.setVisible(false)
+  function paintDetails(x: number, y: number, time: number) {
+    if (meadow) {
+      for (const plant of plants) shape.foliage(plant)
+      for (const flier of fliers) shape.flier(flier)
+    } else {
+      for (const plant of plants) motion.detail(plant, x, y, time)
+      for (const flier of fliers) motion.flight(flier, x, y, time)
+    }
+  }
   return {
     updateWindow(bounds: WorldBounds) {
       nearby.length = 0
@@ -160,14 +182,13 @@ export function createMeadowTerraces(scene: ZoneScene, geometry: TrackGeometry, 
           const padding = anchorPadding(a)
           if (Math.abs(dx * cos - dy * sin) > hw + padding || Math.abs(dx * sin + dy * cos) > hh + padding) continue
           shape.bank(span)
-          if (a.plant >= 0) plants[gardens++] = a
-          if (a.insect) fliers[wings++] = a
+          if (a.mounted) plants[gardens++] = a
+          if (a.flying) fliers[wings++] = a
         }
       }
       plants.length = gardens
       fliers.length = wings
-      for (const plant of plants) shape.foliage(plant)
-      for (const flier of fliers) shape.flier(flier)
+      paintDetails(x, y, time)
       const visible = shape.finish()
       if (mesh.visible !== visible) mesh.setVisible(visible)
     },

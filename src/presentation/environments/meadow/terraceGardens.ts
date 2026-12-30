@@ -2,11 +2,7 @@ import { TAU } from '@/domain/config'
 import { fillArtPolygon, strokeArtPath } from '../zoneArtGeometry'
 import { fillArtEllipse } from '../zoneArtMaterials'
 
-export interface TerraceBrush {
-  ctx: CanvasRenderingContext2D
-  night: boolean
-  random(): number
-}
+import type { TerraceBrush } from '../terraceBrush'
 
 const HALF = .5
 const FLOWER = {

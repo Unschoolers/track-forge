@@ -353,7 +353,7 @@ export class RaceScene extends Phaser.Scene {
     })
     if (!this.reducedMotion && surface !== 'snow') {
       this.terrainEffects = raceTerrainEffects(this, geometry, {
-        surface, night, sun: !!this.raceSun, meadow: environment === 'grass',
+        surface, night, sun: !!this.raceSun, environment,
         animate: quality !== 'low' && webgl,
       })
     }

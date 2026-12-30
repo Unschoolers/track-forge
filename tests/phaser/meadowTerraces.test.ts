@@ -1,20 +1,27 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 import { EMPTY_TERRAIN, paintTerrain } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry, type TrackGeometry } from '@/domain/track/trackGeometry'
-import { createMeadowTerraces } from '@/phaser/rendering/meadowTerraces'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { createTerrainTerraces } from '@/phaser/rendering/terrainTerraces'
 import type { ZoneMesh, ZoneScene } from '@/phaser/rendering/zoneRenderTypes'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
-import { meadowTerraceSpans } from '@/presentation/environments/meadow/terraceRings'
+import { terrainTerraceSpans } from '@/presentation/environments/terraceRings'
 import { ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
-import * as terraceArt from '@/presentation/environments/meadow/terraceArt'
+import * as terraceArt from '@/presentation/environments/terraceAtlas'
 
-vi.mock('@/presentation/environments/meadow/terraceArt', async importOriginal => ({
-  ...await importOriginal<typeof import('@/presentation/environments/meadow/terraceArt')>(),
-  meadowTerraceArt: vi.fn(() => {
+const environments = ['grass', 'desert', 'cityscape', 'kids-room'] as const satisfies readonly TrackEnvironmentId[]
+const conditions = environments.flatMap(environment => [
+  { environment, night: false },
+  { environment, night: true },
+])
+
+vi.mock('@/presentation/environments/terraceAtlas', async importOriginal => ({
+  ...await importOriginal<typeof import('@/presentation/environments/terraceAtlas')>(),
+  terrainTerraceArt: vi.fn(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 336
     canvas.height = 144
@@ -79,109 +86,80 @@ function sceneFixture() {
 
 const aroundOrigin: WorldBounds = { left: -256, top: -256, right: 256, bottom: 256 }
 const awayFromOrigin: WorldBounds = { left: 4096, top: 4096, right: 4608, bottom: 4608 }
+const geometry = geometryWithHills(true)
 
 afterEach(() => { vi.restoreAllMocks() })
+beforeEach(() => { vi.clearAllMocks() })
 
-describe('meadow terrace meshes', () => {
-  it('does not allocate an atlas when the track has no hills', () => {
-    const { scene, create } = sceneFixture()
-    const flat = buildTrackGeometry({ ...createStarterTrack(asTrackId('flat-meadow'), 1), terrain: EMPTY_TERRAIN })
-
-    expect(createMeadowTerraces(scene, flat, false)).toBeUndefined()
-    expect(create).not.toHaveBeenCalled()
-    expect(terraceArt.meadowTerraceArt).not.toHaveBeenCalled()
-  })
-
-  it('closes both rings and gives the upper ledge more parallax', () => {
-    const { path } = geometryWithHills(true)
-    const spans = meadowTerraceSpans(path)
-    expect(spans).toEqual(meadowTerraceSpans(path))
-    const rows = [...new Set(spans.map(span => span.top))]
-    expect(rows).toHaveLength(2)
-    const banks = rows.map(top => spans.filter(span => span.top === top))
-    for (const bank of banks) {
-      expect(bank[0]?.a).toBe(bank.at(-1)?.b)
-      expect(bank.every(({ left, right }) => left >= 0 && left < right && right <= 1)).toBe(true)
+describe('terrain terrace meshes', () => {
+  it.each(environments)('%s creates deterministic closed spans for both hill levels', environment => {
+    const spans = terrainTerraceSpans(geometry.path, environment)
+    expect(spans).toEqual(terrainTerraceSpans(geometry.path, environment))
+    const levels = [false, true].map(upper => spans.filter(span => span.a.upper === upper))
+    expect(levels.every(level => level.length > 0)).toBe(true)
+    for (const level of levels) {
+      if (environment !== 'grass') {
+        expect(level.some(span => span.a.mounted)).toBe(true)
+        expect(level.some(span => span.a.flying)).toBe(true)
+      }
+      expect(level[0]?.a).toBe(level.at(-1)?.b)
+      expect(level.every(({ left, right }) => left >= 0 && left < right && right <= 1)).toBe(true)
     }
-    const lifts = banks.map(bank => bank[0]?.a.lift ?? 0)
+    const lifts = levels.map(level => level[0]?.a.lift ?? 0)
     expect(lifts[0]).toBeGreaterThan(0)
     expect(lifts[1]).toBeGreaterThan(lifts[0] ?? Infinity)
   })
 
-  it('tapers the bank before the shoulder and omits gardens on the taper', () => {
+  it.each(environments)('%s keeps moving details outside the road taper', environment => {
     const original = createStarterTrack(asTrackId('climb'), 1)
     const { terrainSurface } = geometryWithHills(false).path
     const { path } = buildTrackGeometry(original)
     const nearRoad = { ...path, terrainSurface }
     const road = zoneRoadLookup(nearRoad)
-    const spans = meadowTerraceSpans(nearRoad)
-    const far = Math.max(...spans.map(s => s.a.lift))
-    const taper = spans.filter(s => s.a.lift > 0 && s.a.lift < far)
+    const spans = terrainTerraceSpans(nearRoad, environment)
+    const far = Math.max(...spans.map(span => span.a.lift))
+    const taper = spans.filter(span => span.a.lift > 0 && span.a.lift < far)
     expect(taper.length).toBeGreaterThan(0)
-    expect(taper.every(s => s.a.plant < 0 && !s.a.insect)).toBe(true)
-    expect(spans.every(s => road(s.a).distance >= ZONE_ROAD_CLEARANCE)).toBe(true)
+    expect(taper.every(span => span.a.plant < 0 && !span.a.mounted && !span.a.flying)).toBe(true)
+    expect(spans.every(span => road(span.a).distance >= ZONE_ROAD_CLEARANCE)).toBe(true)
+    if (environment !== 'grass') {
+      const flights = spans.filter(span => span.a.flying)
+      expect(flights.every(span => road(span.a).distance >= ZONE_ROAD_CLEARANCE + 108)).toBe(true)
+    }
   })
 
-  it('keeps active terrace meshes finite and their ordered indices in range', () => {
-    const { scene, meshes } = sceneFixture()
-    const renderer = createMeadowTerraces(scene, geometryWithHills(true), false)
+  it.each(conditions)('$environment $night creates valid UVs and responds to camera and time', ({ environment, night }) => {
+    const { scene, meshes, create, remove } = sceneFixture()
+    const renderer = createTerrainTerraces(scene, geometry, night, environment)
     expect(renderer).toBeDefined()
     renderer?.updateWindow(aroundOrigin)
-    renderer?.render(0, 0)
+    renderer?.render(2, 0)
 
-    expect(meshes.length).toBeGreaterThan(0)
+    expect(meshes).toHaveLength(1)
     for (const { vertices, indices, mesh } of meshes) {
       expect(vertices.length % 4).toBe(0)
       expect(vertices.every(Number.isFinite)).toBe(true)
+      expect(vertices.filter((_, index) => index % 4 >= 2).every(value => value >= 0 && value <= 1)).toBe(true)
       expect(indices.length).toBeGreaterThan(0)
       expect(indices.length % 8).toBe(0)
-      expect(indices.filter((_, i) => i % 4 === 3).every(page => page === 0)).toBe(true)
+      expect(indices.filter((_, index) => index % 4 === 3).every(page => page === 0)).toBe(true)
       expect(indices.every(index => Number.isInteger(index) && index >= 0 && index < vertices.length / 4)).toBe(true)
       expect(mesh.useOrderedIndices).toBe(true)
       expect(mesh.indicesOrdered).toBe(indices)
     }
-    renderer?.destroy()
-  })
 
-  it('follows a rotating portrait camera at night inside a single resident window', () => {
-    const { scene, meshes } = sceneFixture()
-    const camera = scene.cameras.main
-    camera.width = 120
-    camera.height = 720
-    camera.scrollX = 280
-    camera.scrollY = -296
-    const renderer = createMeadowTerraces(scene, geometryWithHills(true), true)
-    renderer?.updateWindow({ left: -100, top: -400, right: 780, bottom: 520 })
-    renderer?.render(1, 0)
-    expect(meshes[0]?.visible).toBe(false)
-    const rotation = Math.PI / 2
-    renderer?.render(1, rotation)
-    expect(meshes[0]?.visible).toBe(true)
-    expect(meshes[0]?.indices.length).toBeGreaterThan(0)
-    const still = meshes[0]?.vertices.slice()
-    renderer?.render(2, rotation)
-    expect(meshes[0]?.vertices).not.toEqual(still)
-    renderer?.destroy()
-  })
-
-  it('keeps paused terraces still, moves them with time and camera, and reuses one atlas', () => {
-    const { scene, meshes, create, remove } = sceneFixture()
-    const renderer = createMeadowTerraces(scene, geometryWithHills(false), false)
-    expect(renderer).toBeDefined()
-    renderer?.updateWindow(aroundOrigin)
-    renderer?.render(2, 0)
     const paused = meshes.map(({ vertices }) => [...vertices])
     renderer?.render(2, 0)
     expect(meshes.map(({ vertices }) => [...vertices])).toEqual(paused)
-
-    renderer?.render(3, 0)
-    expect(meshes.map(({ vertices }) => [...vertices])).not.toEqual(paused)
-    const beforeCameraMove = meshes.map(({ vertices }) => [...vertices])
     scene.cameras.main.scrollX += 48
     renderer?.updateWindow(aroundOrigin)
+    renderer?.render(2, 0)
+    expect(meshes.map(({ vertices }) => [...vertices])).not.toEqual(paused)
+    const movedCamera = meshes.map(({ vertices }) => [...vertices])
     renderer?.render(3, 0)
-    expect(meshes.map(({ vertices }) => [...vertices])).not.toEqual(beforeCameraMove)
+    expect(meshes.map(({ vertices }) => [...vertices])).not.toEqual(movedCamera)
     expect(create).toHaveBeenCalledOnce()
+    expect(terraceArt.terrainTerraceArt).toHaveBeenCalledWith(environment, night)
 
     renderer?.updateWindow(awayFromOrigin)
     renderer?.render(3, 0)
@@ -189,5 +167,34 @@ describe('meadow terrace meshes', () => {
     renderer?.destroy()
     expect(remove).toHaveBeenCalledOnce()
     expect(meshes.every(({ mesh }) => vi.mocked(mesh.destroy).mock.calls.length === 1)).toBe(true)
+  })
+
+  it.each(conditions)('$environment $night follows a rotating portrait camera in one resident window', ({ environment, night }) => {
+    const { scene, meshes } = sceneFixture()
+    const camera = scene.cameras.main
+    camera.width = 120
+    camera.height = 720
+    camera.scrollX = 280
+    camera.scrollY = -296
+    const renderer = createTerrainTerraces(scene, geometry, night, environment)
+    renderer?.updateWindow({ left: -100, top: -400, right: 780, bottom: 520 })
+    renderer?.render(1, 0)
+    expect(meshes[0]?.visible).toBe(false)
+    renderer?.render(1, Math.PI / 2)
+    expect(meshes[0]?.visible).toBe(true)
+    expect(meshes[0]?.indices.length).toBeGreaterThan(0)
+    const still = meshes[0]?.vertices.slice()
+    renderer?.render(2, Math.PI / 2)
+    expect(meshes[0]?.vertices).not.toEqual(still)
+    renderer?.destroy()
+  })
+
+  it.each(conditions)('$environment $night does not allocate an atlas without hills', ({ environment, night }) => {
+    const { scene, create } = sceneFixture()
+    const flat = buildTrackGeometry({ ...createStarterTrack(asTrackId('flat-terrain'), 1), terrain: EMPTY_TERRAIN })
+
+    expect(createTerrainTerraces(scene, flat, night, environment)).toBeUndefined()
+    expect(create).not.toHaveBeenCalled()
+    expect(terraceArt.terrainTerraceArt).not.toHaveBeenCalled()
   })
 })

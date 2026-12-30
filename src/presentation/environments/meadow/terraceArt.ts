@@ -1,14 +1,8 @@
 import { TAU } from '@/domain/config'
-import { createGroundTileRandom } from '../groundTexture'
-import { createArtCanvas } from '../meadowBitmapArt'
 import { fillArtPolygon, strokeArtPath } from '../zoneArtGeometry'
 import { fillArtEllipse } from '../zoneArtMaterials'
-import { paintTerraceDetail, type TerraceBrush as Brush } from './terraceGardens'
+import { TERRACE_SHEET, type TerraceBrush as Brush } from '../terraceBrush'
 
-export const TERRACE_SHEET = {
-  width: 336, height: 144, inset: 8, period: 320, strip: 44, bank: 2, outcrop: 50,
-  garden: 98, step: 46, flower: 44, insect: 6, density: 3,
-}
 const HALF = .5
 const SHADE = { halfway: .55, foot: .84, lip: .33, sun: .62, base: .78, shelf: .39 }
 const STONE = {
@@ -21,7 +15,7 @@ const LOAM = {
 }
 const TURF = {
   edge: 13, drift: 1.45, small: 2, span: 4, depth: 4.2, blade: .6, strand: 6,
-  season: 97541, seed: 1241, grit: 680, patch: 8, steps: 3, fall: 1.6, sprig: 4,
+  grit: 680, patch: 8, steps: 3, fall: 1.6, sprig: 4,
 }
 type Stop = [number, string]
 
@@ -156,40 +150,9 @@ function hangingIvy({ ctx, night, random }: Brush): void {
   }
 }
 
-const GRAIN = { channels: 4, blue: 2, alpha: 3, soft: .815, contrast: .37, patch: 7, mottling: .3 }
-
-// Pigment flecks and patches of lichen break up the large painted planes.
-// One pass on the small CPU canvas before it is registered with Phaser.
-function weatherStone({ ctx, random }: Brush): void {
-  const { width, height } = ctx.canvas
-  const image = ctx.getImageData(0, 0, width, height)
-  const pixels = image.data
-  const { channels, blue, alpha, soft, contrast, patch, mottling } = GRAIN
-  const stains = new Float32Array(width)
-  for (let i = 0; i < pixels.length; i += channels) {
-    if (!pixels[i + alpha]) continue
-    const column = (i / channels) % width
-    const previous = stains[column] ?? 0
-    const grain = random()
-    const value = previous + ((grain - HALF) - previous) / patch
-    stains[column] = value
-    const light = soft + contrast * grain + value * mottling
-    pixels[i] = (pixels[i] ?? 0) * light
-    pixels[i + 1] = (pixels[i + 1] ?? 0) * light
-    pixels[i + blue] = (pixels[i + blue] ?? 0) * light
-  }
-  ctx.putImageData(image, 0, 0)
-}
-
-function paintStrip(brush: Brush, stone: boolean): void {
-  const { ctx, night } = brush
-  const { inset, period, strip, bank, outcrop } = TERRACE_SHEET
-  const top = stone ? outcrop : bank
-  ctx.save()
-  ctx.translate(inset, top)
-  ctx.beginPath()
-  ctx.rect(0, 0, period, strip)
-  ctx.clip()
+export function paintMeadowStrip(brush: Brush, stone: boolean): void {
+  const { night } = brush
+  const { strip } = TERRACE_SHEET
   const sun = night ? '#654f4e' : '#bd7e4b'
   const base = night ? '#222334' : '#65402b'
   wash(brush, 0, strip, [[0, '#06161d00'], [SHADE.lip, '#192c24a0'], [SHADE.sun, '#09121bd9'], [SHADE.base, '#0a17208c'], [1, '#051a1900']])
@@ -200,33 +163,4 @@ function paintStrip(brush: Brush, stone: boolean): void {
   wash(brush, TURF.edge, LOAM.base, [[0, '#0a1624eb'], [SHADE.shelf, '#06122364'], [1, '#12122100']])
   sod(brush)
   hangingIvy(brush)
-  ctx.restore()
-  // Wrapped gutters keep linear filtering from pulling a clear seam into the ribbon.
-  const d = TERRACE_SHEET.density
-  ctx.drawImage(ctx.canvas, period * d, top * d, inset * d, strip * d, 0, top, inset, strip)
-  ctx.drawImage(ctx.canvas, inset * d, top * d, inset * d, strip * d, inset + period, top, inset, strip)
-}
-
-function paintTerraceGardens(brush: Brush): void {
-  const { ctx } = brush
-  const { inset, garden, step, flower, insect } = TERRACE_SHEET
-  for (let i = 0; i <= insect; i++) {
-    ctx.save()
-    ctx.translate(inset + i * step + flower * HALF, garden + flower * HALF)
-    paintTerraceDetail(brush, i, i === insect)
-    ctx.restore()
-  }
-}
-
-export function meadowTerraceArt(night: boolean): HTMLCanvasElement {
-  const { width, height, density } = TERRACE_SHEET
-  const { context: ctx, canvas } = createArtCanvas(width * density, height * density, { willReadFrequently: true })
-  ctx.scale(density, density)
-  const random = createGroundTileRandom(TURF.season, TURF.seed)
-  const brush = { ctx, random, night }
-  paintStrip(brush, false)
-  paintStrip(brush, true)
-  paintTerraceGardens(brush)
-  weatherStone(brush)
-  return canvas
 }

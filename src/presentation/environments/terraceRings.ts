@@ -2,10 +2,11 @@ import { TAU, WORLD_ELEVATION } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { TerrainContour } from '@/domain/terrain/terrainSurface'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
-import { createGroundTileRandom } from '../groundTexture'
-import { ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '../zonePlacementConstraints'
-import { TERRACE_SHEET } from './terraceArt'
+import { createGroundTileRandom } from './groundTexture'
+import { ZONE_ROAD_CLEARANCE, zoneRoadLookup } from './zonePlacementConstraints'
+import { TERRACE_SHEET } from './terraceBrush'
 
 const SPACING = 11
 const MIN_STEPS = 10
@@ -16,9 +17,17 @@ const HALF = .5
 const CLEARANCE = { shoulder: 16, fade: 62, seed: 51423 }
 const BANK = { crest: 26, lift: 16, base: 0 }
 const OUTCROP = { crest: 31, lift: 26, base: 5 }
-const SIZE = { toe: -10, bed: .47, flier: .155, wave: .023, gust: .43, lead: .66, jitter: .59 }
+// The largest flight extends 45 units from the ring, plus 32 of
+// projection and up to 30 for the rotated cutout. Reserve the full sweep.
+const LEDGE = { meadowToe: -10, toe: -21, fittings: 4, flights: 24, offset: 6, flightRadius: 108 }
+const SIZE = { bed: .47, flier: .155, wave: .023, gust: .43, lead: .66, jitter: .59 }
 
 interface Sample extends Vector2 {
+  readonly upper: boolean
+  readonly index: number
+  readonly heading: number
+  readonly mounted: boolean
+  readonly flying: boolean
   readonly toeX: number
   readonly toeY: number
   readonly crestX: number
@@ -31,7 +40,6 @@ interface Sample extends Vector2 {
   readonly wind: number
   readonly phase: number
   readonly reach: number
-  readonly insect: boolean
 }
 
 export interface TerraceSpan {
@@ -89,6 +97,7 @@ function resample(ring: readonly Vector2[]) {
 
 interface Ring extends ReturnType<typeof resample> {
   readonly upper: boolean
+  readonly meadow: boolean
   readonly road: ReturnType<typeof zoneRoadLookup>
   readonly random: () => number
 }
@@ -96,22 +105,29 @@ interface Ring extends ReturnType<typeof resample> {
 // The solid side is always on the right, including around holes. Use the
 // chord length to pull the crest in at tight bends instead of spiking a miter.
 function sample(ring: Ring, point: Vector2, i: number): Sample {
-  const { points, upper, stride, road, random } = ring
+  const { points, upper, stride, road, random, meadow } = ring
   const before = ringPoint(points, i - NORMAL_RADIUS), after = ringPoint(points, i + NORMAL_RADIUS)
   const { x, y } = point
-  const width = clamp((road(point).distance - ZONE_ROAD_CLEARANCE - CLEARANCE.shoulder) / CLEARANCE.fade, 0, 1)
+  const clearance = road(point).distance - ZONE_ROAD_CLEARANCE
+  const width = clamp((clearance - CLEARANCE.shoulder) / CLEARANCE.fade, 0, 1)
   const divisor = stride * NORMAL_RADIUS / HALF
   const nx = (before.y - after.y) * width / divisor, ny = (after.x - before.x) * width / divisor
   const { crest, lift, base } = upper ? OUTCROP : BANK
   const reach = SIZE.lead + SIZE.jitter * random()
-  const plant = width === 1 && random() < SIZE.bed ? Math.floor(random() * TERRACE_SHEET.insect) : -1
+  const plant = width === 1 && random() < SIZE.bed ? Math.floor(random() * TERRACE_SHEET.last) : -1
   const rotation = TAU * random()
+  const phase = TAU * random()
+  const insect = plant >= 0 && random() < SIZE.flier
+  const toe = meadow ? LEDGE.meadowToe : LEDGE.toe
   return {
+    upper, index: i, heading: Math.atan2(-nx, ny),
+    mounted: meadow ? plant >= 0 : width === 1 && i % LEDGE.fittings === 0,
+    flying: meadow ? insect : clearance >= LEDGE.flightRadius && i % LEDGE.flights === LEDGE.offset,
     rotX: Math.cos(rotation), rotY: Math.sin(rotation),
     x, y, crestX: x + nx * crest, crestY: y + ny * crest,
-    toeX: x + nx * SIZE.toe, toeY: y + ny * SIZE.toe,
+    toeX: x + nx * toe, toeY: y + ny * toe,
     lift: lift * width, base: base * width, wind: (x + y * SIZE.gust) * SIZE.wave,
-    plant, reach, phase: TAU * random(), insect: plant >= 0 && random() < SIZE.flier,
+    plant, reach, phase,
   }
 }
 
@@ -128,20 +144,22 @@ function appendRing(spans: TerraceSpan[], ring: Ring): void {
   }
 }
 
-function appendContours(spans: TerraceSpan[], contours: readonly TerrainContour[], path: RoadPath, upper: boolean): void {
+function appendContours(
+  spans: TerraceSpan[], contours: readonly TerrainContour[], path: RoadPath, upper: boolean, meadow: boolean,
+): void {
   for (const { kind, points } of contours) {
     if (kind !== 'hill' || points.length < MIN_VERTICES) continue
     const first = ringPoint(points, 0)
     const seed = first.x + first.y * WORLD_ELEVATION.cellSize
     const random = createGroundTileRandom(seed, CLEARANCE.seed)
-    appendRing(spans, { ...resample(points), upper, random, road: zoneRoadLookup(path) })
+    appendRing(spans, { ...resample(points), upper, meadow, random, road: zoneRoadLookup(path) })
   }
 }
 
-export function meadowTerraceSpans(path: RoadPath): TerraceSpan[] {
+export function terrainTerraceSpans(path: RoadPath, environment: TrackEnvironmentId): TerraceSpan[] {
   const terrain = path.terrainSurface
   const spans: TerraceSpan[] = []
-  appendContours(spans, terrain.visualContours ?? terrain.contours, path, false)
-  appendContours(spans, terrain.visualLevelTwoContours ?? [], path, true)
+  appendContours(spans, terrain.visualContours ?? terrain.contours, path, false, environment === 'grass')
+  appendContours(spans, terrain.visualLevelTwoContours ?? [], path, true, environment === 'grass')
   return spans
 }
