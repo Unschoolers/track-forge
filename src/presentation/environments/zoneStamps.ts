@@ -1,3 +1,4 @@
+import { drawMeadowBase } from './meadow/meadowBase'
 import { paintCityBase } from './cityscape/cityRelief'
 import { drawTowerBase } from './districtArt'
 import { isRoomLandmark } from './kidsRoom/landmarks'
@@ -155,6 +156,16 @@ function woodland(feature: ZoneFeature): feature is 'pine' | 'birch' {
 
 function marshBed(item: Stamp): boolean {
   return item.feature === 'reeds' && item.kind === 'wetlands'
+}
+
+export function createMeadowBase(item: ZoneItem, night: boolean): HTMLCanvasElement {
+  const key = ['meadow-base', item.kind, item.feature, item.variant, item.finish ?? 0, night].join(':')
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(stampPixels(item.feature))
+  drawMeadowBase(context, item, night)
+  if (woodland(item.feature) || item.feature === 'outcrop') dressWoodland(context, item, night)
+  return retainStamp(key, canvas)
 }
 
 export function createCityBase(item: ZoneItem, night: boolean): HTMLCanvasElement {

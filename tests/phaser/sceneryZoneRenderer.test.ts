@@ -19,13 +19,14 @@ import { DESERT_FEATURES } from '@/presentation/environments/desert/catalog'
 import { createZonePlacement, MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, createCityBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
+const { canvasContext, createStamp, createCityBase, createMeadowBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
   canvasContext: {
     putImageData: vi.fn(), createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
     arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn(), rect: vi.fn(), clip: vi.fn() },
   tilePixels: vi.fn((width: number, height: number) => new Uint8ClampedArray(width * height * 4).fill(255)),
   createStamp: vi.fn(() => ({})),
   createCityBase: vi.fn(() => ({})),
+  createMeadowBase: vi.fn(() => ({})),
   createTowerBase: vi.fn(() => ({})),
   drawArt: vi.fn(),
   drawCraneStamp: vi.fn(),
@@ -53,9 +54,19 @@ vi.mock('@/presentation/environments/zoneStamps', () => ({
   ZONE_STAMP_SCALE: 1.5,
   createZoneStamp: createStamp,
   createCityBase,
+  createMeadowBase,
   createTowerBase,
   drawCraneStamp,
   zoneSpriteRotation: (item: ZoneItem) => item.feature === 'crowd' || item.feature === 'casino' || item.feature.endsWith('-block') ? item.angle : 0,
+}))
+vi.mock('@/presentation/environments/meadow/meadowAtlas', async original => ({
+  ...await original<typeof import('@/presentation/environments/meadow/meadowAtlas')>(),
+  meadowAtlas: function* () {
+    return {
+      canvas: { width: 256, height: 256 },
+      plan: () => ({ panels: [{ x: 0, y: 0, w: 80, h: 80, lift: 12, frames: [{ u: 0, v: 0, w: 1, h: 1 }], motion: 'wind' }] }),
+    }
+  },
 }))
 vi.mock('@/presentation/environments/cityscape/cityRelief', async original => ({
   ...await original<typeof import('@/presentation/environments/cityscape/cityRelief')>(),
@@ -102,7 +113,7 @@ class MeshStub {
   readonly destroy = vi.fn()
 }
 
-function rendererFixture(canvas = false) {
+function rendererFixture(canvas = false, environment?: 'grass' | 'cityscape') {
   const camera = { width: 200, height: 100, zoom: 1, scrollX: 0, scrollY: 80, rotation: 0 }
   const setTrim = vi.fn()
   const textures = { create: vi.fn((_key: string, _canvas: HTMLCanvasElement) => ({ add: vi.fn((): { setTrim: typeof setTrim } | null => ({ setTrim })) })), remove: vi.fn() }
@@ -113,7 +124,7 @@ function rendererFixture(canvas = false) {
     return image
   }), mesh2d: vi.fn((_x: number, _y: number, _key: string, _vertices: number[], _indices: number[]) => new MeshStub()) }
   const scene = { add, textures, renderer: canvas ? { type: 1 } : { type: 2, gl: {} }, cameras: { main: camera } }
-  const renderer = new SceneryZoneRenderer(scene)
+  const renderer = new SceneryZoneRenderer(scene, environment)
   const view = () => ({
     centerX: camera.scrollX + camera.width / 2, centerY: camera.scrollY + camera.height / 2,
     width: camera.width, height: camera.height, zoom: camera.zoom, rotation: camera.rotation,
@@ -395,6 +406,79 @@ it('keeps Cityscape relief out of Canvas motion and isolates Park trees from oth
   web.render([forestTree, fans], false, true)
   expect(web.textures.create.mock.calls.some(([key]) => key.endsWith(':relief'))).toBe(false)
   web.renderer.destroy()
+})
+
+it('projects Meadow habitat layers from one shared atlas and releases them with their chunks', () => {
+  const meadow = rendererFixture(false, 'grass')
+  const meadowItems: ZoneItem[] = [
+    { ...fern, x: 35, size: 96, kind: 'forest', feature: 'tree' },
+    { ...fern, x: 75, size: 96, kind: 'dark-forest', feature: 'pine' },
+    { ...fern, x: 115, size: 72, kind: 'rocky', feature: 'outcrop' },
+    { ...fern, x: 155, size: 44, kind: 'wetlands', feature: 'reeds' },
+    { ...fern, x: 195, size: 34, kind: 'wetlands', feature: 'lilies' },
+    { ...fern, x: 235, size: 144, kind: 'pasture', feature: 'farmstead' },
+    { ...fern, x: 275, size: 32, kind: 'pasture', feature: 'cow' },
+    { ...fern, x: 315, size: 64, kind: 'orchard', feature: 'fruit-tree' },
+    { ...fern, x: 355, size: 116, kind: 'small-town', feature: 'cottage' },
+    { ...fern, x: 395, size: 116, kind: 'small-town', feature: 'market' },
+    { ...crowd, x: 435, kind: 'spectators' },
+  ]
+
+  meadow.camera.width = 512
+  meadow.render(meadowItems, false, true)
+  meadow.renderer.update(180)
+  const meadowKeys = meadow.textures.create.mock.calls.map(([key]) => key).filter(key => key.endsWith(':meadow'))
+  expect(meadowKeys).toHaveLength(1)
+  expect(meadow.textures.create).toHaveBeenCalledWith(meadowKeys[0], { width: 256, height: 256 })
+  expect(meadow.add.mesh2d).toHaveBeenCalledTimes(meadowItems.length)
+  for (const item of meadowItems) expect(createMeadowBase).toHaveBeenCalledWith(item, false)
+  expect(meadow.textures.create.mock.calls.some(([key]) => key.endsWith(':motion'))).toBe(false)
+  expect(meadow.add.image.mock.calls.some(([, , key]) => key.endsWith(':motion'))).toBe(false)
+
+  const meshes = meadow.add.mesh2d.mock.results.map(({ value }) => value)
+  expect(meshes.every(mesh => mesh.visible)).toBe(true)
+  meadow.renderer.cullChunks(() => false)
+  expect(meshes.every(mesh => !mesh.visible)).toBe(true)
+  meadow.renderer.cullChunks(() => true)
+  expect(meshes.every(mesh => mesh.visible)).toBe(true)
+  meadow.renderer.destroy()
+  expect(meadow.textures.remove).toHaveBeenCalledWith(meadowKeys[0])
+  expect(meshes.every(mesh => mesh.destroy.mock.calls.length === 1)).toBe(true)
+})
+
+it('keeps Meadow on the static path for Canvas and still rendering', () => {
+  const item: ZoneItem = { ...fern, kind: 'wetlands', feature: 'reeds', size: 44 }
+  const canvas = rendererFixture(true, 'grass')
+  canvas.render([item], false, true)
+  expect(canvas.add.mesh2d).not.toHaveBeenCalled()
+  expect(canvas.textures.create.mock.calls.some(([key]) => key.endsWith(':meadow'))).toBe(false)
+  expect(createMeadowBase).not.toHaveBeenCalled()
+  expect(createStamp).toHaveBeenCalledWith(item, false, 0)
+  canvas.renderer.destroy()
+
+  createStamp.mockClear()
+  const still = rendererFixture(false, 'grass')
+  still.render([item], true, false)
+  expect(still.add.mesh2d).not.toHaveBeenCalled()
+  expect(still.textures.create.mock.calls.some(([key]) => key.endsWith(':meadow'))).toBe(false)
+  expect(createMeadowBase).not.toHaveBeenCalled()
+  expect(createStamp).toHaveBeenCalledWith(item, true, 0)
+  still.renderer.destroy()
+})
+
+it('keeps Cityscape trees and fans on their existing animation path', () => {
+  const city = rendererFixture(false, 'cityscape')
+  const tree: ZoneItem = { ...fern, kind: 'city-park', feature: 'tree', size: 96 }
+  const fans: ZoneItem = { ...crowd, kind: 'spectators' }
+  city.render([tree, fans], false, true)
+
+  expect(city.textures.create.mock.calls.some(([key]) => key.endsWith(':meadow'))).toBe(false)
+  expect(city.add.mesh2d).not.toHaveBeenCalled()
+  expect(createMeadowBase).not.toHaveBeenCalled()
+  expect(createStamp).toHaveBeenCalledWith(tree, false, 0)
+  expect(city.textures.create.mock.calls.some(([key]) => key.endsWith(':relief'))).toBe(true)
+  expect(drawArt).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ feature: 'crowd' }), expect.anything(), false)
+  city.renderer.destroy()
 })
 
 it('rotates textured city blocks in the compositor while sharing their stamp', () => {

@@ -201,3 +201,30 @@ export function drawPasture(ctx: CanvasRenderingContext2D, feature: PastureFeatu
   else drawBales(ctx, BALES[index] ?? BALES[0], night)
   ctx.restore()
 }
+
+const GRAZE = [{ tilt: -.34, swish: .55 }, { tilt: -.18, swish: -.27 }, { tilt: .18, swish: -.83 }, { tilt: .05, swish: -.32 }] as const
+
+export function drawHooves(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  ctx.scale(COW.scale, COW.scale)
+  softArtShadow(ctx, COW.shadow, night, COW.shadow.alpha)
+  cowLegs(ctx, COWS[variant] ?? COWS[0], night)
+}
+
+/** Pivot at the rump and the base of the neck. The hooves stay in the grass. */
+export function drawGrazingCow(ctx: CanvasRenderingContext2D, variant: number, night: boolean, frame: number): void {
+  const style = COWS[variant] ?? COWS[0]
+  const { tilt, swish } = GRAZE[frame] ?? GRAZE[0]
+  const { startX, startY } = COW.tail
+  ctx.scale(COW.scale, COW.scale)
+  ctx.save()
+  ctx.translate(startX, startY)
+  ctx.rotate(swish)
+  ctx.translate(-startX, -startY)
+  cowTail(ctx, style, night)
+  ctx.restore()
+  cowBody(ctx, style, night)
+  ctx.translate(COW.neck.x, COW.neck.y)
+  ctx.rotate(tilt)
+  ctx.translate(-COW.neck.x, -COW.neck.y)
+  cowHead(ctx, style, night)
+}

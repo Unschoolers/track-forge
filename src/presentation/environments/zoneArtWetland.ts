@@ -108,13 +108,22 @@ function cattail(ctx: CanvasRenderingContext2D, x: number, y: number, style: Ree
 }
 
 export function drawZoneReeds(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  drawReedBed(ctx, variant, night)
+  drawReedTops(ctx, variant, night)
+}
+
+export function drawReedBed(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const style = REEDS[variant] ?? REEDS[0]
-  const { growth } = REED_BLADE
-  const random = createGroundTileRandom(variant, growth.salt)
   const shadow = REED_SHADOW
   for (const { x, y, radius: size } of style.stamps) {
     softArtShadow(ctx, { x: x + shadow.x, y: y + shadow.y, rx: size * shadow.width, ry: size * shadow.height }, night, shadow.alpha)
   }
+}
+
+export function drawReedTops(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const style = REEDS[variant] ?? REEDS[0]
+  const { growth } = REED_BLADE
+  const random = createGroundTileRandom(variant, growth.salt)
   for (const { x, y, radius: size, turn } of style.stamps) {
     ctx.save()
     ctx.translate(x, y)
@@ -285,9 +294,18 @@ function lilySurface(ctx: CanvasRenderingContext2D, pad: LilyPad, color: string,
 }
 
 export function drawZoneLilies(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  drawLilyRipples(ctx, variant, night)
+  drawLilyPads(ctx, variant, night)
+}
+
+export function drawLilyRipples(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const style = LILIES[variant] ?? LILIES[0]
+  for (const [index, pad] of style.pads.entries()) lilyRipples(ctx, pad, night, index)
+}
+
+export function drawLilyPads(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
   const style = LILIES[variant] ?? LILIES[0]
   const { shadow } = LILY_PAD
-  for (const [index, pad] of style.pads.entries()) lilyRipples(ctx, pad, night, index)
   for (const pad of style.pads) {
     const { x, y, radius, bloom } = pad
     softArtShadow(ctx, { x: x + shadow.x, y: y + shadow.y, rx: radius + shadow.extraWidth, ry: radius * shadow.aspect + shadow.extraHeight }, night, shadow.alpha)

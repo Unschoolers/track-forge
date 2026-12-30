@@ -1,3 +1,4 @@
+import { DEFAULT_TRACK_ENVIRONMENT_ID } from '@/domain/track/trackEnvironmentId'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
@@ -110,7 +111,7 @@ function zoneBake(scene: ZoneScene, source: RaceZoneSource) {
   const old = previews.get(scene)
   if (old && matches(old, source)) return old
   if (old) discardPreview(scene, old)
-  const renderer = new SceneryZoneRenderer(scene)
+  const renderer = new SceneryZoneRenderer(scene, source.track.environmentId ?? DEFAULT_TRACK_ENVIRONMENT_ID)
   const job: ZoneBake = { ...source, renderer, work: bakeZones(renderer, source) }
   previews.set(scene, job)
   return job

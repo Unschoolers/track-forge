@@ -8,7 +8,7 @@ interface Wing { x: number; y: number; w: number; h: number; window?: boolean }
 
 // Upper storeys follow the original hips, leaving the garden, glasshouse,
 // washing line and the two copper turrets visible from straight overhead.
-const WINGS: readonly Wing[][] = [
+export const WINGS: readonly Wing[][] = [
   [{ x: 52, y: 68, w: 88, h: 65, window: true }],
   [{ x: 27, y: 88, w: 139, h: 40 }, { x: 72, y: 53, w: 48, h: 85, window: true }],
   [{ x: 22, y: 45, w: 81, h: 116 }, { x: 69, y: 91, w: 94, h: 49, window: true }],

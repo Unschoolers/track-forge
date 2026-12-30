@@ -42,7 +42,7 @@ function understory(ctx: CanvasRenderingContext2D, feature: HabitatFeature, vari
 
 /** Project the real silhouette onto an empty stamp, then tint the finished
  * composition at night without allocating another full-size atlas. */
-export function drawHabitat(ctx: CanvasRenderingContext2D, feature: HabitatFeature, variant: number, night: boolean): void {
+export function drawHabitat(ctx: CanvasRenderingContext2D, feature: HabitatFeature, variant: number, night: boolean, baseOnly = false): void {
   if (!Number.isInteger(variant) || variant < 0 || variant >= WOODLAND_ATLAS.columns) throw new Error('Unknown woodland variant')
   const { row, height, width, depth, shade } = FORM[feature]
   const sun = WORLD_LIGHTING.sunShadowDirection
@@ -62,10 +62,18 @@ export function drawHabitat(ctx: CanvasRenderingContext2D, feature: HabitatFeatu
   ctx.translate(shelf.x, shelf.y)
   cell(ctx, row, (variant + 1) % WOODLAND_ATLAS.columns, shelf.w, shelf.h)
   ctx.restore()
-  raisedCutout(ctx, shelf.rise, night, () => cell(ctx, row, variant, width, depth))
-  if (night) {
-    ctx.globalCompositeOperation = 'source-atop'
-    ctx.fillStyle = 'rgba(5,22,41,.60)'
-    ctx.fillRect(STAMP.edge, STAMP.edge, STAMP.size, STAMP.size)
-  }
+  if (!baseOnly) raisedCutout(ctx, shelf.rise, night, () => cell(ctx, row, variant, width, depth))
+  if (night) shadeHabitat(ctx)
+}
+
+export function drawHabitatTop(ctx: CanvasRenderingContext2D, feature: HabitatFeature, variant: number, night: boolean): void {
+  const { row, width, depth } = FORM[feature]
+  raisedCutout(ctx, SHELF[feature].rise, night, () => cell(ctx, row, variant, width, depth))
+  if (night) shadeHabitat(ctx)
+}
+
+function shadeHabitat(ctx: CanvasRenderingContext2D): void {
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.fillStyle = 'rgba(5,22,41,.60)'
+  ctx.fillRect(STAMP.edge, STAMP.edge, STAMP.size, STAMP.size)
 }
