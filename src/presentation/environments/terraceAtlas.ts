@@ -63,6 +63,24 @@ function paintStrip(brush: Brush, painter: Painter, upper: boolean): void {
   ctx.drawImage(ctx.canvas, inset * d, top * d, inset * d, strip * d, inset + period, top, inset, strip)
 }
 
+// The unused gutter after the last cutout holds a light-to-shadow ramp.
+// Interpolate its horizontal coordinate along the wall using the world sun.
+function paintShade(ctx: CanvasRenderingContext2D): void {
+  const { shade, range, details, size } = TERRACE_SHEET
+  const gradient = ctx.createLinearGradient(0, details, 0, details + size)
+  gradient.addColorStop(0, '#08152300')
+  const stops = { upper: .24, lower: .79 }
+  gradient.addColorStop(stops.upper, '#0b1b31ad')
+  gradient.addColorStop(stops.lower, '#0a1222b8')
+  gradient.addColorStop(1, '#09132300')
+  ctx.fillStyle = gradient
+  for (let i = 0; i <= range; i++) {
+    ctx.globalAlpha = i / range
+    ctx.fillRect(shade + i - HALF, details, 1, size)
+  }
+  ctx.globalAlpha = 1
+}
+
 export function terrainTerraceArt(environment: TrackEnvironmentId, night: boolean): HTMLCanvasElement {
   const { width, height, density, inset, details, step, size, last } = TERRACE_SHEET
   const { context: ctx, canvas } = createArtCanvas(width * density, height * density, { willReadFrequently: true })
@@ -80,6 +98,7 @@ export function terrainTerraceArt(environment: TrackEnvironmentId, night: boolea
     painter.detail(brush, i, i === last)
     ctx.restore()
   }
+  if (!night) paintShade(ctx)
   weatherSheet(brush)
   return canvas
 }

@@ -55,7 +55,7 @@ retain the baked hills.
 | Meadow | Soil, roots and trailing ivy | Fractured stone and windblown flowers | Butterflies by day and fireflies at night |
 | Cityscape | Concrete panels, amber beacons and spinning fans | Glass trusses, fans and cyan beacons | Patrol drones with four turning rotors |
 | Desert | Sandstone, cactus blooms, yuccas and rolling tumbleweed | Darker layered rock with turquoise seams and glints | Circling hawks and moving shadows |
-| Kids’ Room | Ruled pages, bookmarks and spinning pinwheels | Walnut with lights and turning gears | Folded planes and moving shadows |
+| Kids’ Room | Ruled pages, bookmarks and spinning pinwheels | Thick paper stack with dividers and turning gears | Folded planes and moving shadows |
 
 The renderer samples the two decorative contour sets at uniform intervals,
 including the closing edge of each hole. It smooths the samples and tapers
@@ -81,6 +81,30 @@ with its own matching scenery. Check for clear shoulders during rotation,
 including the outside of each flight path. Profile frame pacing on a Galaxy
 S25 at Medium with the 120 FPS cap. The CPU cost of the terrace mesh alone
 cannot confirm the full race frame budget.
+
+### Two-level cliffs
+
+A direct drop to the road uses the vertical face to show height. Drive between
+two Level 2 hills and watch the rim pass the car faster than the base. A wide
+face uses the same maximum 30-unit shift and 86.4-unit viewing radius as the
+tallest 120-unit Downtown tower. Narrow shoulders and tight bends limit that
+shift. Moving past the back of a face hides it. The road and plateau keep
+their own projections.
+
+At build time the renderer probes the two slope contributions on either side
+of the road. It compares the rise with the road surface and skips structural
+spans. A circle around each possible rim position limits the sweep near
+other road arms, including splits. A forward and reverse taper ease the
+rim into corners. The existing cliff texture and mesh also carry a daytime
+shade ramp in the spare margin next to the last detail. Only nearby faces
+are projected during the race. The flowers on Meadow ledges use the same
+atlas and race clock.
+
+Away from the road, overlapping natural slopes at the upper contour give
+the exposed rim extra motion. A Level 1 shelf separating the two slopes
+keeps its regular step. Compare a tight straight, a hairpin, a road on top
+of a plateau and an isolated island. Verify that changing direction keeps
+the shaded face on the same side of the world.
 
 ### Surface parallax
 
@@ -108,7 +132,7 @@ before the shoulders, including split roads. The road, bridge and water
 layers keep their original coordinates. Painted zones have their own
 placement and animation and do not inherit this ground projection.
 
-The banks, placed trees, props, ground shadows and cover cue follow points
+The regular banks, placed trees, props, ground shadows and cover cue follow points
 on the projected triangles. Texture coordinates and anchor weights stay
 fixed. Each panel shares its endpoint with the next. Fixtures use the
 projected crest, so vents stay fixed under their rotating fans, cactus and

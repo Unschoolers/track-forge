@@ -6,8 +6,8 @@ import { TERRACE_SHEET, type TerraceBrush as Brush } from '../terraceBrush'
 const HALF = .5
 const SHADE = { halfway: .55, foot: .84, lip: .33, sun: .62, base: .78, shelf: .39 }
 const STONE = {
-  bottom: 24, top: 13, tall: 10, split: 6, minimum: 10, range: 27, chip: 2.2, ledge: 3.2,
-  footing: 31, thickness: 15, crack: .48, stagger: 8, lean: 4,
+  bottom: 19, top: 5, tall: 13, minimum: 12, range: 32, chip: 2.6, ledge: 4.6,
+  shift: 8, crack: .57, stagger: 13, lean: 7, turf: .5, lip: 6, shade: 19,
 }
 const LOAM = {
   face: 12, base: 30, line: .44, shelf: 3.6, grains: 1060, stones: 9, pebble: 1.63, skew: .47, length: 1.35, grit: .98,
@@ -27,36 +27,45 @@ function wash({ ctx }: Brush, y: number, to: number, stops: Stop[]): void {
 }
 
 function slab({ ctx, random, night }: Brush, x: number, top: number, w: number): void {
-  const { tall, lean, chip, ledge, crack } = STONE
+  const { chip, ledge, crack, lean } = STONE
+  const base = top + STONE.tall + random() * ledge
+  const tip = { x: x + w * random(), y: top - random() * chip }
   const left = { x, y: top + random() * ledge }
-  const crown = { x: x + w * random(), y: top - random() * chip }
   const right = { x: x + w, y: top + random() * ledge }
-  const heel = { x: x + w - random() * lean, y: top + tall - random() * chip }
-  const tip = { x: x + w * HALF, y: top + tall + random() * ledge }
-  const toe = { x: x - random() * chip, y: top + tall }
-  const front = { x: crown.x - random() * lean, y: crown.y + random() * ledge + chip }
-  const color = night ? '#475b72' : '#85847b'
-  fillArtPolygon(ctx, [left, crown, right, heel, tip, toe], color)
-  fillArtPolygon(ctx, [left, front, tip, toe], random() > HALF ? '#17233e59' : '#aba99645')
-  fillArtPolygon(ctx, [front, right, heel, tip], random() > HALF ? '#0c102a73' : '#16233743')
-  fillArtPolygon(ctx, [left, crown, right, front], night ? '#79939d' : '#c5bd9c')
-  strokeArtPath(ctx, [toe, left, crown], night ? '#1b3244' : '#343336', crack)
-  strokeArtPath(ctx, [crown, right], night ? '#afced2aa' : '#fff5cfa6', crack)
+  const spur = { x: right.x - random() * lean, y: base - chip * random() }
+  const foot = { x: x + w * random(), y: base + random() * chip }
+  const toe = { x: x - random() * chip, y: base }
+  const joint = { x: tip.x + (HALF - random()) * lean, y: tip.y + chip + random() * ledge }
+  const ridge = { x: (joint.x + foot.x) * HALF, y: base - random() * lean }
+  const quartz = night ? '#809aa7' : '#d6cba9'
+  const shale = night ? '#1d2d42' : '#666652'
+  const stone = ctx.createLinearGradient(x, top, x, base)
+  stone.addColorStop(0, night ? '#7592a6' : '#c5b992')
+  stone.addColorStop(HALF, random() < HALF ? shale : night ? '#475c71' : '#a29b7f')
+  stone.addColorStop(1, night ? '#14233b' : '#534b38')
+  fillArtPolygon(ctx, [left, tip, right, spur, foot, toe], stone)
+  fillArtPolygon(ctx, [joint, right, spur, foot, ridge], random() > HALF ? '#0a13254e' : '#111b2766')
+  fillArtPolygon(ctx, [left, joint, ridge, toe], random() > HALF ? '#d6c69b32' : '#15223046')
+  fillArtPolygon(ctx, [toe, ridge, spur, foot], '#0d152346')
+  fillArtPolygon(ctx, [left, tip, right, joint], quartz)
+  strokeArtPath(ctx, [toe, left, tip], '#121b22bd', crack)
+  strokeArtPath(ctx, [tip, right], '#fff6d69e', crack)
+  strokeArtPath(ctx, [joint, ridge, foot], '#0c112458', crack)
 }
 
 function rockFace(brush: Brush): void {
   const { period } = TERRACE_SHEET
-  const { minimum, range, stagger } = STONE
+  const { minimum, range, stagger, shift } = STONE
   const { random } = brush
   for (const top of [STONE.bottom, STONE.top]) {
     for (let x = -stagger; x < period;) {
       const width = minimum + range * random()
-      slab(brush, x, top, width)
+      slab(brush, x, top + (random() - HALF) * shift, width)
       x += width
     }
   }
-  wash(brush, STONE.footing - STONE.thickness, STONE.footing + STONE.split,
-    [[0, '#0a171b00'], [SHADE.halfway, '#15233419'], [SHADE.foot, '#141c2185'], [1, '#111b2000']])
+  wash(brush, STONE.bottom, TERRACE_SHEET.strip, [[0, '#18213700'], [SHADE.halfway, '#131923b5'],
+    [SHADE.foot, '#0e151fbe'], [1, '#05151400']])
 }
 
 function roots({ ctx, random, night }: Brush): void {
@@ -155,11 +164,22 @@ export function paintMeadowStrip(brush: Brush, stone: boolean): void {
   const { strip } = TERRACE_SHEET
   const sun = night ? '#654f4e' : '#bd7e4b'
   const base = night ? '#222334' : '#65402b'
+  const rock = night ? '#182238' : '#342f27'
   wash(brush, 0, strip, [[0, '#06161d00'], [SHADE.lip, '#192c24a0'], [SHADE.sun, '#09121bd9'], [SHADE.base, '#0a17208c'], [1, '#051a1900']])
-  wash(brush, LOAM.face, LOAM.base, [[0, base], [SHADE.sun, stone ? base : sun], [1, base]])
+  wash(brush, LOAM.face, LOAM.base, stone
+    ? [[0, rock], [1, rock]] : [[0, base], [SHADE.sun, sun], [1, base]])
   if (stone) rockFace(brush)
   else soilFace(brush)
   stipple(brush, stone)
+  if (stone) {
+    wash(brush, STONE.lip, STONE.shade, [[0, '#061520d3'], [SHADE.lip, '#0c1423b5'], [1, '#0e1f2b00']])
+    brush.ctx.save()
+    brush.ctx.scale(1, STONE.turf)
+    sod(brush)
+    hangingIvy(brush)
+    brush.ctx.restore()
+    return
+  }
   wash(brush, TURF.edge, LOAM.base, [[0, '#0a1624eb'], [SHADE.shelf, '#06122364'], [1, '#12122100']])
   sod(brush)
   hangingIvy(brush)
