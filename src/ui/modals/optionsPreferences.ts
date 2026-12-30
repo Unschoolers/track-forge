@@ -14,6 +14,7 @@ import { createTopperMarker } from '@/ui/components/playerTopperPicker'
 import { createGhostToggle } from './ghostVisibilityToggle'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsActions } from './optionsContracts'
+import { openTouchLayoutEditor } from './touchLayoutEditor'
 import { optionsTabIcon } from './optionsTabs'
 
 function createProfileAction(
@@ -203,7 +204,7 @@ export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, acti
 }
 
 export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
-  const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'controlSize' | 'pedalMode'>(
+  const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'pedalMode'>(
     title: string, key: K, values: readonly NonNullable<AppSnapshot['preferences'][K]>[], fallback: NonNullable<AppSnapshot['preferences'][K]>,
   ): void => {
     frame.body.append(createPreferenceChoices({
@@ -220,7 +221,19 @@ export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, acti
   controlChoices('Pedals', 'pedalMode', ['auto', 'manual'], 'auto')
   controlChoices('Steering layout', 'steeringLayout', ['drag', 'buttons'], 'drag')
   controlChoices('Steering hand', 'steeringHand', ['left', 'right'], 'left')
-  controlChoices('Control size', 'controlSize', ['standard', 'large'], 'standard')
+  const sizes = createPreferenceChoices({
+    title: 'Control size',
+    selected: state.preferences.controlSize ?? 'standard',
+    choices: (['standard', 'large', 'custom'] as const).map(value => ({
+      value, label: value.toUpperCase(), action: `controlSize-${value}`,
+    })),
+    select: controlSize => {
+      if (controlSize === 'custom') openTouchLayoutEditor(frame, state.preferences, actions.preferences)
+      else actions.preferences({ ...state.preferences, controlSize })
+    },
+  })
+  sizes.classList.add('control-sizes')
+  frame.body.append(sizes)
   const steering = createPreferenceChoices({
     title: 'Steering sensitivity',
     selected: state.preferences.steeringSensitivity ?? 1,

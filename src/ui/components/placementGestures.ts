@@ -38,7 +38,8 @@ export function bindPlacementGestures<T>(options: {
 
   function down(event: PointerEvent): void {
     if (!enabled() || event.button !== 0 || points.size >= 2 || points.has(event.pointerId)) return
-    if (event.target instanceof Element && event.target.closest('button')) return
+    const button = event.target instanceof Element && event.target.closest('button')
+    if (button && button !== stage) return
     if (!canStart(event, points.size === 0)) return
     if (!points.size) original = read()
     event.preventDefault()

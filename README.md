@@ -61,6 +61,12 @@ See [Paired road splitters](docs/road-splitters.md) for drawing, joining and edi
   **Gas**, `W`, or `ArrowUp` to accelerate and release it to coast. Gas and Brake
   can be held independently while steering.
   When a pedal has keyboard focus, hold `Space` or `Enter` to use it.
+- **Options → Controls → Control size → Custom** opens the touch HUD editor.
+  Drag a control to move it. Pinch it or select it and move the size slider.
+  Choose **Manual pedals** to place Gas or **Buttons** to place the two arrows.
+  **Save** applies your layout to races on this device. Rotate to edit the other
+  orientation. **Reset** restores the current arrangement to its starting layout,
+  and Back discards unsaved edits. Standard and Large keep your custom layouts.
 - During an active race, tap **Recover** or press `R` to return your car to the
   road. Recovery keeps your lap progress, damage, and elapsed race time.
 - Use the race menu to pause, resume, or return home.
