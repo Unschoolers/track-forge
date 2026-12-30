@@ -78,10 +78,16 @@ function drivenLoad(input: DriverInput, forward: number, transfer: number, reten
   return Math.min(1, forward / DRIFT_TRACTION.fullLoadSpeed) * demand
 }
 
+/** The tire solver still applies throttle and the existing top-speed limit. */
+export function driftDriveScale(car: CarId, speedRatio: number): number {
+  return 1 + DRIFT_PROFILES[car].lowSpeedPull * Math.max(0, 1 - speedRatio ** SQUARED)
+}
+
 export function driftParameters(
   stock: VehicleDynamicsParameters, vehicle: DriftVehicle, forward: number, traction: ReturnType<typeof rearTraction>,
 ): VehicleDynamicsParameters {
-  const lock = driftSteeringLimit(vehicle.car, Math.abs(forward) / stock.maxSpeed, traction?.counter ?? 0)
+  const speedRatio = Math.abs(forward) / stock.maxSpeed
+  const lock = driftSteeringLimit(vehicle.car, speedRatio, traction?.counter ?? 0)
   if (!traction) return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock }
   const { load, slip, transfer } = traction
   const profile = DRIFT_PROFILES[vehicle.car]
@@ -93,6 +99,7 @@ export function driftParameters(
   const recovery = stock.recovery * (1 + (profile.yawDamping - 1) * load * speedLoad)
   const release = (stock.lateralStability ?? 1) * (1 - transfer) + DRIFT_TRACTION.releaseStability * transfer
   return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock, recovery,
+    engineAcceleration: stock.engineAcceleration * driftDriveScale(vehicle.car, speedRatio),
     lateralStability: release * (1 - load) + DRIFT_TRACTION.slidingStability * load,
     driftAssist: { rearGripScale, yawRate: 0 } }
 }

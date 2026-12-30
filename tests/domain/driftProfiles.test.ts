@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DRIFT_BOOST_V1_RULES, qualifies } from '@/domain/race/driftBoost'
 import { advanceDriftScore, initialDriftScore } from '@/domain/race/driftScoring'
-import { driftSteeringLimit, type DriftVehicle } from '@/domain/race/driftTraction'
+import { driftDriveScale, driftSteeringLimit, type DriftVehicle } from '@/domain/race/driftTraction'
 import { driftProfileTrace, driftSwitch } from '../../qa/lanes/driftProfileTrace'
 import {
   cars, createSetup, drive, simulate, summarize, DRIFT_REFERENCE_SPEED,
@@ -23,6 +23,22 @@ function scoreSwitch({ left, center, right }: ReturnType<typeof driftSwitch>) {
 }
 
 describe('Drift-only powered handling', () => {
+  it('gives only Yellow extra pull and tapers it away at the speed limit', () => {
+    expect(driftDriveScale('yellow', 0.5)).toBeCloseTo(1.45)
+    expect(driftDriveScale('yellow', 0.8)).toBeCloseTo(1.216)
+    expect(driftDriveScale('yellow', 1)).toBe(1)
+    expect(driftDriveScale('yellow', 1.1)).toBe(1)
+    for (const car of ['blue', 'green', 'red'] as const) expect(driftDriveScale(car, 0.5)).toBe(1)
+  })
+
+  it('keeps Yellow on the standard acceleration curve outside a slide', () => {
+    const { vehicle, context } = createSetup('yellow', 130)
+    const inputs = Array.from({ length: 120 }, () => drive(0))
+    const normal = simulate(vehicle, context, inputs, false)
+    const drift = simulate(vehicle, context, inputs, true)
+    expect(drift.map(frame => frame.speed)).toEqual(normal.map(frame => frame.speed))
+  })
+
   it.each(cars)('%s responds to steering and accelerates under load with real slip', car => {
     const { full, partial, power, retained, reversed } = driftProfileTrace(car)
     expect(full.finalSlipDegrees).toBeGreaterThanOrEqual(35)

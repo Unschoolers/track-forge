@@ -38,7 +38,9 @@ The reference turn starts at speed 200 on flat street with six ticks of braking 
 | Blue | 21.45° | 37.90° |
 | Red | 20.03° | 36.70° |
 | Green | 20.96° | 40.55° |
-| Yellow | 18.67° | 36.37° |
+| Yellow | 18.67° | 37.43° |
+
+Yellow models its low-speed torque with a speed-dependent drive curve during sliding contact. At half its forward speed limit the engine contributes 45% more drive force at the same throttle. The extra pull fades to zero at the limit. Throttle, brake and tire forces still determine motion. The launch, ordinary races and score rules are unchanged. The Yellow sprint regression links the hairpin at 2× and finishes with 1,073 points at all three presentation rates.
 
 The opt-in handling benchmark also logs a powered switch, partial steering and a throttle step from 60% to full during a lower-speed slide. The shared Blue inputs in `tests/fixtures/driftInputs.ts` link both halves of the S with one tap and use a fresh tap for the hairpin. The sprint and two-lap circuit run at simulated 30, 60 and 120 Hz presentation. These checks establish repeatability across rendering schedules.
 

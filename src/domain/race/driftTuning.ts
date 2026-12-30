@@ -4,6 +4,8 @@ import type { CarId } from '@/domain/model'
 interface DriftProfile {
   readonly lockRadians: number
   readonly lowSpeedLockRadians: number
+  /** Additional fraction of drive force at low forward speed under sliding contact. */
+  readonly lowSpeedPull: number
   readonly gripRecovery: number
   readonly yawDamping: number
   readonly drivenSlipRetention: number
@@ -17,13 +19,13 @@ const COUNTER_DEGREES = 60
 
 export const DRIFT_PROFILES = {
   blue: { lockRadians: 0.6392, lowSpeedLockRadians: LOW_SPEED_LOCK,
-    gripRecovery: 0.32, yawDamping: 3, drivenSlipRetention: 0.78, relaxationLength: 64 },
+    lowSpeedPull: 0, gripRecovery: 0.32, yawDamping: 3, drivenSlipRetention: 0.78, relaxationLength: 64 },
   red: { lockRadians: 0.5358, lowSpeedLockRadians: LOW_SPEED_LOCK,
-    gripRecovery: 0.44, yawDamping: 3.5, drivenSlipRetention: 0.72, relaxationLength: 72 },
+    lowSpeedPull: 0, gripRecovery: 0.44, yawDamping: 3.5, drivenSlipRetention: 0.72, relaxationLength: 72 },
   green: { lockRadians: 0.752, lowSpeedLockRadians: 0.752,
-    gripRecovery: 0.22, yawDamping: 4.25, drivenSlipRetention: 0.85, relaxationLength: 53 },
+    lowSpeedPull: 0, gripRecovery: 0.22, yawDamping: 4.25, drivenSlipRetention: 0.85, relaxationLength: 53 },
   yellow: { lockRadians: 0.5781, lowSpeedLockRadians: LOW_SPEED_LOCK,
-    gripRecovery: 0.24, yawDamping: 3.75, drivenSlipRetention: 0.92, relaxationLength: 52 },
+    lowSpeedPull: 0.6, gripRecovery: 0.24, yawDamping: 3.75, drivenSlipRetention: 0.92, relaxationLength: 52 },
 } as const satisfies Record<CarId, DriftProfile>
 
 export const DRIFT_BRAKE_TAP = {
