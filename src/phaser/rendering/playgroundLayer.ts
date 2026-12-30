@@ -1,3 +1,4 @@
+import { mountLanding, type ObjectivePresentation } from './landingReveal'
 import type Phaser from 'phaser'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import { drawCoin, drawTarget } from './arcadeObjects'
@@ -5,12 +6,13 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 /** One scene-owned batch. Rebuild only when a token disappears. */
-export function mountObjectives(scene: Phaser.Scene, session: RaceSessionPort, run: PlaygroundRun) {
+export function mountObjectives(scene: Phaser.Scene, session: RaceSessionPort, run: PlaygroundRun, view: ObjectivePresentation) {
   const rules = run.rules
   if (rules.kind === 'time-bomb') return
   const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
   if (rules.kind === 'precision-jump') {
     drawTarget(graphics, rules.target)
+    mountLanding(scene, run, rules.target, view)
     return
   }
   let collected: ReadonlySet<number> | undefined

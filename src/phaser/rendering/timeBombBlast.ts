@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { bindDetonation } from '@/application/playground/detonation'
+import { bindPlaygroundFinish } from '@/application/playground/finishPresentation'
 import type { Vector2 } from '@/domain/model'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import { particleTexture } from './nativeRaceParticles'
@@ -57,7 +57,7 @@ function smoke(scene: Phaser.Scene, { x, y }: Vector2, reduced: boolean) {
 export function mountBlast(scene: Phaser.Scene, game: PlaygroundRun, removeVehicle: () => void) {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   let active = false
-  const unbind = bindDetonation(game, (position, done) => {
+  const unbind = bindPlaygroundFinish(game, (position, done) => {
     if (active) return
     active = true
     scene.time.delayedCall(reduced ? BLAST.reduced : BLAST.duration, done)

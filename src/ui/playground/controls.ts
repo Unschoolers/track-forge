@@ -4,6 +4,16 @@ import { type GameKind, GAMES } from './catalog'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
+export function gameIcon(id: GameKind) {
+  const icon = document.createElementNS(SVG_NS, 'svg')
+  const path = document.createElementNS(SVG_NS, 'path')
+  icon.setAttribute('viewBox', '0 0 24 24')
+  icon.setAttribute('aria-hidden', 'true')
+  path.setAttribute('d', GAMES[id].icon)
+  icon.append(path)
+  return icon
+}
+
 export function gameChoices(kind: GameKind, choose: (game: GameKind) => void, available?: readonly GameKind[]) {
   const tabs = createUiSurface('nav', 'play-games')
   tabs.setAttribute('aria-label', 'Mini-game')
@@ -11,14 +21,8 @@ export function gameChoices(kind: GameKind, choose: (game: GameKind) => void, av
     if (!isGame(id) || (available && !available.includes(id))) continue
     const game = GAMES[id]
     const control = button('', `play-${id}`, () => choose(id), 'button play-game')
-    const icon = document.createElementNS(SVG_NS, 'svg')
-    const path = document.createElementNS(SVG_NS, 'path')
-    icon.setAttribute('viewBox', '0 0 24 24')
-    icon.setAttribute('aria-hidden', 'true')
-    path.setAttribute('d', game.icon)
-    icon.append(path)
     control.setAttribute('aria-pressed', String(id === kind))
-    control.append(icon, element('span', '', game.name))
+    control.append(gameIcon(id), element('span', '', game.name))
     tabs.append(control)
   }
   return tabs
