@@ -22,13 +22,13 @@ const HOUSE_INSETS: Readonly<Record<number, number>> = {
 const FREIGHT_INSETS: Readonly<Record<number, number>> = {
   0: 12, 1: 20, 2: 6, 3: 20, 4: 34, 5: 26, 6: 14, 7: 22, 8: 18, 9: 22, 10: 14, 11: 10,
 }
-const STREET_INSETS = { tree: 3, 'city-bench': 2, 'city-marina': 3 }
+const STREET_INSETS = { 'city-bench': 2, 'city-marina': 3 }
 
 function clearMargin({ feature, variant }: ZoneItem): number {
   switch (feature) {
     case 'old-town-block': return HOUSE_INSETS[variant] ?? 0
     case 'freight-block': return FREIGHT_INSETS[variant] ?? 0
-    case 'tree': case 'city-bench': case 'city-marina': return STREET_INSETS[feature]
+    case 'city-bench': case 'city-marina': return STREET_INSETS[feature]
     default: return 0
   }
 }

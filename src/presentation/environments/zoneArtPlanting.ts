@@ -176,7 +176,7 @@ const FORMS = {
 
 export function drawZonePlanting(
   ctx: CanvasRenderingContext2D, item: { readonly kind: ZoneKind; readonly feature: PlantingFeature; readonly variant: number },
-  night: boolean, rotation: number,
+  night: boolean, rotation: number, baseOnly = false,
 ): void {
   const { feature, kind, variant } = item
   const profile = zonePlantingProfile(kind)
@@ -187,7 +187,7 @@ export function drawZonePlanting(
   ctx.rotate(rotation)
   if (feature === 'tree') {
     if (profile.bed) treeBed(ctx, profile.bed, night)
-    drawBroadleaf(ctx, variant, profile, night, rotation)
+    drawBroadleaf(ctx, variant, profile, night, { turn: rotation, baseOnly })
   } else if (feature === 'shrub') shrub(ctx, paint, profile.habit)
   else flowers(ctx, paint, profile)
 }

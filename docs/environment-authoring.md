@@ -266,9 +266,14 @@ local drawing units. The helper accounts for canvas scale and shortens the
 projection at night. Small details turn with the finished stamp. Keep long
 ground shadows in the world-aligned pass.
 
-- Meadow crowns use the lit woodland sheet. Dark Forest grades the understory
-  before adding the smaller sunlit or moonlit branches. City trees use smaller
-  crowns over their grates.
+- Common broadleaves use four dedicated crowns from `broadleaf.webp` above
+  the shaded branches. Keep the manual prop sprites independent. City trees
+  scale with their grates and planting beds. Woodland pines, birches and Dark
+  Forest use the woodland sheet with their own light and understory.
+- Animated WebGL races separate the canopy from the bed. Keep the ground
+  shadow in the tile. Check that the crown still overlaps its boughs on
+  opposite sides of the camera. Trees use the same projection and visibility
+  window as buildings. The editor and still modes bake the complete tree.
 - Animated Meadow WebGL races keep ground contact, paths, hooves and shadows
   in the scenery tiles. Pair each entry in `meadow/meadowBase.ts` with its
   raised artwork in `meadow/meadowPanels.ts`. Keep the still painter complete
@@ -315,7 +320,7 @@ ground shadows in the world-aligned pass.
     footprint only while the projection moves strictly outwards.
 - For the other Cityscape zones, use `cityscape/cityRelief.ts` to register the
   moving part against its fixed base. In animated WebGL races, Old Town lifts
-  roof details, Urban Park lifts the treetops and bench tops, Race Festival
+  roof details, Urban Park lifts the bench tops, Race Festival
   lifts the canopy and its string lights, and Docks lifts cargo, roof fittings
   and pier lamps. Keep pads, shadows, pier decking and pools of light fixed.
   Use the complete stamp for still modes and the editor.
@@ -348,8 +353,21 @@ ground shadows in the world-aligned pass.
 - Work in the original 256 px Desert cell. The Strip uses
   `desert/resortRoofs.ts` for upper floors, inlay and domes. Paint the neon
   and signs last. Other Desert lots use `desert/lotRelief.ts` to raise
-  individual regions of the base art. Use one technique per lot so a buried
-  surface never gets sampled and shaded a second time.
+  individual regions of the base art. Keep the original complete stamp for
+  the editor, Canvas, reduced motion and Low quality.
+  - For animated WebGL races, trace clockwise wall runs in the same cell
+    coordinates. Keep courtyards open. Mark rooftop equipment as inset.
+    `desert-walls.webp` contains five horizontal bands for resorts, Route 66,
+    Ghost Town, hangars and rally tents. Use the lit and shaded versions
+    from the shared sheet. Roadside lamps stay fixed. Roof signs, radar and
+    saucer lights move with their mountings.
+  - `reliefAtlas.ts` packs just the used tops and wall finishes before the
+    countdown. Keep the complete Desert palette within 2048 × 2048. The
+    Desert atlas check measures transparent borders in both exposures.
+    Mesh vertices change in place while driving. Avoid new texture uploads.
+  - Keep the sandstone bench and scree below the moving mesa cap. Separate
+    the highest palm fronds from the smaller palms. Sway uses a 250 ms
+    clock with a placement phase. Camera projection follows every frame.
 - Layer the Kids’ Room silhouettes inside their existing landmark bounds.
   Keep spectator pennants in the existing poses so animation reuses the same
   sheet and frame count.

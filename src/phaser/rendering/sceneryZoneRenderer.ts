@@ -1,3 +1,5 @@
+import { isRaised, reliefAtlas } from '@/presentation/environments/reliefAtlas'
+import { ReliefGeometry } from './reliefGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { hasMeadowLayer, meadowAtlas } from '@/presentation/environments/meadow/meadowAtlas'
 import { hasMeadowFlier } from '@/presentation/environments/meadow/meadowPanels'
@@ -31,6 +33,7 @@ import {
   type ZoneChunk, type ZoneMotion, ZONE_CHUNK_GUTTER,
 } from './sceneryZoneRendererChunks'
 
+const RELIEF_ELEVATION = .0625
 const MEADOW_ELEVATION = { base: .29, flight: .36, order: .025 }
 // Give overlapping crowns a stable order after leaving the resident window.
 function meadowDepth(item: ZoneItem): number {
@@ -60,6 +63,8 @@ interface ChunkImage {
 }
 
 interface AnimatedImage {
+  readonly x: number
+  readonly y: number
   readonly bounds: WorldBounds
   readonly image: ZoneSprite
   readonly item: ZoneItem
@@ -137,7 +142,7 @@ function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly Zone
 
 function animatedBase(item: ZoneItem, motion: ZoneMotion): boolean {
   if (motion.projectMeadow) return hasMeadowLayer(item)
-  return (motion.enabled && !!item.crane) || (motion.projectCity && (item.feature === 'downtown-block' || hasCityLayer(item)))
+  return (motion.enabled && !!item.crane) || (motion.projectLandmarks && (item.feature === 'downtown-block' || hasCityLayer(item) || isRaised(item)))
 }
 
 function chunkSignature(chunk: ZoneChunk, divisor: number, night: boolean, motion: ZoneMotion): string {
@@ -177,10 +182,11 @@ export class SceneryZoneRenderer {
   private readonly animations = new Map<ZoneItem, AnimatedImage>()
   private motionByTile = new Map<string, ZoneItem[]>()
   private cranes: DockCranes | undefined
+  private relief: ProjectedScenery | undefined
   private meadow: ProjectedScenery | undefined
   private cityLayers: CityLayers | undefined
   private towers: DowntownTowers | undefined
-  private motion: ZoneMotion = { enabled: false, projectCity: false, projectMeadow: false }
+  private motion: ZoneMotion = { enabled: false, projectLandmarks: false, projectMeadow: false }
   private animationTexture: string | undefined
   private source: readonly ZoneItem[] | Pick<PreparedSceneryZones, 'itemsIn' | 'scenes'> | undefined
   private coverage: ZoneRaceCoverage | undefined
@@ -218,7 +224,7 @@ export class SceneryZoneRenderer {
     if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
     if (this.motion.enabled) {
       this.clearAnimations()
-      this.motion = { enabled: false, projectCity: false, projectMeadow: false }
+      this.motion = { enabled: false, projectLandmarks: false, projectMeadow: false }
     }
     const items = source.itemsIn(zoneItemWindow(tiles))
     this.night = night
@@ -234,9 +240,14 @@ export class SceneryZoneRenderer {
       this.meadow.update(Math.max(0, elapsedMs))
       return
     }
+    this.relief?.update(elapsedMs)
     this.cityLayers?.update()
     this.towers?.update(elapsedMs)
     this.cranes?.update(elapsedMs)
+    this.updatePoses(elapsedMs)
+  }
+
+  private updatePoses(elapsedMs: number): void {
     const tick = Math.floor(Math.max(0, elapsedMs) / ANIMATION_FRAME_MS)
     if (tick === this.tick) return
     this.tick = tick
@@ -277,6 +288,7 @@ export class SceneryZoneRenderer {
   /** Keep padded chunks bound so a turn can reveal them without any uploads. */
   cullChunks(inView: (bounds: WorldBounds) => boolean): void {
     this.meadow?.cull(inView)
+    this.relief?.cull(inView)
     this.cityLayers?.cull(inView)
     this.towers?.cull(inView)
     this.cranes?.cull(inView)
@@ -364,7 +376,7 @@ export class SceneryZoneRenderer {
   private setMotion(animate: boolean): void {
     const project = animate && 'gl' in this.scene.renderer
     const projectMeadow = project && this.environment === 'grass'
-    this.motion = { enabled: animate, projectCity: project && !projectMeadow, projectMeadow }
+    this.motion = { enabled: animate, projectLandmarks: project && !projectMeadow, projectMeadow }
   }
 
   private moves(item: ZoneItem): boolean {
@@ -379,9 +391,15 @@ export class SceneryZoneRenderer {
         item => new MeadowGeometry(item, sheet.plan(item)), meadowDepth)
       return
     }
+    const raised = this.motion.projectLandmarks ? items.filter(isRaised) : []
+    if (raised.length) {
+      const sheet = yield* reliefAtlas(raised, this.night)
+      this.relief = new ProjectedScenery(this.scene, `${this.prefix}:landmarks`, sheet.canvas,
+        item => isRaised(item) ? new ReliefGeometry(item, sheet, this.animations.get(item)) : undefined, () => RELIEF_ELEVATION)
+    }
     const hasCranes = items.some(item => item.crane)
     const towers = items.filter(item => item.feature === 'downtown-block')
-    const layers = this.motion.projectCity ? items.filter(hasCityLayer) : []
+    const layers = this.motion.projectLandmarks ? items.filter(hasCityLayer) : []
     const poses = items.filter(item => poseItem(item, this.night))
     if (poses.length) {
       const key = `${this.prefix}:motion`
@@ -414,7 +432,11 @@ export class SceneryZoneRenderer {
     this.cityLayers?.bind(wanted)
     this.towers?.bind(wanted)
     this.cranes?.bind(wanted)
-    if (!key) return
+    if (key) this.bindPoses(key, wanted)
+    this.relief?.bind(wanted)
+  }
+
+  private bindPoses(key: string, wanted: ReadonlySet<ZoneItem>): void {
     for (const [item, sprite] of this.animations) {
       if (wanted.has(item)) continue
       sprite.image.destroy()
@@ -439,12 +461,14 @@ export class SceneryZoneRenderer {
       .setDisplaySize(size, size).setRotation(angle).setDepth(depth)
     const radius = size * HALF * (Math.abs(cos) + Math.abs(sin))
     const bounds = { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }
-    return { bounds, image, item, frame }
+    return { bounds, image, item, frame, x, y }
   }
 
   private clearAnimations(): void {
     this.meadow?.destroy()
     this.meadow = undefined
+    this.relief?.destroy()
+    this.relief = undefined
     this.cityLayers?.destroy()
     this.cityLayers = undefined
     this.towers?.destroy()

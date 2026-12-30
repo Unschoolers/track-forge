@@ -40,7 +40,7 @@ const LIFT = { fir: 22, birch: 15, oak: 18, cliff: 9 }
 const FOREST = {
   pine: { x: 4, y: 3, w: 108, h: 108 },
   birch: { x: 3, y: 2, w: 106, h: 106 },
-  tree: { x: 0, y: -10, w: 104, h: 104 },
+  tree: { x: 0, y: 0, w: 124, h: 124 },
 }
 const DARK = {
   pine: { x: 0, y: -1, w: 108, h: 108 },

@@ -144,12 +144,15 @@ function cutCleft(ctx: Context, points: readonly [Point, ...Point[]], palette: S
   ctx.stroke()
 }
 
-function mesaFractures(ctx: Context, random: () => number, palette: StonePalette): void {
+function mesaFractures(ctx: Context, random: () => number, palette: StonePalette, draw: boolean): void {
   const { drift, twist } = MESA.cleft
   const paths = MESA_FRACTURES[Math.floor(random() * MESA_FRACTURES.length)] ?? MESA_FRACTURES[0]
+  const x = (random() - HALF) * drift, y = (random() - HALF) * drift
+  const rotation = (random() - HALF) * twist
+  if (!draw) return
   ctx.save()
-  ctx.translate((random() - HALF) * drift, (random() - HALF) * drift)
-  ctx.rotate((random() - HALF) * twist)
+  ctx.translate(x, y)
+  ctx.rotate(rotation)
   for (const path of paths) cutCleft(ctx, path, palette)
   ctx.restore()
 }
@@ -188,17 +191,22 @@ function mesaScree(ctx: Context, random: () => number, palette: StonePalette): v
   ctx.globalAlpha = 1
 }
 
-function mesa(ctx: Context, image: HTMLCanvasElement, random: () => number, night: boolean): void {
+type Layer = 'full' | 'base' | 'top'
+
+function mesa(ctx: Context, image: HTMLCanvasElement, random: () => number, night: boolean, layer: Layer): void {
   const palette = night ? STONE.night : STONE.day
   ctx.rotate((random() - HALF) * MESA.skew)
-  for (const spur of MESA.spurs) drawCutout(ctx, image, spur)
-  mesaStrata(ctx, image, palette)
-  raisedCutout(ctx, MESA.strata.benchHeight, night, () => drawCutout(ctx, image, MESA.bench))
-  raisedCutout(ctx, MESA.strata.capHeight, night, () => drawCutout(ctx, image, MESA))
+  if (layer !== 'top') {
+    for (const spur of MESA.spurs) drawCutout(ctx, image, spur)
+    mesaStrata(ctx, image, palette)
+    raisedCutout(ctx, MESA.strata.benchHeight, night, () => drawCutout(ctx, image, MESA.bench))
+  }
+  if (layer !== 'base') raisedCutout(ctx, MESA.strata.capHeight, night, () => drawCutout(ctx, image, MESA))
   exposeCutout(ctx, palette.shade)
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  mesaFractures(ctx, random, palette)
+  mesaFractures(ctx, random, palette, layer !== 'base')
+  if (layer === 'top') return
   ctx.globalCompositeOperation = 'destination-over'
   mesaScree(ctx, random, palette)
   for (const patch of MESA_GROUND) groundPatch(ctx, patch, palette.soil, palette.opacity)
@@ -281,10 +289,13 @@ function oasisFireflies(ctx: Context, random: () => number): void {
   }
 }
 
-function palmCrowns(ctx: Context, image: HTMLCanvasElement, night: boolean): void {
-  for (const palm of [OASIS.young, OASIS.sapling]) {
-    raisedCutout(ctx, palm.heightAboveGround, night, () => drawCutout(ctx, image, palm))
+function palmCrowns(ctx: Context, image: HTMLCanvasElement, night: boolean, layer: Layer): void {
+  if (layer !== 'top') {
+    for (const palm of [OASIS.young, OASIS.sapling]) {
+      raisedCutout(ctx, palm.heightAboveGround, night, () => drawCutout(ctx, image, palm))
+    }
   }
+  if (layer === 'base') return
   raisedCutout(ctx, OASIS.mainHeight, night, () => drawCutout(ctx, image, OASIS))
   ctx.save()
   ctx.rotate(OASIS.newGrowth.turn)
@@ -292,18 +303,21 @@ function palmCrowns(ctx: Context, image: HTMLCanvasElement, night: boolean): voi
   ctx.restore()
 }
 
-function oasis(ctx: Context, image: HTMLCanvasElement, random: () => number, moonlight: (() => number) | undefined): void {
-  const night = moonlight !== undefined
+function oasis(ctx: Context, image: HTMLCanvasElement, variant: number, night: boolean, layer: Layer): void {
+  const random = createGroundTileRandom(variant, OASIS.seed)
+  const moonlight = night && layer !== 'base' ? createGroundTileRandom(variant, OASIS.lightSeed) : undefined
   const palette = night ? FOLIAGE.night : FOLIAGE.day
   ctx.rotate((random() - HALF) * OASIS.skew)
-  palmCrowns(ctx, image, night)
+  palmCrowns(ctx, image, night, layer)
   exposeCutout(ctx, palette.shade)
   if (moonlight) oasisMoonlight(ctx, moonlight)
-  ctx.globalCompositeOperation = 'destination-over'
-  oasisBlooms(ctx, random, palette)
-  oasisTufts(ctx, random, palette)
-  for (const patch of OASIS_EDGE) groundPatch(ctx, patch, palette.moss, palette.opacity)
-  for (const patch of OASIS_GROUND) groundPatch(ctx, patch, palette.soil, palette.opacity)
+  if (layer !== 'top') {
+    ctx.globalCompositeOperation = 'destination-over'
+    oasisBlooms(ctx, random, palette)
+    oasisTufts(ctx, random, palette)
+    for (const patch of OASIS_EDGE) groundPatch(ctx, patch, palette.moss, palette.opacity)
+    for (const patch of OASIS_GROUND) groundPatch(ctx, patch, palette.soil, palette.opacity)
+  }
   if (!moonlight) return
   ctx.globalCompositeOperation = 'source-over'
   oasisFireflies(ctx, moonlight)
@@ -315,15 +329,13 @@ export function habitatShape(feature: Habitat, variant: number) {
   return { x, y, width, height, turn }
 }
 
-/** Bake a habitat into the existing transparent zone stamp. */
-export function desertHabitat(ctx: Context, feature: Habitat, variant: number, night: boolean, image: HTMLCanvasElement): void {
+/** Both independent layers start with the same seeded rotation as the still. */
+export function desertHabitat(
+  ctx: Context, feature: Habitat, variant: number, night: boolean,
+  { image, layer }: { image: HTMLCanvasElement; layer: Layer },
+): void {
   ctx.save()
-  if (feature === 'mesa') {
-    const random = createGroundTileRandom(variant, MESA.seed)
-    mesa(ctx, image, random, night)
-  } else {
-    const moonlight = night ? createGroundTileRandom(variant, OASIS.lightSeed) : undefined
-    oasis(ctx, image, createGroundTileRandom(variant, OASIS.seed), moonlight)
-  }
+  if (feature === 'mesa') mesa(ctx, image, createGroundTileRandom(variant, MESA.seed), night, layer)
+  else oasis(ctx, image, variant, night, layer)
   ctx.restore()
 }

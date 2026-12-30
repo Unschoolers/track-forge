@@ -1,3 +1,5 @@
+import { drawDesertFoundation } from './desert/art'
+import type { RaisedItem } from './reliefAtlas'
 import { drawMeadowBase } from './meadow/meadowBase'
 import { paintCityBase } from './cityscape/cityRelief'
 import { drawTowerBase } from './districtArt'
@@ -165,6 +167,18 @@ export function createMeadowBase(item: ZoneItem, night: boolean): HTMLCanvasElem
   const { canvas, context } = stampSurface(stampPixels(item.feature))
   drawMeadowBase(context, item, night)
   if (woodland(item.feature) || item.feature === 'outcrop') dressWoodland(context, item, night)
+  return retainStamp(key, canvas)
+}
+
+export function createReliefBase(item: RaisedItem, night: boolean): HTMLCanvasElement {
+  const { kind, feature, variant, finish = 0 } = item
+  const turn = Math.round((item.angle - zoneSpriteRotation(item)) / ROTATION_STEP)
+  const key = ['base', kind, feature, variant, finish, turn, night].join(':')
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(stampPixels(feature))
+  if (isDesertFeature(feature)) drawDesertFoundation(context, { feature, variant, finish }, night, true)
+  else drawZonePlanting(context, { kind, feature, variant }, night, turn * ROTATION_STEP, true)
   return retainStamp(key, canvas)
 }
 

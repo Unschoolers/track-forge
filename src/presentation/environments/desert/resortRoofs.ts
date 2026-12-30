@@ -5,7 +5,7 @@ import { drawRoofLantern, type Lantern } from '../roofGlazing'
 
 type Context = CanvasRenderingContext2D
 interface Resort {
-  plan: string
+  plan?: string
   inlay: string
   enamel: 'garnet' | 'ivory' | 'peacock' | 'plum'
   lights?: Lantern[]
@@ -25,25 +25,21 @@ const ROOFS: readonly Resort[] = [
     ],
   },
   {
-    plan: 'M120 82L128 74L136 82V111L145 120H174L182 128L174 136H145L136 145V174L128 182L120 174V145L111 136H82L74 128L82 120H111L120 111Z',
     inlay: 'M81 128H175 M128 81V175',
     enamel: 'ivory',
     domes: [{ x: 128, y: 128, radius: 30, material: 'amber' }],
   },
   {
-    plan: 'M49 30H207V53H180V93L128 76L76 93V53H49Z',
     inlay: 'M55 40H201 M87 51V80 M99 51V76 M111 51V72 M123 51V68 M133 51V68 M145 51V72 M157 51V76 M169 51V80',
     enamel: 'ivory',
     domes: [{ x: 57, y: 44, radius: 16, material: 'marine' }, { x: 199, y: 44, radius: 16, material: 'marine' }],
   },
   {
-    plan: 'M62 62H194V194H62Z',
     inlay: 'M62 62L194 194M194 62L62 194M74 74H182V182H74Z',
     enamel: 'plum',
     domes: [{ x: 128, y: 128, radius: 13, material: 'marine' }],
   },
   {
-    plan: 'M100 44H156V93H177V112H148V184L128 199L108 184V112H79V93H100Z',
     inlay: 'M88 103H168 M113 58V176L128 189L143 176V58',
     enamel: 'peacock',
     lights: [{ x: 111, y: 53, w: 34, h: 118, metal: 'brass', profile: 'M111 67L128 53L145 67V156L128 171L111 156Z' }],
@@ -59,7 +55,6 @@ const ROOFS: readonly Resort[] = [
     ],
   },
   {
-    plan: 'M34 172L68 150L104 179L128 159L152 179L188 150L222 172L199 199H57Z',
     inlay: 'M44 174L68 163L99 191H157L188 163L212 174',
     enamel: 'plum',
     domes: [
@@ -68,7 +63,6 @@ const ROOFS: readonly Resort[] = [
     ],
   },
   {
-    plan: 'M114 30H142V72L184 114H226V142H184L142 184V212H114V184L72 142H30V114H72L114 72Z',
     inlay: 'M37 118H219M37 138H219M118 38V205M138 38V205',
     enamel: 'peacock',
     domes: [{ x: 128, y: 128, radius: 55, material: 'marine' }, { x: 128, y: 128, radius: 22, material: 'amber' }],
@@ -124,7 +118,7 @@ export function drawResortRoof(ctx: Context, variant: number, night: boolean): v
   const roof = ROOFS[variant]
   if (!roof) throw new Error('Unknown resort roof')
   const enamel = ENAMEL[roof.enamel]
-  const path = new Path2D(roof.plan)
+  const path = roof.plan ? new Path2D(roof.plan) : cornice(variant)
   const foil = gold(ctx, night)
   ctx.save()
   ctx.lineJoin = 'round'
@@ -148,4 +142,69 @@ export function drawResortRoof(ctx: Context, variant: number, night: boolean): v
   for (const bay of roof.lights ?? []) drawRoofLantern(ctx, bay, night)
   for (const dome of roof.domes) drawGlassDome(ctx, dome, night)
   ctx.restore()
+}
+
+// Clockwise wall runs just inside the cornices. Chords follow the two curved
+// façades. Leave the centre courtyards and the gaming tables open.
+const FACADES = [
+  [
+    { x: 29, y: 104 }, { x: 35, y: 81 }, { x: 46, y: 61 }, { x: 62, y: 46 }, { x: 82, y: 34 },
+    { x: 101, y: 27 }, { x: 155, y: 27 }, { x: 175, y: 34 }, { x: 194, y: 46 }, { x: 210, y: 61 },
+    { x: 221, y: 81 }, { x: 227, y: 104 },
+    { x: 199, y: 106 }, { x: 192, y: 86 }, { x: 177, y: 71 }, { x: 157, y: 62 }, { x: 128, y: 59 },
+    { x: 99, y: 62 }, { x: 79, y: 71 }, { x: 64, y: 86 }, { x: 57, y: 106 },
+  ],
+  [
+    { x: 120, y: 82 }, { x: 128, y: 74 }, { x: 136, y: 82 }, { x: 136, y: 111 }, { x: 145, y: 120 },
+    { x: 174, y: 120 }, { x: 182, y: 128 }, { x: 174, y: 136 }, { x: 145, y: 136 }, { x: 136, y: 145 },
+    { x: 136, y: 174 }, { x: 128, y: 182 }, { x: 120, y: 174 }, { x: 120, y: 145 }, { x: 111, y: 136 },
+    { x: 82, y: 136 }, { x: 74, y: 128 }, { x: 82, y: 120 }, { x: 111, y: 120 }, { x: 120, y: 111 },
+  ],
+  [
+    { x: 49, y: 30 }, { x: 207, y: 30 }, { x: 207, y: 53 }, { x: 180, y: 53 }, { x: 180, y: 93 },
+    { x: 128, y: 76 }, { x: 76, y: 93 }, { x: 76, y: 53 }, { x: 49, y: 53 },
+  ],
+  [{ x: 62, y: 62 }, { x: 194, y: 62 }, { x: 194, y: 194 }, { x: 62, y: 194 }],
+  [
+    { x: 100, y: 44 }, { x: 156, y: 44 }, { x: 156, y: 93 }, { x: 177, y: 93 }, { x: 177, y: 112 },
+    { x: 148, y: 112 }, { x: 148, y: 184 }, { x: 128, y: 199 }, { x: 108, y: 184 }, { x: 108, y: 112 },
+    { x: 79, y: 112 }, { x: 79, y: 93 }, { x: 100, y: 93 },
+  ],
+  [
+    { x: 29, y: 154 }, { x: 26, y: 125 }, { x: 30, y: 90 }, { x: 42, y: 64 }, { x: 60, y: 48 },
+    { x: 81, y: 36 }, { x: 104, y: 30 }, { x: 128, y: 28 }, { x: 152, y: 30 }, { x: 175, y: 36 },
+    { x: 196, y: 48 }, { x: 214, y: 64 }, { x: 226, y: 90 },
+    { x: 230, y: 125 }, { x: 227, y: 154 }, { x: 197, y: 150 }, { x: 198, y: 122 }, { x: 192, y: 95 },
+    { x: 176, y: 71 }, { x: 155, y: 57 }, { x: 128, y: 52 }, { x: 101, y: 57 }, { x: 80, y: 71 },
+    { x: 64, y: 95 }, { x: 58, y: 122 }, { x: 59, y: 150 },
+  ],
+  [
+    { x: 34, y: 172 }, { x: 68, y: 150 }, { x: 104, y: 179 }, { x: 128, y: 159 }, { x: 152, y: 179 },
+    { x: 188, y: 150 }, { x: 222, y: 172 }, { x: 199, y: 199 }, { x: 57, y: 199 },
+  ],
+  [
+    { x: 114, y: 30 }, { x: 142, y: 30 }, { x: 142, y: 72 }, { x: 184, y: 114 }, { x: 226, y: 114 },
+    { x: 226, y: 142 }, { x: 184, y: 142 }, { x: 142, y: 184 }, { x: 142, y: 212 }, { x: 114, y: 212 },
+    { x: 114, y: 184 }, { x: 72, y: 142 }, { x: 30, y: 142 }, { x: 30, y: 114 }, { x: 72, y: 114 },
+    { x: 114, y: 72 },
+  ],
+] as const satisfies readonly (readonly { x: number; y: number }[])[]
+
+function facade(variant: number) {
+  const walls = FACADES[variant]
+  if (!walls) throw new Error('Missing resort walls')
+  return walls
+}
+
+export function resortWalls(variant: number) {
+  return [facade(variant)]
+}
+
+function cornice(variant: number): Path2D {
+  const rim = new Path2D()
+  const walls = facade(variant)
+  rim.moveTo(walls[0].x, walls[0].y)
+  for (const { x, y } of walls.slice(1)) rim.lineTo(x, y)
+  rim.closePath()
+  return rim
 }

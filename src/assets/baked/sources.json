@@ -29,6 +29,11 @@
     "normal": "2d5655cb4e06a4d8df9e279ea03532b4948a2046719671f9c78825511558a044",
     "source": "00e51f95d3dccd2ec28e6be72792cc78562150010e22e927911f99532f3651c3"
   },
+  "environments/scenery/broadleaf.webp": {
+    "baked": "7c575592169880f9e52cb911073ef391a43e7f9fd86e5f22c21efe44db1f47de",
+    "normal": "1e1a715f07855fbf1144378edaa0d8bdd623f0428def4304436556ba5b4f01d5",
+    "source": "bfe79f9a04841a2467910a50d8a0c84465f5b4d4b4e7e5947c7de95e12c4d4e4"
+  },
   "environments/scenery/cityscape.webp": {
     "baked": "a85e73f8ce0430a335632c1b0d5921f32f3941b418390894fb2a49a90b8312fb",
     "normal": "a80539878da722a2f976e6fb096fd690394b276b4447f68e681edaf4f0ca99a9",
@@ -48,6 +53,11 @@
     "baked": "ef01100fb78870b57719e925d8ba58aba4750b82ce07a43bc7662db64ef5637e",
     "normal": "eab099cd5cfa55518716d8e09d6830cf857a858773ab9af6db6853ba52272922",
     "source": "55ee32e3a30a44d94b7c68320f5201200c9c5231a3cb0ecf2a7b7cf6acf4ebdb"
+  },
+  "environments/scenery/desert-walls.webp": {
+    "baked": "25a1834b1ffac4900d2ac919ae8ac75c827dbce6a9b1cd283a46a1ba254c5d78",
+    "normal": "2bd3f08282447591cf7da592cde91059edf09180837e77d7bb9bd5aaf12d3066",
+    "source": "8164e4911351c5fb192c10e8f48a349fd2ea41e1347ccd43b3868aef1e9a73ee"
   },
   "environments/scenery/desert.webp": {
     "baked": "eb9ab8f11bbb6ada90500a1981443c9297a653a650a22cebab49cbf47258477c",

@@ -1,3 +1,4 @@
+import walls from '@/assets/baked/environments/scenery/desert-walls.webp?url&no-inline'
 import habitat from '@/assets/baked/environments/scenery/desert-habitat.webp?url&no-inline'
 import outposts from '@/assets/baked/environments/scenery/desert-outposts.webp?url&no-inline'
 import strip from '@/assets/baked/environments/scenery/desert-strip.webp?url&no-inline'
@@ -5,6 +6,7 @@ import { paintKeyedPixels, type Pigment } from '../keyedPaint'
 
 const GRID = { columns: 4, cell: 256 }
 export const DESERT_SHEETS = {
+  walls: { id: 'desert-walls', url: walls, columns: 1, rows: 1, cell: GRID.cell },
   habitat: { id: 'desert-habitat', url: habitat, ...GRID, rows: 4 },
   strip: { id: 'desert-strip', url: strip, ...GRID, rows: 2 },
   outposts: { id: 'desert-outposts', url: outposts, ...GRID, rows: 6 },

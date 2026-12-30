@@ -1,11 +1,12 @@
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { raisedCutout } from '../raisedCutout'
-import { SCENERY_SPRITE_SIZE, WOODLAND_ATLAS, woodlandSheet } from '../sceneryBitmapArt'
+import { BROADLEAF_ATLAS, SCENERY_SPRITE_SIZE, WOODLAND_ATLAS, woodlandSheet } from '../sceneryBitmapArt'
 import { softArtShadow } from '../zoneArtMaterials'
 import type { PlantingProfile } from '../zonePlantingProfiles'
 import { meadowLight } from './planting'
 
 type Context = CanvasRenderingContext2D
+interface CrownPose { readonly turn: number; readonly baseOnly?: boolean }
 export type CrownSpecies = 'pine' | 'birch' | 'tree' | 'shrub'
 interface Bough {
   readonly x: number
@@ -57,7 +58,11 @@ export function crownCells(species: CrownSpecies) {
   const cells = Array.from({ length: WOODLAND_ATLAS.columns }, (_, column) => cell(canopy, column))
   if (species === 'birch') cells.push(cell(ROW.floor, 1), cell(ROW.floor, ROW.lupines))
   cells.push(cell(ROW.floor, 0), cell(ROW.floor, ROW.deadwood))
-  return cells
+  if (species !== 'tree') return cells
+  const broadleaf = Array.from({ length: BROADLEAF_ATLAS.columns }, (_, column) => ({
+    atlas: BROADLEAF_ATLAS, x: column * SCENERY_SPRITE_SIZE, y: 0,
+  }))
+  return [...cells, ...broadleaf]
 }
 
 function bough(ctx: Context, row: number, cell: number, { x, y, size, angle }: Bough): void {
@@ -139,37 +144,46 @@ export function drawForestFloor(ctx: Context, species: CrownSpecies, variant: nu
   grade(ctx, PALETTE[night ? 'night' : 'day'], turn)
 }
 
-const LEAF_LIGHT = { day: ['#ffc03e0a', '#47742125', '#112f2c69'], night: ['#689aaf52', '#1035538c', '#030f29c7'] }
-const LEAF_SHADOW = { day: ['#334b145c', '#183a1b82', '#09211ecf'], night: ['#09294496', '#061a2cab', '#03081bd5'] }
-const CROWN_SCALE = { avenue: .85, wild: 1 }
-const SIDES = [-1, 1]
+const LEAF_LIGHT = { day: ['#25551b0e', '#19432216', '#091a2152'], night: ['#1134518a', '#0c2949a1', '#030f29c7'] }
+const LEAF_SHADOW = { day: ['#334b1444', '#183a1b68', '#09211eac'], night: ['#09294496', '#061a2cab', '#03081bd5'] }
+const CROWN_SCALE = { avenue: .83, park: 1, wild: 1.05 }
+const CROWN = { x: -3, y: -3, side: 104, lift: 9 }
 
-/** Broadleaf clusters use the same lit leaf cutouts in the woods and in town.
- * Keep clipped street crowns inside their beds and let the forest spread. */
-export function drawBroadleaf(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, turn: number): void {
+/** A continuous crown retains the fine leaf edges at race scale. Keep the bed
+ * and darker flanking branches below it so their tint never flattens the tips. */
+export function drawBroadleaf(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, { turn, baseOnly }: CrownPose): void {
   const time = night ? 'night' : 'day'
-  const scale = profile.habit === 'hedge' ? CROWN_SCALE.avenue : CROWN_SCALE.wild
-  const side = SIDES[variant % SIDES.length] ?? 1
+  const scale = crownScale(profile)
   ctx.save()
-  ctx.scale(scale * side, scale)
+  ctx.scale(scale, scale)
   spreadBranches(ctx, variant, night)
   ctx.restore()
+  const { shoot, body, edge } = profile.leaves
+  if (profile.bed) grade(ctx, [`${shoot}38`, `${body}58`, `${edge}6d`], turn)
   grade(ctx, LEAF_SHADOW[time], turn)
-  drawLeafCrown(ctx, variant, night, scale, turn)
-  if (profile.bed) {
-    const { shoot, body, edge } = profile.leaves
-    grade(ctx, [`${shoot}38`, `${body}58`, `${edge}6d`], turn)
-  }
+  if (!baseOnly) drawTreeTop(ctx, variant, profile, night, turn)
+}
+
+function crownScale(profile: PlantingProfile): number {
+  return profile.bed === 'stone' ? CROWN_SCALE.park : profile.bed ? CROWN_SCALE.avenue : CROWN_SCALE.wild
+}
+
+export function drawTreeTop(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, turn: number): void {
+  drawLeafCrown(ctx, variant, night, crownScale(profile), turn)
 }
 
 export function drawLeafCrown(ctx: Context, variant: number, night: boolean, scale: number, turn: number): void {
-  ctx.save()
-  ctx.scale(scale, scale)
-  upperBranches(ctx, 'tree', variant, night)
-  ctx.restore()
-  grade(ctx, LEAF_LIGHT[night ? 'night' : 'day'], turn)
+  const time = night ? 'night' : 'day'
+  const px = SCENERY_SPRITE_SIZE
+  const side = CROWN.side * scale
+  const sheet = woodlandSheet(BROADLEAF_ATLAS)
+  raisedCutout(ctx, CROWN.lift * scale, night, () => {
+    ctx.drawImage(sheet, variant * px, 0, px, px, CROWN.x - side * HALF, CROWN.y - side * HALF, side, side)
+  })
+  grade(ctx, LEAF_LIGHT[time], turn)
 }
 
+const SIDES = [-1, 1]
 export function drawOakBase(ctx: Context, variant: number, night: boolean): void {
   softArtShadow(ctx, BANK, night, BANK.opacity)
   ctx.save()
@@ -177,19 +191,4 @@ export function drawOakBase(ctx: Context, variant: number, night: boolean): void
   spreadBranches(ctx, variant, night)
   ctx.restore()
   grade(ctx, LEAF_SHADOW[night ? 'night' : 'day'], 0)
-}
-
-// Three smaller sunlit boughs above the clipped avenue tree. These sit on
-// their own transparent surface so the grate and the shaded branches stay put.
-const PARK_TIPS = [
-  { x: 12, y: 5, size: 35, angle: .72 }, { x: -12, y: 7, size: 38, angle: -.81 },
-  { x: -4, y: -11, size: 43, angle: .25 },
-] as const
-
-export function drawParkTips(ctx: Context, variant: number, night: boolean): void {
-  for (const [index, tip] of PARK_TIPS.entries()) {
-    const cell = (variant + index) % WOODLAND_ATLAS.columns
-    raisedCutout(ctx, LIFT.low, night, () => bough(ctx, ROW.leaf, cell, tip))
-  }
-  grade(ctx, night ? LEAF_LIGHT.night : LEAF_LIGHT.day, 0)
 }

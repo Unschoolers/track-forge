@@ -4,6 +4,7 @@ import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp, type SceneryPropKind } 
 import { SCENERY_VARIANTS, type SceneryVariant } from '@/domain/track/sceneryTransform'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { Tree, Vector2 } from '@/domain/model'
+import broadleafUrl from '@/assets/baked/environments/scenery/broadleaf.webp?url&no-inline'
 import woodlandUrl from '@/assets/baked/environments/scenery/woodland.webp?url&no-inline'
 import grassUrl from '@/assets/baked/environments/scenery/grass.webp?url&no-inline'
 import desertUrl from '@/assets/baked/environments/scenery/desert.webp?url&no-inline'
@@ -43,6 +44,7 @@ export function propSpriteVariants(kind: SceneryPropKind): readonly PropSpriteKi
 }
 export type SceneryBitmapResolver = (kind: ScenerySpriteKind, night: boolean) => HTMLCanvasElement | HTMLImageElement | undefined
 export const SCENERY_SPRITE_SIZE = 256
+export const BROADLEAF_ATLAS = { id: 'broadleaf', url: broadleafUrl, columns: 4, rows: 1 } as const
 export const WOODLAND_ATLAS = { id: 'woodland', url: woodlandUrl, columns: 4, rows: 4 } as const
 export const BEDROOM_ATLAS = { id: 'bedroom', url: bedroomUrl, columns: 4, rows: 4 } as const
 export const PLUSH_ATLAS = { id: 'plush', url: plushUrl, columns: 4, rows: 1 } as const
@@ -156,7 +158,7 @@ function tintSceneryAtlas(image: HTMLImageElement, id: string): HTMLCanvasElemen
   return canvas
 }
 
-const ARTWORK_SHEETS = [...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), ...Object.values(DESERT_SHEETS), WOODLAND_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS]
+const ARTWORK_SHEETS = [...SCENERY_ATLASES, ...Object.values(CITY_SHEETS), ...Object.values(DESERT_SHEETS), WOODLAND_ATLAS, BROADLEAF_ATLAS, BEDROOM_ATLAS, PLUSH_ATLAS]
 
 function loadAtlas(atlas: (typeof ARTWORK_SHEETS)[number]): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -190,8 +192,8 @@ export function desertSheet(feature: keyof typeof DESERT_SHEETS): HTMLImageEleme
   return sheet
 }
 
-export function woodlandSheet(): HTMLImageElement {
-  const sheet = artwork?.get(WOODLAND_ATLAS.id)
+export function woodlandSheet(atlas: typeof WOODLAND_ATLAS | typeof BROADLEAF_ATLAS = WOODLAND_ATLAS): HTMLImageElement {
+  const sheet = artwork?.get(atlas.id)
   if (!sheet) throw new Error('Woodland artwork requires the loaded scenery atlas')
   return sheet
 }
