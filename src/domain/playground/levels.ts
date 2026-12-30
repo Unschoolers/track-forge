@@ -1,5 +1,5 @@
-import { FUSE, MAX_COINS, PLAYGROUND_TIME_LIMIT, type PlaygroundLevel, type PlaygroundRules } from './model'
-import { asTrackId, type TrackPoint, type Vector2 } from '@/domain/model'
+import { FUSE, MAX_COINS, OBJECTIVE_SCALE, PLAYGROUND_TIME_LIMIT, type ObjectivePoint, type PlaygroundLevel, type PlaygroundRules } from './model'
+import { asTrackId, type TrackPoint } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
@@ -15,8 +15,10 @@ function isCoordinate(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_OBJECTIVE_COORDINATE
 }
 
-function isVector(value: unknown): value is Vector2 {
-  return isRecord(value) && isCoordinate(value.x) && isCoordinate(value.y)
+function isObjectivePoint(value: unknown): value is ObjectivePoint {
+  if (!isRecord(value) || !isCoordinate(value.x) || !isCoordinate(value.y)) return false
+  return value.scale === undefined || (typeof value.scale === 'number' && Number.isFinite(value.scale) &&
+    value.scale >= OBJECTIVE_SCALE.min && value.scale <= OBJECTIVE_SCALE.max)
 }
 
 function boundedInteger(value: unknown, minimum: number, maximum: number): boolean {
@@ -35,14 +37,24 @@ function validFuse(rules: Record<string, unknown>): boolean {
 export function isPlaygroundRules(value: unknown): value is PlaygroundRules {
   if (!isRecord(value)) return false
   const rules = value
+  if ('unplaced' in rules) return false
   if (rules.kind === 'time-bomb') return validFuse(rules)
   if (rules.seconds !== undefined && !boundedInteger(rules.seconds, PLAYGROUND_TIME_LIMIT.min, PLAYGROUND_TIME_LIMIT.max)) return false
-  if (rules.kind === 'precision-jump') return isVector(rules.target)
+  if (rules.kind === 'precision-jump') return isObjectivePoint(rules.target)
   if (rules.kind !== 'coin-rush' || !Array.isArray(rules.coins) || rules.coins.length < 1 || rules.coins.length > MAX_COINS) return false
-  return Array.from(rules.coins).every(isVector)
+  return Array.from(rules.coins).every(isObjectivePoint)
 }
 
-export function objectivePoints(rules: PlaygroundRules): readonly Vector2[] {
+export function isDraftRules(value: unknown): value is PlaygroundRules {
+  if (isPlaygroundRules(value)) return true
+  if (!isRecord(value)) return false
+  const rules = value
+  if (rules.seconds !== undefined && !boundedInteger(rules.seconds, PLAYGROUND_TIME_LIMIT.min, PLAYGROUND_TIME_LIMIT.max)) return false
+  if (rules.kind === 'coin-rush') return !('unplaced' in rules) && Array.isArray(rules.coins) && rules.coins.length === 0
+  return rules.kind === 'precision-jump' && rules.unplaced === true && isObjectivePoint(rules.target)
+}
+
+export function objectivePoints(rules: PlaygroundRules): readonly ObjectivePoint[] {
   switch (rules.kind) {
     case 'time-bomb': return []
     case 'coin-rush': return rules.coins

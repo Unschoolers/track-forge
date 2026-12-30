@@ -55,8 +55,9 @@ function decodedArcadeTrack(value: unknown, kind: PlaygroundRules['kind']): Trac
 function cleanRules(rules: PlaygroundRules): PlaygroundRules {
   const time = rules.seconds === undefined ? {} : { seconds: rules.seconds }
   switch (rules.kind) {
-    case 'coin-rush': return { kind: rules.kind, ...time, coins: rules.coins.map(({ x, y }) => ({ x, y })) }
-    case 'precision-jump': return { kind: rules.kind, ...time, target: { x: rules.target.x, y: rules.target.y } }
+    case 'coin-rush': return { kind: rules.kind, ...time, coins: rules.coins.map(({ x, y, scale }) => ({ x, y, ...(scale === undefined ? {} : { scale }) })) }
+    case 'precision-jump': return { kind: rules.kind, ...time, target: { x: rules.target.x, y: rules.target.y,
+      ...(rules.target.scale === undefined ? {} : { scale: rules.target.scale }) } }
     case 'time-bomb': return { kind: rules.kind, seconds: rules.seconds, bonus: rules.bonus,
       ...(rules.gateSeconds ? { gateSeconds: [...rules.gateSeconds] } : {}) }
   }

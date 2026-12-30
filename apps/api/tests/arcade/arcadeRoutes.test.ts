@@ -5,20 +5,22 @@ const mocks = vi.hoisted(() => ({
   gameUser: vi.fn(), gamePrincipal: vi.fn(), registeredGameUser: vi.fn(), isRehearsalOwner: vi.fn(),
   validateArcadeLevel: vi.fn(), verifyArcadeProof: vi.fn(), readArcadeCatalog: vi.fn(), readArcadeCourse: vi.fn(),
   readArcadeBoard: vi.fn(), recordArcadeBest: vi.fn(), stageArcade: vi.fn(), readArcadeStudio: vi.fn(),
-  readArcadeDraft: vi.fn(), changeArcadePublication: vi.fn(), authorizeModerator: vi.fn(), registerHttp: vi.fn(),
+  readArcadeDraft: vi.fn(), readPublishedArcadeDrafts: vi.fn(), changeArcadePublication: vi.fn(), authorizeModerator: vi.fn(), registerHttp: vi.fn(),
 }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: mocks.gameUser, gamePrincipal: mocks.gamePrincipal, registeredGameUser: mocks.registeredGameUser }))
 vi.mock('../../src/progression/rehearsalOwner.js', () => ({ isRehearsalOwner: mocks.isRehearsalOwner }))
 vi.mock('../../src/arcade/verifier.js', () => ({ validateArcadeLevel: mocks.validateArcadeLevel, verifyArcadeProof: mocks.verifyArcadeProof }))
 vi.mock('../../src/arcade/store.js', () => ({ readArcadeCatalog: mocks.readArcadeCatalog, readArcadeCourse: mocks.readArcadeCourse,
   readArcadeBoard: mocks.readArcadeBoard, recordArcadeBest: mocks.recordArcadeBest, stageArcade: mocks.stageArcade,
-  readArcadeStudio: mocks.readArcadeStudio, readArcadeDraft: mocks.readArcadeDraft, changeArcadePublication: mocks.changeArcadePublication }))
+  readArcadeStudio: mocks.readArcadeStudio, readArcadeDraft: mocks.readArcadeDraft, readPublishedArcadeDrafts: mocks.readPublishedArcadeDrafts,
+  changeArcadePublication: mocks.changeArcadePublication }))
 vi.mock('../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unschoolers.github.io', authorizeModerator: mocks.authorizeModerator }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({ cosmosEndpoint: 'https://example.com/', databaseId: 'test', googleClientId: 'game-client' }) }))
 vi.mock('../../src/infrastructure/monitoredFunctions.js', () => ({ registerHttp: mocks.registerHttp }))
 
 const context = new InvocationContext()
 const course = { kind: 'time-bomb', name: 'Bomb', revision: 'a'.repeat(64), level: { kind: 'time-bomb' } }
+const draftKey = '6ecb7b53-7d99-4cec-9b74-372225408e06'
 function request(method: 'GET' | 'POST', query = '', body?: unknown, origin?: string) {
   return new HttpRequest({
     method, url: `https://api.example/arcade?${query}`,
@@ -42,6 +44,7 @@ beforeEach(() => {
   mocks.stageArcade.mockResolvedValue({ kind: 'time-bomb', name: 'Bomb', revision: 'b'.repeat(64), createdAt: 1 })
   mocks.readArcadeStudio.mockResolvedValue({ live: [], drafts: [] })
   mocks.readArcadeDraft.mockResolvedValue(course)
+  mocks.readPublishedArcadeDrafts.mockResolvedValue([{ draftKey, generation: 2 }])
   mocks.changeArcadePublication.mockResolvedValue({ live: [], drafts: [] })
   mocks.authorizeModerator.mockResolvedValue(undefined)
 })
@@ -55,6 +58,20 @@ it('serves catalog, published course and board to authenticated game identities'
   expect(mocks.gameUser).toHaveBeenCalledTimes(3)
 })
 
+it('serves published draft generations only to the linked owner', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  mocks.gamePrincipal.mockResolvedValue({ userId: 'guest_ab'.padEnd(38, '0'), kind: 'registered' })
+  mocks.isRehearsalOwner.mockResolvedValueOnce(false)
+  expect((await arcadeHandler(request('GET', 'drafts=published'), context)).status).toBe(403)
+  expect(mocks.readPublishedArcadeDrafts).not.toHaveBeenCalled()
+
+  const response = await arcadeHandler(request('GET', 'drafts=published'), context)
+  expect(response.jsonBody).toEqual({ published: [{ draftKey, generation: 2 }] })
+  expect(mocks.readPublishedArcadeDrafts).toHaveBeenCalledWith(expect.anything(), '123456')
+  expect(mocks.gameUser).not.toHaveBeenCalled()
+  await expect(arcadeHandler(request('GET', 'drafts=published&kind=time-bomb'), context)).resolves.toMatchObject({ status: 400 })
+})
+
 it('stages only for the linked configured owner after validating canonical course data', async () => {
   const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
   mocks.isRehearsalOwner.mockResolvedValueOnce(false)
@@ -64,6 +81,35 @@ it('stages only for the linked configured owner after validating canonical cours
   const result = await arcadeHandler(request('POST', '', { action: 'stage', name: ' Bomb ', level: course.level }), context)
   expect(result.status).toBe(200)
   expect(mocks.stageArcade).toHaveBeenCalledWith(expect.anything(), '123456', { name: 'Bomb', kind: 'time-bomb', level: course.level, now: expect.any(Number) })
+})
+
+it('passes a normalized draft save identity with the validated course for the configured owner', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const result = await arcadeHandler(request('POST', '', {
+    action: 'stage', name: 'Bomb', level: course.level, draftKey: draftKey.toUpperCase(), generation: Number.MAX_SAFE_INTEGER,
+  }), context)
+  expect(result.status).toBe(200)
+  expect(mocks.stageArcade).toHaveBeenCalledWith(expect.anything(), '123456', {
+    name: 'Bomb', kind: 'time-bomb', level: course.level, now: expect.any(Number), save: { draftKey, generation: Number.MAX_SAFE_INTEGER },
+  })
+})
+
+it.each([
+  { draftKey },
+  { generation: 1 },
+  { draftKey: '6ecb7b53-7d99-3cec-9b74-372225408e06', generation: 1 },
+  { draftKey: '6ecb7b53-7d99-4cec-7b74-372225408e06', generation: 1 },
+  { draftKey, generation: '1' },
+  { draftKey, generation: 0 },
+  { draftKey, generation: 1.5 },
+  { draftKey, generation: Number.MAX_SAFE_INTEGER + 1 },
+  { draftKey, generation: 1, extra: 'unexpected' },
+])('rejects invalid Arcade draft save fields before validating the course (%j)', async (save) => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const result = await arcadeHandler(request('POST', '', { action: 'stage', name: 'Bomb', level: course.level, ...save }), context)
+  expect(result.status).toBe(400)
+  expect(mocks.validateArcadeLevel).not.toHaveBeenCalled()
+  expect(mocks.stageArcade).not.toHaveBeenCalled()
 })
 
 it('verifies submitted proof against the stored published level and stores only server-derived scores', async () => {

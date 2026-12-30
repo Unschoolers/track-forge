@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { isArcadeKind, validArcadeBuild, MAX_ARCADE_LEVEL_BYTES, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeCatalog, type ArcadeCourse, type ArcadeDraft, type ArcadeEntry, type ArcadeKind, type ArcadeScore, type ArcadeStudio } from '../../../../src/domain/playground/arcade.js'
+import type { OperationInput } from '@azure/cosmos'
+import { isArcadeDraftKey, isArcadeKind, validArcadeBuild, MAX_ARCADE_LEVEL_BYTES, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeCatalog, type ArcadeCourse, type ArcadeDraft, type ArcadeEntry, type ArcadeKind, type ArcadeScore, type ArcadeStudio } from '../../../../src/domain/playground/arcade.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
-import { HTTP_STATUS } from '../http/httpStatus.js'
+import { HTTP_STATUS, isHttpSuccess } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
@@ -15,9 +16,16 @@ const OWNER_PREFIX_LENGTH = 24
 const REVISION_BYTES = 32
 const FLOAT64_BYTES = 8
 const MAX_BEST_ATTEMPTS = 5
+const MAX_DRAFT_SAVE_ATTEMPTS = 5
+const PUBLICATION_CHANGED = 'Arcade publication changed. Refresh Studio.'
 type CatalogDocument = { id: string; userId: string; kind: 'admin-arcade-catalog'; ttl: -1; live: ArcadeCard[]; _etag?: string }
 type CourseDocument = { id: string; userId: string; kind: 'arcade-course'; course: ArcadeCourse; ttl: -1 }
-type DraftDocument = { id: string; userId: string; kind: 'admin-arcade-draft'; draft: ArcadeCourse & { createdAt: number }; ttl: -1 }
+type DraftSave = { draftKey: string; generation: number }
+type SavedDraftIdentity = DraftSave & { ownerKey: string }
+type DraftDocument = { id: string; userId: string; kind: 'admin-arcade-draft'; draft: ArcadeCourse & { createdAt: number }; ttl: -1; save?: SavedDraftIdentity }
+type SavedDraftDocument = DraftDocument & { save: SavedDraftIdentity }
+type DraftPublication = SavedDraftIdentity & { id: string; userId: string; kind: 'admin-arcade-draft-publication'; ttl: -1 }
+type StageInput = { name: string; kind: ArcadeKind; level: unknown; now: number; save?: DraftSave }
 type ScoreDocument = ArcadeScore & { id: string; userId: string; leaderboardId: string; kind: 'arcade-best'; name: string; rankKey: string; updatedAt: number; _etag?: string }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const container = (config: ApiConfig) => cosmosContainer(config, 'inbox')
@@ -27,6 +35,10 @@ const draftId = (owner: string, revision: string) => `${digest(owner).slice(0, O
 
 function invalidStored(): never { throw new Error('Invalid stored Arcade content.') }
 function revision(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
+function validDraftSave(value: { draftKey: unknown; generation: unknown }): value is DraftSave {
+  const { draftKey, generation } = value
+  return isArcadeDraftKey(draftKey) && typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0
+}
 function validScore(value: unknown): value is ArcadeScore {
   if (!value || typeof value !== 'object' || !('count' in value) || !('timeMs' in value) || !('distance' in value) || !validArcadeBuild(value)) return false
   return Number.isSafeInteger(value.count) && Number(value.count) >= 0 && Number.isSafeInteger(value.timeMs) &&
@@ -63,32 +75,100 @@ export async function readArcadeCourse(config: ApiConfig, kind: ArcadeKind, rev:
     return validCourse(resource, kind, rev)
   } catch (error) { if (isNotFoundError(error)) throw new HttpError(HTTP_STATUS.notFound, 'Arcade course not found.'); throw error }
 }
-export async function stageArcade(config: ApiConfig, owner: string,
-  input: { name: string; kind: ArcadeKind; level: unknown; now: number }): Promise<ArcadeDraft> {
-  const { name, kind, level, now } = input
-  if (Buffer.byteLength(JSON.stringify(level), 'utf8') > MAX_ARCADE_LEVEL_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Arcade course exceeds the storage limit.')
-  const revision = digest(JSON.stringify([kind, name, level]))
-  const course: ArcadeCourse = { kind, name, revision, level }
-  const row: DraftDocument = { id: draftId(owner, revision), userId: DRAFT_PARTITION, kind: 'admin-arcade-draft', draft: { ...course, createdAt: now }, ttl: -1 }
+function draftCard({ kind, name, revision, createdAt }: DraftDocument['draft']): ArcadeDraft {
+  return { kind, name, revision, createdAt }
+}
+
+async function createLegacyDraft(config: ApiConfig, row: DraftDocument): Promise<ArcadeDraft> {
   try { await withCosmosRetry(() => container(config).items.create(row)) }
   catch (error) {
     if (!isConflictError(error)) throw error
     const { resource } = await withCosmosRetry(() => container(config).item(row.id, DRAFT_PARTITION).read<DraftDocument>())
-    if (resource?.userId !== DRAFT_PARTITION || resource.kind !== row.kind || resource.draft.revision !== revision) return invalidStored()
-    return { kind, name, revision, createdAt: resource.draft.createdAt }
+    if (resource?.userId !== DRAFT_PARTITION || resource.kind !== row.kind || resource.draft.revision !== row.draft.revision) return invalidStored()
+    return { ...draftCard(row.draft), createdAt: resource.draft.createdAt }
   }
-  return { kind, name, revision, createdAt: now }
+  return draftCard(row.draft)
 }
-export async function readArcadeDraft(config: ApiConfig, id: unknown): Promise<ArcadeCourse> {
+
+async function readSavedDraft(config: ApiConfig, id: string): Promise<(SavedDraftDocument & { _etag: string }) | null> {
+  try {
+    const { resource } = await withCosmosRetry(() =>
+      container(config).item(id, DRAFT_PARTITION).read<SavedDraftDocument & { _etag: string }>())
+    if (!resource) return null
+    if (resource.id !== id || resource.userId !== DRAFT_PARTITION || resource.kind !== 'admin-arcade-draft' ||
+        !resource._etag || !resource.save || !validDraftSave(resource.save) || !revision(resource.draft?.revision))
+      return invalidStored()
+    return resource
+  } catch (error) {
+    if (isNotFoundError(error)) return null
+    throw error
+  }
+}
+
+function retryDraftSave(previous: SavedDraftDocument, row: SavedDraftDocument): ArcadeDraft {
+  if (previous.save.generation === row.save.generation && previous.draft.revision === row.draft.revision) return draftCard(previous.draft)
+  throw new HttpError(HTTP_STATUS.conflict, 'A newer or different Arcade draft save already exists.')
+}
+
+async function saveDraft(config: ApiConfig, row: SavedDraftDocument): Promise<ArcadeDraft> {
+  const store = container(config)
+  for (let attempt = 0; attempt < MAX_DRAFT_SAVE_ATTEMPTS; attempt++) {
+    const previous = await readSavedDraft(config, row.id)
+    if (previous && previous.save.generation >= row.save.generation) return retryDraftSave(previous, row)
+    try {
+      if (previous) await withCosmosRetry(() => store.item(row.id, DRAFT_PARTITION).replace(row,
+        { accessCondition: { type: 'IfMatch', condition: previous._etag } }))
+      else await withCosmosRetry(() => store.items.create(row))
+      return draftCard(row.draft)
+    } catch (error) {
+      if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
+    }
+  }
+  throw new HttpError(HTTP_STATUS.conflict, 'Arcade draft changed while saving. Retry the save.')
+}
+
+export async function stageArcade(config: ApiConfig, owner: string, input: StageInput): Promise<ArcadeDraft> {
+  const { name, kind, level, now, save } = input
+  if (Buffer.byteLength(JSON.stringify(level), 'utf8') > MAX_ARCADE_LEVEL_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Arcade course exceeds the storage limit.')
+  const contentRevision = digest(JSON.stringify([kind, name, level]))
+  const id = save ? `saved-${digest(JSON.stringify([owner, save.draftKey]))}` : draftId(owner, contentRevision)
+  const revision = save ? digest(JSON.stringify([id, save.generation, contentRevision])) : contentRevision
+  const row: DraftDocument = {
+    id, userId: DRAFT_PARTITION, kind: 'admin-arcade-draft', draft: { kind, name, revision, level, createdAt: now }, ttl: -1,
+  }
+  return save ? saveDraft(config, { ...row, save: { ...save, ownerKey: digest(owner) } }) : createLegacyDraft(config, row)
+}
+
+async function readDraftDocument(config: ApiConfig, id: unknown): Promise<DraftDocument> {
   if (!revision(id)) throw new HttpError(HTTP_STATUS.notFound, 'Arcade draft not found.')
   const { resources } = await withCosmosRetry(() => container(config).items.query<DraftDocument>({
-    query: 'SELECT TOP 1 c.id,c.userId,c.kind,c.draft FROM c WHERE c.kind = @kind AND c.draft.revision = @revision',
+    query: 'SELECT TOP 1 c.id,c.userId,c.kind,c.draft,c.save FROM c WHERE c.kind = @kind AND c.draft.revision = @revision',
     parameters: [{ name: '@kind', value: 'admin-arcade-draft' }, { name: '@revision', value: id }],
   }, { partitionKey: DRAFT_PARTITION, maxItemCount: 1 }).fetchAll())
   const row = resources[0]
   if (!row || row.userId !== DRAFT_PARTITION || row.kind !== 'admin-arcade-draft' || row.draft.revision !== id) throw new HttpError(HTTP_STATUS.notFound, 'Arcade draft not found.')
-  return { kind: row.draft.kind, name: row.draft.name, revision: row.draft.revision, level: row.draft.level }
+  return row
 }
+
+function courseFromDraft({ draft: { kind, name, revision, level } }: DraftDocument): ArcadeCourse {
+  return { kind, name, revision, level }
+}
+
+export async function readArcadeDraft(config: ApiConfig, id: unknown): Promise<ArcadeCourse> {
+  return courseFromDraft(await readDraftDocument(config, id))
+}
+
+export async function readPublishedArcadeDrafts(config: ApiConfig, owner: string): Promise<DraftSave[]> {
+  const { resources } = await withCosmosRetry(() => container(config).items.query<{ draftKey: unknown; generation: unknown }>({
+    query: 'SELECT c.draftKey, MAX(c.generation) AS generation FROM c WHERE c.kind = @kind AND c.ownerKey = @ownerKey GROUP BY c.draftKey',
+    parameters: [{ name: '@kind', value: 'admin-arcade-draft-publication' }, { name: '@ownerKey', value: digest(owner) }],
+  }, { partitionKey: ARCADE_PARTITION }).fetchAll())
+  return resources.map(row => {
+    if (!validDraftSave(row)) return invalidStored()
+    return { draftKey: row.draftKey, generation: row.generation }
+  })
+}
+
 export async function readArcadeStudio(config: ApiConfig): Promise<ArcadeStudio> {
   const catalog = await liveDocument(config)
   const { resources } = await withCosmosRetry(() => container(config).items.query<{
@@ -105,13 +185,21 @@ export async function readArcadeStudio(config: ApiConfig): Promise<ArcadeStudio>
   return { live: catalog.live, drafts }
 }
 
-async function courseForPublication(config: ApiConfig, kind: ArcadeKind, input: unknown): Promise<ArcadeCourse> {
+function publicationMarker(row: DraftDocument): DraftPublication | undefined {
+  const { save } = row
+  if (save === undefined) return undefined
+  if (!validDraftSave(save) || !revision(save.ownerKey)) return invalidStored()
+  return { ...save, id: `published-draft-${row.draft.revision}`, userId: ARCADE_PARTITION, kind: 'admin-arcade-draft-publication', ttl: -1 }
+}
+
+async function courseForPublication(config: ApiConfig, kind: ArcadeKind, input: unknown) {
   if (typeof input !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Choose a saved Arcade draft.')
-  const course = await readArcadeDraft(config, input)
+  const row = await readDraftDocument(config, input)
+  const course = courseFromDraft(row)
   if (course.kind !== kind) throw new HttpError(HTTP_STATUS.badRequest, 'Draft kind does not match publication kind.')
   const checked = await validateArcadeLevel(course.level)
   if (!checked || checked.kind !== kind) throw new HttpError(HTTP_STATUS.conflict, 'Arcade draft no longer validates. Stage it again.')
-  return { ...course, level: checked.level }
+  return { course: { ...course, level: checked.level }, marker: publicationMarker(row) }
 }
 
 async function writeCourse(config: ApiConfig, course: ArcadeCourse): Promise<ArcadeCard> {
@@ -122,15 +210,35 @@ async function writeCourse(config: ApiConfig, course: ArcadeCourse): Promise<Arc
   return { kind: course.kind, name: course.name, revision: published.revision }
 }
 
-async function commitCatalog(config: ApiConfig, previous: CatalogDocument, live: ArcadeCard[]): Promise<void> {
+function publicationConflict(error: unknown): boolean {
+  return isConflictError(error) || isPreconditionFailedError(error)
+}
+
+async function commitPublishedDraft(config: ApiConfig, next: CatalogDocument, etag: string | undefined, marker: DraftPublication): Promise<void> {
+  // Commit history with the live selection. A failed catalog update leaves the draft visible.
+  const catalog = { ...next, live: next.live.map(card => ({ ...card })) }
+  const operations: OperationInput[] = [
+    etag ? { operationType: 'Replace', id: CATALOG_ID, ifMatch: etag, resourceBody: catalog }
+      : { operationType: 'Create', resourceBody: catalog },
+    { operationType: 'Upsert', resourceBody: marker },
+  ]
+  const { result } = await withCosmosRetry(() => container(config).items.batch(operations, ARCADE_PARTITION))
+  if (result?.length === operations.length && result.every(item => isHttpSuccess(item.statusCode))) return
+  if (result?.some(publicationConflict)) throw new HttpError(HTTP_STATUS.conflict, PUBLICATION_CHANGED)
+  throw new Error('Arcade publication transaction failed.')
+}
+
+async function commitCatalog(config: ApiConfig, previous: CatalogDocument, live: ArcadeCard[], marker?: DraftPublication): Promise<void> {
   const next: CatalogDocument = { id: CATALOG_ID, userId: ARCADE_PARTITION, kind: 'admin-arcade-catalog', ttl: -1, live }
   try {
     const store = container(config)
     const etag = previous._etag
-    if (etag) await withCosmosRetry(() => store.item(CATALOG_ID, ARCADE_PARTITION).replace(next, { accessCondition: { type: 'IfMatch', condition: etag } }))
+    if (marker) await commitPublishedDraft(config, next, etag, marker)
+    else if (etag) await withCosmosRetry(() => store.item(CATALOG_ID, ARCADE_PARTITION).replace(next, { accessCondition: { type: 'IfMatch', condition: etag } }))
     else await withCosmosRetry(() => store.items.create(next))
   } catch (error) {
-    if (isConflictError(error) || isPreconditionFailedError(error)) throw new HttpError(HTTP_STATUS.conflict, 'Arcade publication changed. Refresh Studio.')
+    const cause = error instanceof Error ? error.cause : undefined
+    if (publicationConflict(error) || publicationConflict(cause)) throw new HttpError(HTTP_STATUS.conflict, PUBLICATION_CHANGED)
     throw error
   }
 }
@@ -139,11 +247,11 @@ export async function changeArcadePublication(config: ApiConfig, action: 'publis
   expectedRevision: string | null, draftIdInput?: unknown): Promise<ArcadeStudio> {
   const before = await liveDocument(config)
   const current = before.live.find(item => item.kind === kind)
-  if ((current?.revision ?? null) !== expectedRevision) throw new HttpError(HTTP_STATUS.conflict, 'Arcade publication changed. Refresh Studio.')
-  const course = action === 'publish' ? await courseForPublication(config, kind, draftIdInput) : undefined
+  if ((current?.revision ?? null) !== expectedRevision) throw new HttpError(HTTP_STATUS.conflict, PUBLICATION_CHANGED)
+  const publication = action === 'publish' ? await courseForPublication(config, kind, draftIdInput) : undefined
   const live = before.live.filter(item => item.kind !== kind)
-  if (course) live.push(await writeCourse(config, course))
-  await commitCatalog(config, before, live)
+  if (publication) live.push(await writeCourse(config, publication.course))
+  await commitCatalog(config, before, live, publication?.marker)
   return readArcadeStudio(config)
 }
 

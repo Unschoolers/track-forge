@@ -2,7 +2,7 @@ import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '../../../../src/domain/race/playerTuning.js'
-import { changeArcadePublication, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeStudio, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
+import { changeArcadePublication, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeDraft, readArcadeStudio, readPublishedArcadeDrafts, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_config: ApiConfig, name: ContainerName) => container(name) }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => config }))
@@ -12,9 +12,20 @@ vi.mock('../../src/arcade/verifier.js', () => ({ validateArcadeLevel: vi.fn(asyn
 const config: ApiConfig = { cosmosEndpoint: 'https://example.com/', databaseId: 'test', googleClientId: 'test-client' }
 type Row = Record<string, unknown> & { id: string; _etag?: string; draft?: { revision: string; createdAt: number; name: string; kind: string } }
 type ContainerName = 'inbox' | 'records'
+type BatchWrite = { operationType: 'Create' | 'Upsert' | 'Replace'; resourceBody: Row; ifMatch?: string }
 const rows: Record<ContainerName, Map<string, Row>> = { inbox: new Map(), records: new Map() }
 let nextEtag = 0
 const key = (partition: string, id: string) => `${partition}:${id}`
+
+function publicationHistory(result: Row[], ownerKey: unknown) {
+  const latest = new Map<string, number>()
+  for (const row of result) {
+    if (row.kind !== 'admin-arcade-draft-publication' || row.ownerKey !== ownerKey) continue
+    const draftKey = String(row.draftKey)
+    latest.set(draftKey, Math.max(latest.get(draftKey) ?? 0, Number(row.generation)))
+  }
+  return { resources: [...latest].map(([draftKey, generation]) => ({ draftKey, generation })) }
+}
 
 function container(name: ContainerName) {
   const map = rows[name]
@@ -46,10 +57,24 @@ function container(name: ContainerName) {
         const partition = String(value.userId)
         map.set(key(partition, value.id), { ...structuredClone(value), _etag: String(++nextEtag) })
       },
+      batch: async (operations: BatchWrite[], partition: string) => {
+        const result = operations.map(operation => {
+          const previous = map.get(key(partition, operation.resourceBody.id))
+          if (operation.operationType === 'Create' && previous) return { statusCode: 409 }
+          if (operation.operationType === 'Replace' && previous?._etag !== operation.ifMatch) return { statusCode: 412 }
+          return { statusCode: 200 }
+        })
+        if (result.every(operation => operation.statusCode === 200)) for (const { resourceBody } of operations) {
+          map.set(key(partition, resourceBody.id), { ...structuredClone(resourceBody), _etag: String(++nextEtag) })
+        }
+        return { result }
+      },
       query: (spec: { query: string; parameters?: { name: string; value: unknown }[] }, options: { partitionKey?: string }) => ({
         fetchAll: async () => {
           let result = [...map.values()].filter(row => !options.partitionKey ||
             (name === 'records' ? row.leaderboardId : row.userId) === options.partitionKey)
+          if (spec.query.includes('GROUP BY c.draftKey'))
+            return publicationHistory(result, spec.parameters?.find(item => item.name === '@ownerKey')?.value)
           const revision = spec.parameters?.find(item => item.name === '@revision')?.value
           if (revision) result = result.filter(row => row.draft?.revision === revision)
           if (spec.query.includes('c.rankKey ASC')) result.sort((a, b) => String(a.rankKey).localeCompare(String(b.rankKey)))
@@ -74,6 +99,8 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks() })
 
 const level = { kind: 'time-bomb', route: [0, 1, 2] }
+const draftKey = '6ecb7b53-7d99-4cec-9b74-372225408e06'
+const bombDraft = { name: 'Bomb run', kind: 'time-bomb', level, now: 100 } as const
 
 it('keeps staged drafts private to the admin catalog and publishes a fresh immutable revision', async () => {
   const draft = await stageArcade(config, 'owner-subject', { name: 'Bomb run', kind: 'time-bomb', level, now: 100 })
@@ -88,6 +115,102 @@ it('keeps staged drafts private to the admin catalog and publishes a fresh immut
   await expect(changeArcadePublication(config, 'unpublish', 'time-bomb', null)).rejects.toMatchObject({ status: 409 })
   expect((await changeArcadePublication(config, 'unpublish', 'time-bomb', publication.revision)).live).toEqual([])
   await expect(readArcadeCourse(config, 'time-bomb', publication.revision)).rejects.toMatchObject({ status: 404 })
+})
+
+it('replaces only the saved draft revision and keeps the published snapshot intact', async () => {
+  const first = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } })
+  expect(await readArcadeCatalog(config)).toEqual({ live: [] })
+  await expect(readArcadeCourse(config, 'time-bomb', first.revision)).rejects.toMatchObject({ status: 404 })
+  const { live: [publication] } = await changeArcadePublication(config, 'publish', 'time-bomb', null, first.revision)
+  if (!publication) throw new Error('Published Arcade card missing.')
+
+  const updatedLevel = { ...level, route: [0, 2, 1] }
+  const final = await stageArcade(config, 'owner-subject', {
+    ...bombDraft, name: 'Revised Bomb run', level: updatedLevel, now: 200, save: { draftKey, generation: 2 },
+  })
+  expect((await readArcadeStudio(config)).drafts).toEqual([final])
+  expect(await readArcadeDraft(config, final.revision)).toEqual({
+    name: 'Revised Bomb run', kind: 'time-bomb', revision: final.revision, level: updatedLevel,
+  })
+  await expect(readArcadeDraft(config, first.revision)).rejects.toMatchObject({ status: 404 })
+  await expect(changeArcadePublication(config, 'publish', 'time-bomb', publication.revision, first.revision)).rejects.toMatchObject({ status: 404 })
+  expect(await readArcadeCourse(config, 'time-bomb', publication.revision)).toEqual({ ...publication, level })
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([{ draftKey, generation: 1 }])
+})
+
+it('tracks the latest successful publication per owner draft key after replacing and withdrawing editions', async () => {
+  const first = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } })
+  const { live: [oldEdition] } = await changeArcadePublication(config, 'publish', 'time-bomb', null, first.revision)
+  if (!oldEdition) throw new Error('Published Arcade card missing.')
+  const latest = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 3 } })
+  const { live: [newEdition] } = await changeArcadePublication(config, 'publish', 'time-bomb', oldEdition.revision, latest.revision)
+  if (!newEdition) throw new Error('Replacement Arcade card missing.')
+  await changeArcadePublication(config, 'unpublish', 'time-bomb', newEdition.revision)
+
+  const other = await stageArcade(config, 'other-subject', { ...bombDraft, save: { draftKey, generation: 8 } })
+  await changeArcadePublication(config, 'publish', 'time-bomb', null, other.revision)
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([{ draftKey, generation: 3 }])
+  expect(await readPublishedArcadeDrafts(config, 'other-subject')).toEqual([{ draftKey, generation: 8 }])
+})
+
+it.each([false, true])('leaves the losing draft visible after concurrent publications (existing catalog: %s)', async (hasCatalog) => {
+  let expectedRevision: string | null = null
+  if (hasCatalog) {
+    const legacy = await stageArcade(config, 'owner-subject', bombDraft)
+    const { live: [current] } = await changeArcadePublication(config, 'publish', 'time-bomb', null, legacy.revision)
+    if (!current) throw new Error('Initial Arcade card missing.')
+    expectedRevision = current.revision
+  }
+  const first = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } })
+  const alternativeKey = '7ecb7b53-7d99-4cec-9b74-372225408e06'
+  const second = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey: alternativeKey, generation: 1 } })
+  const [winner, loser] = await Promise.allSettled([
+    changeArcadePublication(config, 'publish', 'time-bomb', expectedRevision, first.revision),
+    changeArcadePublication(config, 'publish', 'time-bomb', expectedRevision, second.revision),
+  ])
+  expect(winner.status).toBe('fulfilled')
+  expect(loser).toMatchObject({ status: 'rejected', reason: { status: 409 } })
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([{ draftKey, generation: 1 }])
+})
+
+it('deduplicates an identical save retry and rejects a different payload at the same generation', async () => {
+  const input = { ...bombDraft, save: { draftKey, generation: 1 } }
+  const first = await stageArcade(config, 'owner-subject', input)
+  expect(await stageArcade(config, 'owner-subject', { ...input, now: 200 })).toEqual(first)
+  await expect(stageArcade(config, 'owner-subject', { ...input, name: 'Another course', now: 300 })).rejects.toMatchObject({ status: 409 })
+  expect((await readArcadeStudio(config)).drafts).toEqual([first])
+})
+
+it('scopes a draft key by owner and keeps identical legacy snapshots separate', async () => {
+  const legacy = await stageArcade(config, 'owner-subject', bombDraft)
+  const first = await stageArcade(config, 'owner-subject', { ...bombDraft, now: 200, save: { draftKey, generation: 1 } })
+  const other = await stageArcade(config, 'other-subject', { ...bombDraft, now: 300, save: { draftKey, generation: 1 } })
+  expect(new Set([legacy.revision, first.revision, other.revision]).size).toBe(3)
+
+  const final = await stageArcade(config, 'owner-subject', { ...bombDraft, now: 400, save: { draftKey, generation: 2 } })
+  expect((await readArcadeStudio(config)).drafts).toEqual([final, other, legacy])
+  await expect(readArcadeDraft(config, first.revision)).rejects.toMatchObject({ status: 404 })
+  expect(await stageArcade(config, 'owner-subject', { ...bombDraft, now: 500 })).toEqual(legacy)
+})
+
+it('retries a newer save when an earlier generation wins a concurrent create', async () => {
+  const [first, final] = await Promise.all([
+    stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } }),
+    stageArcade(config, 'owner-subject', { ...bombDraft, now: 200, save: { draftKey, generation: 2 } }),
+  ])
+  expect((await readArcadeStudio(config)).drafts).toEqual([final])
+  await expect(readArcadeDraft(config, first.revision)).rejects.toMatchObject({ status: 404 })
+})
+
+it('rejects an older save after a newer generation wins the conditional replace', async () => {
+  await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } })
+  const [newer, older] = await Promise.allSettled([
+    stageArcade(config, 'owner-subject', { ...bombDraft, now: 200, save: { draftKey, generation: 3 } }),
+    stageArcade(config, 'owner-subject', { ...bombDraft, now: 300, save: { draftKey, generation: 2 } }),
+  ])
+  expect(older).toMatchObject({ status: 'rejected', reason: { status: 409 } })
+  if (newer.status === 'rejected') throw newer.reason
+  expect((await readArcadeStudio(config)).drafts).toEqual([newer.value])
 })
 
 it('returns at most ten entries and keeps the viewer’s personal best separate without exposing account IDs', async () => {
