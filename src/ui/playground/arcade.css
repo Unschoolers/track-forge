@@ -62,14 +62,15 @@
 .arcade-garage .car-choice.active { outline: 2px solid var(--menu-ink); outline-offset: 1px; }
 
 #app .arcade-board { gap: .45rem; align-content: start; }
-.arcade-heading { display: flex; align-items: center; gap: .4rem; margin: 0; font: italic 800 1.15rem/1.15 var(--arcade-display); }
-.arcade-heading .home-hero-icon { width: 1.22em; height: 1.22em; color: #f5d58c; }
+.arcade-personal { display: flex; justify-content: flex-end; }
+#app .arcade-board .cup-hero-podium { --gold-portrait: clamp(3.5rem, 14vw, 5rem); --gold-step: 1.5rem; }
+#app .arcade-board .cup-hero-podium-row:not([data-podium="gold"]) { --portrait: clamp(2.75rem, 11vw, 4rem); }
 .arcade-rank { display: inline-flex; align-items: center; gap: .35rem; margin-left: auto; font: 650 .75rem/1.2 var(--menu-control-font); color: var(--menu-muted); }
 #app .arcade-rank .cup-rank-number { font-size: 1.65rem; color: var(--rank-tone, var(--menu-ink)); }
-.arcade-board .play-help:empty, .arcade-board ol:empty { display: none; }
+#app .arcade-board :is(.arcade-personal, .cup-track-list):empty, #app .arcade-board :is(.arcade-personal, .cup-track-list, .cup-hero-podium)[hidden] { display: none; }
 #app .arcade-board .cup-track-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: .15rem; }
 #app .arcade-board .cup-track-name { display: contents; }
-#app .arcade-board .cup-leaderboard-avatar { grid-row: 1 / 3; }
+#app .arcade-board .cup-track-row .cup-leaderboard-avatar { grid-row: 1 / 3; }
 #app .arcade-board .cup-racer-name { grid-column: 2; }
 #app .arcade-board .cup-racer-car { grid-column: 2; font-size: .78rem; }
 #app .arcade-board .cup-racer-tuning { grid-column: 1 / -1; text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; }
