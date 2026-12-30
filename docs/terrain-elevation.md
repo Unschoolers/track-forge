@@ -55,7 +55,7 @@ retain the baked hills.
 | Meadow | Soil, roots and trailing ivy | Fractured stone and windblown flowers | Butterflies by day and fireflies at night |
 | Cityscape | Concrete panels, amber beacons and spinning fans | Glass trusses, fans and cyan beacons | Patrol drones with four turning rotors |
 | Desert | Sandstone, cactus blooms, yuccas and rolling tumbleweed | Darker layered rock with turquoise seams and glints | Circling hawks and moving shadows |
-| Kids’ Room | Ruled pages, bookmarks and spinning pinwheels | Walnut with lights and turning gears | Folded planes and moving shadows |
+| Kids’ Room | Ruled pages, bookmarks and spinning pinwheels | Thick paper stack with dividers and turning gears | Folded planes and moving shadows |
 
 The renderer samples the two decorative contour sets at uniform intervals,
 including the closing edge of each hole. It smooths the samples and tapers
@@ -82,14 +82,52 @@ including the outside of each flight path. Profile frame pacing on a Galaxy
 S25 at Medium with the 120 FPS cap. The CPU cost of the terrace mesh alone
 cannot confirm the full race frame budget.
 
-### Meadow surface parallax
+### Two-level cliffs
 
-In a moving Medium or High WebGL race, Meadow also projects the interior
-of each hill. The renderer samples the existing terrain height in 32-unit
-cells and averages adjacent samples at each grid vertex. The first plateau
-can shift up to 13 world units away from the camera centre and the second
-up to 26. At a 300-unit offset on an open plateau the shifts are about 12
-and 24 units. The 24 and 48 unit physical heights stay unchanged.
+Drive between two Level 2 hills at race zoom and close up. Pick a flower
+at the edge of the rock or a divider in the stack of paper. Its mounting
+point should stay on the same patch of the plateau as the car passes.
+The base of the wall sits on the verge. Across the road, the opposite
+wall disappears from the bottom up as the camera looks over its back.
+
+At track load, probe for both slope contributions above the road surface.
+Skip structural spans. Limit each cut against nearby shoulders, including
+splits, and taper it into corners. A broad cut can expose 79.5 world units
+of face before terrain projection. Its top samples the same triangle as
+the summit. The renderer caches those weights once per shared endpoint.
+During a race it projects only nearby cuts and reuses each position for
+the face, its shade and any moving flowers. Without a projected surface
+the top stays at its original position.
+
+Both the exposed rock and the other three upper materials blend into the
+plateau at the top. The contact shadow falls near the bottom. Both effects
+are painted once into the existing sheet. Daylight directional shading
+uses the gutter after the last animated detail.
+
+Away from the road, overlapping natural slopes give the wall a broader
+cross section while the top still follows its terrain anchor. A Level 1
+shelf separating the two slopes keeps its regular step. Check a hairpin,
+a road on top of a plateau and an isolated island. Verify that changing
+direction keeps the shaded face on the same side of the world.
+
+### Surface parallax
+
+Meadow, Cityscape, Desert and Kids’ Room project the interior of each hill
+in Medium and High WebGL races with motion enabled outside snow. The
+renderer samples the existing terrain height in 32-unit cells and averages
+adjacent samples at each grid vertex. Each open plateau uses one scale
+across the entire view. Level 1 moves up to 3.25% faster than flat ground
+and Level 2 up to 6.5% faster. Straight lines on a plateau stay straight
+as they cross the camera centre. The physical heights remain 24 and 48
+world units.
+
+The scale uses the widest race view so camera turns and speed changes
+do not change the magnification. Divide the lift (13 or 26) by the larger
+of 400 world units and half the viewport diagonal at minimum zoom plus
+two grid cells. This keeps visible displacement within the existing
+culling margin on wide displays. Only slopes and shoulder transitions
+interpolate between scales. Scenery anchors combine the three corner
+weights once and use the same scale as the surface on every frame.
 
 Only raised ground tiles use the mesh pool. They read the same atlas frames
 and gutters as the flat tiles. The first and last rows of neighbouring tiles
@@ -98,16 +136,26 @@ before the shoulders, including split roads. The road, bridge and water
 layers keep their original coordinates. Painted zones have their own
 placement and animation and do not inherit this ground projection.
 
-The banks, placed trees, props, ground shadows and cover cue follow points
-on the projected triangles. Texture coordinates and anchor weights remain
-fixed while the camera moves. Leaf tips, butterflies and fireflies continue
-to animate. There is no extra texture page or per-frame texture bake.
+The regular banks, placed trees, props, ground shadows and cover cue follow points
+on the projected triangles. Texture coordinates and anchor weights stay
+fixed. Each panel shares its endpoint with the next. Fixtures use the
+projected crest, so vents stay fixed under their rotating fans, cactus and
+yucca roots keep their heading and pinwheels stay centred on their mounts.
+Flying objects retain their own motion above the ridge. Night shadows and
+entrance lights reuse ellipse geometry as the view crosses tile boundaries.
+No extra texture page or per-frame texture bake is needed.
 
 On the original Danger Crossover, move from the western tree at (521, 1236)
 to the flowers at (748, 1460), then follow the eastern boulders by the jump.
 Check the grass under each landmark as the camera changes direction and
-look for cracks at tile boundaries. Repeat at race zoom, close up and at
-night. Profile a full Medium race on the S25 before claiming 120 FPS.
+look for cracks at tile boundaries. In the other environments use a
+temporary copy of the same terrain with appropriate props. Watch both
+levels and the jump from the same viewpoints by day and night, close up
+and at race zoom. Check that light pools and shadows move with the surface
+and that the animated fixtures stay attached. Pan across concrete joints
+and ruled paper at fixed zoom and angle to check for bending or changes in
+spacing. Profile a full Medium race
+on the S25 before claiming 120 FPS.
 Reverting this presentation change leaves tracks and replays intact.
 
 ## Persistence and sharing

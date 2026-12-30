@@ -14,9 +14,10 @@ const MIN_VERTICES = 3
 const NORMAL_RADIUS = 2
 const FILTER = { inner: 4, sum: 16 }
 const HALF = .5
-const CLEARANCE = { shoulder: 16, fade: 62, seed: 51423 }
+const CLEARANCE = { shoulder: 16, fade: 62, cut: 53, seed: 51423 }
 const BANK = { crest: 26, lift: 16, base: 0 }
 const OUTCROP = { crest: 31, lift: 26, base: 5 }
+const CLIFF = { probe: 12, crest: 40, toe: -22, straight: .94 }
 // The largest flight extends 45 units from the ring, plus 32 of
 // projection and up to 30 for the rotated cutout. Reserve the full sweep.
 const LEDGE = { meadowToe: -10, toe: -21, fittings: 4, flights: 24, offset: 6, flightRadius: 108 }
@@ -24,6 +25,7 @@ const SIZE = { bed: .47, flier: .155, wave: .023, gust: .43, lead: .66, jitter: 
 
 interface Sample extends Vector2 {
   readonly upper: boolean
+  readonly cliff: number
   readonly index: number
   readonly heading: number
   readonly mounted: boolean
@@ -98,29 +100,50 @@ function resample(ring: readonly Vector2[]) {
 interface Ring extends ReturnType<typeof resample> {
   readonly upper: boolean
   readonly meadow: boolean
+  readonly surface: RoadPath['terrainSurface']
   readonly road: ReturnType<typeof zoneRoadLookup>
   readonly random: () => number
 }
 
+// Two natural slopes at the same lip distinguish a direct drop from
+// a level-two terrace sitting on a level-one shelf.
+function directDrop(ring: Ring, point: Vector2, nx: number, ny: number): boolean {
+  if (!ring.surface.visualLevelTwoContours?.length) return false
+  const inside = { x: point.x + nx * CLIFF.probe, y: point.y + ny * CLIFF.probe }
+  return ring.surface.gradeAt(inside, 'natural') > WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.naturalSlopeRun
+}
+
 // The solid side is always on the right, including around holes. Use the
 // chord length to pull the crest in at tight bends instead of spiking a miter.
-function sample(ring: Ring, point: Vector2, i: number): Sample {
-  const { points, upper, stride, road, random, meadow } = ring
+function crossSection(ring: Ring, point: Vector2, i: number) {
+  const { points, upper, stride, road, meadow } = ring
   const before = ringPoint(points, i - NORMAL_RADIUS), after = ringPoint(points, i + NORMAL_RADIUS)
-  const { x, y } = point
   const clearance = road(point).distance - ZONE_ROAD_CLEARANCE
-  const width = clamp((clearance - CLEARANCE.shoulder) / CLEARANCE.fade, 0, 1)
   const divisor = stride * NORMAL_RADIUS / HALF
-  const nx = (before.y - after.y) * width / divisor, ny = (after.x - before.x) * width / divisor
-  const { crest, lift, base } = upper ? OUTCROP : BANK
+  const dx = (before.y - after.y) / divisor, dy = (after.x - before.x) / divisor
+  const direct = directDrop(ring, point, dx, dy)
+  const shoulder = direct ? CLEARANCE.cut : CLEARANCE.shoulder
+  const width = clamp((clearance - shoulder) / (CLEARANCE.fade + CLEARANCE.shoulder - shoulder), 0, 1)
+  const nx = dx * width, ny = dy * width
+  const cliff = direct && upper ? clamp((dx * dx + dy * dy - CLIFF.straight) / (1 - CLIFF.straight), 0, 1) : 0
+  const crest = upper ? OUTCROP.crest + cliff * (CLIFF.crest - OUTCROP.crest) : BANK.crest
+  const edge = meadow ? LEDGE.meadowToe : LEDGE.toe
+  const toe = edge + (CLIFF.toe - edge) * cliff
+  return { clearance, width, nx, ny, cliff, crest, toe }
+}
+
+function sample(ring: Ring, point: Vector2, i: number): Sample {
+  const { upper, random, meadow } = ring
+  const { x, y } = point
+  const { clearance, width, nx, ny, cliff, crest, toe } = crossSection(ring, point, i)
+  const { lift, base } = upper ? OUTCROP : BANK
   const reach = SIZE.lead + SIZE.jitter * random()
   const plant = width === 1 && random() < SIZE.bed ? Math.floor(random() * TERRACE_SHEET.last) : -1
   const rotation = TAU * random()
   const phase = TAU * random()
   const insect = plant >= 0 && random() < SIZE.flier
-  const toe = meadow ? LEDGE.meadowToe : LEDGE.toe
   return {
-    upper, index: i, heading: Math.atan2(-nx, ny),
+    upper, cliff: cliff * width, index: i, heading: Math.atan2(-nx, ny),
     mounted: meadow ? plant >= 0 : width === 1 && i % LEDGE.fittings === 0,
     flying: meadow ? insect : clearance >= LEDGE.flightRadius && i % LEDGE.flights === LEDGE.offset,
     rotX: Math.cos(rotation), rotY: Math.sin(rotation),
@@ -152,7 +175,7 @@ function appendContours(
     const first = ringPoint(points, 0)
     const seed = first.x + first.y * WORLD_ELEVATION.cellSize
     const random = createGroundTileRandom(seed, CLEARANCE.seed)
-    appendRing(spans, { ...resample(points), upper, meadow, random, road: zoneRoadLookup(path) })
+    appendRing(spans, { ...resample(points), upper, meadow, random, surface: path.terrainSurface, road: zoneRoadLookup(path) })
   }
 }
 

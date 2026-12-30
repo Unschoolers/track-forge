@@ -6,7 +6,7 @@ A Kids’ Room circuit starts on royal-blue carpet. Use **Textures** to lay hard
 
 1. Paint hardwood around the grid. Sweep Laundry Room across the first turn. Widen the stroke outside the bend to make space for washing machines and baskets.
 2. Use wool through the middle section. Run Pillow Fort down one side and Toy Railway along the other. Paint Art Desk at the foot of the climb.
-3. Raise a broad strip with the existing terrain tools. Level one has ruled paper with layered page edges and crayon doodles. Level two has a walnut tabletop. Give Brick City space on the summit.
+3. Raise a broad strip with the existing terrain tools. Level one has ruled paper with layered page edges and crayon doodles. Level two has a walnut tabletop. In motion, a thick stack of paper with colored dividers forms the exposed side. Give Brick City space on the summit.
 4. Return on a quilt past Under the Bed and put Toy Grandstand alongside a straight. Select a connected zone to tune its density or use the shuffle control when painting another patch.
 
 Elevation follows the terrain the builder draws. Painting a texture or a zone never creates a hill. The editor overview and flyover simplify terrain while the race uses the full page and tabletop materials.

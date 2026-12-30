@@ -4,7 +4,6 @@ import { bankShadow, disc, enamel, halo, ink, shape, TERRACE_SHEET, type Terrace
 export const ROOM_FRAMES = { base: 0, pinwheel: 1, gear: 2, star: 3, bulb: 4, shadow: 5, plane: 6 }
 const LACQUER = ['#ff4258', '#ffc836', '#3dd498', '#44b3ff', '#b780ff']
 const PAGE = { width: 80, top: 6, edge: 16, foot: 33, line: .63, pencil: 1.25, hole: 3, binding: 2.2 }
-const RIM = { slot: 32, groove: .74, cord: 1.7, inset: 5, gloss: 1.3 }
 const TOY = { shade: 21, mount: 11, axle: 6, pin: 3, seam: .85, dot: 1.8, wheel: 13, rim: 9, teeth: 10, fins: 5 }
 const NIGHT = { neon: 21, sticker: 1.5, light: 5, wick: 2, glow: 10 }
 
@@ -26,33 +25,38 @@ function notebook({ ctx, night }: TerraceBrush, color: string): void {
   ink(ctx, 'M-2-5L-2-9Q0-14 4-11', '#ffffff', PAGE.pencil)
 }
 
-function walnut({ ctx, night }: TerraceBrush, color: string): void {
-  const wood = enamel(ctx, RIM.inset, PAGE.foot, ...night
-    ? ['#875367', '#552d47', '#32203b', '#1b172f'] : ['#ffbb6d', '#994332', '#c77139', '#572233'])
-  shape(ctx, 'M0 5H32V35H0Z', wood)
-  ink(ctx, 'M0 7H32M0 14H32M0 29H32', '#ffcb9280', RIM.gloss)
-  ink(ctx, 'M0 12Q12 9 32 12M0 25Q20 28 32 25M0 31H32', '#41172b9e', RIM.groove)
-  shape(ctx, 'M1 6H31V13H1Z', '#55162b')
-  shape(ctx, 'M2 6H30V11H2Z', color)
-  ink(ctx, 'M3 10V7H29', '#fff6d1bc', RIM.gloss)
-  ink(ctx, 'M0 18Q16 27 32 18', '#25162f', RIM.cord)
-  ink(ctx, 'M0 17Q16 26 32 17', '#e99c59', RIM.groove)
-  shape(ctx, 'M13 20H19V28H13Z', '#3a2945')
-  ctx.translate(PAGE.edge, PAGE.foot - RIM.inset)
-  if (night) halo(ctx, color, NIGHT.glow)
-  disc(ctx, PAGE.hole, color)
-  disc(ctx, TOY.dot, '#fff8c4')
+function sketchPad({ ctx, night }: TerraceBrush, color: string): void {
+  const sheets = enamel(ctx, PAGE.top, PAGE.foot, ...night
+    ? ['#bbc9f4', '#767ba4', '#4b5274', '#262446'] : ['#ffffe8', '#eddcc7', '#c6af99', '#715f66'])
+  shape(ctx, 'M0 4H80V37H0Z', sheets)
+  // Each sheaf bows slightly between clips. Alternate warm paper,
+  // bright cut edges and deep seams where a divider casts a shadow.
+  const dark = night ? '#1b1949ac' : '#5b3e567e'
+  ink(ctx, 'M0 13Q28 15 80 13M0 21Q65 18 80 21M0 29Q44 31 80 29M0 36H80', dark, PAGE.binding)
+  ink(ctx, 'M0 11Q40 13 80 11M0 17Q18 18 80 17M0 19Q64 16 80 19M0 24H80M0 27Q38 29 80 27M0 32Q29 31 80 32M0 35H80',
+    night ? '#cbd8fe7d' : '#fffce4bd', PAGE.line)
+  ink(ctx, 'M0 14Q28 16 80 14M0 22Q65 19 80 22M0 30Q44 32 80 30', color, PAGE.line)
+  shape(ctx, 'M0 4H80V10H0Z', night ? '#a8bad6' : '#fff8da')
+  ink(ctx, 'M0 7H80M27 4V10M30 4V10', '#476fc6aa', PAGE.line)
+  ink(ctx, 'M0 9H80', '#fff9e6', PAGE.pencil)
+  shape(ctx, 'M10 16H31L35 21L16 23Z', '#261d4870')
+  shape(ctx, 'M10 14H31L33 19L13 20Z', color)
+  ink(ctx, 'M14 16H27', '#fff8edbf', PAGE.line)
+  shape(ctx, 'M51 28H69L64 38L60 35L54 38Z', '#2a1e3e85')
+  shape(ctx, 'M50 26H66L63 37L58 33L52 36Z', color)
+  ink(ctx, 'M52 27H65L63 33', '#ffffd3ae', PAGE.line)
+  if (night) ink(ctx, 'M0 14Q28 16 80 14M51 26H66', '#fff6bc', PAGE.line)
 }
 
 export function roomStrip(brush: TerraceBrush, upper: boolean): void {
   const { ctx } = brush
   bankShadow(ctx)
-  const step = upper ? RIM.slot : PAGE.width
+  const step = PAGE.width
   for (let x = 0; x < TERRACE_SHEET.period; x += step) {
     ctx.save()
     ctx.translate(x, 0)
     const color = LACQUER[(x / step) % LACQUER.length] ?? '#ff7256'
-    if (upper) walnut(brush, color)
+    if (upper) sketchPad(brush, color)
     else notebook(brush, color)
     ctx.restore()
   }

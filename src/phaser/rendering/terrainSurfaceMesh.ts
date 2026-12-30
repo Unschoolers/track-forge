@@ -1,7 +1,7 @@
 import type Phaser from 'phaser'
 import { WORLD_ELEVATION } from '@/domain/config'
 import { GROUND_TILE_SIZE, type GroundTile } from '@/presentation/environments/groundTexture'
-import { elevationScale, type MeadowElevation } from './meadowElevation'
+import type { TerrainElevation } from './terrainElevation'
 
 const STEP = WORLD_ELEVATION.cellSize
 const CELLS = GROUND_TILE_SIZE / STEP
@@ -30,12 +30,12 @@ function gridIndices(): number[] {
 }
 const INDICES = gridIndices()
 
-export class MeadowPatch {
+export class TerrainPatch {
   readonly left: number
   readonly top: number
   readonly lifts = new Float32Array(SIDE * SIDE)
 
-  constructor(tile: GroundTile, elevation: MeadowElevation) {
+  constructor(tile: GroundTile, private readonly elevation: TerrainElevation) {
     this.left = tile.x * GROUND_TILE_SIZE
     this.top = tile.y * GROUND_TILE_SIZE
     for (let row = 0; row < SIDE; row++) {
@@ -58,12 +58,13 @@ export class MeadowPatch {
   }
 
   project(points: number[], centerX: number, centerY: number): void {
+    const parallax = this.elevation.parallax
     for (let i = 0; i < this.lifts.length; i++) {
       const lift = this.lifts[i]
       if (!lift) continue
       const x = this.left + (i % SIDE) * STEP, y = this.top + Math.floor(i / SIDE) * STEP
       const dx = x - centerX, dy = y - centerY
-      const scale = elevationScale(dx, dy, lift)
+      const scale = lift * parallax
       points[i * STRIDE] = x + dx * scale
       points[i * STRIDE + 1] = y + dy * scale
     }
@@ -72,20 +73,20 @@ export class MeadowPatch {
 
 interface SurfaceSlot {
   readonly mesh: Phaser.GameObjects.Mesh2D
-  patch: MeadowPatch
+  patch: TerrainPatch
 }
 
 // Only the padded window owns meshes. No canvas, new atlas page or
 // height queries on the driving path. Untouched tiles stay ordinary images.
-export class MeadowSurface {
-  private readonly patches = new Map<GroundTile, MeadowPatch>()
+export class TerrainSurfaceMesh {
+  private readonly patches = new Map<GroundTile, TerrainPatch>()
   private readonly pool: SurfaceSlot[] = []
   private bound = 0
 
-  constructor(private readonly scene: Phaser.Scene, private readonly depth: number, readonly elevation: MeadowElevation) {}
+  constructor(private readonly scene: Phaser.Scene, private readonly depth: number, readonly elevation: TerrainElevation) {}
 
   register(tile: GroundTile): void {
-    const patch = new MeadowPatch(tile, this.elevation)
+    const patch = new TerrainPatch(tile, this.elevation)
     if (patch.lifts.some(lift => lift > 0)) this.patches.set(tile, patch)
   }
 
@@ -102,7 +103,7 @@ export class MeadowSurface {
     return flat
   }
 
-  private bindPatch(index: number, entry: TileFrame, patch: MeadowPatch): void {
+  private bindPatch(index: number, entry: TileFrame, patch: TerrainPatch): void {
     const { texture, frame } = entry
     let slot = this.pool[index]
     if (slot?.patch === patch) return

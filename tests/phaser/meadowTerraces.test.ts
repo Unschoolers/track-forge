@@ -9,10 +9,15 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { TerraceMotion } from '@/phaser/rendering/terraceMotion'
 import { DESERT_FRAMES } from '@/presentation/environments/desert/terraceArt'
 import { createTerrainTerraces } from '@/phaser/rendering/terrainTerraces'
+import { TerrainElevation, terrainParallax } from '@/phaser/rendering/terrainElevation'
 import type { ZoneMesh, ZoneScene } from '@/phaser/rendering/zoneRenderTypes'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
+import { roadCuts } from '@/presentation/environments/roadCuts'
 import { terrainTerraceSpans } from '@/presentation/environments/terraceRings'
 import { ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
+import { CITY_FRAMES } from '@/presentation/environments/cityscape/terraceArt'
+import { ROOM_FRAMES } from '@/presentation/environments/kidsRoom/terraceArt'
+import { TERRACE_SHEET } from '@/presentation/environments/terraceBrush'
 import * as terraceArt from '@/presentation/environments/terraceAtlas'
 
 const environments = ['grass', 'desert', 'cityscape', 'kids-room'] as const satisfies readonly TrackEnvironmentId[]
@@ -86,6 +91,30 @@ function sceneFixture() {
   return { scene, meshes, create, remove }
 }
 
+// Match the top-left UV of a detail, excluding the two strips on the same sheet.
+function spriteQuads(vertices: number[], frame: number) {
+  const { inset, step, width, details, height } = TERRACE_SHEET
+  const u = (inset + frame * step) / width
+  const v = 1 - details / height
+  const quads = []
+  for (let i = 0; i < vertices.length; i += 16) {
+    if (vertices[i + 2] !== u || vertices[i + 3] !== v) continue
+    const x = (Number(vertices[i]) + Number(vertices[i + 12])) / 2
+    const y = (Number(vertices[i + 1]) + Number(vertices[i + 13])) / 2
+    quads.push({ x, y, corners: vertices.slice(i, i + 16) })
+  }
+  return quads
+}
+
+function containsCliffVertex(mesh: MeshRecord, x: number, y: number) {
+  const top = 1 - TERRACE_SHEET.outcrop / TERRACE_SHEET.height
+  const { vertices, indices } = mesh
+  for (let i = 0; i < indices.length * 2; i += 8) {
+    if (vertices[i + 3] === top && vertices[i] === x && vertices[i + 1] === y) return true
+  }
+  return false
+}
+
 const aroundOrigin: WorldBounds = { left: -256, top: -256, right: 256, bottom: 256 }
 const awayFromOrigin: WorldBounds = { left: 4096, top: 4096, right: 4608, bottom: 4608 }
 const geometry = geometryWithHills(true)
@@ -94,6 +123,69 @@ afterEach(() => { vi.restoreAllMocks() })
 beforeEach(() => { vi.clearAllMocks() })
 
 describe('terrain terrace meshes', () => {
+  it.each([
+    ['cityscape', CITY_FRAMES.vent, CITY_FRAMES.fan],
+    ['desert', DESERT_FRAMES.cactus, DESERT_FRAMES.cactus],
+    ['kids-room', ROOM_FRAMES.base, ROOM_FRAMES.pinwheel],
+  ] as const)('%s details stay mounted on projected crests through camera turns', (environment, base, detail) => {
+    const { scene, meshes } = sceneFixture()
+    const elevation = new TerrainElevation(geometry.path)
+    const renderer = createTerrainTerraces(scene, geometry, false, environment, elevation)
+    const crests = terrainTerraceSpans(geometry.path, environment)
+      .filter(({ a }) => a.mounted).map(({ a }) => elevation.anchor(a.crestX, a.crestY))
+      .filter(crest => crest.raised)
+    const camera = scene.cameras.main
+    renderer?.updateWindow(aroundOrigin)
+    const vertices = meshes[0]?.vertices
+    if (!vertices) throw new Error('Missing terrain mesh')
+    for (const scrollX of [-128, -80]) {
+      camera.scrollX = scrollX
+      renderer?.render(0, 0)
+      for (const crest of crests) crest.project(scrollX + camera.width / 2, camera.scrollY + camera.height / 2)
+      const bases = spriteQuads(vertices, base)
+      expect(bases.some(({ x, y }) => crests.some(crest => Math.hypot(x - crest.x, y - crest.y) < .001))).toBe(true)
+    }
+    const before = spriteQuads(vertices, detail)
+    expect(before.length).toBeGreaterThan(0)
+    renderer?.render(1, 0)
+    const after = spriteQuads(vertices, detail)
+    if (environment === 'desert') expect(after).toEqual(before)
+    else expect(after).not.toEqual(before)
+    renderer?.destroy()
+  })
+
+  it.each(environments)('%s emits the same rim as the surface on roadside and isolated cliffs', environment => {
+    const terrain = paintTerrain(EMPTY_TERRAIN, Array.from({ length: 320 }, (_, i) => ({
+      column: 2 + i % 10, row: Math.floor(i / 10) - 16,
+    })), 'hill2')
+    const course = buildTrackGeometry({
+      routeKind: 'point-to-point', terrain,
+      points: [{ x: 0, y: -640, surface: 'street' }, { x: 0, y: 640, surface: 'street' }],
+    })
+    const { scene, meshes } = sceneFixture()
+    const field = new TerrainElevation(course.path)
+    const layer = createTerrainTerraces(scene, course, false, environment, field)
+    const wall = roadCuts(course.path, environment).find(({ a }) => a.width >= 48 && Math.abs(a.y) < 120)
+    const island = terrainTerraceSpans(course.path, environment).find(({ a }) => a.cliff > 0 && Math.abs(a.y) < 120)
+    const mesh = meshes[0]
+    if (!mesh || !wall || !island) throw new Error('Missing direct drop')
+    const camera = scene.cameras.main
+    camera.width = 960
+    camera.scrollX = -480
+    layer?.updateWindow({ ...aroundOrigin, right: 600 })
+    for (const centerY of [-60, 60]) {
+      camera.scrollY = centerY - camera.height / 2
+      layer?.render(2, .08)
+      for (const { a } of [wall, island]) {
+        const crest = field.anchor(a.crestX, a.crestY)
+        crest.project(0, centerY)
+        expect(crest.raised).toBe(true)
+        expect(containsCliffVertex(mesh, crest.x, crest.y)).toBe(true)
+      }
+    }
+    layer?.destroy()
+  })
+
   it.each(environments)('%s creates deterministic closed spans for both hill levels', environment => {
     const spans = terrainTerraceSpans(geometry.path, environment)
     expect(spans).toEqual(terrainTerraceSpans(geometry.path, environment))
@@ -203,7 +295,7 @@ describe('terrain terrace meshes', () => {
 
 it.each([.9, 1.1])('roots desert plants at reach %s while keeping parallax and rolling tumbleweed', reach => {
   const sprite = vi.fn()
-  const brush = new TerraceMotion({ sprite }, 'desert', false)
+  const brush = new TerraceMotion({ sprite, parallax: terrainParallax(128, 128) }, 'desert', false)
   const sample = terrainTerraceSpans(geometryWithHills(true).path, 'desert')[0]
   if (!sample) throw new Error('Missing desert bank')
   const anchor = { ...sample.a, index: 4, reach, upper: false, phase: 0, wind: 0 }

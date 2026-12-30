@@ -1,4 +1,4 @@
-import type { MeadowElevation, ElevationAnchor } from './meadowElevation'
+import type { TerrainElevation, ElevationAnchor } from './terrainElevation'
 import type { Track, Vector2 } from '@/domain/model'
 import { sceneryScale, TREE_SIZE } from '@/domain/track/sceneryTransform'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -27,7 +27,7 @@ export function zoneCoversPlayer(point: Vector2, items: readonly ZoneItem[]): bo
 }
 
 export function manualSceneryCover(
-  { environmentId, trees, scenery }: Pick<Track, 'environmentId' | 'trees' | 'scenery'>, elevation?: MeadowElevation,
+  { environmentId, trees, scenery }: Pick<Track, 'environmentId' | 'trees' | 'scenery'>, elevation?: TerrainElevation,
 ) {
   if (!trees.length && !scenery?.length) return
   const index = new ZonePointIndex<Vector2 & { radius: number; anchor: ElevationAnchor | undefined }>()

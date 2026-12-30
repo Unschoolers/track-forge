@@ -1,5 +1,5 @@
-import { meadowElevation } from './meadowElevation'
-import { MeadowSurface } from './meadowSurface'
+import { terrainElevation } from './terrainElevation'
+import { TerrainSurfaceMesh } from './terrainSurfaceMesh'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
 import type { SurfaceWeathering } from '@/domain/race/weather'
@@ -132,7 +132,7 @@ class AtlasLayer {
 
   constructor(
     private readonly scene: Phaser.Scene, private readonly depth: number, private readonly wet: boolean,
-    readonly relief?: MeadowSurface,
+    readonly relief?: TerrainSurfaceMesh,
   ) {}
 
   render(inView: (x: number, y: number) => boolean): void {
@@ -394,9 +394,9 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   const job = atlasJob(scene.textures, geometry, night, environment, appearance)
   for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, appearance)) { /* finish pending work */ }
   if (!job.available) return undefined
-  const elevation = meadowElevation(geometry.path, environment, appearance.surface ?? 'none', !!appearance.motion)
+  const elevation = terrainElevation(geometry.path, appearance.surface ?? 'none', !!appearance.motion)
   const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, appearance.surface === 'wet',
-    elevation && depth === RACE_ATLAS_DEPTHS[1] ? new MeadowSurface(scene, depth, elevation) : undefined))
+    elevation && depth === RACE_ATLAS_DEPTHS[1] ? new TerrainSurfaceMesh(scene, depth, elevation) : undefined))
   const bridgeLayer = layers[4]
   if (!bridgeLayer) throw new Error('Missing race atlas bridge layer.')
   for (const frame of job.frames) {
@@ -422,10 +422,7 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
     elevation,
     render(view: GroundViewport, bounds = groundViewportBounds(view)) {
       if (destroyed) return
-      if (elevation) {
-        elevation.centerX = view.centerX
-        elevation.centerY = view.centerY
-      }
+      elevation?.setView(view)
       const inView = raceTileVisibility(view, GROUND_TILE_SIZE)
       tileWindow = bindAtlasWindow(activeLayers, bounds, tileWindow)
       for (const layer of activeLayers) layer.render(inView)

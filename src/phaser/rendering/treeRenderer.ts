@@ -7,7 +7,7 @@ import type { GroundViewport } from '@/presentation/environments/groundTexture'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, raceTreeSpriteKind, treeAppearanceRandom, type TreeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
 import { drawTreeEllipse, ElevatedTrees } from './elevatedTrees'
-import type { MeadowElevation } from './meadowElevation'
+import type { TerrainElevation } from './terrainElevation'
 import { registerSceneryAtlas } from './sceneryAtlasTexture'
 import { registerShadowAtlas, SHADOW_FRAME_SIZE } from './sceneryShadowAtlas'
 import type { TreeSeason } from '@/domain/track/treeSeason'
@@ -302,7 +302,7 @@ function renderStaticTreePresentation(
     frameFor: (item: TreePrimitive) => string
     lightingFor: (item: TreePrimitive) => CanopyLighting
     shadowTexture?: string | undefined
-    elevation?: MeadowElevation | undefined
+    elevation?: TerrainElevation | undefined
   },
 ): ((view: GroundViewport) => void) | undefined {
   const elevated = elevation ? new ElevatedTrees(elevation) : undefined
@@ -408,7 +408,7 @@ interface TreeRenderOptions {
   canopyGraphics?: Phaser.GameObjects.Graphics | undefined
   material?: SurfaceWeathering | undefined
   artworkFor?: TreeArtworkSelector | undefined
-  elevation?: MeadowElevation | undefined
+  elevation?: TerrainElevation | undefined
 }
 
 export function renderTrees(
@@ -427,7 +427,7 @@ export function renderTrees(
   if (texture && options.staticGpuBatch) {
     return renderStaticTreePresentation(graphics, canopyGraphics, texture, {
       atlas, bitmap, primitives, frameFor, shadowTexture,
-      elevation: environment === 'grass' ? options.elevation : undefined,
+      elevation: options.elevation,
       lightingFor: item => raceTreeCanopyLighting(item, night, material),
     })
   }

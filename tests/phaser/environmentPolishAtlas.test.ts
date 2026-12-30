@@ -1,12 +1,24 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { MATERIAL_CELLS, MATERIAL_SIZE, MEADOW_WATER_SIZE, validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
+import { drawSummitTile, MATERIAL_CELLS, MATERIAL_SIZE, MEADOW_WATER_SIZE, validateMeadowWaterDimensions, validatePolishAtlas } from '@/presentation/environments/environmentPolishAtlas'
 import { terrainPattern } from '@/presentation/environments/terrainBitmapPrimitives'
 import { waterSurfacePattern } from '@/presentation/environments/waterMaterials'
 
 describe('generated environment materials', () => {
   it('keeps each theme in its own quadrant across all sheets', () => {
     expect(MATERIAL_CELLS).toEqual({ grass: [0, 0], desert: [1, 0], cityscape: [0, 1], 'kids-room': [1, 1] })
+  })
+
+  it('excludes the yellow foam border from the concrete summit without resizing the interior', () => {
+    const sheet = document.createElement('canvas')
+    const drawImage = vi.fn()
+    drawSummitTile({ drawImage }, sheet, 'cityscape')
+    expect(drawImage.mock.calls).toEqual([
+      [sheet, 0, 514, 510, 510, 0, 2, 510, 510],
+      [sheet, 0, 514, 510, 2, 0, 0, 510, 2],
+      [sheet, 508, 514, 2, 510, 510, 2, 2, 510],
+      [sheet, 508, 514, 2, 2, 510, 0, 2, 2],
+    ])
   })
 
   it.each(['water', 'slope', 'summit'] as const)('requires independent 512px %s cells', kind => {

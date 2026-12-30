@@ -1,4 +1,4 @@
-import type { MeadowElevation } from './meadowElevation'
+import type { TerrainElevation } from './terrainElevation'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
@@ -13,7 +13,7 @@ interface TerrainLighting {
   readonly sun: boolean
   readonly surface: SurfaceWeathering
   readonly animate: boolean
-  readonly elevation?: MeadowElevation | undefined
+  readonly elevation?: TerrainElevation | undefined
 }
 
 export interface RaceTerrainEffects {

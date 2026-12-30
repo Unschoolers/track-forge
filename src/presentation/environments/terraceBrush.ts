@@ -1,5 +1,5 @@
 export const TERRACE_SHEET = {
-  width: 336, height: 144, inset: 8, period: 320, strip: 44, bank: 2, outcrop: 50,
+  width: 336, height: 144, shade: 330, range: 5, inset: 8, period: 320, strip: 44, bank: 2, outcrop: 50,
   details: 98, step: 46, size: 44, last: 6, density: 3,
 }
 export interface TerraceBrush {

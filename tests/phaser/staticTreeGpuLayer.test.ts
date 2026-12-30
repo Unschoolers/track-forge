@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import Phaser from 'phaser'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { MeadowElevation } from '@/phaser/rendering/meadowElevation'
+import { TerrainElevation } from '@/phaser/rendering/terrainElevation'
 import { buildTreePresentation, raceTreeCanopyTint, renderStaticTreeCanopies, renderTrees, type TreePrimitive } from '@/phaser/rendering/treeRenderer'
 import { raceTreeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 
@@ -68,7 +68,7 @@ function elevatedTrack() {
     points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }],
     terrain: { cellSize: 32, cells: [...hill(6), ...hill(38)] },
   }).path
-  return { terrainSurface: path.terrainSurface, elevation: new MeadowElevation(path) }
+  return { terrainSurface: path.terrainSurface, elevation: new TerrainElevation(path) }
 }
 
 function treeGpuLayer() {
@@ -117,9 +117,9 @@ describe('camera-projected race tree members', () => {
     expect(ellipse).not.toHaveBeenCalled()
   })
 
-  it('keeps GPU shading and projects cast shadows independently at their terrain receivers', () => {
+  it.each(['grass', 'cityscape', 'desert', 'kids-room'] as const)('projects GPU tree shadows onto their %s receivers', environment => {
     const { graphics, canopy, shadow } = elevationRenderer()
-    const options = elevatedTrack()
+    const options = { ...elevatedTrack(), environment }
     const edgeTree = { x: 216, y: 256 }
     const trees = [plainTree, hillTree, edgeTree, { x: 128, y: 1280 }]
     const update = renderTrees(graphics, trees, false, { staticGpuBatch: true, ...options })
