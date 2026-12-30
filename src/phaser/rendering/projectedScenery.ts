@@ -1,15 +1,13 @@
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
+import type { ProjectedGeometry } from './projectedGeometry'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
-import type { TowerGeometry } from './towerGeometry'
-import type { ReliefGeometry } from './reliefGeometry'
 import type { ZoneMesh, ZoneScene } from './zoneRenderTypes'
 
 const HALF = .5
-type Geometry = TowerGeometry | ReliefGeometry
 interface Landmark {
   readonly mesh: ZoneMesh
-  readonly geometry: Geometry
+  readonly geometry: ProjectedGeometry
   readonly bounds: WorldBounds
 }
 
@@ -20,8 +18,8 @@ export class ProjectedScenery {
 
   constructor(
     private readonly scene: ZoneScene, private readonly key: string, canvas: HTMLCanvasElement,
-    private readonly build: (item: ZoneItem) => Geometry | undefined,
-    private readonly elevation: number,
+    private readonly build: (item: ZoneItem) => ProjectedGeometry | undefined,
+    private readonly elevation: (item: ZoneItem) => number,
   ) {
     const texture = scene.textures.create(key, canvas)
     if (!texture) throw new Error('Could not register scenery atlas')
@@ -31,7 +29,7 @@ export class ProjectedScenery {
     }
   }
 
-  private create(item: ZoneItem, geometry: Geometry): Landmark {
+  private create(item: ZoneItem, geometry: ProjectedGeometry): Landmark {
     const { x, y, scale, vertices, indices } = geometry
     const camera = this.scene.cameras.main
     geometry.project(camera.scrollX + camera.width * HALF, camera.scrollY + camera.height * HALF, 0)
@@ -40,7 +38,7 @@ export class ProjectedScenery {
     mesh.useOrderedIndices = true
     mesh.setScale(scale)
     mesh.setRotation(item.angle)
-    mesh.setDepth(WORLD_RENDER_DEPTH.environmentScenery + this.elevation)
+    mesh.setDepth(WORLD_RENDER_DEPTH.environmentScenery + this.elevation(item))
     return { geometry, mesh, bounds: geometry.footprint() }
   }
 

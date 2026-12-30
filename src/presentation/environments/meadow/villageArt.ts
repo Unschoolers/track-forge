@@ -1,5 +1,5 @@
 import { DISTRICT_CELL } from '../districtCatalog'
-import { drawHouseRoofs } from '../cityscape/houseRoofs'
+import { drawHouseRoofs, WINGS } from '../cityscape/houseRoofs'
 import { raisedCutout } from '../raisedCutout'
 import { mixDistrictCell } from '../districtPaint'
 import { createGroundTileRandom } from '../groundTexture'
@@ -105,7 +105,7 @@ function gardenPath(ctx: Context, night: boolean): void {
 
 /** Farm gardens and a soft footpath replace the paved city lot. The roof
  * reuses the original keyed tiles, including the lit panes and dormers. */
-export function drawCottage(ctx: Context, variant: number, finish: number, night: boolean): void {
+export function drawCottage(ctx: Context, variant: number, finish: number, night: boolean, baseOnly = false): void {
   softArtShadow(ctx, LOT, night, LOT.shade)
   gardenPath(ctx, night)
   garden(ctx, variant, night)
@@ -113,11 +113,24 @@ export function drawCottage(ctx: Context, variant: number, finish: number, night
   const { cell, tree } = ROOFS[variant] ?? ROOFS[0]
   const roof = mixDistrictCell('old-town-block', cell, finish, night)
   raisedCutout(ctx, EAVES.rise, night, () => ctx.drawImage(roof, HOME.x, HOME.y, HOME.width, HOME.width))
+  if (!baseOnly) drawCottageTop(ctx, variant, finish, night)
+  const x = (variant % SIDES.length ? 1 : -1) * GARDEN.corner
+  raisedCutout(ctx, EAVES.treeRise, night, () => plant(ctx, tree, night, { x, y: GARDEN.rear, size: GARDEN.tree }))
+}
+
+export function cottageWings(variant: number) {
+  const { cell } = ROOFS[variant] ?? ROOFS[0]
+  const scale = HOME.width / DISTRICT_CELL
+  return (WINGS[cell] ?? []).map(({ x, y, w, h }) => ({
+    x: HOME.x + x * scale, y: HOME.y + y * scale, width: w * scale, height: h * scale,
+  }))
+}
+
+export function drawCottageTop(ctx: Context, variant: number, finish: number, night: boolean): void {
+  const { cell } = ROOFS[variant] ?? ROOFS[0]
   ctx.save()
   ctx.translate(HOME.x, HOME.y)
   ctx.scale(HOME.width / DISTRICT_CELL, HOME.width / DISTRICT_CELL)
   drawHouseRoofs(ctx, cell, finish, night)
   ctx.restore()
-  const x = (variant % SIDES.length ? 1 : -1) * GARDEN.corner
-  raisedCutout(ctx, EAVES.treeRise, night, () => plant(ctx, tree, night, { x, y: GARDEN.rear, size: GARDEN.tree }))
 }

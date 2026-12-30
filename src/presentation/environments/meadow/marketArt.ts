@@ -208,7 +208,7 @@ function awning(ctx: Context, color: string, night: boolean): void {
   ctx.restore()
 }
 
-function stall(ctx: Context, { x, y, angle, color, crop }: Stall, night: boolean): void {
+function stall(ctx: Context, { x, y, angle, color, crop }: Stall, night: boolean, baseOnly: boolean): void {
   const { width, depth, height, corner, shadow } = AWNING
   softArtShadow(ctx, { ...shadow, x: x + shadow.x, y: y + shadow.y }, night, shadow.alpha)
   ctx.save()
@@ -224,7 +224,7 @@ function stall(ctx: Context, { x, y, angle, color, crop }: Stall, night: boolean
   ctx.fillStyle = flatArtColor('#684831', night)
   ctx.fillRect(COUNTER.x, COUNTER.y - COUNTER.post, COUNTER.post, COUNTER.depth + COUNTER.post)
   ctx.fillRect(-COUNTER.x - COUNTER.post, COUNTER.y - COUNTER.post, COUNTER.post, COUNTER.depth + COUNTER.post)
-  awning(ctx, color, night)
+  if (!baseOnly) awning(ctx, color, night)
   ctx.restore()
 }
 
@@ -279,7 +279,18 @@ function stringLights(ctx: Context, night: boolean): void {
 }
 
 /** Village lots face the street along the positive local y-axis. */
-export function drawMarket(ctx: Context, variant: number, night: boolean): void {
+export function drawMarketTop(ctx: Context, variant: number, night: boolean): void {
+  for (const { x, y, angle, color } of (PLANS[variant] ?? PLANS[0]).stalls) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(angle)
+    awning(ctx, color, night)
+    ctx.restore()
+  }
+  stringLights(ctx, night)
+}
+
+export function drawMarket(ctx: Context, variant: number, night: boolean, baseOnly = false): void {
   const index = Math.abs(Math.trunc(variant)) % PLANS.length
   const plan = PLANS[index] ?? PLANS[0]
   ctx.save()
@@ -287,13 +298,13 @@ export function drawMarket(ctx: Context, variant: number, night: boolean): void 
   entrancePath(ctx, night)
   court(ctx, index, night)
   fountain(ctx, plan.fountain, night)
-  for (const vendor of plan.stalls) stall(ctx, vendor, night)
+  for (const vendor of plan.stalls) stall(ctx, vendor, night, baseOnly)
   for (const [i, place] of SHOPPERS.entries()) {
     if (i !== index) drawShopper(ctx, place, (index + i) % SHOPPERS.length, night)
   }
   plant(ctx, 'lupine', night, { x: -36, y: 34, size: 26 })
   plant(ctx, 'daisy', night, { x: 38, y: 31, size: 24 })
   plant(ctx, 'fern', night, { x: 0, y: -42, size: 23 })
-  stringLights(ctx, night)
+  if (!baseOnly) stringLights(ctx, night)
   ctx.restore()
 }

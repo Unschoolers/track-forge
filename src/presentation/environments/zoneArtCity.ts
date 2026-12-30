@@ -100,8 +100,9 @@ function spill(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(x - radius, y - radius, radius + radius, radius + radius)
 }
 
-/** City Park seats and Race Festival canopies have separate sheets and recipes. */
-export function drawCityDetail(ctx: CanvasRenderingContext2D, feature: keyof typeof CITY_DETAIL_ATLASES, variant: number, night: boolean, finish: number): void {
+type Detail = keyof typeof CITY_DETAIL_ATLASES
+
+export function drawCityPad(ctx: CanvasRenderingContext2D, feature: Detail, variant: number, night: boolean): void {
   const park = feature === 'city-bench'
   const pad = PARK_PADS[variant] ?? PARK_PADS[0]
   softArtShadow(ctx, park ? pad.contact : CONTACT, night, ALPHA)
@@ -110,9 +111,19 @@ export function drawCityDetail(ctx: CanvasRenderingContext2D, feature: keyof typ
     stallApron(ctx, variant, night)
     if (night) spill(ctx)
   }
+}
+
+export function drawCityTop(ctx: CanvasRenderingContext2D, feature: Detail, variant: number, night: boolean, finish: number): void {
+  const park = feature === 'city-bench'
+  const pad = PARK_PADS[variant] ?? PARK_PADS[0]
   const cell = mixDistrictCell(feature, variant, finish, night)
   raisedCutout(ctx, park ? pad.rise : FESTIVAL.rise, night, () => {
     ctx.drawImage(cell, -SIZE * HALF, -SIZE * HALF, SIZE, SIZE)
   })
   if (!park) eaveLights(ctx, variant, night)
+}
+
+export function drawCityDetail(ctx: CanvasRenderingContext2D, feature: Detail, variant: number, night: boolean, finish: number): void {
+  drawCityPad(ctx, feature, variant, night)
+  drawCityTop(ctx, feature, variant, night, finish)
 }

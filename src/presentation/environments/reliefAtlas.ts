@@ -1,17 +1,16 @@
 import { drawDesertTop } from './desert/art'
 import { type DesertFeature, isDesertFeature, isOutpost } from './desert/catalog'
-import { drawHabitatTop } from './meadowHabitatArt'
-import { drawDarkTop, drawTreeTop } from './meadow/woodlandCrown'
+import { drawTreeTop } from './meadow/woodlandCrown'
 import { createArtCanvas } from './meadowBitmapArt'
 import { desertSheet } from './sceneryBitmapArt'
 import type { ZoneItem } from './zoneItem'
 import { zonePlantingProfile } from './zonePlantingProfiles'
 
-type Feature = DesertFeature | 'tree' | 'pine' | 'birch'
+type Feature = DesertFeature | 'tree'
 export type RaisedItem = ZoneItem & { readonly feature: Feature }
 export function isRaised(item: ZoneItem): item is RaisedItem {
   const { feature } = item
-  return feature === 'tree' || feature === 'pine' || feature === 'birch' || isDesertFeature(feature)
+  return (feature === 'tree' && item.kind.startsWith('city-')) || isDesertFeature(feature)
 }
 
 // Bounds in the 100-unit stamp. Keep room for local shadows but leave all
@@ -19,8 +18,6 @@ export function isRaised(item: ZoneItem): item is RaisedItem {
 export const TOPS = {
   mesa:      { width: 114, height: 114, centerY:  0, pixels: 1.5, lift: .096 },
   palm:      { width:  96, height:  96, centerY:  0, pixels: 1.5, lift: .19 },
-  pine:      { width: 124, height: 124, centerY:  0, pixels: 1.5, lift: .22 },
-  birch:     { width: 124, height: 124, centerY:  0, pixels: 1.5, lift: .17 },
   tree:      { width: 124, height: 124, centerY:  0, pixels: 2,   lift: .20 },
   casino:    { width: 100, height:  98, centerY: -4, pixels: 2,   lift: .215 },
   roadhouse: { width:  76, height:  76, centerY:  0, pixels: 2,   lift: .105 },
@@ -36,7 +33,7 @@ const MAX_SIDE = 2048
 const HALF = .5
 
 export function reliefKey({ feature, variant, finish, kind }: RaisedItem): string {
-  const color = isDesertFeature(feature) ? finish : kind === 'dark-forest' ? kind : zonePlantingProfile(kind).bed
+  const color = isDesertFeature(feature) ? finish : zonePlantingProfile(kind).bed
   return `top:${feature}:${variant}:${color ?? 0}`
 }
 
@@ -75,9 +72,7 @@ function wallSlot(feature: keyof typeof FACADES, shade: boolean, night: boolean)
 function paintTop(ctx: CanvasRenderingContext2D, item: RaisedItem, night: boolean): void {
   const { feature, kind, variant } = item
   if (isDesertFeature(feature)) drawDesertTop(ctx, { ...item, feature }, night)
-  else if (kind === 'dark-forest') drawDarkTop(ctx, feature, variant, night, 0)
-  else if (feature === 'tree') drawTreeTop(ctx, variant, zonePlantingProfile(kind), night, 0)
-  else drawHabitatTop(ctx, feature, variant, night)
+  else drawTreeTop(ctx, variant, zonePlantingProfile(kind), night, 0)
 }
 
 function topSlot(item: RaisedItem, night: boolean): Slot {

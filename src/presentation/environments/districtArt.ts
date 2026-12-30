@@ -34,9 +34,17 @@ export function drawRoofCell(ctx: Context, feature: DistrictFeature, roof: Retur
 
 /** Preserve the straight-down projection, including circular tanks, at every heading. */
 export function drawDistrict(ctx: Context, feature: DistrictFeature, variant: number, night: boolean, finish = 0): void {
+  paintDistrict(ctx, feature, variant, { night, finish, layer: 'complete' })
+}
+
+export function paintDistrict(
+  ctx: Context, feature: DistrictFeature, variant: number,
+  options: { night: boolean; finish: number; layer: 'complete' | 'ground' },
+): void {
+  const { night, finish } = options
   const roof = drawPlaza(ctx, feature, variant, night, finish)
   drawRoofCell(ctx, feature, roof, night, finish)
-  drawDistrictDetails(ctx, feature, roof, finish, night)
+  drawDistrictDetails(ctx, feature, roof, options)
   dressFrontage(ctx, feature, variant, night, finish)
   if (night) drawDistrictNeon(ctx, feature, variant, finish)
 }

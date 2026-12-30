@@ -123,22 +123,25 @@ function upperBranches(ctx: Context, species: CrownSpecies, variant: number, nig
 
 /** Build a single overhead stamp from the zone-only, normal-lit sheet.
  * The dark lower tier is visible through gaps in the smaller upper crown. */
-export function drawDarkCrown(ctx: Context, species: CrownSpecies, variant: number, night: boolean, { turn, baseOnly }: CrownPose): void {
+export function drawDarkCrown(ctx: Context, species: CrownSpecies, variant: number, night: boolean, turn: number): void {
   if (!Number.isInteger(variant) || variant < 0 || variant >= WOODLAND_ATLAS.columns) throw new Error('Unknown woodland variant')
-  const time = night ? 'night' : 'day'
-  softArtShadow(ctx, BANK, night, BANK.opacity)
-  ctx.rotate(turn)
-  lowerBranches(ctx, species, variant, night)
-  grade(ctx, PALETTE[time], turn)
-  if (!baseOnly) drawDarkTop(ctx, species, variant, night, turn)
+  drawForestFloor(ctx, species, variant, night, turn)
+  drawCrownTips(ctx, species, variant, night, turn)
 }
 
-export function drawDarkTop(ctx: Context, species: CrownSpecies, variant: number, night: boolean, turn: number): void {
+export function drawCrownTips(ctx: Context, species: CrownSpecies, variant: number, night: boolean, turn: number): void {
   upperBranches(ctx, species, variant, night)
   grade(ctx, TIPS[night ? 'night' : 'day'], turn)
   if (night && species !== 'shrub') {
     for (const { x, y, halo } of GLINTS[variant] ?? []) meadowLight(ctx, x, y, halo, false)
   }
+}
+
+export function drawForestFloor(ctx: Context, species: CrownSpecies, variant: number, night: boolean, turn: number): void {
+  softArtShadow(ctx, BANK, night, BANK.opacity)
+  ctx.rotate(turn)
+  lowerBranches(ctx, species, variant, night)
+  grade(ctx, PALETTE[night ? 'night' : 'day'], turn)
 }
 
 const LEAF_LIGHT = { day: ['#25551b0e', '#19432216', '#091a2152'], night: ['#1134518a', '#0c2949a1', '#030f29c7'] }
@@ -166,8 +169,11 @@ function crownScale(profile: PlantingProfile): number {
 }
 
 export function drawTreeTop(ctx: Context, variant: number, profile: PlantingProfile, night: boolean, turn: number): void {
+  drawLeafCrown(ctx, variant, night, crownScale(profile), turn)
+}
+
+export function drawLeafCrown(ctx: Context, variant: number, night: boolean, scale: number, turn: number): void {
   const time = night ? 'night' : 'day'
-  const scale = crownScale(profile)
   const px = SCENERY_SPRITE_SIZE
   const side = CROWN.side * scale
   const sheet = woodlandSheet(BROADLEAF_ATLAS)
@@ -175,4 +181,14 @@ export function drawTreeTop(ctx: Context, variant: number, profile: PlantingProf
     ctx.drawImage(sheet, variant * px, 0, px, px, CROWN.x - side * HALF, CROWN.y - side * HALF, side, side)
   })
   grade(ctx, LEAF_LIGHT[time], turn)
+}
+
+const SIDES = [-1, 1]
+export function drawOakBase(ctx: Context, variant: number, night: boolean): void {
+  softArtShadow(ctx, BANK, night, BANK.opacity)
+  ctx.save()
+  ctx.scale(SIDES[variant % SIDES.length] ?? 1, 1)
+  spreadBranches(ctx, variant, night)
+  ctx.restore()
+  grade(ctx, LEAF_SHADOW[night ? 'night' : 'day'], 0)
 }

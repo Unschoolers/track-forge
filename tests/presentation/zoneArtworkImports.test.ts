@@ -49,23 +49,29 @@ function isManualAsset(path: string): boolean {
   return /\/scenery\/(?:grass|desert|cityscape|kids-room|shared)\.(?:png|webp)(?:\?|$)/u.test(path)
 }
 
+function inspectImports(path: string, source: string, modules: Record<string, string>, pending: Set<string>): string[] {
+  const violations: string[] = []
+  for (const link of dependencies(source)) {
+    if (!link.source) continue
+    const resolved = sourcePath(path, link.source.value)
+    const sheet = /\/sceneryBitmapArt(?:\.ts)?$/u.test(resolved)
+    if (isManualAsset(resolved) || (sheet && !zoneSheetImport(link))) {
+      violations.push(`${path}: ${source.slice(link.start ?? 0, link.end ?? source.length)}`)
+    }
+    if (sheet) continue
+    const local = [resolved, `${resolved}.ts`, `${resolved}/index.ts`].find(candidate => candidate in modules)
+    if (local) pending.add(local)
+  }
+  return violations
+}
+
 function manualImports(roots: readonly string[], modules: Record<string, string>): string[] {
   const violations: string[] = []
   const pending = new Set(roots)
   for (const path of pending) {
     const source = modules[path]
     if (!source) throw new Error(`Missing artwork module ${path}`)
-    for (const link of dependencies(source)) {
-      if (!link.source) continue
-      const resolved = sourcePath(path, link.source.value)
-      const sheet = /\/sceneryBitmapArt(?:\.ts)?$/u.test(resolved)
-      if (isManualAsset(resolved) || (sheet && !zoneSheetImport(link))) {
-        violations.push(`${path}: ${source.slice(link.start ?? 0, link.end ?? source.length)}`)
-      }
-      if (sheet) continue
-      const local = [resolved, `${resolved}.ts`, `${resolved}/index.ts`].find(candidate => candidate in modules)
-      if (local) pending.add(local)
-    }
+    violations.push(...inspectImports(path, source, modules, pending))
   }
   return violations
 }

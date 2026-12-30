@@ -1,8 +1,19 @@
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
+
 interface Point { readonly x: number; readonly y: number }
 interface Frame { readonly u: number; readonly v: number; readonly w: number; readonly h: number }
-interface Face { readonly left: Point; readonly right: Point; readonly start: number }
+interface Face {
+  readonly x: number
+  readonly y: number
+  readonly endX: number
+  readonly endY: number
+  readonly width: number
+  readonly height: number
+  readonly start: number
+}
 
 const STRIDE = 4
+const PAIR = 8
 const FIRST = 0
 const SECOND = 1
 const THIRD = 2
@@ -10,10 +21,16 @@ const FOURTH = 3
 
 /** Shared mutable buffers and projection primitives for small local meshes. */
 export abstract class ProjectedGeometry {
+  abstract readonly x: number
+  abstract readonly y: number
+  abstract readonly scale: number
   readonly vertices: number[] = []
   readonly indices: number[] = []
   private readonly faces: Face[] = []
   private used = 0
+
+  abstract footprint(): WorldBounds
+  abstract project(cameraX: number, cameraY: number, time: number): void
 
   protected quad({ u, v, w, h }: Frame): number {
     const start = this.vertices.length
@@ -31,7 +48,13 @@ export abstract class ProjectedGeometry {
 
   protected show(first: number): void {
     const a = first / STRIDE, b = a + SECOND, c = a + THIRD, d = a + FOURTH
+    // Refill the live prefix. Resetting the array length to zero discards
+    // the backing store on V8, even when the next frame has identical faces.
     const indices = this.indices
+    if (indices[this.used] === a) {
+      this.used += PAIR
+      return
+    }
     indices[this.used++] = a
     indices[this.used++] = b
     indices[this.used++] = c
@@ -62,15 +85,19 @@ export abstract class ProjectedGeometry {
     const start = this.quad(frame)
     this.point(start, SECOND, left.x, left.y)
     this.point(start, FOURTH, right.x, right.y)
-    this.faces.push({ left, right, start })
+    this.faces.push({
+      x: left.x, y: left.y, endX: right.x, endY: right.y,
+      width: right.x - left.x, height: right.y - left.y, start,
+    })
   }
 
   protected sides(dx: number, dy: number): void {
-    for (const { left, right, start } of this.faces) {
-      if ((right.x - left.x) * dy <= (right.y - left.y) * dx) continue
-      this.point(start, FIRST, left.x + dx, left.y + dy)
-      this.point(start, THIRD, right.x + dx, right.y + dy)
-      this.show(start)
+    for (const face of this.faces) {
+      // The clockwise edges facing away are hidden by the roof.
+      if (face.width * dy <= face.height * dx) continue
+      this.point(face.start, FIRST, face.x + dx, face.y + dy)
+      this.point(face.start, THIRD, face.endX + dx, face.endY + dy)
+      this.show(face.start)
     }
   }
 
@@ -79,6 +106,6 @@ export abstract class ProjectedGeometry {
   }
 
   protected finish(): void {
-    this.indices.length = this.used
+    if (this.used !== this.indices.length) this.indices.length = this.used
   }
 }

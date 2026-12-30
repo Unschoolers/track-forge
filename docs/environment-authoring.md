@@ -274,6 +274,23 @@ ground shadows in the world-aligned pass.
   shadow in the tile. Check that the crown still overlaps its boughs on
   opposite sides of the camera. Trees use the same projection and visibility
   window as buildings. The editor and still modes bake the complete tree.
+- Animated Meadow WebGL races keep ground contact, paths, hooves and shadows
+  in the scenery tiles. Pair each entry in `meadow/meadowBase.ts` with its
+  raised artwork in `meadow/meadowPanels.ts`. Keep the still painter complete
+  for the editor, Canvas, Low quality and reduced motion.
+  - Each drawing uses local coordinates with 100 units per placement. Measure
+    the visible bounds across every pose, finish and light. Allow room for
+    shadow blur and glow. Rotate the trimmed canopy around its planting point.
+  - Share a single sheet per lighting pass. Key it by appearance, excluding
+    camera position, placement phase and orchard orientation. The full
+    catalogue must fit within 2048 × 2048 including transparent gutters.
+    Upload it before racing and reuse vertex and index buffers during play.
+  - Use elapsed time and the placement phase for wind, ripples, wings, sails,
+    chimney smoke, grazing and cheering. Keep the animated panels aligned with
+    their bases as the camera crosses the subject. Check all eight zones at
+    race zoom and close up by day and night. Exercise atlas packing, culling
+    and time jumps in `tests/phaser/meadowGeometry.test.ts` and
+    `tests/phaser/sceneryZoneRenderer.test.ts`.
 - Work in the original 192 px district cell. Match the upper hips and wings in
   `cityscape/houseRoofs.ts` to the keyed pigment and occupancy of the house.
   Old Town and Meadow cottages share the painter. Keep the tower pool,
@@ -289,12 +306,36 @@ ground shadows in the world-aligned pass.
     and the shared glass, rotor and beacon into a single texture. Keep the
     two-pixel gutters. The eight designs and six finishes fit in at most
     8 × 8 cells of 136 px each (4.52 MiB of RGBA pixels).
+  - Set the roof and crown bounds in the 132 px inner panel. Use exclusive
+    right and bottom coordinates. Check all six finishes in both lighting
+    modes, including the glow. Leave two clear texels around the painted
+    area. Crop the quad and its texture coordinates together, keeping the
+    original scale and optical centre. Keep walls, fans and the beacon
+    within the original 192 px district cell used for visibility checks.
   - `TowerGeometry` projects each crown away from the camera centre by up
     to a quarter of the lot size, scaled by the existing building height.
     The roof and fans follow 91% of that shift. Connect the visible walls
     to their fixed ground corners. Check both directions through the centre,
     the mast at night and the road edge at race zoom. Cull from the fixed
     footprint only while the projection moves strictly outwards.
+- For the other Cityscape zones, use `cityscape/cityRelief.ts` to register the
+  moving part against its fixed base. In animated WebGL races, Old Town lifts
+  roof details, Urban Park lifts the bench tops, Race Festival
+  lifts the canopy and its string lights, and Docks lifts cargo, roof fittings
+  and pier lamps. Keep pads, shadows, pier decking and pools of light fixed.
+  Use the complete stamp for still modes and the editor.
+  - Paint each appearance used by the route once into the shared Cityscape
+    sheet. Each 128 px slot reserves two clear pixels on every side. Include
+    the finish in the key only when it changes the upper artwork. The current
+    catalog fits within 12 × 12 slots (9 MiB RGBA at maximum).
+  - For a new design, check the alpha bounds of each finish in daylight and
+    darkness. Set the symmetric inset in `cityLayers.ts` so two clear texels
+    remain inside the cropped frame. Keep the original 124 px frame size in
+    `setTrim` so the artwork stays registered with the base.
+  - Check rotation and registration on both sides of the street, day and
+    night. Pan off screen and back, then hold the camera still. Reuse the
+    texture and resume at the current projection without changing placement.
+    Festival crowds and the crane transfer keep their own animation timing.
 - In the freight yard, keep the cantilever over the road open. The working
   area stays behind the portal. The editor, Low quality and reduced motion
   use the complete still crane. In animated races, bake only the fixed

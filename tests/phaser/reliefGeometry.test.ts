@@ -43,7 +43,7 @@ it('keeps each wall foot fixed and exchanges the visible faces across the centre
   }
 })
 
-it.each(['tree', 'pine', 'birch', 'mesa', 'palm', 'casino', 'roadhouse', 'hangar', 'frontier', 'paddock'] as const)(
+it.each(['tree', 'mesa', 'palm', 'casino', 'roadhouse', 'hangar', 'frontier', 'paddock'] as const)(
   'centres and bounds the projected %s top and reverses its travel with the camera', feature => {
     const mesh = new ReliefGeometry({ ...origin, feature }, sheet)
     const center = (cameraX: number) => {

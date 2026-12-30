@@ -209,18 +209,30 @@ function orchardFireflies(ctx: Context): void {
 
 /** Top-down Orchard artwork, baked once per variety and lighting condition. */
 export function drawFruitTree(ctx: Context, variant: number, finish: number, night: boolean): void {
+  drawOrchardBed(ctx, variant, finish, night)
+  ctx.save()
+  ctx.rotate(finish * CROWN.turn)
+  drawOrchardTop(ctx, variant, night)
+  ctx.restore()
+  if (night && finish === 0) orchardFireflies(ctx)
+}
+
+export function drawOrchardBed(ctx: Context, variant: number, finish: number, night: boolean): void {
   const style: OrchardVariety = ORCHARD[variant] ?? ORCHARD[0]
   orchardGround(ctx, night)
   if (style.ladder && finish === CROWN.harvest) orchardLadder(ctx, night)
   ctx.save()
   ctx.rotate(finish * CROWN.turn)
   for (const windfall of style.windfalls) orchardCrop(ctx, style.crop, windfall, GROUND.fallScale, night)
+  ctx.restore()
+}
+
+export function drawOrchardTop(ctx: Context, variant: number, night: boolean): void {
+  const style = ORCHARD[variant] ?? ORCHARD[0]
   orchardCrown(ctx, style.foliage, night)
   for (const bunch of style.bunches) {
     for (const [index, fruit] of bunch.entries()) {
       orchardCrop(ctx, style.crop, fruit, index === 0 ? CROWN.mainFruit : CROWN.sideFruit, night)
     }
   }
-  ctx.restore()
-  if (night && finish === 0) orchardFireflies(ctx)
 }

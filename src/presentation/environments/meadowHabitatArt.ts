@@ -62,20 +62,18 @@ export function drawHabitat(ctx: CanvasRenderingContext2D, feature: HabitatFeatu
   ctx.translate(shelf.x, shelf.y)
   cell(ctx, row, (variant + 1) % WOODLAND_ATLAS.columns, shelf.w, shelf.h)
   ctx.restore()
-  if (baseOnly) shadeAtNight(ctx, night)
-  else drawHabitatTop(ctx, feature, variant, night)
+  if (!baseOnly) raisedCutout(ctx, shelf.rise, night, () => cell(ctx, row, variant, width, depth))
+  if (night) shadeHabitat(ctx)
 }
 
 export function drawHabitatTop(ctx: CanvasRenderingContext2D, feature: HabitatFeature, variant: number, night: boolean): void {
   const { row, width, depth } = FORM[feature]
   raisedCutout(ctx, SHELF[feature].rise, night, () => cell(ctx, row, variant, width, depth))
-  shadeAtNight(ctx, night)
+  if (night) shadeHabitat(ctx)
 }
 
-function shadeAtNight(ctx: CanvasRenderingContext2D, night: boolean): void {
-  if (night) {
-    ctx.globalCompositeOperation = 'source-atop'
-    ctx.fillStyle = 'rgba(5,22,41,.60)'
-    ctx.fillRect(STAMP.edge, STAMP.edge, STAMP.size, STAMP.size)
-  }
+function shadeHabitat(ctx: CanvasRenderingContext2D): void {
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.fillStyle = 'rgba(5,22,41,.60)'
+  ctx.fillRect(STAMP.edge, STAMP.edge, STAMP.size, STAMP.size)
 }
