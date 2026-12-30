@@ -134,7 +134,8 @@
 }
 @keyframes race-gap-pop { from { scale: .88; } to { scale: 1; } }
 .race-hud .race-pause { align-self: center; width: 44px; height: 44px; border-radius: 50%; font-size: 19px; color: white; }
-.race-minimap { margin-inline: 4px; grid-row: 2; grid-column: 2 / 4; justify-self: end; width: clamp(68px, 23vh, 116px); aspect-ratio: 1; pointer-events: none; }
+.race-minimap, .touch-layout-minimap { --minimap-size: clamp(68px, 23vh, 116px); }
+.race-minimap { margin-inline: 4px; grid-row: 2; grid-column: 2 / 4; justify-self: end; width: var(--minimap-size); aspect-ratio: 1; pointer-events: none; }
 .race-minimap[hidden] { display: none; }
 .race-minimap svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .race-minimap path { stroke-linejoin: round; stroke-linecap: round; }
@@ -151,7 +152,8 @@
   .race-position::before { left: 9px; width: 4px; box-shadow: 6px 0 var(--race-orange); }
   .race-lap-line { padding-left: 7px; }
   .race-timing { border-radius: 0 14px 14px 0; justify-self: stretch; }
-  .race-minimap { grid-column: 1; justify-self: start; width: clamp(78px, 26vw, 120px); }
+  .race-minimap, .touch-layout-minimap { --minimap-size: clamp(78px, 26vw, 120px); }
+  .race-minimap { grid-column: 1; justify-self: start; }
   .race-clock { font-size: clamp(21px, 6.5vw, 32px); }
   .race-hud .label { font-size: clamp(9px, 2.4vw, 11px); }
   .race-position:has([data-style='target']) { padding-left: 6px; }

@@ -1,5 +1,6 @@
 import type { Preferences } from '@/application/ports/storage'
 import { MAX_TOUCH_SIZE, MIN_TOUCH_SIZE, type TouchControl, type TouchLayout, type TouchLayouts } from '@/application/touchLayouts'
+import { createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { bindPlacementGestures } from '@/ui/components/placementGestures'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createRaceHudControls } from '@/ui/screens/raceHudControls'
@@ -56,7 +57,14 @@ function createPreview(preferences: Preferences) {
     view[id].dataset.action = `position-${id}`
     view[id].setAttribute('aria-label', `Move ${LABELS[id]}`)
   }
-  return view
+  // The glass surface becomes relatively positioned when its lens mounts.
+  // Keep the reserved rectangle independent of that styling.
+  const minimap = element('div', 'touch-layout-minimap')
+  const label = createUiSurface('div', 'touch-layout-minimap-label')
+  label.append(createHomeNavigationIcon('tracks'), element('span', undefined, 'Minimap'))
+  minimap.append(label)
+  view.element.append(minimap)
+  return { ...view, minimap }
 }
 
 type Toolbar = ReturnType<typeof createToolbar>
@@ -67,14 +75,14 @@ function captureLayout(placed: PlacedControl[]): TouchLayout {
 }
 
 function bindEditor(scene: Scene, toolbar: Toolbar, remember: (layout: TouchLayout) => void) {
-  const { area, placed } = scene
+  const { area, placed, reserved } = scene
   let selected: PlacedControl | undefined
   const select = (item: PlacedControl) => {
     selected = item
     for (const control of placed) control.node.setAttribute('aria-pressed', String(item === control))
     toolbar.select(item)
   }
-  const occupied = (item: PlacedControl) => placed.filter(other => other !== item).map(other => other.box)
+  const occupied = (item: PlacedControl) => reserved.concat(placed.filter(other => other !== item).map(other => other.box))
   const preview = (item: PlacedControl, value: PlacedControl['value']) => {
     paintPlacement(area, item, value)
     select(item)
@@ -142,7 +150,7 @@ export function openTouchLayoutEditor(frame: ModalFrame, preferences: Preference
     unbind?.()
     const key = touchLayoutKey(preferences)
     const remember = (layout: TouchLayout) => { draft = { ...draft, [key]: layout } }
-    const scene = layoutTouchControls(view, preferences, reset ? {} : draft[key] ?? {})
+    const scene = layoutTouchControls(view, preferences, reset ? {} : draft[key] ?? {}, view.minimap)
     if (reset || !draft[key]) remember(captureLayout(scene.placed))
     unbind = bindEditor(scene, toolbar, remember)
   }
@@ -155,5 +163,6 @@ export function openTouchLayoutEditor(frame: ModalFrame, preferences: Preference
   card.replaceChildren(toolbar.header, view.element)
   toolbar.done.disabled = true
   observer.observe(view.element)
+  observer.observe(view.minimap)
   toolbar.back.focus({ preventScroll: true })
 }

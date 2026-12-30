@@ -92,7 +92,7 @@ export function createRaceHud(
   }
   const stopProgress = progress.subscribe(() => countdown.update(raceSession.snapshot(), progress.current))
   update(raceSession.snapshot())
-  const stopLayout = watchRaceLayout(controlView, state.preferences)
+  const stopLayout = watchRaceLayout(controlView, state.preferences, header.minimap.element)
   let unsubscribe: Unsubscribe | undefined = raceSession.subscribe(update)
 
   return {

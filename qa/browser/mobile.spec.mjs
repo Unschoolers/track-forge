@@ -258,3 +258,64 @@ test('taller button steering fits manual pedals on narrow and landscape screens'
     }
   }
 })
+
+test('a custom control stays clear of the minimap after resuming and reloading Race Again', async ({ page }) => {
+  // Two complete mobile boots and two race starts, including the remembered track.
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/?qa')
+  await enterTrackForge(page)
+  const action = name => page.locator(`[data-action="${name}"]`)
+  const start = async () => {
+    await page.getByRole('dialog', { name: 'Race setup' }).locator('[data-action="setup-start"]').tap()
+    await expect(page.locator('.race-screen')).toBeVisible()
+    await advanceCountdown(page)
+    await expect(page.locator('.race-minimap')).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Race', exact: true }).tap()
+  await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).tap()
+  await start()
+  await action('pause').click()
+  await action('race-options').click()
+  await action('options-tab-controls').click()
+  await action('controlSize-custom').click()
+  const preview = page.locator('.touch-layout-preview[data-positioned]')
+  const recover = preview.locator('[data-action="position-recover"]')
+  const zone = await preview.locator('.touch-layout-minimap').boundingBox()
+  const before = await recover.boundingBox()
+  const center = box => contact(1, box.x + box.width / 2, box.y + box.height / 2)
+  const session = await page.context().newCDPSession(page)
+  try {
+    await touch(session, 'touchStart', [center(before)])
+    await touch(session, 'touchMove', [center(zone)])
+    await releaseTouches(session)
+  } finally {
+    await session.detach()
+  }
+  const saved = await recover.boundingBox()
+  expect(saved).not.toEqual(before)
+  const clearance = (map, control) => Math.max(
+    map.x - control.x - control.width, control.x - map.x - map.width,
+    map.y - control.y - control.height, control.y - map.y - map.height,
+  )
+  expect(clearance(zone, saved)).toBeGreaterThanOrEqual(4)
+  const verify = async () => {
+    const button = page.locator('.race-controls[data-positioned] [data-action="recover"]')
+    // Positions are stored as fractions rounded to four decimals.
+    await expect.poll(() => button.boundingBox()).toEqual({
+      ...saved, x: expect.closeTo(saved.x, 0), y: expect.closeTo(saved.y, 0),
+    })
+    const map = await page.locator('.race-minimap').boundingBox()
+    expect(clearance(map, await button.boundingBox())).toBeGreaterThanOrEqual(4)
+  }
+  await action('save-touch-layout').click()
+  await expect(action('controlSize-custom')).toHaveAttribute('aria-pressed', 'true')
+  await action('options-done').click()
+  await action('resume-race').click()
+  await verify()
+  await page.reload()
+  await enterTrackForge(page)
+  await page.getByRole('button', { name: 'Race again · Harbor Grid', exact: true }).tap()
+  await start()
+  await verify()
+})
