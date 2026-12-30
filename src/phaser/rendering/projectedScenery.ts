@@ -1,7 +1,9 @@
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
+import type { RoomAction } from '@/presentation/environments/kidsRoom/roomActions'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
 import type { ProjectedGeometry } from './projectedGeometry'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
+import { zoneLayerDepth } from './sceneryHeight'
 import type { ZoneMesh, ZoneScene } from './zoneRenderTypes'
 
 const HALF = .5
@@ -13,7 +15,7 @@ interface Landmark {
 
 /** One texture per loaded route, one mesh per nearby landmark. Only the
  * camera-relative vertex positions and visible faces change during play. */
-export class ProjectedScenery<T extends { readonly angle: number } = ZoneItem> {
+export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
   private readonly active = new Map<T, Landmark>()
 
   constructor(
@@ -38,7 +40,8 @@ export class ProjectedScenery<T extends { readonly angle: number } = ZoneItem> {
     mesh.useOrderedIndices = true
     mesh.setScale(scale)
     mesh.setRotation(item.angle)
-    mesh.setDepth(WORLD_RENDER_DEPTH.environmentScenery + this.elevation(item))
+    const base = 'action' in item ? WORLD_RENDER_DEPTH.environmentScenery : zoneLayerDepth(item)
+    mesh.setDepth(base + this.elevation(item))
     return { geometry, mesh, bounds: geometry.footprint() }
   }
 

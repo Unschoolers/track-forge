@@ -43,12 +43,12 @@ it('limits extreme dispersal to a padded road corridor without affecting normal 
   expect(coverage.distanceByTile.has('4096:0')).toBe(false)
 })
 
-it('fits full-size chunks and gutters in budget under heavy roadside and off-road paint', () => {
+it.each([false, true])('fits full-size chunks and gutters in budget under heavy roadside and off-road paint, mixed=%s', mixed => {
   const chunks = new Map<string, ZoneChunk>()
   const distanceByTile = new Map<string, number>()
   for (let x = 0; x < MAX_RACE_ZONE_TEXTURES + 500; x += 1) {
     const id = `${x}:0`
-    chunks.set(id, { bounds: { left: x * 256, top: 0, right: (x + 1) * 256, bottom: 256 }, items: [] })
+    chunks.set(id, { ...(mixed && { layers: 'mixed' }), bounds: { left: x * 256, top: 0, right: (x + 1) * 256, bottom: 256 }, items: [] })
     if (x >= 2000) distanceByTile.set(id, x >= 4000 ? 0 : 5)
   }
   const divisors = planRaceZoneDivisors(chunks, { distanceByTile })

@@ -3,7 +3,8 @@ import type { RaisedItem } from './reliefAtlas'
 import { drawPlatformBase } from './kidsRoom/stationArt'
 import { drawMeadowBase } from './meadow/meadowBase'
 import { paintCityBase } from './cityscape/cityRelief'
-import { drawTowerBase } from './districtArt'
+import type { DistrictFeature } from './districtCatalog'
+import { drawDistrictBase, drawDistrictBody } from './districtArt'
 import { isRoomLandmark, ROOM_LANDMARKS } from './kidsRoom/landmarks'
 import { isDesertFeature } from './desert/catalog'
 import { BOOM, drawHarborCrane } from './harborCrane'
@@ -208,7 +209,16 @@ export function createTowerBase({ variant, finish = 0 }: Stamp, night: boolean):
   const cached = cachedStamp(key)
   if (cached) return cached
   const { canvas, context } = stampSurface(STAMP.large)
-  drawTowerBase(context, variant, night, finish)
+  drawDistrictBase(context, 'downtown-block', variant, night, finish)
+  return retainStamp(key, canvas)
+}
+
+export function createDistrictBody(feature: DistrictFeature, { variant, finish = 0 }: Stamp, night: boolean, moving: boolean) {
+  const key = `district-body:${feature}:${variant}:${finish}:${night}:${moving}`
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(STAMP.large)
+  drawDistrictBody(context, feature, variant, { night, finish, moving })
   return retainStamp(key, canvas)
 }
 
