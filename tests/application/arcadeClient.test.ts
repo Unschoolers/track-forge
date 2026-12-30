@@ -1,3 +1,4 @@
+import { PLAYER_TUNING_REVISION } from '@/domain/race/playerTuningContract'
 import { describe, expect, it } from 'vitest'
 import { createArcadeClient } from '@/application/playground/arcadeClient'
 import { playgroundAuthor } from '@/application/playground/access'
@@ -59,6 +60,17 @@ describe('Arcade account boundary', () => {
     await client.submit(card, proof)
     expect(routes).toEqual(['arcade', 'arcade?kind=coin-rush&revision=revision1', 'arcade?kind=coin-rush&revision=revision1&board=1', 'arcade'])
     expect(posted).toEqual([{ action: 'submit', revision: card.revision, kind: card.kind, proof }])
+  })
+
+  it('accepts verified builds on a shared board and rejects missing or overspent builds', () => {
+    const result = { count: 3, timeMs: 2450, distance: 0 }
+    const allocation = { speed: 6, acceleration: 5, handling: 5, braking: 4, offroad: 5 }
+    const best = { ...result, car: 'red', playerTuning: { revision: PLAYER_TUNING_REVISION, allocation } }
+    const board = { revision: card.revision, entries: [{ ...best, name: 'Alex', mine: true }], best }
+    expect(decodeArcadeBoard(board, card.revision)).toEqual(board)
+    for (const invalid of [result, { ...best, car: 'purple' }, { ...best, playerTuning: { ...best.playerTuning, allocation: { ...allocation, braking: 9 } } }]) {
+      expect(() => decodeArcadeBoard({ ...board, best: invalid }, card.revision)).toThrow()
+    }
   })
 
   it('rejects duplicate publication slots, mismatched courses and malformed or obsolete boards', () => {

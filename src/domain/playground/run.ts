@@ -4,6 +4,8 @@ import { finishGateNumber } from '@/domain/race/arcadeTimingGate'
 import { type RaceEvent, type RaceStep, type RaceStepResult, stepRace } from '@/domain/race/raceEngine'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { COIN_RADIUS, PLAYGROUND_SECONDS, TARGET_RADIUS, type PlaygroundProgress, type PlaygroundRules, type PlaygroundRun } from './model'
+import { createPlaygroundDrive } from './drive'
+import { ARCADE_PROOF_VERSION, type ArcadeProofVersion } from './proof'
 
 const CLOCK_EPSILON = 1e-9
 
@@ -24,10 +26,14 @@ function timeLeft(deadline: number, time: number): number {
   return remaining <= CLOCK_EPSILON ? 0 : remaining
 }
 
-function timeBomb({ seconds, bonus }: Extract<PlaygroundRules, { kind: 'time-bomb' }>): PlaygroundPolicy {
+function timeBomb({ seconds, bonus, gateSeconds }: Extract<PlaygroundRules, { kind: 'time-bomb' }>): PlaygroundPolicy {
+  // Absolute deadlines keep unspent seconds, with no per-tick scan or mutable clock to rewind.
+  const deadlines = [seconds]
+  for (const grant of gateSeconds ?? []) deadlines.push((deadlines.at(-1) ?? seconds) + grant)
+  const deadlineAt = (count: number) => deadlines[count] ?? seconds + count * bonus
   return { seconds, freeDrive: false, advance(progress, { frame, player }) {
     let count = progress.count
-    let deadline = seconds + count * bonus
+    let deadline = deadlineAt(count)
     const finishGate = finishGateNumber(frame.state)
     for (const event of frame.events) {
       if (event.type !== 'gate-crossed' || event.vehicleId !== player.id) continue
@@ -36,7 +42,7 @@ function timeBomb({ seconds, bonus }: Extract<PlaygroundRules, { kind: 'time-bom
       if (event.gate === finishGate && player.finishedAt !== null) return { ...progress, count, remaining, outcome: 'complete' }
       if (event.gate !== finishGate) {
         count += 1
-        deadline += bonus
+        deadline = deadlineAt(count)
       }
     }
     const remaining = timeLeft(deadline, frame.state.elapsed)
@@ -65,19 +71,19 @@ function collectCoins(coins: readonly Vector2[], collected: ReadonlySet<number>,
   return next ?? collected
 }
 
-function coinRush(coins: readonly Vector2[]): PlaygroundPolicy {
-  return { seconds: PLAYGROUND_SECONDS, freeDrive: true, advance(progress, tick) {
-    const remaining = timeLeft(PLAYGROUND_SECONDS, tick.frame.state.elapsed)
-    if (remaining === 0) return { ...progress, remaining, outcome: 'timeout' }
+function coinRush(coins: readonly Vector2[], seconds: number): PlaygroundPolicy {
+  return { seconds, freeDrive: true, advance(progress, tick) {
+    const remaining = timeLeft(seconds, tick.frame.state.elapsed)
+    if (remaining === 0) return { ...progress, remaining, outcome: progress.count > 0 ? 'complete' : 'timeout' }
     const collected = collectCoins(coins, progress.collected, tick)
     const count = collected.size
     return { remaining, count, collected, outcome: count === coins.length ? 'complete' : undefined }
   } }
 }
 
-function precisionJump(target: Vector2): PlaygroundPolicy {
-  return { seconds: PLAYGROUND_SECONDS, freeDrive: true, advance(progress, { frame, player }) {
-    const remaining = timeLeft(PLAYGROUND_SECONDS, frame.state.elapsed)
+function precisionJump(target: Vector2, seconds: number): PlaygroundPolicy {
+  return { seconds, freeDrive: true, advance(progress, { frame, player }) {
+    const remaining = timeLeft(seconds, frame.state.elapsed)
     if (remaining === 0) return { ...progress, remaining, outcome: 'timeout' }
     const landed = frame.events.some(event => event.type === 'vehicle-landed' && event.jump === true && event.vehicleId === player.id)
     if (!landed) return { ...progress, remaining }
@@ -89,8 +95,8 @@ function precisionJump(target: Vector2): PlaygroundPolicy {
 function playgroundPolicy(rules: PlaygroundRules): PlaygroundPolicy {
   switch (rules.kind) {
     case 'time-bomb': return timeBomb(rules)
-    case 'coin-rush': return coinRush(rules.coins)
-    case 'precision-jump': return precisionJump(rules.target)
+    case 'coin-rush': return coinRush(rules.coins, rules.seconds ?? PLAYGROUND_SECONDS)
+    case 'precision-jump': return precisionJump(rules.target, rules.seconds ?? PLAYGROUND_SECONDS)
   }
 }
 
@@ -136,13 +142,15 @@ function playerIn(state: RaceState): RaceVehicle | undefined {
   return state.vehicles.find(vehicle => vehicle.player)
 }
 
-export function createPlaygroundRun(rules: PlaygroundRules): PlaygroundRun {
+export function createPlaygroundRun(rules: PlaygroundRules, version: ArcadeProofVersion = ARCADE_PROOF_VERSION): PlaygroundRun {
+  const drive = version === ARCADE_PROOF_VERSION ? createPlaygroundDrive() : undefined
+  const advance = drive?.step ?? stepRace
   const policy = playgroundPolicy(rules)
   const initial = (): PlaygroundProgress => ({ remaining: policy.seconds, count: 0, collected: new Set() })
   let progress = initial()
   const step: RaceStep = (state, input, deltaSeconds, random, observeAiDecision) => {
     if (progress.outcome) return { state, events: [] }
-    const frame = stepRace(state, input, deltaSeconds, random, observeAiDecision)
+    const frame = advance(state, input, deltaSeconds, random, observeAiDecision)
     if (frame.state === state) return frame
     const before = playerIn(state)
     const player = playerIn(frame.state)
@@ -156,5 +164,5 @@ export function createPlaygroundRun(rules: PlaygroundRules): PlaygroundRun {
     }
     return finishAttempt(policy.freeDrive ? freeDriveFrame(tick) : frame, progress.outcome)
   }
-  return { rules, step, reset: () => { progress = initial() }, read: () => progress }
+  return { rules, step, reset: () => { drive?.reset(); progress = initial() }, read: () => progress }
 }

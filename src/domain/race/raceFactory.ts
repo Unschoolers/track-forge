@@ -138,7 +138,7 @@ function snapshotPlayerPhysics(physics: PlayerPhysicsOverride): PlayerPhysicsOve
   })
 }
 
-function orderedTimingGates(checkpoints: readonly number[], start: number, count: number, open: boolean, reversed: boolean): number[] {
+export function orderedTimingGates(checkpoints: readonly number[], start: number, count: number, open: boolean, reversed: boolean): number[] {
   const routeProgress = (index: number) => open ? index :
     (((reversed ? start - index : index - start) % count) + count) % count
   return checkpoints.filter(index => index !== start && (!open || index > 0))

@@ -4,8 +4,11 @@ import { RaceSession } from '@/application/race/raceSession'
 import { decodeArcadeLevel } from '@/domain/playground/arcadeWire'
 import { starterLevel } from '@/domain/playground/levels'
 import type { PlaygroundLevel, PlaygroundRules } from '@/domain/playground/model'
+import type { Preferences } from '@/application/ports/storage'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -15,6 +18,7 @@ const straight = starterLevel('coin-rush', 'grass').track
 const timeBomb: PlaygroundLevel = { track: straight, rules: { kind: 'time-bomb', seconds: 20, bonus: 5 } }
 const jump = starterLevel('precision-jump', 'grass')
 const fullThrottle = { steering: 0, throttle: 1, braking: false }
+const blueDriver: Pick<Preferences, 'car' | 'playerBuilds'> = { car: 'blue' }
 
 function encoded(level: PlaygroundLevel) {
   return { track: encodeStoredCourse(level.track), rules: level.rules }
@@ -27,9 +31,9 @@ function staged(level: PlaygroundLevel) {
   return { model: decodeArcadeLevel({ ...card, level: result.level }, card), stored: result.level }
 }
 
-function start(level: PlaygroundLevel) {
+function start(level: PlaygroundLevel, driver = blueDriver) {
   const geometry = new TrackGeometryService()
-  const prepared = prepareArcadeAttempt(level, geometry)
+  const prepared = prepareArcadeAttempt(level, geometry, driver)
   if ('error' in prepared) throw new Error(prepared.error)
   const session = new RaceSession({ geometry, random: { next: () => 0.8 },
     scoreStore: { record: vi.fn(), forTrack: () => [], removeTrack: vi.fn() },
@@ -45,9 +49,9 @@ function finish(session: RaceSession) {
   return result
 }
 
-function drive(level: PlaygroundLevel) {
+function drive(level: PlaygroundLevel, driver = blueDriver) {
   const { model, stored } = staged(level)
-  const { session, prepared } = start(model)
+  const { session, prepared } = start(model, driver)
   try {
     const result = finish(session)
     return { proof: prepared.proof(), progress: prepared.setup.playground.read(), result, stored }
@@ -57,26 +61,32 @@ function drive(level: PlaygroundLevel) {
 describe('Arcade replay verification', () => {
   it('derives Time Bomb time from the verified gate finish and rejects tampered tapes', () => {
     const { stored, proof, result } = drive(timeBomb)
+    expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
     const time = result.playerTime
     if (time === null) throw new Error('Expected the player to finish.')
-    expect(verifyArcadeProof(stored, proof)).toEqual({ timeMs: Math.round(time * 1000), count: 0, distance: 0 })
+    expect(verifyArcadeProof(stored, proof)).toEqual({ timeMs: Math.round(time * 1000), count: 0, distance: 0, car: 'blue' })
     const ticks = Math.ceil(time / RACE_TICK_SECONDS)
     const controlRow = (count: number) => [count, 0, 1, 0, 0]
-    for (const controls of [[controlRow(ticks - 1)], [controlRow(ticks + 1)], [[ticks, 0, 2, 0, 0]],
-      [[1, 0, 1, 0, 1], controlRow(ticks - 1)], [controlRow(MAX_REPLAY_TICKS + 1)]]) {
-      expect(verifyArcadeProof(stored, { version: 1, controls })).toBeNull()
+    const invalid = [[controlRow(ticks - 1)], [controlRow(ticks + 1)], [[ticks, 0, 2, 0, 0]],
+      [[1, 0, 1, 0, 1], controlRow(ticks - 1)], [controlRow(MAX_REPLAY_TICKS + 1)]]
+    for (const version of [1, 2]) {
+      const envelope = version === 1 ? { version } : { version, build: blueDriver }
+      for (const controls of invalid) expect(verifyArcadeProof(stored, { ...envelope, controls })).toBeNull()
+      expect(verifyArcadeProof(stored, { ...envelope, controls: [controlRow(ticks)], timeMs: 1 })).toBeNull()
     }
-    expect(verifyArcadeProof(stored, { version: 1, controls: [controlRow(ticks)], timeMs: 1 })).toBeNull()
+    expect(verifyArcadeProof(stored, { version: 3, controls: [controlRow(ticks)] })).toBeNull()
   })
 
-  it.each(['complete', 'timeout'] as const)('scores a Coin Rush %s using the last distinct pickup tick', outcome => {
+  it.each(['complete', 'partial at timeout'] as const)('scores a Coin Rush %s using the last distinct pickup tick', outcome => {
     const coin = { x: 140, y: 150 }
     const coins = outcome === 'complete' ? [coin] : [coin, { x: 150, y: 10_000 }]
     const { stored, proof, progress } = drive({ track: straight, rules: { kind: 'coin-rush', coins } })
-    expect(progress.outcome).toBe(outcome)
+    expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
+    expect(progress.outcome).toBe('complete')
+    if (outcome === 'partial at timeout') expect(progress.remaining).toBe(0)
     const score = verifyArcadeProof(stored, proof)
     const completion = drive({ track: straight, rules: { kind: 'coin-rush', coins: [coin] } })
-    expect(score).toEqual({ count: 1, timeMs: Math.round((completion.result.playerTime ?? 0) * 1000), distance: 0 })
+    expect(score).toEqual({ count: 1, timeMs: Math.round((completion.result.playerTime ?? 0) * 1000), distance: 0, car: 'blue' })
     expect(score?.timeMs).toBeGreaterThan(0)
     expect(score?.timeMs).toBeLessThan(60_000)
   })
@@ -85,13 +95,14 @@ describe('Arcade replay verification', () => {
     const { stored, proof, progress } = drive({ track: straight, rules: { kind: 'coin-rush', coins: [{ x: 0, y: 10_000 }] } })
     expect(progress).toMatchObject({ outcome: 'timeout', count: 0 })
     expect(proof).toBeUndefined()
-    expect(verifyArcadeProof(stored, { version: 1, controls: [[3600, 0, 1, 0, 0]] })).toBeNull()
+    expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls: [[3600, 0, 1, 0, 0]] })).toBeNull()
   })
 
   it('derives Precision Jump distance and time from the real landing and rejects a miss', () => {
     const { stored, proof, result, progress } = drive(jump)
+    expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
     expect(progress.outcome).toBe('complete')
-    expect(verifyArcadeProof(stored, proof)).toEqual({ distance: progress.distance, count: 0, timeMs: Math.round((result.playerTime ?? 0) * 1000) })
+    expect(verifyArcadeProof(stored, proof)).toEqual({ distance: progress.distance, count: 0, timeMs: Math.round((result.playerTime ?? 0) * 1000), car: 'blue' })
     const miss: PlaygroundRules = { kind: 'precision-jump', target: { x: -1_000, y: 0 } }
     const changed = { ...jump, rules: miss }
     expect(verifyArcadeProof(staged(changed).stored, proof)).toBeNull()
@@ -105,7 +116,7 @@ describe('Arcade replay verification', () => {
       session.advance(0.5, fullThrottle)
       expect(prepared.proof()).toBeUndefined()
       finish(session)
-      expect(verifyArcadeProof(stored, prepared.proof())).not.toBeNull()
+      expect(verifyArcadeProof(stored, prepared.proof())).toMatchObject({ car: 'blue' })
       session.restart()
       expect(prepared.proof()).toBeUndefined()
       expect(session.snapshot().state?.countdown).toBe(1)
@@ -118,9 +129,81 @@ describe('Arcade replay verification', () => {
       session.advance(RACE_TICK_SECONDS, input)
       finish(session)
       const proof = prepared.proof()
-      expect(proof).toMatchObject({ controls: [[2, input.steering, input.throttle, 1, 0], expect.any(Array)] })
-      expect(verifyArcadeProof(stored, proof)).not.toBeNull()
+      expect(proof).toMatchObject({ version: 2, build: { car: 'blue' }, controls: [[2, input.steering, input.throttle, 1, 0], expect.any(Array)] })
+      expect(verifyArcadeProof(stored, proof)).toMatchObject({ car: 'blue' })
     } finally { session.destroy() }
+  })
+
+  it('verifies Brake-held reverse from rest in Coin Rush and rejects it as a legacy tape', () => {
+    const level = { track: straight, rules: { kind: 'coin-rush', coins: [{ x: -140, y: 150 }] } } satisfies PlaygroundLevel
+    const { model, stored } = staged(level)
+    const { session, prepared } = start(model)
+    try {
+      const spawnX = session.snapshot().state?.vehicles[0]?.x
+      if (spawnX === undefined) throw new Error('Expected a player at the spawn.')
+      for (let frame = 0; frame < 600 && !session.snapshot().result; frame++) {
+        session.advance(RACE_TICK_SECONDS, { steering: 0, throttle: 0, braking: true })
+      }
+      const proof = prepared.proof()
+      if (!proof || typeof proof !== 'object' || !('controls' in proof)) throw new Error('Expected a captured control tape.')
+      expect(session.snapshot().state?.vehicles[0]?.x).toBeLessThan(spawnX)
+      expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
+      expect(verifyArcadeProof(stored, proof)).toEqual({ count: 1, distance: 0, timeMs: expect.any(Number), car: 'blue' })
+      expect(verifyArcadeProof(stored, { version: 1, controls: proof.controls })).toBeNull()
+    } finally { session.destroy() }
+  })
+
+  it('keeps authentic v1 stationary braking and forward collection timing verifiable', () => {
+    const coin = { x: 140, y: 150 }
+    const level = { track: straight, rules: { kind: 'coin-rush', coins: [coin] } } satisfies PlaygroundLevel
+    const { stored } = staged(level)
+    // Confirmed against the shipped v1 worker. Brake pressure needs time to release.
+    const controls = [[120, 0, 0, 1, 0], [72, 0, 1, 0, 0]]
+    expect(verifyArcadeProof(stored, { version: 1, controls })).toEqual({ count: 1, distance: 0, timeMs: 3200, car: 'blue' })
+    expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls })).toBeNull()
+  })
+
+  it('uses the published Coin Rush duration and rejects old clients on custom clocks', () => {
+    const rules = { kind: 'coin-rush', seconds: 3, coins: [{ x: 140, y: 150 }, { x: 0, y: 1000 }] } as const
+    const { proof, stored, progress } = drive({ track: straight, rules })
+    expect(progress).toMatchObject({ count: 1, outcome: 'complete', remaining: 0 })
+    const controls = [[180, 0, 1, 0, 0]]
+    expect(proof).toEqual({ version: 2, build: { car: 'blue' }, controls })
+    expect(verifyArcadeProof(stored, proof)).toMatchObject({ count: 1, car: 'blue' })
+    expect(verifyArcadeProof(stored, { version: 1, controls })).toBeNull()
+    expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls: [[181, 0, 1, 0, 0]] })).toBeNull()
+  })
+
+  it('replays a tuned Red build on a custom Time Bomb clock and rejects invalid build and clock data', () => {
+    const allocation = { speed: 7, acceleration: 6, handling: 4, braking: 4, offroad: 4 }
+    const driver = { car: 'red', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, red: allocation } } as const
+    const level = { track: straight, rules: { kind: 'time-bomb', seconds: 5, bonus: 5, gateSeconds: [7] } } satisfies PlaygroundLevel
+    const { proof, stored } = drive(level, driver)
+    const build = { car: 'red', playerTuning: { revision: PLAYER_TUNING_REVISION, allocation } }
+    expect(proof).toMatchObject({ version: 2, build })
+    expect(verifyArcadeProof(stored, proof)).toMatchObject({ ...build, count: 0, distance: 0 })
+
+    if (!proof || typeof proof !== 'object' || !('controls' in proof)) throw new Error('Expected a captured control tape.')
+    for (const invalidBuild of [
+      { ...build, car: 'purple' },
+      { ...build, playerTuning: { revision: 'unknown', allocation } },
+      { ...build, playerTuning: { revision: PLAYER_TUNING_REVISION,
+        allocation: { speed: 10, acceleration: 10, handling: 5, braking: 1, offroad: 1 } } },
+      { ...build, physicsVersion: 1 },
+    ]) {
+      expect(verifyArcadeProof(stored, { ...proof, build: invalidBuild })).toBeNull()
+    }
+    expect(validateArcadeLevel(encoded({ ...level, rules: { ...level.rules, gateSeconds: [0] } }))).toBeNull()
+    expect(validateArcadeLevel(encoded({ ...level, rules: { ...level.rules, gateSeconds: [7, 7] } }))).toBeNull()
+    expect(verifyArcadeProof(stored, { version: 1, controls: proof.controls })).toBeNull()
+  })
+
+  it('checks the Precision Jump clock before accepting a landing', () => {
+    const { proof } = drive(jump)
+    const early = staged({ ...jump, rules: { ...jump.rules, seconds: 1 } })
+    expect(early.model.rules.seconds).toBe(1)
+    expect(verifyArcadeProof(early.stored, proof)).toBeNull()
+    expect(validateArcadeLevel(encoded({ ...jump, rules: { ...jump.rules, seconds: 301 } }))).toBeNull()
   })
 
   it('strips private metadata and preserves the authored appearance when staging', () => {

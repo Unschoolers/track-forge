@@ -3,7 +3,7 @@ import { restoreLastChallenge } from './restoreLastChallenge'
 import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { raceAgainTrackFields } from '@/application/appState'
-import type { Track } from '@/domain/model'
+import type { CarId, Track } from '@/domain/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
 import type { PlaygroundLevel } from '@/domain/playground/model'
 import type { LastRace, LastRaceStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
@@ -29,6 +29,7 @@ import { matchesVehicleSkin } from '@/domain/progression/vehicleSkins'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { safeSector, sectorSetup } from './sectorPractice'
 import { prepareEditorTestDrive } from './editorTestDrive'
+import { showDetonation } from '@/application/playground/detonation'
 import { canAuthorPlayground } from '@/application/playground/access'
 import type { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
 import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
@@ -131,7 +132,7 @@ export class RaceGameCoordinator {
   dispatchArcade(command: AppCommand): boolean {
     if (this.arcadeReturn) return this.dispatchPreview(command)
     if (command.type === 'play-arcade') {
-      void this.launchArcade(command.card, command.level)
+      void this.launchArcade(command.card, command.level, command.car)
       return true
     }
     if (command.type !== 'open-arcade') return false
@@ -165,7 +166,7 @@ export class RaceGameCoordinator {
     }
   }
 
-  private async launchArcade(card: ArcadeCard, level: PlaygroundLevel): Promise<void> {
+  private async launchArcade(card: ArcadeCard, level: PlaygroundLevel, car: CarId): Promise<void> {
     const overlay = this.arcadeOverlay(card)
     if (!overlay) return
     const currentTrack = this.state.currentTrack
@@ -176,7 +177,7 @@ export class RaceGameCoordinator {
     try {
       const { prepareArcadeAttempt } = await import('../playground/arcadeRun')
       if (!this.isCurrentArcadeLaunch(overlay, currentTrack)) return
-      const attempt = prepareArcadeAttempt(level, this.dependencies.geometry)
+      const attempt = prepareArcadeAttempt(level, this.dependencies.geometry, { ...this.state.preferences, car })
       if ('error' in attempt) {
         this.notifyArcadeFailure(attempt.error)
         return
@@ -284,15 +285,18 @@ export class RaceGameCoordinator {
 
   observeEditorTestDrive(snapshot: RaceSessionSnapshot): boolean {
     if (!snapshot.setup?.editorTestDrive) return false
-    if (snapshot.setup.arcade) {
-      if (this.arcadeReturn && snapshot.result) this.dependencies.update(this.leaveArcade(this.state))
-      return true
+    const { result, runId } = snapshot
+    if (!result) return true
+    const leave = () => {
+      if (this.dependencies.isDestroyed?.() || this.dependencies.raceSession.snapshot().runId !== runId) return
+      if (snapshot.setup?.arcade) {
+        if (this.arcadeReturn) this.dependencies.update(this.leaveArcade(this.state))
+      } else if (this.editorTestDriveReturn) {
+        const notice = result.playerTime === null ? 'Test drive ended.' : `Test drive complete · ${result.playerTime.toFixed(DRIVE_TIME_DECIMALS)} s`
+        this.dependencies.update(this.leaveEditorTestDrive(this.state, notice))
+      }
     }
-    const { result } = snapshot
-    if (this.editorTestDriveReturn && result) {
-      const notice = result.playerTime === null ? 'Test drive ended.' : `Test drive complete · ${result.playerTime.toFixed(DRIVE_TIME_DECIMALS)} s`
-      this.dependencies.update(this.leaveEditorTestDrive(this.state, notice))
-    }
+    if (!showDetonation(snapshot, leave)) leave()
     return true
   }
 

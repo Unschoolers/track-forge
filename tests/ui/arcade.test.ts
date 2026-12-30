@@ -22,7 +22,7 @@ const driver = { userId: 'player', accountKind: 'registered', progress: null } a
 const level = starterLevel(card.kind, 'grass')
 const geometry = new TrackGeometryService()
 const controller = () => ({ snapshot: menuState, dispatch: vi.fn(), subscribe: () => noop })
-const score = { timeMs: 10045, distance: 0, count: 0 }
+const score = { car: 'green' as const, timeMs: 10045, distance: 0, count: 0 }
 const board = { revision: card.revision, entries: [{ name: 'Fast', mine: false, ...score }] }
 function action(node: HTMLElement, id: string) {
   return requireFixture(node.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
@@ -155,13 +155,16 @@ describe('Arcade play', () => {
     expect(view.element.querySelector('[data-action="play-precision-jump"]')).toBeNull()
     expect(view.element.textContent).not.toContain('Edit')
     expect(client.submit).not.toHaveBeenCalled()
+    expect(view.element.textContent).toContain('Green · Stock')
+    action(view.element, 'car-red').click()
+    expect(view.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
     const submit = action(view.element, 'arcade-submit')
     submit.click()
     submit.click()
     await vi.waitFor(() => expect(view.element.textContent).toContain('Your best · 10.045s'))
     expect(client.submit).toHaveBeenCalledExactlyOnceWith(card, proof)
     play.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'play-arcade', card, level })
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'play-arcade', card, level, car: 'red' })
     action(view.element, 'play-coin-rush').click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-arcade', card: coins })
     view.dispose()

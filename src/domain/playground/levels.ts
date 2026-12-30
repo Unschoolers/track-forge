@@ -1,6 +1,7 @@
-import { FUSE, MAX_COINS, type PlaygroundLevel, type PlaygroundRules } from './model'
+import { FUSE, MAX_COINS, PLAYGROUND_TIME_LIMIT, type PlaygroundLevel, type PlaygroundRules } from './model'
 import { asTrackId, type TrackPoint, type Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 
 const MAX_OBJECTIVE_COORDINATE = 10_000_000
@@ -22,11 +23,20 @@ function boundedInteger(value: unknown, minimum: number, maximum: number): boole
   return typeof value === 'number' && Number.isInteger(value) && value >= minimum && value <= maximum
 }
 
+function validFuse(rules: Record<string, unknown>): boolean {
+  if (!boundedInteger(rules.bonus, 1, FUSE.maxBonus)) return false
+  const grants = rules.gateSeconds
+  if (grants === undefined) return boundedInteger(rules.seconds, FUSE.min, FUSE.max)
+  return boundedInteger(rules.seconds, PLAYGROUND_TIME_LIMIT.min, PLAYGROUND_TIME_LIMIT.max) &&
+    Array.isArray(grants) && grants.length > 0 && grants.length <= MAX_RECOVERY_CHECKPOINTS &&
+    Array.from(grants).every(seconds => boundedInteger(seconds, PLAYGROUND_TIME_LIMIT.min, PLAYGROUND_TIME_LIMIT.max))
+}
+
 export function isPlaygroundRules(value: unknown): value is PlaygroundRules {
   if (!isRecord(value)) return false
   const rules = value
-  if (rules.kind === 'time-bomb') return boundedInteger(rules.seconds, FUSE.min, FUSE.max) &&
-    boundedInteger(rules.bonus, 1, FUSE.maxBonus)
+  if (rules.kind === 'time-bomb') return validFuse(rules)
+  if (rules.seconds !== undefined && !boundedInteger(rules.seconds, PLAYGROUND_TIME_LIMIT.min, PLAYGROUND_TIME_LIMIT.max)) return false
   if (rules.kind === 'precision-jump') return isVector(rules.target)
   if (rules.kind !== 'coin-rush' || !Array.isArray(rules.coins) || rules.coins.length < 1 || rules.coins.length > MAX_COINS) return false
   return Array.from(rules.coins).every(isVector)

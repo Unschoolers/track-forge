@@ -7,7 +7,7 @@
 .arcade-modal .play-games > button { min-width: 0; display: grid; justify-items: center; padding: .4rem .1rem; gap: .2rem; font-size: .86rem; line-height: 1.1; text-transform: none; }
 .arcade-modal .play-game svg { width: 21px; height: 21px; }
 .arcade-single, .arcade-name { font: italic 800 1.25rem/1.15 var(--home-display, var(--menu-control-font)); margin: 0; overflow-wrap: anywhere; }
-.arcade-single { color: var(--tf-accent); }
+.arcade-single { color: var(--menu-accent); }
 .arcade-preview .arcade-map { min-height: 0; height: clamp(7.5rem, 21dvh, 15rem); touch-action: auto; }
 .arcade-map .play-map { cursor: default; }
 .arcade-map .track-preview-route { stroke: #ffd195; }
@@ -34,4 +34,19 @@
   .arcade-modal .play-game { min-height: 44px; }
   .arcade-modal .modal-body, .arcade-main, .arcade-preview, .arcade-entries { gap: .25rem; }
   .arcade-modal .play-help { font-size: .84rem; line-height: 1.2; }
+}
+.arcade-modal .arcade-garage { display: grid; min-width: 0; gap: .35rem; }
+.arcade-garage .setup-label { margin: 0; font-size: .8rem; }
+.arcade-garage .car-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
+.arcade-garage .car-choice { min-width: 0; min-height: 44px; padding: .25rem 0; font-size: .72rem; gap: .15rem; }
+.arcade-garage .car-silhouette { max-width: 94%; height: 1.65rem; object-fit: contain; }
+.arcade-garage .car-choice-paint { display: none; }
+.arcade-tune { font-size: .82rem; line-height: 1.3; font-variant-numeric: tabular-nums; color: var(--dialog-muted); }
+.arcade-rows .arcade-tune { grid-column: 2 / -1; }
+.arcade-garage .car-choice.active { outline: 2px solid var(--menu-ink); outline-offset: 1px; }
+@media (max-height: 520px) and (min-width: 560px) {
+  .arcade-modal .arcade-garage { grid-row: 1; padding: .32rem .45rem; }
+  .arcade-garage .setup-label { display: none; }
+  .arcade-garage .car-silhouette { height: 1.3rem; }
+  .arcade-modal .arcade-preview .arcade-map { min-height: 0; height: clamp(4.5rem, 100dvh - 21rem, 8rem); }
 }

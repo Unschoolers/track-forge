@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Preferences } from '@/application/ports/storage'
-import { PlaygroundWorkshop } from '@/application/playground/workshop'
+import { ObjectiveDraft, PlaygroundWorkshop } from '@/application/playground/workshop'
 import { preparePlayground } from '@/application/playground/prepare'
 import { isPlaygroundRules, objectivePoints, starterLevel } from '@/domain/playground/levels'
 import { stepRaceTick } from '@/domain/race/raceEngine'
@@ -82,6 +82,39 @@ describe('Playground preparation', () => {
     expect(isPlaygroundRules({ kind: 'coin-rush', coins: Array(2) })).toBe(false)
     expect(isPlaygroundRules({ kind: 'coin-rush', coins: [] })).toBe(false)
     expect(isPlaygroundRules({ kind: 'precision-jump', target: { x: 10_000_001, y: 0 } })).toBe(false)
+  })
+
+  it.each(['coin-rush', 'precision-jump'] as const)('checks whole-second %s limits through preparation', kind => {
+    const level = starterLevel(kind, 'grass')
+    const geometry = new TrackGeometryService()
+    for (const seconds of [1, 300]) expect(isPlaygroundRules({ ...level.rules, seconds })).toBe(true)
+    for (const seconds of [0, 301, 1.5, Number.NaN]) {
+      const rules = { ...level.rules, seconds }
+      expect(isPlaygroundRules(rules)).toBe(false)
+      expect(preparePlayground({ ...level, rules }, preferences, geometry)).toHaveProperty('error')
+    }
+  })
+
+  it.each(['coin-rush', 'precision-jump'] as const)('keeps the %s timer when placing or undoing objectives', kind => {
+    const level = starterLevel(kind, 'grass')
+    const rules = { ...level.rules, seconds: 95 }
+    const draft = new ObjectiveDraft({ ...level, rules })
+    draft.place({ x: 30, y: 40 }, 5)
+    expect(draft.level.rules.seconds).toBe(95)
+    draft.history(false)
+    expect(draft.level.rules).toEqual(rules)
+    draft.history(true)
+    expect(draft.level.rules.seconds).toBe(95)
+  })
+
+  it('requires a bounded grant for each playable section and a total within the replay limit', () => {
+    const { track } = starterLevel('time-bomb', 'grass')
+    const geometry = new TrackGeometryService()
+    const rules = { kind: 'time-bomb', seconds: 1, bonus: 5, gateSeconds: [1, 2, 296] } as const
+    expect(preparePlayground({ track, rules }, preferences, geometry)).not.toHaveProperty('error')
+    for (const gateSeconds of [[1, 2, 297], [1, 2], [1, 2, 3.5], [0, 2, 3], [], Array(3)]) {
+      expect(preparePlayground({ track, rules: { ...rules, gateSeconds } }, preferences, geometry)).toHaveProperty('error')
+    }
   })
 
   it('returns objective positions for each Playground rule', () => {

@@ -1,3 +1,5 @@
+import type { Preferences } from '@/application/ports/storage'
+import type { ArcadeBuild } from '@/domain/playground/arcade'
 import type { PlaygroundLevel, PlaygroundRun } from '@/domain/playground/model'
 import { ARCADE_BUILD, ARCADE_PROOF_VERSION, scoreableArcadeRun } from '@/domain/playground/proof'
 import { createPlaygroundRun } from '@/domain/playground/run'
@@ -6,15 +8,16 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { ProofCapture } from '@/application/race/proofCapture'
 import { preparePlayground } from './prepare'
 
-function recordArcadeRun(game: PlaygroundRun): { game: PlaygroundRun; proof: () => unknown } {
-  let capture = new ProofCapture(ARCADE_BUILD)
+function recordArcadeRun(game: PlaygroundRun, build: ArcadeBuild): { game: PlaygroundRun; proof: () => unknown } {
+  const setup = { ...ARCADE_BUILD, ...build }
+  let capture = new ProofCapture(setup)
   let fixedTicks = true
   return {
     game: {
       ...game,
       reset() {
         game.reset()
-        capture = new ProofCapture(ARCADE_BUILD)
+        capture = new ProofCapture(setup)
         fixedTicks = true
       },
       step(state, input, deltaSeconds) {
@@ -29,14 +32,16 @@ function recordArcadeRun(game: PlaygroundRun): { game: PlaygroundRun; proof: () 
     },
     proof() {
       const result = capture.snapshot()
-      return result.status === 'complete' ? { version: ARCADE_PROOF_VERSION, controls: result.controls } : undefined
+      return result.status === 'complete' ? { version: ARCADE_PROOF_VERSION, build, controls: result.controls } : undefined
     },
   }
 }
 
-export function prepareArcadeAttempt(level: PlaygroundLevel, geometry: TrackGeometryService) {
-  const preview = preparePlayground(level, ARCADE_BUILD, geometry)
+export function prepareArcadeAttempt(level: PlaygroundLevel, geometry: TrackGeometryService, driver: Pick<Preferences, 'car' | 'playerBuilds'>) {
+  const preview = preparePlayground(level, { ...driver, difficulty: ARCADE_BUILD.difficulty }, geometry)
   if ('error' in preview) return preview
-  const { game, proof } = recordArcadeRun(createPlaygroundRun(level.rules))
+  const { car, playerTuning } = preview.setup
+  const build = { car, ...(playerTuning ? { playerTuning } : {}) }
+  const { game, proof } = recordArcadeRun(createPlaygroundRun(level.rules), build)
   return { track: preview.track, setup: { ...preview.setup, playground: game }, proof }
 }

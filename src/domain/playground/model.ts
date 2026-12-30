@@ -4,13 +4,27 @@ import type { RaceStep } from '@/domain/race/raceEngine'
 export const COIN_RADIUS = 26
 export const TARGET_RADIUS = 80
 export const PLAYGROUND_SECONDS = 60
+export const PLAYGROUND_TIME_LIMIT = { min: 1, max: 300 } as const
 export const MAX_COINS = 64
 export const FUSE = { min: 5, max: 120, initial: 20, bonus: 5, maxBonus: 30 } as const
 
+export interface TimeBombRules {
+  readonly kind: 'time-bomb'
+  readonly seconds: number
+  /** Uniform grant on older courses and the default for newly added gates. */
+  readonly bonus: number
+  /** One grant per checkpoint in driving order. The finish never grants time. */
+  readonly gateSeconds?: readonly number[]
+}
+
+export function totalFuse(rules: TimeBombRules, checkpoints: number): number {
+  return rules.seconds + (rules.gateSeconds?.reduce((total, value) => total + value, 0) ?? checkpoints * rules.bonus)
+}
+
 export type PlaygroundRules =
-  | { readonly kind: 'time-bomb'; readonly seconds: number; readonly bonus: number }
-  | { readonly kind: 'coin-rush'; readonly coins: readonly Vector2[] }
-  | { readonly kind: 'precision-jump'; readonly target: Vector2 }
+  | TimeBombRules
+  | { readonly kind: 'coin-rush'; readonly seconds?: number; readonly coins: readonly Vector2[] }
+  | { readonly kind: 'precision-jump'; readonly seconds?: number; readonly target: Vector2 }
 
 export interface PlaygroundLevel {
   readonly track: Track

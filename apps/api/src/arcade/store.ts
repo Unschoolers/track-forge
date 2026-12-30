@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { isArcadeKind, MAX_ARCADE_LEVEL_BYTES, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeCatalog, type ArcadeCourse, type ArcadeDraft, type ArcadeEntry, type ArcadeKind, type ArcadeScore, type ArcadeStudio } from '../../../../src/domain/playground/arcade.js'
+import { isArcadeKind, validArcadeBuild, MAX_ARCADE_LEVEL_BYTES, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeCatalog, type ArcadeCourse, type ArcadeDraft, type ArcadeEntry, type ArcadeKind, type ArcadeScore, type ArcadeStudio } from '../../../../src/domain/playground/arcade.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/http.js'
@@ -28,7 +28,7 @@ const draftId = (owner: string, revision: string) => `${digest(owner).slice(0, O
 function invalidStored(): never { throw new Error('Invalid stored Arcade content.') }
 function revision(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 function validScore(value: unknown): value is ArcadeScore {
-  if (!value || typeof value !== 'object' || !('count' in value) || !('timeMs' in value) || !('distance' in value)) return false
+  if (!value || typeof value !== 'object' || !('count' in value) || !('timeMs' in value) || !('distance' in value) || !validArcadeBuild(value)) return false
   return Number.isSafeInteger(value.count) && Number(value.count) >= 0 && Number.isSafeInteger(value.timeMs) &&
     Number(value.timeMs) > 0 && Number.isFinite(value.distance) && Number(value.distance) >= 0
 }
@@ -162,21 +162,24 @@ function rankingKey(kind: ArcadeKind, score: ArcadeScore): string {
   if (kind === 'precision-jump') return sortable(score.distance) + sortable(score.timeMs)
   return sortable(score.timeMs)
 }
+function publicScore({ count, timeMs, distance, car, playerTuning }: ArcadeScore): ArcadeScore {
+  return { count, timeMs, distance, car, ...(playerTuning ? { playerTuning } : {}) }
+}
 function entry(row: ScoreDocument, owner: string, leaderboardId: string, kind: ArcadeKind): ArcadeEntry {
   if (row.kind !== 'arcade-best' || row.leaderboardId !== leaderboardId || row.id !== digest(row.userId) ||
       !revision(row.leaderboardId) || !validScore(row) || typeof row.name !== 'string' || row.rankKey !== rankingKey(kind, row)) return invalidStored()
-  return { count: row.count, timeMs: row.timeMs, distance: row.distance, name: row.name, mine: row.userId === owner }
+  return { ...publicScore(row), name: row.name, mine: row.userId === owner }
 }
 export async function readArcadeBoard(config: ApiConfig, course: ArcadeCourse, owner: string): Promise<ArcadeBoard> {
   const leaderboardId = boardId(course.kind, course.revision)
   const { resources } = await withCosmosRetry(() => records(config).items.query<ScoreDocument>({
-    query: 'SELECT TOP 10 c.id,c.userId,c.leaderboardId,c.kind,c.name,c.rankKey,c.count,c.timeMs,c.distance,c.updatedAt FROM c WHERE c.kind = @kind ORDER BY c.rankKey ASC',
+    query: 'SELECT TOP 10 c.id,c.userId,c.leaderboardId,c.kind,c.name,c.rankKey,c.count,c.timeMs,c.distance,c.car,c.playerTuning,c.updatedAt FROM c WHERE c.kind = @kind ORDER BY c.rankKey ASC',
     parameters: [{ name: '@kind', value: 'arcade-best' }],
   }, { partitionKey: leaderboardId, maxItemCount: MAX_BOARD_ENTRIES }).fetchAll())
   const rows = resources.map(row => entry(row, owner, leaderboardId, course.kind))
   const best = await readBest(config, leaderboardId, owner)
   if (best) entry(best, owner, leaderboardId, course.kind)
-  return { revision: course.revision, entries: rows, ...(best ? { best: { count: best.count, timeMs: best.timeMs, distance: best.distance } } : {}) }
+  return { revision: course.revision, entries: rows, ...(best ? { best: publicScore(best) } : {}) }
 }
 async function readBest(config: ApiConfig, leaderboardId: string, owner: string): Promise<ScoreDocument | null> {
   try {
@@ -191,7 +194,7 @@ export async function recordArcadeBest(config: ApiConfig, course: ArcadeCourse, 
   if (!validScore(score)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verified Arcade score.')
   const leaderboardId = boardId(course.kind, course.revision)
   const name = await registeredPlayerName(config, owner) ?? 'Driver'
-  const row: ScoreDocument = { ...score, id: digest(owner), userId: owner, leaderboardId, kind: 'arcade-best', name,
+  const row: ScoreDocument = { ...publicScore(score), id: digest(owner), userId: owner, leaderboardId, kind: 'arcade-best', name,
     rankKey: rankingKey(course.kind, score), updatedAt: Date.now() }
   const collection = records(config)
   for (let attempt = 0; attempt < MAX_BEST_ATTEMPTS; attempt++) {

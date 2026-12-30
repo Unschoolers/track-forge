@@ -1,4 +1,4 @@
-import type { PlaygroundLevel, PlaygroundRules } from '@/domain/playground/model'
+import { PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundRules } from '@/domain/playground/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { createUiSurface, element } from '@/ui/dom'
 import { dot, levelMap } from './map'
@@ -6,9 +6,11 @@ import './playground.css'
 
 function goal(rules: PlaygroundRules): string {
   switch (rules.kind) {
-    case 'time-bomb': return `Start with ${rules.seconds}s. Each gate adds ${rules.bonus}s. Finish before the fuse runs out.`
-    case 'coin-rush': return `Collect up to ${rules.coins.length} coins in 60s. Fastest to the last coin wins a tie.`
-    case 'precision-jump': return 'Land on the target. Your first jump counts. Closest to the center wins.'
+    case 'time-bomb': return rules.gateSeconds
+      ? `Start with ${rules.seconds}s. Checkpoints add time up to ${totalFuse(rules, rules.gateSeconds.length)}s total.`
+      : `Start with ${rules.seconds}s. Each gate adds ${rules.bonus}s. Finish before the fuse runs out.`
+    case 'coin-rush': return `Collect as many coins as you can in ${rules.seconds ?? PLAYGROUND_SECONDS}s. Earliest last pickup breaks ties.`
+    case 'precision-jump': return `Jump within ${rules.seconds ?? PLAYGROUND_SECONDS}s. Your first landing counts. Closest to the center wins.`
   }
 }
 

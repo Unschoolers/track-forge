@@ -1,4 +1,4 @@
-import { ARCADE_KINDS, isArcadeKind, MAX_ARCADE_LABEL, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeDraft, type ArcadeEntry, type ArcadeScore, type ArcadeStudio } from './arcade'
+import { ARCADE_KINDS, validArcadeBuild, isArcadeKind, MAX_ARCADE_LABEL, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeDraft, type ArcadeEntry, type ArcadeScore, type ArcadeStudio } from './arcade'
 import type { PlaygroundLevel } from './model'
 import { isPlaygroundRules } from './levels'
 import { decodeTrack } from '../track/trackCodec'
@@ -48,7 +48,7 @@ export function decodeArcadeLevel(value: unknown, expected: ArcadeCard): Playgro
 }
 
 function score(value: unknown): value is ArcadeScore {
-  return record(value) && typeof value.count === 'number' && Number.isSafeInteger(value.count) && value.count >= 0 &&
+  return record(value) && validArcadeBuild(value) && typeof value.count === 'number' && Number.isSafeInteger(value.count) && value.count >= 0 &&
     typeof value.timeMs === 'number' && Number.isSafeInteger(value.timeMs) && value.timeMs >= 0 &&
     typeof value.distance === 'number' && Number.isFinite(value.distance) && value.distance >= 0
 }

@@ -262,7 +262,7 @@ export type AppCommand =
   | { readonly type: 'test-drive-editor'; readonly startIndex?: number; readonly playground?: PlaygroundLevel }
   | { readonly type: 'exit-editor-test-drive' }
   | { readonly type: 'open-arcade'; readonly card?: ArcadeCard }
-  | { readonly type: 'play-arcade'; readonly card: ArcadeCard; readonly level: PlaygroundLevel }
+  | { readonly type: 'play-arcade'; readonly car: CarId; readonly card: ArcadeCard; readonly level: PlaygroundLevel }
   | { readonly type: 'test-drive-skin'; readonly car: CarId; readonly skin: VehicleSkinId }
   | { readonly type: 'start-race'; readonly ghostOpponent?: 'personal' | 'creator'; readonly setupMode?: Preferences['raceMode'] }
   | { readonly type: 'start-ranked-race' }

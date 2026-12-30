@@ -1,6 +1,7 @@
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPlayerTuning, PLAYER_TUNING_REVISION } from '../../../../src/domain/race/playerTuning.js'
 import { changeArcadePublication, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeStudio, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_config: ApiConfig, name: ContainerName) => container(name) }))
@@ -96,12 +97,12 @@ it('returns at most ten entries and keeps the viewer’s personal best separate 
   const published = card
   const course = await readArcadeCourse(config, 'time-bomb', published.revision)
   for (let index = 0; index < 12; index++) {
-    await recordArcadeBest(config, course, `player-${index}`, { count: 0, timeMs: index === 0 ? 5000 : index * 100, distance: 0 })
+    await recordArcadeBest(config, course, `player-${index}`, { count: 0, timeMs: index === 0 ? 5000 : index * 100, distance: 0, car: 'blue' })
   }
   const board = await readArcadeBoard(config, course, 'player-0')
   expect(board.entries).toHaveLength(10)
   expect(board.entries[0]).toMatchObject({ timeMs: 100, mine: false })
-  expect(board.best).toEqual({ count: 0, timeMs: 5000, distance: 0 })
+  expect(board.best).toEqual({ count: 0, timeMs: 5000, distance: 0, car: 'blue' })
   expect(JSON.stringify(board)).not.toContain('player-0')
   expect(vi.mocked(registeredPlayerName)).toHaveBeenCalled()
 })
@@ -112,10 +113,29 @@ it('keeps one personal best and orders coin rush by count then time using a scal
   if (!card) throw new Error('Published Arcade card missing.')
   const published = card
   const course = await readArcadeCourse(config, 'coin-rush', published.revision)
-  await recordArcadeBest(config, course, 'player-a', { count: 4, timeMs: 100, distance: 0 })
-  await recordArcadeBest(config, course, 'player-a', { count: 3, timeMs: 50, distance: 0 })
-  await recordArcadeBest(config, course, 'player-b', { count: 5, timeMs: 500, distance: 0 })
+  await recordArcadeBest(config, course, 'player-a', { count: 4, timeMs: 100, distance: 0, car: 'blue' })
+  await recordArcadeBest(config, course, 'player-a', { count: 3, timeMs: 50, distance: 0, car: 'red' })
+  await recordArcadeBest(config, course, 'player-b', { count: 5, timeMs: 500, distance: 0, car: 'blue' })
   const board = await readArcadeBoard(config, course, 'player-a')
   expect(board.entries.map(item => [item.count, item.timeMs])).toEqual([[5, 500], [4, 100]])
-  expect(board.best).toEqual({ count: 4, timeMs: 100, distance: 0 })
+  expect(board.best).toEqual({ count: 4, timeMs: 100, distance: 0, car: 'blue' })
+})
+
+it('keeps the winning car and tuning with the one best score and exposes only build fields', async () => {
+  const draft = await stageArcade(config, 'owner-subject', { name: 'Bomb run', kind: 'time-bomb', level, now: 100 })
+  const card = (await changeArcadePublication(config, 'publish', 'time-bomb', null, draft.revision)).live[0]
+  if (!card) throw new Error('Published Arcade card missing.')
+  const course = await readArcadeCourse(config, 'time-bomb', card.revision)
+  const tuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+    allocation: { speed: 6, acceleration: 4, handling: 5, braking: 5, offroad: 5 } })
+  await recordArcadeBest(config, course, 'player-a', { count: 0, timeMs: 900, distance: 0, car: 'red', playerTuning: tuning })
+  await recordArcadeBest(config, course, 'player-a', { count: 0, timeMs: 1100, distance: 0, car: 'blue' })
+  expect((await readArcadeBoard(config, course, 'player-a')).best).toEqual({
+    count: 0, timeMs: 900, distance: 0, car: 'red', playerTuning: tuning,
+  })
+  await recordArcadeBest(config, course, 'player-a', { count: 0, timeMs: 800, distance: 0, car: 'blue' })
+  const board = await readArcadeBoard(config, course, 'player-a')
+  expect(board.best).toEqual({ count: 0, timeMs: 800, distance: 0, car: 'blue' })
+  expect(board.entries[0]).toMatchObject({ car: 'blue', timeMs: 800, mine: true })
+  expect(JSON.stringify(board)).not.toContain('player-a')
 })
