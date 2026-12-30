@@ -1,15 +1,14 @@
 import { WORLD_ELEVATION } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
-import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { zoneRoadLookup, ZONE_ROAD_CLEARANCE } from '@/presentation/environments/zonePlacementConstraints'
-import { CAMERA_RADIUS } from './terraceMotion'
 
 const STEP = WORLD_ELEVATION.cellSize
 const HALF_CELL = .5
 const HALF = STEP * HALF_CELL
 const SCALE = { level: 13, corners: 4, fade: 56, shoulder: 48 }
+const CAMERA_RADIUS = 122
 const RADIUS_SQUARED = CAMERA_RADIUS * CAMERA_RADIUS
 
 export function elevationScale(dx: number, dy: number, lift: number): number {
@@ -49,10 +48,10 @@ export class ElevationAnchor {
 
 /** Cache the immutable surface samples for this race. World-aligned sampling
  * gives adjacent pages the same edge regardless of their texture resolution. */
-export class MeadowElevation {
+export class TerrainElevation {
   readonly padding = SCALE.level + SCALE.level
   private readonly road
-  private readonly cells = new Map<string, number>()
+  private readonly rows = new Map<number, Map<number, number>>()
   centerX = 0
   centerY = 0
 
@@ -61,15 +60,21 @@ export class MeadowElevation {
   }
 
   private sample(x: number, y: number): number {
-    const key = `${x},${y}`
-    const cached = this.cells.get(key)
+    // Reuse numeric rows for the four probes per corner, including the
+    // anchors that enter the overscanned scenery window as the car moves.
+    let row = this.rows.get(y)
+    if (!row) {
+      row = new Map()
+      this.rows.set(y, row)
+    }
+    const cached = row.get(x)
     if (cached !== undefined) return cached
     const point = { x, y }
     const height = this.path.terrainSurface.heightAt(point)
     const clearance = height > 0 ? this.road(point).distance - ZONE_ROAD_CLEARANCE : 0
     const weight = clamp((clearance - SCALE.shoulder) / SCALE.fade, 0, 1)
     const lift = height * SCALE.level / WORLD_ELEVATION.levelHeight * weight
-    this.cells.set(key, lift)
+    row.set(x, lift)
     return lift
   }
 
@@ -92,7 +97,7 @@ export class MeadowElevation {
   }
 }
 
-export function meadowElevation(path: RoadPath, environment: TrackEnvironmentId, surface: SurfaceWeathering, motion: boolean) {
-  if (!motion || environment !== 'grass' || surface === 'snow') return
-  if (path.terrainSurface.contours.some(contour => contour.kind === 'hill')) return new MeadowElevation(path)
+export function terrainElevation(path: RoadPath, surface: SurfaceWeathering, motion: boolean) {
+  if (!motion || surface === 'snow') return
+  if (path.terrainSurface.contours.some(contour => contour.kind === 'hill')) return new TerrainElevation(path)
 }

@@ -3,9 +3,12 @@ import { CITY_FRAMES as CITY } from '@/presentation/environments/cityscape/terra
 import { DESERT_FRAMES as DESERT } from '@/presentation/environments/desert/terraceArt'
 import { ROOM_FRAMES as ROOM } from '@/presentation/environments/kidsRoom/terraceArt'
 import type { TerraceSpan } from '@/presentation/environments/terraceRings'
+import { elevationScale, type ElevationAnchor } from './terrainElevation'
 
-export type TerraceAnchor = TerraceSpan['a']
-export const CAMERA_RADIUS = 122
+export type TerraceAnchor = TerraceSpan['a'] & {
+  crest?: ElevationAnchor
+  foot?: ElevationAnchor
+}
 const LIGHT = { pace: 3.6, shift: .39, day: 4, night: 11, center: 7, lens: 11 }
 const FAN = { half: 18, speed: 2.1, repeat: 12 }
 const BOT = { half: 18, arm: 9, blade: 7, rpm: 8, bob: 2.4, sway: .36 }
@@ -35,13 +38,22 @@ export class TerraceMotion {
   constructor(private readonly pen: Pen, private readonly environment: TrackEnvironmentId, private readonly night: boolean) {}
 
   private project(a: TerraceAnchor, cx: number, cy: number, time: number): void {
+    this.time = time
+    // The bank pass has already projected the crest onto its atlas triangle.
+    // Reuse that exact point for the mount and its displacement for flight.
+    if (a.crest) {
+      this.x = a.crest.x
+      this.y = a.crest.y
+      this.dx = this.x - a.crestX
+      this.dy = this.y - a.crestY
+      return
+    }
     const dx = a.x - cx, dy = a.y - cy
-    const scale = a.lift / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
+    const scale = elevationScale(dx, dy, a.lift)
     this.dx = dx * scale
     this.dy = dy * scale
     this.x = a.crestX + this.dx
     this.y = a.crestY + this.dy
-    this.time = time
   }
 
   detail(a: TerraceAnchor, cx: number, cy: number, time: number): void {

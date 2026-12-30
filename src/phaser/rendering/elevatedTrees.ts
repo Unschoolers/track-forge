@@ -2,14 +2,14 @@ import type Phaser from 'phaser'
 import {
   GROUND_TILE_SIZE, groundViewportBounds, type GroundViewport, type WorldBounds,
 } from '@/presentation/environments/groundTexture'
-import type { MeadowElevation } from './meadowElevation'
+import type { TerrainElevation } from './terrainElevation'
 import { terrainChunkVisible } from './raceTerrainChunks'
 import { validRaceViewport } from './raceTileVisibility'
 
 const DIAMETER = 2
 const ELLIPSE_SMOOTHNESS = 32
 
-type TreeAnchor = ReturnType<MeadowElevation['anchor']>
+type TreeAnchor = ReturnType<TerrainElevation['anchor']>
 type TreeFootprint = { readonly x: number; readonly y: number; readonly radiusX: number; readonly radiusY: number }
 type TreeEllipse = TreeFootprint & { readonly color: number; readonly alpha: number }
 type TreeMember = Partial<Phaser.Types.GameObjects.SpriteGPULayer.Member> & { x: number; y: number }
@@ -49,7 +49,7 @@ export class ElevatedTrees {
   private readonly chunks = new Map<string, TreeChunk>()
   private readonly viewport = { left: 0, top: 0, right: 0, bottom: 0 }
 
-  constructor(private readonly elevation: MeadowElevation) {}
+  constructor(private readonly elevation: TerrainElevation) {}
 
   trackMember(tree: TreeFootprint, member: TreeMember, layer: Phaser.GameObjects.SpriteGPULayer, index: number): void {
     const anchor = this.elevation.anchor(tree.x, tree.y)

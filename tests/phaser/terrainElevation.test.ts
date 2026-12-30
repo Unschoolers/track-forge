@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { manualSceneryCover } from '@/phaser/rendering/sceneryCover'
-import { MeadowPatch } from '@/phaser/rendering/meadowSurface'
-import { MeadowElevation, meadowElevation } from '@/phaser/rendering/meadowElevation'
+import { TerrainPatch } from '@/phaser/rendering/terrainSurfaceMesh'
+import { TerrainElevation, terrainElevation } from '@/phaser/rendering/terrainElevation'
 
 function roadPath(level: 1 | 2) {
   const cells = Array.from({ length: 14 * 14 }, (_, index) => ({
@@ -23,10 +23,10 @@ function roadPath(level: 1 | 2) {
 }
 
 function elevation(level: 1 | 2) {
-  return new MeadowElevation(roadPath(level))
+  return new TerrainElevation(roadPath(level))
 }
 
-describe('Meadow elevation projection', () => {
+describe('Terrain elevation projection', () => {
   it('lifts level two higher than level one while protecting the road center', () => {
     const first = elevation(1)
     const second = elevation(2)
@@ -62,23 +62,22 @@ describe('Meadow elevation projection', () => {
 
 const frame = { u0: .125, v0: .875, u1: .375, v1: .625 }
 
-describe('Meadow atlas surface', () => {
-  it('skips other environments, snow, disabled motion and flat tracks', () => {
+describe('Race terrain atlas surface', () => {
+  it('skips snow, disabled motion and flat tracks', () => {
     const path = roadPath(2)
-    expect(meadowElevation(path, 'grass', 'none', true)).toBeInstanceOf(MeadowElevation)
-    expect(meadowElevation(path, 'grass', 'none', false)).toBeUndefined()
-    expect(meadowElevation(path, 'desert', 'none', true)).toBeUndefined()
-    expect(meadowElevation(path, 'grass', 'snow', true)).toBeUndefined()
+    expect(terrainElevation(path, 'none', true)).toBeInstanceOf(TerrainElevation)
+    expect(terrainElevation(path, 'none', false)).toBeUndefined()
+    expect(terrainElevation(path, 'snow', true)).toBeUndefined()
     const flat = buildTrackGeometry({ terrain: EMPTY_TERRAIN, routeKind: 'point-to-point', points: [
       { x: 0, y: 0, surface: 'street' }, { x: 500, y: 0, surface: 'street' },
     ] }).path
-    expect(meadowElevation(flat, 'grass', 'none', true)).toBeUndefined()
+    expect(terrainElevation(flat, 'none', true)).toBeUndefined()
   })
 
   it('keeps every page seam closed and preserves the gutter-trimmed UVs through turns', () => {
     const field = elevation(2)
-    const a = new MeadowPatch({ x: -2, y: -1, variant: 0 }, field)
-    const b = new MeadowPatch({ x: -1, y: -1, variant: 0 }, field)
+    const a = new TerrainPatch({ x: -2, y: -1, variant: 0 }, field)
+    const b = new TerrainPatch({ x: -1, y: -1, variant: 0 }, field)
     const left: number[] = [], right: number[] = []
     a.bind(left, frame)
     b.bind(right, frame)
@@ -96,7 +95,7 @@ describe('Meadow atlas surface', () => {
 
   it.each([[8, 8, 0], [24, 24, 40]])('projects the anchor at (%i,%i) on its own triangle', (x, y, corner) => {
     const field = elevation(2)
-    const patch = new MeadowPatch({ x: -1, y: -1, variant: 0 }, field)
+    const patch = new TerrainPatch({ x: -1, y: -1, variant: 0 }, field)
     const points: number[] = []
     patch.bind(points, frame)
     patch.project(points, -100, -123)
@@ -107,10 +106,12 @@ describe('Meadow atlas surface', () => {
     expect(anchor.y).toBeCloseTo(expected(1), 5)
   })
 
-  it('uses the projected rock for player cover even outside the original core', () => {
+  it.each([
+    ['grass', 'grass-boulder'], ['cityscape', 'city-house'], ['desert', 'desert-cactus'], ['kids-room', 'kids-teddy'],
+  ] as const)('uses projected %s cover even outside the original core', (environmentId, kind) => {
     const field = elevation(2)
-    const cover = manualSceneryCover({ environmentId: 'grass', trees: [],
-      scenery: [{ kind: 'grass-boulder', x: -208, y: -240 }] }, field)
+    const cover = manualSceneryCover({ environmentId, trees: [],
+      scenery: [{ kind, x: -208, y: -240 }] }, field)
     const point = { x: -174, y: -240 }
     field.centerY = point.y
     field.centerX = -500

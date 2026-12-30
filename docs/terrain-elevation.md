@@ -82,11 +82,12 @@ including the outside of each flight path. Profile frame pacing on a Galaxy
 S25 at Medium with the 120 FPS cap. The CPU cost of the terrace mesh alone
 cannot confirm the full race frame budget.
 
-### Meadow surface parallax
+### Surface parallax
 
-In a moving Medium or High WebGL race, Meadow also projects the interior
-of each hill. The renderer samples the existing terrain height in 32-unit
-cells and averages adjacent samples at each grid vertex. The first plateau
+Meadow, Cityscape, Desert and Kids’ Room project the interior of each hill
+in Medium and High WebGL races with motion enabled outside snow. The
+renderer samples the existing terrain height in 32-unit cells and averages
+adjacent samples at each grid vertex. The first plateau
 can shift up to 13 world units away from the camera centre and the second
 up to 26. At a 300-unit offset on an open plateau the shifts are about 12
 and 24 units. The 24 and 48 unit physical heights stay unchanged.
@@ -99,15 +100,23 @@ layers keep their original coordinates. Painted zones have their own
 placement and animation and do not inherit this ground projection.
 
 The banks, placed trees, props, ground shadows and cover cue follow points
-on the projected triangles. Texture coordinates and anchor weights remain
-fixed while the camera moves. Leaf tips, butterflies and fireflies continue
-to animate. There is no extra texture page or per-frame texture bake.
+on the projected triangles. Texture coordinates and anchor weights stay
+fixed. Each panel shares its endpoint with the next. Fixtures use the
+projected crest, so vents stay fixed under their rotating fans, cactus and
+yucca roots keep their heading and pinwheels stay centred on their mounts.
+Flying objects retain their own motion above the ridge. Night shadows and
+entrance lights reuse ellipse geometry as the view crosses tile boundaries.
+No extra texture page or per-frame texture bake is needed.
 
 On the original Danger Crossover, move from the western tree at (521, 1236)
 to the flowers at (748, 1460), then follow the eastern boulders by the jump.
 Check the grass under each landmark as the camera changes direction and
-look for cracks at tile boundaries. Repeat at race zoom, close up and at
-night. Profile a full Medium race on the S25 before claiming 120 FPS.
+look for cracks at tile boundaries. In the other environments use a
+temporary copy of the same terrain with appropriate props. Watch both
+levels and the jump from the same viewpoints by day and night, close up
+and at race zoom. Check that light pools and shadows move with the surface
+and that the animated fixtures stay attached. Profile a full Medium race
+on the S25 before claiming 120 FPS.
 Reverting this presentation change leaves tracks and replays intact.
 
 ## Persistence and sharing

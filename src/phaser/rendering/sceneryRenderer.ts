@@ -1,5 +1,5 @@
 import { createSceneryShadowEllipse } from './elevatedTrees'
-import type { MeadowElevation, ElevationAnchor } from './meadowElevation'
+import type { TerrainElevation, ElevationAnchor } from './terrainElevation'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -17,6 +17,7 @@ const SPRITE_DEPTH_OFFSET = .01
 const CAST_OPACITY = .38
 const CONTACT_OPACITY = .32
 const CONTACT_SCALE = 1.07
+const DIAMETER = 2
 const resolveAtlas: SceneryBitmapResolver = (kind, night) => getSceneryAtlas(kind, night)?.source
 
 interface SceneryPreview { index: number; position: Vector2; rotation?: number }
@@ -33,7 +34,7 @@ function previewProps(props: readonly SceneryProp[], preview: SceneryPreview) {
 
 /** Caches an overscanned world-space window until its tile boundary changes. */
 export class SceneryRenderer {
-  elevation: MeadowElevation | undefined
+  elevation: TerrainElevation | undefined
   private readonly moving: { anchor: ElevationAnchor; target: { x: number; y: number } }[] = []
   private readonly contacts: Phaser.GameObjects.Ellipse[] = []
   private key = ''
@@ -145,25 +146,29 @@ export class SceneryRenderer {
     if (this.elevation) this.bindImage(sprite)
   }
 
-  private clearBindings(): void {
-    this.moving.length = 0
-    for (const contact of this.contacts) contact.destroy()
-    this.contacts.length = 0
-  }
-
   private stationary(graphics: Phaser.GameObjects.Graphics, primitives: readonly SceneryPrimitive[]) {
     if (graphics !== this.graphics || !this.elevation) return primitives
-    this.clearBindings()
-    return primitives.filter(item => !this.bindContact(item))
+    this.moving.length = 0
+    // Bind contacts first, before any image anchors. A window crossing can
+    // change their order, size and tint without requiring new geometry.
+    const stationary = primitives.filter(item => !this.bindContact(item))
+    for (const contact of this.contacts.splice(this.moving.length)) contact.destroy()
+    return stationary
   }
 
   private bindContact(item: SceneryPrimitive): boolean {
     if (item.kind !== 'ellipse') return false
     const anchor = this.elevation?.anchor(item.x, item.y)
     if (!anchor?.raised) return false
-    const target = createSceneryShadowEllipse(this.graphics, { ...item, alpha: item.alpha ?? 1 })
+    let target = this.contacts[this.moving.length]
+    if (target) {
+      target.setDisplaySize(item.radiusX * DIAMETER, item.radiusY * DIAMETER)
+      target.setFillStyle(item.color, item.alpha ?? 1)
+    } else {
+      target = createSceneryShadowEllipse(this.graphics, { ...item, alpha: item.alpha ?? 1 })
+      this.contacts.push(target)
+    }
     target.setRotation(item.rotation ?? 0)
-    this.contacts.push(target)
     this.moving.push({ target, anchor })
     return true
   }
@@ -190,10 +195,10 @@ export class SceneryRenderer {
           graphics.save()
           graphics.translateCanvas(primitive.x, primitive.y)
           graphics.rotateCanvas(primitive.rotation)
-          graphics.fillEllipse(0, 0, primitive.radiusX * 2, primitive.radiusY * 2)
+          graphics.fillEllipse(0, 0, primitive.radiusX * DIAMETER, primitive.radiusY * DIAMETER)
           graphics.restore()
         } else {
-          graphics.fillEllipse(primitive.x, primitive.y, primitive.radiusX * 2, primitive.radiusY * 2)
+          graphics.fillEllipse(primitive.x, primitive.y, primitive.radiusX * DIAMETER, primitive.radiusY * DIAMETER)
         }
       } else {
         const first = primitive.points[0]
@@ -208,7 +213,8 @@ export class SceneryRenderer {
   }
 
   destroy(): void {
-    this.clearBindings()
+    this.moving.length = 0
+    for (const contact of this.contacts.splice(0)) contact.destroy()
     this.elevation = undefined
     for (const shadow of this.shadows.splice(0)) shadow.destroy()
     for (const sprite of this.sprites.splice(0)) sprite.destroy()

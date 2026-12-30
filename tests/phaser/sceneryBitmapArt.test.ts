@@ -14,7 +14,7 @@ import * as shadowAtlas from '@/phaser/rendering/sceneryShadowAtlas'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { isTallProp } from '@/phaser/rendering/sceneryHeight'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { MeadowElevation } from '@/phaser/rendering/meadowElevation'
+import { TerrainElevation } from '@/phaser/rendering/terrainElevation'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 
 // Headless Phaser boundary. Keep image allocation and texture registration observable.
@@ -470,11 +470,11 @@ describe('snow deposit variation', () => {
   })
 })
 
-it('moves the boulder and its night contact within a cached Meadow window without rebuilding either', () => {
+it('keeps a moving boulder and its night contact through a terrain window change', () => {
   const cells = Array.from({ length: 36 }, (_, i) => ({
     kind: 'hill' as const, level: 2 as const, column: 1 + i % 6, row: 9 + Math.floor(i / 6),
   }))
-  const field = new MeadowElevation(buildTrackGeometry({
+  const field = new TerrainElevation(buildTrackGeometry({
     routeKind: 'point-to-point', terrain: { cellSize: 32, cells },
     points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }],
   }).path)
@@ -483,7 +483,7 @@ it('moves the boulder and its night contact within a cached Meadow window withou
     ...pooledImage(), x: 0, y: 0,
     setPosition(x: number, y: number) { this.x = x; this.y = y; return this },
   }
-  const contact = { ...pooledImage(), x: 0, y: 0, setSmoothness: vi.fn().mockReturnThis() }
+  const contact = { ...pooledImage(), x: 0, y: 0, setSmoothness: vi.fn().mockReturnThis(), setFillStyle: vi.fn() }
   const image = vi.fn(() => sprite)
   const ellipse = vi.fn(() => contact)
   Object.assign(scene.add, { image, ellipse })
@@ -498,6 +498,10 @@ it('moves the boulder and its night contact within a cached Meadow window withou
   renderer.render({ ...view, centerX: 140 }, 'grass', props, true)
   expect(sprite.x).toBeLessThan(128)
   expect(contact.x).toBeLessThan(133)
+  // Cross the 256-unit tile boundary including the viewport's overscan.
+  renderer.render({ ...view, centerX: 156 }, 'grass', props, true)
+  expect(contact.setDisplaySize).toHaveBeenCalledExactlyOnceWith(60, 42)
+  expect(contact.setFillStyle).toHaveBeenCalledExactlyOnceWith(0x17241d, .3)
   expect(image).toHaveBeenCalledOnce()
   expect(ellipse).toHaveBeenCalledOnce()
   renderer.destroy()

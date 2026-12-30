@@ -140,6 +140,26 @@ describe('race atlas preparation', () => {
     expect(textures.remove).toHaveBeenCalledOnce()
   })
 
+  it.each(['grass', 'cityscape', 'desert', 'kids-room'] as const)(
+    'activates hill projection in %s without adding atlas pages or rebaking on a motion change', environment => {
+      const { scene, textures } = fixture()
+      const geometry = buildTrackGeometry({
+        ...createStarterTrack(asTrackId('two-heights'), 0),
+        terrain: { ...EMPTY_TERRAIN, cells: [
+          { column: 1, row: 1, kind: 'hill' }, { column: 2, row: 1, kind: 'hill', level: 2 },
+        ] },
+      })
+      const still = createRaceBitmapAtlas(scene, geometry, true, environment, { motion: false })
+      expect(still?.elevation).toBeUndefined()
+      still?.destroy()
+      const moving = createRaceBitmapAtlas(scene, geometry, true, environment, { motion: true })
+      expect(moving?.elevation).toBeDefined()
+      expect(textures.create).toHaveBeenCalledOnce()
+      expect(bake).toHaveBeenCalledTimes(2)
+      moving?.destroy()
+    },
+  )
+
   it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {
     const { scene, textures, geometry } = fixture()
     Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))
