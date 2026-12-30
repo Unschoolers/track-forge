@@ -1,0 +1,179 @@
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import type { WorldBounds } from '@/presentation/environments/groundTexture'
+import { meadowTerraceArt, TERRACE_SHEET } from '@/presentation/environments/meadow/terraceArt'
+import { meadowTerraceSpans, type TerraceSpan } from '@/presentation/environments/meadow/terraceRings'
+import { chunkSpatialItems, type SpatialBatch, terrainChunkVisible } from './raceTerrainChunks'
+import { WORLD_RENDER_DEPTH } from './renderLayers'
+import type { ZoneScene } from './zoneRenderTypes'
+
+const HALF = .5
+const CAMERA_RADIUS = 122
+// Crest, projection, then the maximum reach of the corresponding cutout.
+// Include the entire next segment for a bank crossing a viewport edge.
+const PAD = { bank: 70, leaves: 100, flight: 120 }
+const CHUNK = 12
+const TERRACE_OFFSET = .65
+const DEPTH = WORLD_RENDER_DEPTH.terrain + TERRACE_OFFSET
+const VERTICES_PER_QUAD = 4
+const STRIDE = 4
+const PAIR = 8
+const ACROSS = 2
+const LAST = 3
+const PLANT = { size: 16, sway: 3.4, bob: 1.6, pace: 2.8, gust: 4.9, lift: .24 }
+const FLIGHT = {
+  flutter: 18, pulse: 3.1, full: 11, low: 4, wing: 5.6, tilt: .72, turn: 1.4,
+  along: 18, across: 13, curl: 4.25, hover: 2.5, height: 1.38, pace: 1.17,
+}
+const { width, height, inset, step, garden, flower, insect, strip } = TERRACE_SHEET
+const GARDEN_TOP = 1 - garden / height
+const GARDEN_BOTTOM = GARDEN_TOP - flower / height
+let nextTexture = 0
+
+type Anchor = TerraceSpan['a']
+
+function anchorPadding(a: Anchor): number {
+  if (a.insect) return PAD.flight
+  return a.plant >= 0 ? PAD.leaves : PAD.bank
+}
+
+// Only the visible prefix is submitted. Reuse the same vertex and paired
+// index buffers as the camera turns, including when a whole hill leaves view.
+class TerraceMesh {
+  readonly vertices: number[] = []
+  readonly indices: number[] = []
+  private cursor = 0
+  private cameraX = 0
+  private cameraY = 0
+  private time = 0
+
+  constructor(private readonly night: boolean) {}
+
+  start(x: number, y: number, time: number): void {
+    this.cameraX = x
+    this.cameraY = y
+    this.time = time
+    this.cursor = 0
+  }
+
+  private vertex(x: number, y: number, u: number, v: number): void {
+    const points = this.vertices
+    points[this.cursor++] = x
+    points[this.cursor++] = y
+    points[this.cursor++] = u
+    points[this.cursor++] = v
+  }
+
+  private edge(a: Anchor, u: number, top: number): void {
+    const dx = a.x - this.cameraX, dy = a.y - this.cameraY
+    const scale = 1 / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
+    const high = a.lift * scale, low = a.base * scale
+    this.vertex(a.crestX + dx * high, a.crestY + dy * high, u, 1 - top)
+    this.vertex(a.toeX + dx * low, a.toeY + dy * low, u, 1 - top - strip / height)
+  }
+
+  bank({ a, b, left, right, top }: TerraceSpan): void {
+    this.edge(a, left, top)
+    this.edge(b, right, top)
+  }
+
+  foliage(a: Anchor): void {
+    const dx = a.x - this.cameraX, dy = a.y - this.cameraY
+    const scale = a.lift / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
+    const reach = PLANT.size * a.reach
+    const x = a.crestX + dx * scale
+    const y = a.crestY + dy * scale
+    const wave = Math.sin(this.time * PLANT.pace + a.wind)
+    const gust = Math.sin(this.time * PLANT.gust + a.phase)
+    const sway = PLANT.sway * wave + PLANT.bob * gust + dx * scale * PLANT.lift
+    const rise = PLANT.bob * wave + dy * scale * PLANT.lift
+    const w = reach * a.rotX, h = reach * a.rotY
+    const left = (inset + a.plant * step) / width, right = left + flower / width
+    this.vertex(x - w + h + sway, y - h - w + rise, left, GARDEN_TOP)
+    this.vertex(x - w - h, y - h + w, left, GARDEN_BOTTOM)
+    this.vertex(x + w + h + sway, y + h - w + rise, right, GARDEN_TOP)
+    this.vertex(x + w - h, y + h + w, right, GARDEN_BOTTOM)
+  }
+
+  flier(a: Anchor): void {
+    const dx = a.x - this.cameraX, dy = a.y - this.cameraY
+    const scale = a.lift * FLIGHT.height / Math.sqrt(dx * dx + dy * dy + CAMERA_RADIUS * CAMERA_RADIUS)
+    const angle = this.time * FLIGHT.pace + a.phase
+    const x = a.crestX + dx * scale + FLIGHT.along * Math.cos(angle) + FLIGHT.curl * Math.sin(angle * FLIGHT.hover)
+    const y = a.crestY + dy * scale + FLIGHT.across * Math.sin(angle * FLIGHT.turn) + FLIGHT.hover * Math.cos(angle * FLIGHT.curl)
+    const pulse = Math.sin(FLIGHT.pulse * this.time + a.phase)
+    const span = this.night ? FLIGHT.full + FLIGHT.low * pulse : FLIGHT.wing
+    const flap = this.night ? span : span * (1 + FLIGHT.tilt * Math.sin(this.time * FLIGHT.flutter + a.phase))
+    const tilt = this.night ? 0 : FLIGHT.tilt * Math.cos(angle)
+    const u = (inset + insect * step) / width, v = u + flower / width
+    this.vertex(x - flap + span * tilt, y - span - flap * tilt, u, GARDEN_TOP)
+    this.vertex(x - flap - span * tilt, y + span - flap * tilt, u, GARDEN_BOTTOM)
+    this.vertex(x + flap + span * tilt, y - span + flap * tilt, v, GARDEN_TOP)
+    this.vertex(x + flap - span * tilt, y + span + flap * tilt, v, GARDEN_BOTTOM)
+  }
+
+  finish(): boolean {
+    const indices = this.indices
+    const needed = this.cursor / STRIDE / VERTICES_PER_QUAD * PAIR
+    for (let i = indices.length / PAIR * VERTICES_PER_QUAD; indices.length < needed; i += VERTICES_PER_QUAD) {
+      indices.push(i, i + 1, i + ACROSS, 0, i + 1, i + ACROSS, i + LAST, 0)
+    }
+    if (indices.length !== needed) indices.length = needed
+    return needed > 0
+  }
+}
+
+export function createMeadowTerraces(scene: ZoneScene, geometry: TrackGeometry, night: boolean) {
+  const spans = meadowTerraceSpans(geometry.path)
+  if (!spans.length) return
+  const chunks = chunkSpatialItems(spans, span => [span.a, span.b], CHUNK, PAD.flight)
+  const nearby: SpatialBatch<TerraceSpan>[] = []
+  const plants: Anchor[] = [], fliers: Anchor[] = []
+  const key = `meadow-terraces:${nextTexture++}`
+  const canvas = meadowTerraceArt(night)
+  const texture = scene.textures.create(key, canvas)
+  if (!texture?.add('__BASE', 0, 0, 0, canvas.width, canvas.height)) {
+    if (texture) scene.textures.remove(key)
+    throw new Error('Missing Meadow terrace texture')
+  }
+  const shape = new TerraceMesh(night)
+  const mesh = scene.add.mesh2d(0, 0, key, shape.vertices, shape.indices)
+  mesh.indicesOrdered = shape.indices
+  mesh.useOrderedIndices = true
+  mesh.setDepth(DEPTH)
+  mesh.setVisible(false)
+  return {
+    updateWindow(bounds: WorldBounds) {
+      nearby.length = 0
+      for (const chunk of chunks) if (terrainChunkVisible(chunk.bounds, bounds)) nearby.push(chunk)
+    },
+    render(time: number, angle: number) {
+      const camera = scene.cameras.main
+      const x = camera.scrollX + camera.width * HALF, y = camera.scrollY + camera.height * HALF
+      const cos = Math.cos(angle), sin = Math.sin(angle)
+      const hw = camera.width * HALF / camera.zoom, hh = camera.height * HALF / camera.zoom
+      shape.start(x, y, time)
+      let gardens = 0, wings = 0
+      for (const chunk of nearby) {
+        for (const span of chunk.items) {
+          const { a } = span
+          const dx = a.x - x, dy = a.y - y
+          const padding = anchorPadding(a)
+          if (Math.abs(dx * cos - dy * sin) > hw + padding || Math.abs(dx * sin + dy * cos) > hh + padding) continue
+          shape.bank(span)
+          if (a.plant >= 0) plants[gardens++] = a
+          if (a.insect) fliers[wings++] = a
+        }
+      }
+      plants.length = gardens
+      fliers.length = wings
+      for (const plant of plants) shape.foliage(plant)
+      for (const flier of fliers) shape.flier(flier)
+      const visible = shape.finish()
+      if (mesh.visible !== visible) mesh.setVisible(visible)
+    },
+    destroy() {
+      mesh.destroy()
+      scene.textures.remove(key)
+    },
+  }
+}
