@@ -118,7 +118,7 @@ describe('Race terrain atlas surface', () => {
     expect(width(-208, -304)).toBeCloseTo(width(-520, -520), 5)
   })
 
-  it('preserves the height ratio and displacement budget at wide aspect ratios through zooms and turns', () => {
+  it('holds the 100/108/118 rates through wide views, zooms and turns', () => {
     const view = { centerX: -2000, centerY: -300, width: 3840, height: 1080, zoom: 1, minimumZoom: 1, rotation: 0 }
     const shift = (level: 1 | 2) => {
       const field = elevation(level)
@@ -127,13 +127,25 @@ describe('Race terrain atlas surface', () => {
       point.project(view.centerX, view.centerY)
       const dx = point.x + 207.25
       expect(dx).toBeGreaterThan(0)
-      expect(dx).toBeLessThanOrEqual(field.padding)
+      expect(dx).toBeCloseTo((-207.25 - view.centerX) * (level === 1 ? .08 : .18), 4)
       field.setView({ ...view, rotation: Math.PI / 2, zoom: 1.3 })
       point.project(view.centerX, view.centerY)
       expect(point.x + 207.25).toBeCloseTo(dx, 5)
       return dx
     }
-    expect(shift(2)).toBeCloseTo(2 * shift(1), 5)
+    expect(shift(2) / shift(1)).toBeCloseTo(18 / 8, 5)
+  })
+
+  it.each([106, 108, 110, 112])('moves a selected level by %i px per 100 px and leaves the race default intact', rate => {
+    const path = roadPath(2)
+    const field = new TerrainElevation(path, { level1: 100, level2: rate })
+    const point = field.anchor(-208, -240)
+    point.project(-208, -240)
+    const y = point.y
+    point.project(-208, -340)
+    expect(point.y - y + 100).toBeCloseTo(rate, 5)
+    expect(field.vertex(-192, 0)).toBe(0)
+    expect(new TerrainElevation(path).vertex(-192, -256)).toBeCloseTo(.18, 5)
   })
 
   it.each([[8, 8, 0], [24, 24, 40]])('projects the anchor at (%i,%i) on its own triangle', (x, y, corner) => {
@@ -155,7 +167,7 @@ describe('Race terrain atlas surface', () => {
     const field = elevation(2)
     const cover = manualSceneryCover({ environmentId, trees: [],
       scenery: [{ kind, x: -208, y: -240 }] }, field)
-    const point = { x: -174, y: -240 }
+    const point = { x: -155, y: -240 }
     field.centerY = point.y
     field.centerX = -500
     expect(cover?.(point)).toBe(true)

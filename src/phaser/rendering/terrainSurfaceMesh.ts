@@ -35,7 +35,7 @@ export class TerrainPatch {
   readonly top: number
   readonly lifts = new Float32Array(SIDE * SIDE)
 
-  constructor(tile: GroundTile, private readonly elevation: TerrainElevation) {
+  constructor(tile: GroundTile, elevation: TerrainElevation) {
     this.left = tile.x * GROUND_TILE_SIZE
     this.top = tile.y * GROUND_TILE_SIZE
     for (let row = 0; row < SIDE; row++) {
@@ -58,15 +58,13 @@ export class TerrainPatch {
   }
 
   project(points: number[], centerX: number, centerY: number): void {
-    const parallax = this.elevation.parallax
     for (let i = 0; i < this.lifts.length; i++) {
       const lift = this.lifts[i]
       if (!lift) continue
       const x = this.left + (i % SIDE) * STEP, y = this.top + Math.floor(i / SIDE) * STEP
       const dx = x - centerX, dy = y - centerY
-      const scale = lift * parallax
-      points[i * STRIDE] = x + dx * scale
-      points[i * STRIDE + 1] = y + dy * scale
+      points[i * STRIDE] = x + dx * lift
+      points[i * STRIDE + 1] = y + dy * lift
     }
   }
 }

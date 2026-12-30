@@ -1,4 +1,4 @@
-import { terrainElevation } from './terrainElevation'
+import { terrainElevation, type TerrainRates } from './terrainElevation'
 import { TerrainSurfaceMesh } from './terrainSurfaceMesh'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
 import { usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
@@ -313,6 +313,7 @@ export function* bakeRacePages<T>(job: RacePages<T>): Generator<number, void, vo
 }
 
 interface RaceAtlasAppearance {
+  readonly rates?: TerrainRates | undefined
   readonly motion?: boolean | undefined
   readonly surface?: SurfaceWeathering
   readonly roadZones?: SceneryZones | undefined
@@ -394,7 +395,7 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   const job = atlasJob(scene.textures, geometry, night, environment, appearance)
   for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, appearance)) { /* finish pending work */ }
   if (!job.available) return undefined
-  const elevation = terrainElevation(geometry.path, appearance.surface ?? 'none', !!appearance.motion)
+  const elevation = terrainElevation(geometry.path, appearance.surface ?? 'none', !!appearance.motion, appearance.rates)
   const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth, appearance.surface === 'wet',
     elevation && depth === RACE_ATLAS_DEPTHS[1] ? new TerrainSurfaceMesh(scene, depth, elevation) : undefined))
   const bridgeLayer = layers[4]
