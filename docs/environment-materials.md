@@ -84,7 +84,26 @@ Vector and flyover views keep simplified height colors.
 
 ## Race prop occlusion
 
-Tree canopies and Cityscape house/building bodies use the tall-scenery depth above ground-level cars. Their contact/projected shadows, rocks, shrubs and other props retain the original ground layers. The existing bridge deck and elevated vehicle layers remain above this layer; this is a coarse presentation ordering, not new collision or per-prop height physics. Editor and flyover ordering are unchanged. Static tree GPU batches and cached scenery windows remain in use.
+In races, `src/phaser/rendering/sceneryHeight.ts` classifies each painted
+zone feature and manual prop. Crowns, roofs, crane assemblies, spectators,
+large rocks and upright toys cover ground cars and their lower effects.
+Low planting, logs, stones, flat toys, paving, room floors and separate
+shadow layers stay underneath. Bridge decks and elevated cars stay above
+the tall scenery. This ordering affects presentation only. It leaves track
+files, placement, collisions, replays, the editor and flyover unchanged.
+
+Projected tops use their existing meshes and sprites. Old Town and freight
+lots split the fixed roof from the paving so the moving roof fittings stay
+above both. In still modes, complete stamps follow the feature's layer,
+including any shading painted into the stamp. A tile with both layers packs
+two independently clipped frames into one texture. Both frames and gutters
+count toward the existing 22 MiB cap. Both share the same crop, culling
+window and lifetime. Prepare them before the countdown.
+
+The bridge outline also marks the local player when the car centre is inside
+a tall object's approximate core. Query the current zone tile and a spatial
+index of authored props. Avoid pixel readbacks or whole-track scans during
+driving. This cue does not reveal opponents or ghosts.
 
 ## Performance and compatibility
 
@@ -326,8 +345,8 @@ race, editor hit testing, reflections and flyover at every camera angle.
 
 Editor, race and flyover share the same visible-scenery render plan.
 Authored props and trees paint above the road surface and lane stripes, so
-foliage can overlap the shoulder naturally. Vehicles and raised bridge
-structures retain their foreground ordering; physics and placement are unchanged.
+foliage can overlap the shoulder naturally. Ground cars pass beneath tall scenery as described in
+[Race prop occlusion](#race-prop-occlusion).
 Existing placement radius, stable identifiers, day/night contact shadows,
 selection/drag/undo semantics and terrain physics are preserved. The
 shared tree retains the existing canopy size and terrain-projected shadow.

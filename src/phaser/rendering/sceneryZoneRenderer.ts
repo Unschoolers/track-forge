@@ -1,3 +1,5 @@
+import type { Vector2 } from '@/domain/model'
+import { zoneCoversPlayer } from './sceneryCover'
 import { isRaised, reliefAtlas } from '@/presentation/environments/reliefAtlas'
 import { ReliefGeometry } from './reliefGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
@@ -51,7 +53,8 @@ const ANIMATION_STRIDE = ANIMATION_SIZE + ANIMATION_PADDING
 const ATLAS_COLUMNS = 6
 const CHUNK_FRAME = 'zone'
 const MOTION_DEPTH_OFFSET = 0.125
-const MOTION_DEPTH_BASE = WORLD_RENDER_DEPTH.environmentScenery + MOTION_DEPTH_OFFSET
+const UPPER_FRAME = 'overhead'
+const MOTION_DEPTH_BASE = WORLD_RENDER_DEPTH.tallScenery + MOTION_DEPTH_OFFSET
 const HALF = 0.5
 let nextRenderer = 0
 
@@ -59,7 +62,10 @@ interface ChunkImage {
   readonly key: string
   readonly signature: string
   readonly bounds: WorldBounds
+  readonly layers: ZoneChunk['layers']
+  readonly items: readonly ZoneItem[]
   image?: ZoneSprite
+  upper?: ZoneSprite
 }
 
 interface AnimatedImage {
@@ -147,7 +153,7 @@ function animatedBase(item: ZoneItem, motion: ZoneMotion): boolean {
 
 function chunkSignature(chunk: ZoneChunk, divisor: number, night: boolean, motion: ZoneMotion): string {
   const animated = chunk.items.some(item => animatedBase(item, motion))
-  return `${animated}:${night}:${divisor}:${chunk.scene?.signature ?? ''}:${JSON.stringify(chunk.items)}`
+  return `${chunk.layers}:${animated}:${night}:${divisor}:${chunk.scene?.signature ?? ''}:${JSON.stringify(chunk.items)}`
 }
 
 function cameraViewport(camera: ZoneCamera): GroundViewport {
@@ -210,7 +216,7 @@ export class SceneryZoneRenderer {
     const moving = animate ? items.filter(item => this.moves(item)) : []
     const staticItems = moving.length && !this.motion.projectMeadow ? items.filter(item => item.feature !== 'crowd') : items
     const allowedTiles = coverage?.restrictToRoute ? coverage.distanceByTile : undefined
-    const chunks = planZoneChunks(staticItems, undefined, allowedTiles, scenes)
+    const chunks = planZoneChunks(staticItems, undefined, allowedTiles, scenes, this.motion)
     yield* this.renderChunks(chunks, !coverage, coverage)
     this.coverage = coverage
     this.clearAnimations()
@@ -272,6 +278,13 @@ export class SceneryZoneRenderer {
     this.renderedWindow = undefined
   }
 
+  /** Placement already indexes every intersected tile, including overhangs. */
+  covers(point: Vector2): boolean {
+    const key = zoneCellKey(Math.floor(point.x / ZONE_CHUNK_SIZE), Math.floor(point.y / ZONE_CHUNK_SIZE))
+    const chunk = this.chunks.get(key)
+    return !!chunk && zoneCoversPlayer(point, chunk.items)
+  }
+
   /** Share the race's padded, rotation-aware terrain window. */
   updateWindow(window: WorldBounds): void {
     if (sameZoneWindow(this.renderedWindow, window)) return
@@ -292,10 +305,11 @@ export class SceneryZoneRenderer {
     this.cityLayers?.cull(inView)
     this.towers?.cull(inView)
     this.cranes?.cull(inView)
-    for (const { image, bounds } of this.activeChunks) {
+    for (const { image, upper, bounds } of this.activeChunks) {
       if (!image) continue
       const visible = inView(bounds)
       if (image.visible !== visible) image.setVisible(visible)
+      if (upper && upper.visible !== visible) upper.setVisible(visible)
     }
     for (const { image, bounds } of this.animations.values()) {
       const visible = inView(bounds)
@@ -309,9 +323,14 @@ export class SceneryZoneRenderer {
       if (!chunk.image) continue
       this.spareChunks.push(chunk.image.setVisible(false))
       delete chunk.image
+      if (chunk.upper) {
+        this.spareChunks.push(chunk.upper.setVisible(false))
+        delete chunk.upper
+      }
     }
     for (const chunk of visible) {
-      chunk.image ??= this.createChunkImage(chunk)
+      chunk.image ??= this.createChunkImage(chunk, CHUNK_FRAME)
+      if (chunk.layers === 'mixed') chunk.upper ??= this.createChunkImage(chunk, UPPER_FRAME)
     }
     this.activeChunks = visible
   }
@@ -344,31 +363,36 @@ export class SceneryZoneRenderer {
     const w = bounds.right - bounds.left
     const h = bounds.bottom - bounds.top
     try {
-      if (!texture.add(CHUNK_FRAME, 0, ZONE_CHUNK_GUTTER, ZONE_CHUNK_GUTTER, Math.round(w / divisor), Math.round(h / divisor))) {
+      const width = Math.round(w / divisor), height = Math.round(h / divisor)
+      const gutter = ZONE_CHUNK_GUTTER
+      if (!texture.add(CHUNK_FRAME, 0, gutter, gutter, width, height) ||
+        (chunk.layers === 'mixed' && !texture.add(UPPER_FRAME, 0, gutter, canvas.height - height - gutter, width, height))) {
         throw new Error(`Could not register scenery zone tile frame ${id}`)
       }
-      this.chunks.set(id, { key, signature, bounds })
+      this.chunks.set(id, { key, signature, bounds, layers: chunk.layers, items: chunk.items })
     } catch (error) {
       this.scene.textures.remove(key)
       throw error
     }
   }
 
-  private createChunkImage({ key, bounds }: ChunkImage): ZoneSprite {
+  private createChunkImage({ key, bounds, layers }: ChunkImage, frame: string): ZoneSprite {
     const w = bounds.right - bounds.left
     const h = bounds.bottom - bounds.top
     const x = bounds.left + w * HALF
     const y = bounds.top + h * HALF
     const spare = this.spareChunks.pop()
     const image = spare
-      ? spare.setTexture(key, CHUNK_FRAME).setPosition(x, y)
-      : this.scene.add.image(x, y, key, CHUNK_FRAME).setDepth(WORLD_RENDER_DEPTH.environmentScenery)
+      ? spare.setTexture(key, frame).setPosition(x, y)
+      : this.scene.add.image(x, y, key, frame)
+    image.setDepth(frame === UPPER_FRAME || layers === 'tall' ? WORLD_RENDER_DEPTH.tallScenery : WORLD_RENDER_DEPTH.environmentScenery)
     return image.setDisplaySize(w, h).setVisible(true)
   }
 
   private removeChunk(id: string, chunk: ChunkImage): void {
     this.activeChunks.delete(chunk)
     chunk.image?.destroy()
+    chunk.upper?.destroy()
     this.scene.textures.remove(chunk.key)
     this.chunks.delete(id)
   }

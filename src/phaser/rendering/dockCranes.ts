@@ -10,7 +10,7 @@ import type { ZoneScene, ZoneSprite } from './zoneRenderTypes'
 
 const HALF = .5
 const CRANE_DEPTH_OFFSET = .375
-const BASE_DEPTH = WORLD_RENDER_DEPTH.environmentScenery + CRANE_DEPTH_OFFSET
+const BASE_DEPTH = WORLD_RENDER_DEPTH.tallScenery + CRANE_DEPTH_OFFSET
 const PARALLAX = .035
 const SHADOW = { gap: 1.6, lift: 7, moon: .62 }
 const SUN = projectSunShadow({ x: 0, y: 0 }, 1)
@@ -54,7 +54,7 @@ class DockCrane {
       const { w, h, scale } = CRANE_PARTS[name]
       const sprite = scene.add.image(item.x, item.y, key, name)
         .setDisplaySize(w * this.scale / scale, h * this.scale / scale)
-        .setRotation(item.angle).setDepth(BASE_DEPTH)
+        .setRotation(item.angle).setDepth(name === 'shadow' ? WORLD_RENDER_DEPTH.environmentScenery + CRANE_DEPTH_OFFSET : BASE_DEPTH)
       this.parts.push(sprite)
       return sprite
     }

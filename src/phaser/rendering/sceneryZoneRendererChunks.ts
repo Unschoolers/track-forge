@@ -1,3 +1,6 @@
+import { DISTRICT_COUNTS, type DistrictFeature } from '@/presentation/environments/districtCatalog'
+import { isTallZoneItem } from './sceneryHeight'
+import { hasDesertGround } from '@/presentation/environments/desert/forecourt'
 import { isRaised } from '@/presentation/environments/reliefAtlas'
 import { hasMeadowLayer } from '@/presentation/environments/meadow/meadowAtlas'
 import { hasCityLayer } from '@/presentation/environments/cityscape/cityRelief'
@@ -9,7 +12,7 @@ import { zoneCellKey } from '@/domain/track/sceneryZones'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
-import { createCityBase, createMeadowBase, createReliefBase, createTowerBase, createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createCityBase, createDistrictBody, createMeadowBase, createReliefBase, createTowerBase, createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 
 import { ZONE_CHUNK_SIZE as CHUNK_SIZE, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { MAX_RACE_ZONE_TEXTURES, OFF_ROAD_CHUNKS, ROAD_DETAIL_CHUNKS, type ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
@@ -39,6 +42,7 @@ interface MutableBounds {
 
 export interface ZoneChunk {
   readonly scene?: SceneTile
+  layers?: 'tall' | 'mixed'
   readonly bounds: MutableBounds
   readonly items: ZoneItem[]
 }
@@ -79,7 +83,7 @@ function addStampToChunks(plan: ZoneChunkPlan, item: ZoneItem, window: WorldBoun
 }
 
 export function planZoneChunks(
-  items: readonly ZoneItem[], window?: WorldBounds, allowedTiles?: ReadonlyMap<string, number>, scenes?: SceneTiles,
+  items: readonly ZoneItem[], window?: WorldBounds, allowedTiles?: ReadonlyMap<string, number>, scenes?: SceneTiles, motion?: ZoneMotion,
 ): ReadonlyMap<string, ZoneChunk> {
   const plan: ZoneChunkPlan = { chunks: new Map(), allowedTiles }
   if (scenes) {
@@ -88,7 +92,36 @@ export function planZoneChunks(
     }
   }
   for (const item of items) addStampToChunks(plan, item, window)
+  if (motion) for (const chunk of plan.chunks.values()) classifyLayers(chunk, motion)
   return plan.chunks
+}
+
+function district(feature: ZoneItem['feature']): feature is DistrictFeature {
+  return Object.hasOwn(DISTRICT_COUNTS, feature)
+}
+
+// Old Town and freight animate their fittings only. Their main roof
+// still needs a fixed frame above cars, unlike a fully projected tower.
+function tallStamp(item: ZoneItem, motion: ZoneMotion): boolean {
+  if (district(item.feature)) return item.feature !== 'downtown-block' || !motion.projectLandmarks
+  if (!isTallZoneItem(item)) return false
+  if (motion.projectMeadow && hasMeadowLayer(item)) return false
+  return !motion.projectLandmarks || !(isRaised(item) || hasCityLayer(item))
+}
+
+function classifyLayers(chunk: ZoneChunk, motion: ZoneMotion): void {
+  let ground = !!chunk.scene, tall = false
+  for (const item of chunk.items) {
+    if (tallStamp(item, motion)) tall = true
+    else ground = true
+    if (district(item.feature) || hasDesertGround(item)) ground = true
+  }
+  if (tall) chunk.layers = ground ? 'mixed' : 'tall'
+}
+
+const TWO_FRAMES = 2
+function frameCount(chunk: ZoneChunk): number {
+  return chunk.layers === 'mixed' ? TWO_FRAMES : 1
 }
 
 export function zoneChunkTextureBounds(bounds: WorldBounds, divisor: number): WorldBounds {
@@ -101,7 +134,7 @@ export function zoneChunkTextureBounds(bounds: WorldBounds, divisor: number): Wo
 export function zoneChunkTextureBytes(chunk: ZoneChunk, divisor: number): number {
   const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
   return zoneChunkPixels(bounds.right - bounds.left, divisor) *
-    zoneChunkPixels(bounds.bottom - bounds.top, divisor) * RGBA_BYTES
+    zoneChunkPixels(bounds.bottom - bounds.top, divisor) * RGBA_BYTES * frameCount(chunk)
 }
 
 function zoneTextureBytes(chunks: Iterable<ZoneChunk>, divisor: number, limit = Infinity): number {
@@ -183,8 +216,7 @@ function stampFor(item: ZoneItem, night: boolean, motion: ZoneMotion): HTMLCanva
   return createZoneStamp(item, night, 0)
 }
 
-function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night: boolean, motion: ZoneMotion): void {
-  const source = stampFor(item, night, motion)
+function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, source: HTMLCanvasElement, motion: ZoneMotion): void {
   const size = item.size * ZONE_STAMP_SCALE
   const half = size * RADIUS_RATIO
   const angle = motion.projectMeadow && hasMeadowLayer(item) ? item.angle : zoneSpriteRotation(item)
@@ -199,19 +231,50 @@ function drawZoneStamp(context: CanvasRenderingContext2D, item: ZoneItem, night:
   context.restore()
 }
 
+function layerStamp(item: ZoneItem, motion: ZoneMotion, night: boolean, mixed: boolean, tall: boolean) {
+  if (!mixed) return stampFor(item, night, motion)
+  const { feature } = item
+  if (!district(feature)) return tallStamp(item, motion) === tall ? stampFor(item, night, motion) : undefined
+  if (!tall) return feature === 'downtown-block' ? createTowerBase(item, night) : createCityBase(item, night)
+  if (feature === 'downtown-block' && motion.projectLandmarks) return
+  return createDistrictBody(feature, item, night, motion.projectLandmarks)
+}
+
+function paintLayer(ctx: CanvasRenderingContext2D, chunk: ZoneChunk, motion: ZoneMotion, night: boolean, tall: boolean) {
+  if (!tall) {
+    chunk.scene?.paint(ctx, night)
+    for (const item of chunk.items) drawBlockGround(ctx, item, night)
+  }
+  const mixed = chunk.layers === 'mixed'
+  // Animated cranes bake only their supports. A still crane includes its boom.
+  const paintCrane = !mixed || (motion.enabled ? !tall : tall)
+  for (const item of chunk.items) {
+    const image = layerStamp(item, motion, night, mixed, tall)
+    if (image) drawZoneStamp(ctx, item, image, motion)
+    if (item.crane && paintCrane) drawCraneStamp(ctx, item, night, motion.enabled)
+  }
+}
+
+// Stack two clipped frames only for mixed tiles, retaining one texture and
+// one visibility window. Never let a crossing stamp spill into the other frame.
 export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean, trimDesert: boolean, motion: ZoneMotion) {
   const bounds = zoneChunkTextureBounds(chunk.bounds, divisor)
   const trim = trimDesert && chunk.items.some(item => isDesertFeature(item.feature))
   const width = zoneChunkPixels(bounds.right - bounds.left, divisor)
   const height = zoneChunkPixels(bounds.bottom - bounds.top, divisor)
-  const { canvas, context } = createArtCanvas(width, height, trim ? { willReadFrequently: true } : undefined)
+  const frames = frameCount(chunk)
+  const { canvas, context } = createArtCanvas(width, height * frames, trim ? { willReadFrequently: true } : undefined)
   const scale = 1 / divisor
-  context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, ZONE_CHUNK_GUTTER - bounds.top * scale)
-  chunk.scene?.paint(context, night)
-  for (const item of chunk.items) drawBlockGround(context, item, night)
-  for (const item of chunk.items) {
-    drawZoneStamp(context, item, night, motion)
-    if (item.crane) drawCraneStamp(context, item, night, motion.enabled)
+  for (let frame = 0; frame < frames; frame++) {
+    if (frames > 1) {
+      context.save()
+      context.beginPath()
+      context.rect(0, frame * height, width, height)
+      context.clip()
+    }
+    context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, frame * height + ZONE_CHUNK_GUTTER - bounds.top * scale)
+    paintLayer(context, chunk, motion, night, frame > 0 || chunk.layers === 'tall')
+    if (frames > 1) context.restore()
   }
-  return trim ? trimZoneTile(context, bounds, divisor, ZONE_CHUNK_GUTTER) : { canvas, bounds }
+  return trim ? trimZoneTile(context, bounds, divisor, ZONE_CHUNK_GUTTER, frames) : { canvas, bounds }
 }

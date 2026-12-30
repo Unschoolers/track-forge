@@ -399,7 +399,7 @@ export function renderNearbyVehicle(
   graphics.restore()
 }
 
-/** Keep the player readable through an overhead deck without moving the car body. */
+/** Keep the player readable through overhead scenery or a deck without moving the car body. */
 export function renderCoveredPlayerOutline(
   graphics: Phaser.GameObjects.Graphics,
   player: Pick<RaceVehicle, 'car' | 'x' | 'y' | 'angle'>,

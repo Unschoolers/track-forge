@@ -8,7 +8,7 @@ import { CITY_WALK_WIDTH } from '@/presentation/environments/streetFrontages'
 import { projectSunShadow } from '@/phaser/rendering/lighting'
 import { drawCargoStacks } from '@/presentation/environments/cityscape/containers'
 import { drawHouseRoofs } from '@/presentation/environments/cityscape/houseRoofs'
-import { drawDistrict } from '@/presentation/environments/districtArt'
+import { drawDistrict, drawDistrictBase, drawDistrictBody } from '@/presentation/environments/districtArt'
 import { DISTRICT_CELL } from '@/presentation/environments/districtCatalog'
 import { districtRoof, lightDistrictWindows } from '@/presentation/environments/districtSheet'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
@@ -48,6 +48,20 @@ vi.mock('@/presentation/environments/zoneArtMaterials', () => ({ softArtShadow: 
 describe('Cityscape building sheets', () => {
   beforeAll(() => vi.stubGlobal('Path2D', class { roundRect = vi.fn() }))
   afterAll(() => vi.unstubAllGlobals())
+
+  it.each(['old-town-block', 'downtown-block', 'freight-block'] as const)('separates %s paving from the roof that covers ground cars', feature => {
+    const { context } = createArtCanvas(192)
+    for (const night of [false, true]) {
+      vi.clearAllMocks()
+      drawDistrictBase(context, feature, 1, night, 2)
+      expect(environmentPaintMaterial).toHaveBeenCalled()
+      expect(mix).not.toHaveBeenCalled()
+      vi.clearAllMocks()
+      drawDistrictBody(context, feature, 1, { night, finish: 2, moving: false })
+      expect(mix).toHaveBeenCalledExactlyOnceWith(feature, 1, 2, night)
+      expect(environmentPaintMaterial).not.toHaveBeenCalled()
+    }
+  })
 
   it.each([false, true])('samples all 32 local cells and fits the stamp for night=%s', night => {
     const { context } = createArtCanvas(288)

@@ -1,4 +1,5 @@
 import { activeTexturePaint } from '@/domain/track/environmentAppearance'
+import { manualSceneryCover } from '@/phaser/rendering/sceneryCover'
 import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { queueRaceLoad } from '@/phaser/rendering/raceLoad'
 import { prepareRacePresentation, raceGroundPreparation, releaseGroundPreparation } from '@/phaser/rendering/racePresentationPreparation'
@@ -98,6 +99,7 @@ export class RaceScene extends Phaser.Scene {
   private raceSun: RaceSun | undefined
   private waterGlints: WaterGlints | undefined
   private raceWeather: RaceWeatherRenderer | undefined
+  private propCover: ReturnType<typeof manualSceneryCover>
   private zoneRenderer: ReturnType<typeof raceZones>
   private environmentSceneryRenderer: SceneryRenderer | undefined
   private terrainChunks: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; hill: boolean; primitives: number }[] = []
@@ -391,6 +393,7 @@ export class RaceScene extends Phaser.Scene {
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)
     this.zoneRenderer = raceZones(this, track, geometry, night, !this.reducedMotion && this.snapshot?.preferences.graphicsQuality !== 'low')
+    this.propCover = manualSceneryCover(track)
     this.renderTrackTrees(track, geometry, night)
     if (bitmap && this.raceCamera) this.renderRaceBitmap(bitmap)
     return bitmap !== undefined
@@ -665,7 +668,7 @@ export class RaceScene extends Phaser.Scene {
     upperVehicleGraphics: Phaser.GameObjects.Graphics): void {
     this.topperSprites?.endFrame()
     this.vehicleSprites?.endFrame()
-    if (player && !playerRaised && this.isCoveredByBridgeDeck?.(player)) {
+    if (player && !playerRaised && (this.isCoveredByBridgeDeck?.(player) || this.zoneRenderer?.covers(player) || this.propCover?.(player))) {
       renderCoveredPlayerOutline(upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
     }
     this.frameDiagnostics?.endVehicles()
@@ -982,6 +985,7 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer?.destroy()
     this.groundRenderer = undefined
     this.zoneRenderer?.destroy()
+    this.propCover = undefined
     this.zoneRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined

@@ -1,3 +1,4 @@
+import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -19,7 +20,7 @@ import { DESERT_FEATURES, isDesertFeature } from '@/presentation/environments/de
 import { createZonePlacement, MAX_ZONE_ITEM_SIZE, type ZoneItem } from '@/presentation/environments/zonePlacement'
 import { zoneItemWindow, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
-const { canvasContext, createStamp, createReliefBase, createCityBase, createMeadowBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
+const { canvasContext, createStamp, createReliefBase, createCityBase, createDistrictBody, createMeadowBase, createTowerBase, drawArt, drawCraneStamp, outpostMotion, tilePixels } = vi.hoisted(() => ({
   canvasContext: {
     putImageData: vi.fn(), createRadialGradient: () => ({ addColorStop: vi.fn() }), createLinearGradient: () => ({ addColorStop: vi.fn() }),
     arc: vi.fn(), stroke: vi.fn(), ellipse: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn(), rect: vi.fn(), clip: vi.fn() },
@@ -27,6 +28,7 @@ const { canvasContext, createStamp, createReliefBase, createCityBase, createMead
   createStamp: vi.fn(() => ({})),
   createReliefBase: vi.fn(() => ({ width: 256, height: 256 })),
   createCityBase: vi.fn(() => ({})),
+  createDistrictBody: vi.fn(() => ({})),
   createMeadowBase: vi.fn(() => ({})),
   createTowerBase: vi.fn(() => ({})),
   drawArt: vi.fn(),
@@ -56,6 +58,7 @@ vi.mock('@/presentation/environments/zoneStamps', () => ({
   createZoneStamp: createStamp,
   createReliefBase,
   createCityBase,
+  createDistrictBody,
   createMeadowBase,
   createTowerBase,
   drawCraneStamp,
@@ -105,7 +108,7 @@ class ImageStub {
   readonly setFrame = vi.fn()
   readonly destroy = vi.fn()
   readonly setRotation = vi.fn(() => this)
-  readonly setDepth = vi.fn(() => this)
+  readonly setDepth = vi.fn((_depth: number) => this)
   readonly setDisplaySize = vi.fn(() => this)
   readonly setPosition = vi.fn((x: number, y: number) => { this.x = x; this.y = y; return this })
   readonly setTexture = vi.fn(() => this)
@@ -151,6 +154,73 @@ function rendererFixture(canvas = false, environment?: 'grass' | 'cityscape') {
 }
 
 beforeEach(() => vi.clearAllMocks())
+
+function expectOverCars(sprite: MeshStub | ImageStub | undefined) {
+  const depth = sprite?.setDepth.mock.calls.at(-1)?.[0]
+  expect(depth).toBeGreaterThan(WORLD_RENDER_DEPTH.lowerRaceEffect)
+  expect(depth).toBeLessThan(WORLD_RENDER_DEPTH.structureDeck)
+}
+
+function expectUnderCars(sprite: MeshStub | ImageStub | undefined) {
+  expect(sprite?.setDepth.mock.calls.at(-1)?.[0]).toBeLessThan(WORLD_RENDER_DEPTH.vehicleShadow)
+}
+
+it.each([false, true])('keeps tree crowns over cars and their bed below in a WebGL race, night=%s', night => {
+  const { render, renderer, images, add } = rendererFixture(false, 'grass')
+  const pine: ZoneItem = { ...fern, kind: 'dark-forest', feature: 'pine', size: 100, x: -5 }
+  const lilies: ZoneItem = { ...fern, feature: 'lilies', kind: 'wetlands' }
+  render([pine, lilies], night, true)
+  for (const image of images) expectUnderCars(image)
+  expectOverCars(add.mesh2d.mock.results[0]?.value)
+  expectUnderCars(add.mesh2d.mock.results[1]?.value)
+  expect(renderer.covers({ x: -2, y: pine.y })).toBe(true)
+  expect(renderer.covers({ x: 4, y: pine.y })).toBe(true)
+  expect(renderer.covers({ x: 52, y: pine.y })).toBe(false)
+  expect(renderer.covers(lilies)).toBe(false)
+  renderer.destroy()
+  expect(renderer.covers(pine)).toBe(false)
+})
+
+it.each([[false, false], [true, true]])('separates mixed still tiles without new uploads, Canvas=%s', (canvas, animate) => {
+  const { renderer, render, images, textures, camera, windowForCamera, add } = rendererFixture(canvas, 'grass')
+  const tree: ZoneItem = { ...fern, x: 64, feature: 'tree', size: 64 }
+  render([tree, fern, { ...fern, x: 900 }, { ...tree, x: 1600 }], false, animate)
+  expect(textures.create).toHaveBeenCalledTimes(3)
+  expect(add.mesh2d).not.toHaveBeenCalled()
+  expect(images).toHaveLength(2)
+  expectUnderCars(images[0])
+  expectOverCars(images[1])
+  expect(add.image.mock.calls[0]?.[2]).toEqual(add.image.mock.calls[1]?.[2])
+  expect(add.image.mock.calls[0]?.[3]).not.toEqual(add.image.mock.calls[1]?.[3])
+  renderer.cullChunks(() => false)
+  expect(images.every(image => !image.visible)).toBe(true)
+  for (const [x, check] of [[900, expectUnderCars], [1600, expectOverCars]] as const) {
+    camera.scrollX = x - 100
+    renderer.updateWindow(windowForCamera())
+    const visible = images.filter(image => image.visible)
+    expect(visible).toHaveLength(1)
+    check(visible[0])
+  }
+  expect(textures.create).toHaveBeenCalledTimes(3)
+  expect(images).toHaveLength(2)
+  renderer.destroy()
+  expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
+  expect(textures.remove).toHaveBeenCalledTimes(3)
+})
+
+it('keeps toy buildings above cars while the bedroom floor stays underneath', () => {
+  const { renderer, images, textures, windowForCamera } = rendererFixture()
+  const tower: ZoneItem = { ...fern, kind: 'kids-bricks', feature: 'brick-tower', size: 120 }
+  const paint = vi.fn()
+  const scenes = () => new Map([['0:0', { bounds: { left: 0, top: 0, right: 256, bottom: 256 }, signature: 'floor', paint }]])
+  Array.from(renderer.prepare([tower], true, true, undefined, scenes))
+  renderer.updateWindow(windowForCamera())
+  expect(paint).toHaveBeenCalledOnce()
+  expect(textures.create).toHaveBeenCalledOnce()
+  expectUnderCars(images[0])
+  expectOverCars(images[1])
+  renderer.destroy()
+})
 
 it('clips crossing artwork into adjacent signed chunks without allocating empty space', () => {
   const detail = { ...fern, x: -5, y: -128 }
@@ -282,6 +352,7 @@ it('shares one Desert relief atlas across all raised feature types', () => {
   render(items, true, true)
 
   expect(add.mesh2d).toHaveBeenCalledTimes(items.length)
+  for (const mesh of add.mesh2d.mock.results) expectOverCars(mesh.value)
   for (const item of items) expect(createReliefBase).toHaveBeenCalledWith(item, true)
   const reliefKey = textures.create.mock.calls.find(([key]) => key.endsWith(':landmarks'))?.[0]
   expect(reliefKey).toBeDefined()
@@ -350,6 +421,9 @@ it('keeps dock cranes static when motion is disabled and switches to shared cran
   const spreader = images[frames.indexOf('open')]
   if (!cargo || !beam || !spreader) throw new Error('Missing dock crane parts')
   renderer.update(0)
+  expectUnderCars(images[frames.indexOf('shadow')])
+  expectOverCars(beam)
+  expectOverCars(cargo)
   const firstPosition = cargo.x
   renderer.update(2400)
   expect(cargo.x).toBeGreaterThan(firstPosition)
@@ -401,8 +475,16 @@ it('projects animated Cityscape relief layers with the camera and releases their
   expect(reliefKeys).toHaveLength(1)
   const layers = images.filter((_, index) => add.image.mock.calls[index]?.[2] === reliefKeys[0])
   expect(layers).toHaveLength(cityItems.length)
+  expectOverCars(layers[0])
+  expectOverCars(layers[1])
+  expectOverCars(layers[4])
   for (const item of cityItems) expect(createCityBase).toHaveBeenCalledWith(item, false)
   expect(paintCityLayer).toHaveBeenCalledTimes(cityItems.length)
+  expect(createDistrictBody).toHaveBeenCalledWith('old-town-block', cityItems[0], false, true)
+  expect(createDistrictBody).toHaveBeenCalledWith('freight-block', cityItems[1], false, true)
+  const roofs = images.filter((_, index) => add.image.mock.calls[index]?.[3] === 'overhead')
+  expect(roofs.length).toBeGreaterThan(0)
+  for (const roof of roofs) expectOverCars(roof)
 
   const initial = layers.map(image => image.x)
   camera.scrollX += 24
@@ -453,6 +535,8 @@ it('keeps Cityscape relief out of Canvas motion and isolates Park trees from oth
   staticRenderer.render([staticBlock], false, false)
   expect(staticRenderer.textures.create.mock.calls.some(([key]) => key.endsWith(':relief'))).toBe(false)
   staticRenderer.renderer.destroy()
+  expect(createCityBase).toHaveBeenCalledExactlyOnceWith(staticBlock, false)
+  createCityBase.mockClear()
 
   const canvas = rendererFixture(true)
   const parkTree: ZoneItem = { ...fern, x: 100, y: 128, kind: 'city-park', feature: 'tree', size: 96 }
@@ -553,7 +637,8 @@ it('rotates textured city blocks in the compositor while sharing their stamp', (
   const { renderer, render } = rendererFixture()
   const block: ZoneItem = { ...fern, kind: 'city-old-town', feature: 'old-town-block', variant: 3, angle: Math.PI / 2 }
   render([block], false, false)
-  expect(createStamp).toHaveBeenCalledExactlyOnceWith(block, false, 0)
+  expect(createCityBase).toHaveBeenCalledExactlyOnceWith(block, false)
+  expect(createDistrictBody).toHaveBeenCalledExactlyOnceWith(block.feature, block, false, false)
   expect(canvasContext.translate).toHaveBeenCalledWith(block.x, block.y)
   expect(canvasContext.rotate).toHaveBeenCalledWith(block.angle)
   renderer.destroy()
@@ -568,6 +653,7 @@ it('uses one shared tower atlas and camera-updated meshes for nearby downtown lo
 
   const towerTextures = textures.create.mock.calls.filter(([key]) => key.endsWith(':towers'))
   expect(towerTextures).toHaveLength(1)
+  expectOverCars(add.mesh2d.mock.results[0]?.value)
   expect(add.mesh2d).toHaveBeenCalledTimes(2)
   for (const lot of [first, second, far]) expect(createTowerBase).toHaveBeenCalledWith(lot, false)
   expect(createStamp).not.toHaveBeenCalled()
@@ -598,7 +684,8 @@ it.each([
   const tower: ZoneItem = { ...fern, kind: 'city-downtown', feature: 'downtown-block', size: 120 }
   render([tower], false, animate)
   expect(add.mesh2d).not.toHaveBeenCalled()
-  expect(createTowerBase).not.toHaveBeenCalled()
+  expect(createTowerBase).toHaveBeenCalledWith(tower, false)
+  expect(createDistrictBody).toHaveBeenCalledWith(tower.feature, tower, false, false)
   expect(textures.create.mock.calls.some(([key]) => key.endsWith(':towers'))).toBe(false)
   renderer.destroy()
 })
@@ -746,11 +833,11 @@ it('keeps a one-alpha shadow, a filter margin and the gutter at the original tex
   tilePixels.mockImplementationOnce((width, height) => {
     const pixels = new Uint8ClampedArray(width * height * 4)
     pixels[(101 * width + 51) * 4 + 3] = 1
-    pixels[(120 * width + 90) * 4 + 3] = 255
+    pixels[((height / 2 + 120) * width + 90) * 4 + 3] = 255
     return pixels
   })
   render([resort], true, false)
-  expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 44, height: 24 })
+  expect(textures.create).toHaveBeenCalledWith(expect.any(String), { width: 44, height: 48 })
   expect(add.image).toHaveBeenCalledWith(88, 108, expect.any(String), 'zone')
   expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(21, 11)
   expect(tilePixels).toHaveBeenCalledOnce()
@@ -843,8 +930,11 @@ it.each([[false, true], [true, false]])('keeps Canvas outposts static with night
   expect(createStamp).toHaveBeenCalledExactlyOnceWith(outpost, night, 0)
   expect(textures.create).toHaveBeenCalledOnce()
   expect(outpostMotion).not.toHaveBeenCalled()
-  expect(images).toHaveLength(1)
-  expect(images[0]?.setFrame).not.toHaveBeenCalled()
+  // One shared still texture with separate driveway and building frames.
+  expect(images).toHaveLength(2)
+  expectUnderCars(images[0])
+  expectOverCars(images[1])
+  expect(images.every(image => !image.setFrame.mock.calls.length)).toBe(true)
   renderer.destroy()
 })
 

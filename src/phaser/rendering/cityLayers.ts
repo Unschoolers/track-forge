@@ -2,7 +2,7 @@ import { cityLayerFrame, cityLayerKey, hasCityLayer, paintCityLayer } from '@/pr
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
-import { WORLD_RENDER_DEPTH } from './renderLayers'
+import { zoneLayerDepth } from './sceneryHeight'
 import type { ZoneScene, ZoneSprite } from './zoneRenderTypes'
 
 const HALF = .5
@@ -95,7 +95,7 @@ class CityLayers {
     const size = frame.span * scale, lift = frame.lift * scale
     const extent = size * HALF * (Math.abs(cos) + Math.abs(sin)) + lift
     const image = this.scene.add.image(x, y, this.key, cityLayerKey(item))
-      .setRotation(item.angle).setDisplaySize(size, size).setDepth(WORLD_RENDER_DEPTH.environmentScenery + HEIGHT)
+      .setRotation(item.angle).setDisplaySize(size, size).setDepth(zoneLayerDepth(item) + HEIGHT)
     const bounds = { left: x - extent, top: y - extent, right: x + extent, bottom: y + extent }
     const distance = item.size * NEAR
     return { image, x, y, bounds, lift, falloff: distance * distance }
