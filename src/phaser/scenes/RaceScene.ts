@@ -74,9 +74,9 @@ import {
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
-import { type SurfaceWeathering, weatherDefinition } from '@/domain/race/weather'
+import { weatherDefinition } from '@/domain/race/weather'
 import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
-import { WaterGlints } from '@/phaser/rendering/waterGlints'
+import { raceTerrainEffects, type RaceTerrainEffects } from '@/phaser/rendering/raceTerrainEffects'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -97,7 +97,7 @@ const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 export class RaceScene extends Phaser.Scene {
   private groundRenderer: GroundTextureRenderer | undefined
   private raceSun: RaceSun | undefined
-  private waterGlints: WaterGlints | undefined
+  private terrainEffects: RaceTerrainEffects | undefined
   private raceWeather: RaceWeatherRenderer | undefined
   private propCover: ReturnType<typeof manualSceneryCover>
   private zoneRenderer: ReturnType<typeof raceZones>
@@ -343,25 +343,24 @@ export class RaceScene extends Phaser.Scene {
   private createWeather(geometry: TrackGeometry, night: boolean, track: NonNullable<AppSnapshot['currentTrack']>): void {
     const weather = this.raceSession.snapshot().setup?.weather
     const surface = weatherDefinition(weather).surfaceWeathering
-    const environment = normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId)
+    const environment = normalizeTrackEnvironmentId(track.environmentId)
+    const quality = this.snapshot?.preferences.graphicsQuality ?? 'medium'
+    const webgl = this.game.renderer?.type === Phaser.WEBGL
     this.lampGraphics = createLampLayers(this, geometry, environment, {
       night, stormDay: !night && surface !== 'none',
       stormNight: surface === 'none' ? undefined : surface,
-      blend: Phaser.BlendModes.ADD, webgl: this.game.renderer?.type === Phaser.WEBGL,
+      blend: Phaser.BlendModes.ADD, webgl,
     })
-    this.createWaterEffects(geometry, surface, night)
+    if (!this.reducedMotion && surface !== 'snow') {
+      this.terrainEffects = raceTerrainEffects(this, geometry, {
+        surface, night, sun: !!this.raceSun, meadow: environment === 'grass',
+        animate: quality !== 'low' && webgl,
+      })
+    }
     this.raceWeather = createRaceWeather(this, weather, geometry, {
-      night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
+      night, quality,
       environment, reducedMotion: this.reducedMotion, track,
     })
-  }
-
-  private createWaterEffects(geometry: TrackGeometry, surface: SurfaceWeathering, night: boolean): void {
-    const terrain = geometry.path.terrainSurface
-    const nightRain = night && surface === 'wet' && this.snapshot?.preferences.graphicsQuality !== 'low' &&
-      this.game.renderer?.type === Phaser.WEBGL
-    if ((this.raceSun || nightRain) && !this.reducedMotion && surface !== 'snow' &&
-      terrain.contours.some(contour => contour.kind === 'water')) this.waterGlints = new WaterGlints(this, terrain, surface === 'wet')
   }
 
   private bindRaceSceneLifecycle(): void {
@@ -543,7 +542,7 @@ export class RaceScene extends Phaser.Scene {
 
   private updateWeather(race: RaceState, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
     this.zoneRenderer?.update(race.elapsed * MILLISECONDS_PER_SECOND)
-    this.waterGlints?.render(race.elapsed)
+    this.terrainEffects?.render(race.elapsed, rotation)
     this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), { rotation, deltaSeconds: race.paused ? 0 : deltaSeconds, lights, vehicles: race.vehicles, running: race.phase === 'running' })
   }
 
@@ -835,7 +834,7 @@ export class RaceScene extends Phaser.Scene {
 
   private updateStaticTerrainVisibility(window: WorldBounds): void {
     this.staticGraphicsVisibilityBounds = window
-    this.waterGlints?.updateWindow(window)
+    this.terrainEffects?.updateWindow(window)
     this.zoneRenderer?.updateWindow(window)
     this.bridgeBatches = this.bridgePrimitives = 0
     updateVisibleGraphics(this.checkpointGraphics, bounds => terrainChunkVisible(bounds, window))
@@ -989,8 +988,8 @@ export class RaceScene extends Phaser.Scene {
     this.zoneRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
-    this.waterGlints?.destroy()
-    this.waterGlints = undefined
+    this.terrainEffects?.destroy()
+    this.terrainEffects = undefined
     this.raceWeather?.destroy()
     this.raceWeather = undefined
     this.updateRoadRibbonVisibility = undefined

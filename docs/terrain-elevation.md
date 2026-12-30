@@ -43,6 +43,35 @@ are outside this slice. Geometry, collision, physics and persistence remain
 unchanged. Verify day/night editor and race on Android before release; revert
 the PR to roll back without a data migration.
 
+## Meadow race relief
+
+With motion enabled, Medium and High WebGL races add depth to Meadow hills.
+The level 1 bank has soil, roots and trailing ivy. Level 2 exposes fractured
+stone. Flower heads move with the wind. Butterflies follow the banks by day
+and fireflies pulse at night. This works without a painted zone. Snow, Low,
+Canvas, reduced motion and static views keep the existing baked hills.
+
+The renderer samples the two decorative contour sets at uniform intervals,
+including the closing edge of each hole. It smooths the samples and tapers
+the relief near roads using the same distance lookup as zone placement,
+including split roads. The ground contact, crest, planting and insects move
+by different amounts with camera position. All of them draw below the road
+and structures. The renderer never writes to the height or material field.
+
+Both levels share one 1,008 × 432 texture for the current lighting and one
+mesh. The existing padded visibility window selects nearby contour sections.
+A second check in camera space limits per-frame work as the view turns.
+The mesh reuses its buffers and takes animation time from the race clock.
+No hills in range means no terrace draw. Shutdown removes the mesh and
+texture. Water glints keep their existing lighting and weather rules.
+
+For a visual check, open Danger Crossover and inspect the jump on the south
+hill in day and night races. On the east side of the jump, the boulders
+sit between the two banks. Look for a stronger shift at the upper ledge
+as the camera moves past. Check that the approach remains clear, a pause
+freezes the animation, and a restart leaves only one set of moving plants.
+Profile frame pacing on a Galaxy S25 at Medium with the 120 FPS cap.
+
 ## Persistence and sharing
 
 Track model version 8 remains compatible: level 1 is represented exactly as
