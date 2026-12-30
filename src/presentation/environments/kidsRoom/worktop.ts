@@ -265,9 +265,10 @@ function drawLoops(ctx: CanvasRenderingContext2D, night: boolean): void {
   drawIllustration(ctx, LOOPS_DRAWING, night)
 }
 
+export const SPACE_SHEET = { x: 174, y: 150, angle: -.12 }
 const SHEETS = [
   {
-    x: 174, y: 150, angle: -.12, color: '#f1e0b9',
+    ...SPACE_SHEET, color: '#f1e0b9',
     shape: 'M-146 -121 L-105 -123 -21 -121 85 -126 144 -122 147 -53 144 34 149 95 142 123 83 118 -10 123 -108 126 -146 121 -144 76 -151 23 -147 -24 -149 -83 Z',
     tape: [{ x: -127, y: -107, angle: -.58, color: '#d4ad78' }, { x: 124, y: -117, angle: .41, color: '#e7b88f' }],
     artwork: drawSpace,

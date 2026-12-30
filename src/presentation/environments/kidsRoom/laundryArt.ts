@@ -6,7 +6,7 @@ const SHADOW = { x: 6, y: 7, rx: 58, ry: 56 }
 const CAST_SHADOW = .59
 const WASHER_TOP = 'M -33 -41 H 21 Q 28 -41 28 -33 V 31 Q 28 38 21 38 H -33 Q -40 38 -40 31 V -33 Q -40 -41 -33 -41 Z'
 const SHELL = { x: -6, y: 0, rx: 35, ry: 42 }
-const DRUM = { x: -6, y: 8, rx: 25, ry: 25 }
+export const DRUM = { x: -6, y: 8, rx: 25, ry: 25 }
 const DRUM_OPENING = { ...DRUM, rx: 20, ry: 20 }
 const WASHER_BEVEL_OFFSET = 4
 const GLASS_DEPTH = -1.5
@@ -199,7 +199,7 @@ function paintBasket(ctx: CanvasRenderingContext2D, placement: WasherPlan['baske
   ctx.restore()
 }
 
-const BASKET_VARIANT = 3
+export const BASKET_VARIANT = 3
 const LARGE_BASKET = { x: 0, y: 6, scale: 1 }
 const BASKET_DETERGENT_OFFSET = { x: -5, y: -7 }
 const BASKET_LIGHT = { x: -31, y: 24, rx: 16, ry: 14 }
@@ -221,7 +221,7 @@ function paintBasketLight(ctx: CanvasRenderingContext2D, night: boolean): void {
   ctx.stroke(new Path2D(LIGHT_BAR))
 }
 
-function paintWasher(ctx: CanvasRenderingContext2D, plan: WasherPlan, night: boolean): void {
+function paintWasher(ctx: CanvasRenderingContext2D, plan: WasherPlan, night: boolean, moving: boolean): void {
   const top = new Path2D(WASHER_TOP)
   ctx.save()
   ctx.translate(WASHER_BEVEL_OFFSET, WASHER_BEVEL_OFFSET)
@@ -233,13 +233,15 @@ function paintWasher(ctx: CanvasRenderingContext2D, plan: WasherPlan, night: boo
   ctx.strokeStyle = FAINT_EDGE
   ctx.lineWidth = TRIM_LINE
   ctx.stroke(top)
-  paintDrum(ctx, plan, night)
-  paintConsole(ctx, plan.number, night)
+  if (!moving) {
+    paintDrum(ctx, plan, night)
+    paintConsole(ctx, plan.number, night)
+  }
   paintDetergent(ctx, plan.bottle, night)
   paintBasket(ctx, plan.basket, night)
 }
 
-export function drawLaundry(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawLaundry(ctx: CanvasRenderingContext2D, variant: number, night: boolean, moving = false): void {
   ctx.save()
   softArtShadow(ctx, SHADOW, night, CAST_SHADOW)
   if (variant === BASKET_VARIANT) {
@@ -250,7 +252,18 @@ export function drawLaundry(ctx: CanvasRenderingContext2D, variant: number, nigh
     paintBasket(ctx, LARGE_BASKET, night)
     paintBasketLight(ctx, night)
   } else {
-    paintWasher(ctx, WASHER_PLANS[variant] ?? WHITE_WASHER, night)
+    paintWasher(ctx, WASHER_PLANS[variant] ?? WHITE_WASHER, night, moving)
   }
   ctx.restore()
+}
+
+export function drawWashTop(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  if (variant === BASKET_VARIANT) {
+    paintBasket(ctx, LARGE_BASKET, night)
+    paintBasketLight(ctx, night)
+  } else {
+    const plan = WASHER_PLANS[variant] ?? WHITE_WASHER
+    paintDrum(ctx, plan, night)
+    paintConsole(ctx, plan.number, night)
+  }
 }

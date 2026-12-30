@@ -1,9 +1,10 @@
 import { drawDesertFoundation } from './desert/art'
 import type { RaisedItem } from './reliefAtlas'
+import { drawPlatformBase } from './kidsRoom/stationArt'
 import { drawMeadowBase } from './meadow/meadowBase'
 import { paintCityBase } from './cityscape/cityRelief'
 import { drawTowerBase } from './districtArt'
-import { isRoomLandmark } from './kidsRoom/landmarks'
+import { isRoomLandmark, ROOM_LANDMARKS } from './kidsRoom/landmarks'
 import { isDesertFeature } from './desert/catalog'
 import { BOOM, drawHarborCrane } from './harborCrane'
 import { CURB_ACCESS } from './zoneItem'
@@ -158,6 +159,17 @@ function woodland(feature: ZoneFeature): feature is 'pine' | 'birch' {
 
 function marshBed(item: Stamp): boolean {
   return item.feature === 'reeds' && item.kind === 'wetlands'
+}
+
+export function createRoomBase({ feature, variant }: ZoneItem, night: boolean): HTMLCanvasElement {
+  if (!isRoomLandmark(feature)) throw new Error('Missing room base')
+  const key = `room-base:${feature}:${variant}:${night}`
+  const cached = cachedStamp(key)
+  if (cached) return cached
+  const { canvas, context } = stampSurface(STAMP.canopy)
+  if (feature === 'toy-depot') drawPlatformBase(context, night)
+  else ROOM_LANDMARKS[feature](context, variant, night, true)
+  return retainStamp(key, canvas)
 }
 
 export function createMeadowBase(item: ZoneItem, night: boolean): HTMLCanvasElement {

@@ -375,12 +375,16 @@ function castCrane(ctx: CanvasRenderingContext2D, paths: ReturnType<typeof boomP
   ctx.fill(mast)
   ctx.translate(cast.x, cast.y)
   ctx.rotate(CRANE.yaw)
+  armShadow(ctx, paths, crane)
+  ctx.restore()
+}
+
+function armShadow(ctx: CanvasRenderingContext2D, paths: ReturnType<typeof boomPaths>, crane: CranePalette): void {
   stroke(ctx, paths.braces, crane.shadow, CRANE.rails.braces)
   stroke(ctx, paths.rails, crane.shadow, CRANE.rails.shade)
   box(ctx, CRANE.counterWeight, crane.shadow)
   box(ctx, CRANE.cabin, crane.shadow)
   box(ctx, CRANE.trolley, crane.shadow)
-  ctx.restore()
 }
 
 function craneFrame(ctx: CanvasRenderingContext2D, paths: ReturnType<typeof boomPaths>, crane: CranePalette): void {
@@ -393,6 +397,12 @@ function craneFrame(ctx: CanvasRenderingContext2D, paths: ReturnType<typeof boom
   fillArtEllipse(ctx, CRANE.turret, crane.edge)
   fillArtEllipse(ctx, CRANE.collar, crane.steel)
   ctx.rotate(CRANE.yaw)
+  craneArm(ctx, paths, crane)
+  ctx.restore()
+}
+
+function craneArm(ctx: CanvasRenderingContext2D, paths: ReturnType<typeof boomPaths>, crane: CranePalette): void {
+  const { rails } = CRANE
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   stroke(ctx, paths.braces, crane.edge, rails.face)
@@ -407,7 +417,6 @@ function craneFrame(ctx: CanvasRenderingContext2D, paths: ReturnType<typeof boom
   box(ctx, CRANE.trolley, crane.edge)
   box(ctx, CRANE.trolleyTop, crane.gold)
   fillArtEllipse(ctx, CRANE.tip, crane.tip)
-  ctx.restore()
 }
 
 function hoist(ctx: CanvasRenderingContext2D, palette: Palette, crane: CranePalette, night: boolean): void {
@@ -422,7 +431,29 @@ function hoist(ctx: CanvasRenderingContext2D, palette: Palette, crane: CranePale
   ctx.restore()
 }
 
-export function drawBlockStreets(ctx: CanvasRenderingContext2D, night: boolean): void {
+export const BRICK_PIVOT = CRANE.pivot
+export const HOIST_OFFSET = CRANE.trolleyX
+
+export function drawArmShadow(ctx: CanvasRenderingContext2D, night: boolean): void {
+  armShadow(ctx, boomPaths(), night ? CRANE_NIGHT : CRANE_DAY)
+}
+
+export function drawMovingArm(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const crane = night ? CRANE_NIGHT : CRANE_DAY
+  fillArtEllipse(ctx, CRANE.turret, crane.edge)
+  fillArtEllipse(ctx, CRANE.collar, crane.steel)
+  craneArm(ctx, boomPaths(), crane)
+}
+
+export function drawCargo(ctx: CanvasRenderingContext2D, night: boolean): void {
+  const palette = night ? NIGHT : DAY
+  const crane = night ? CRANE_NIGHT : CRANE_DAY
+  softArtShadow(ctx, CRANE.loadShadow, night, CRANE.loadShadow.alpha)
+  stroke(ctx, new Path2D(CRANE.cable), crane.hook, CRANE.rails.cable)
+  for (const brick of CRANE.load) moldedBrick(ctx, brick, palette, night)
+}
+
+export function drawBlockStreets(ctx: CanvasRenderingContext2D, night: boolean, moving = false): void {
   const palette = night ? NIGHT : DAY
   const crane = night ? CRANE_NIGHT : CRANE_DAY
   ctx.save()
@@ -432,10 +463,16 @@ export function drawBlockStreets(ctx: CanvasRenderingContext2D, night: boolean):
   for (const plaza of PLAZAS) drawPlaza(ctx, plaza, palette, night)
   jobSite(ctx, palette, crane, night)
   moldedBrick(ctx, CRANE.footing, palette, night)
-  const paths = boomPaths()
-  castCrane(ctx, paths, crane)
-  craneFrame(ctx, paths, crane)
-  hoist(ctx, palette, crane, night)
+  if (moving) {
+    ctx.fillStyle = crane.edge
+    ctx.fill(new Path2D(CRANE.pylonOutline))
+    stroke(ctx, new Path2D(CRANE.pylon), crane.brace, CRANE.rails.braces)
+  } else {
+    const paths = boomPaths()
+    castCrane(ctx, paths, crane)
+    craneFrame(ctx, paths, crane)
+    hoist(ctx, palette, crane, night)
+  }
   for (const point of AVENUE_LIGHTS) light(ctx, point, palette, night)
   for (const point of SITE.lights) light(ctx, point, palette, night)
   ctx.restore()

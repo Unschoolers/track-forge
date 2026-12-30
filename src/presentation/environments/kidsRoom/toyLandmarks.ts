@@ -103,7 +103,7 @@ function drawStairs(ctx: CanvasRenderingContext2D, night: boolean): void {
   }
 }
 
-function drawFrontRail(ctx: CanvasRenderingContext2D, night: boolean): void {
+export function drawFrontRail(ctx: CanvasRenderingContext2D, night: boolean): void {
   const { x, y, w, h, post, pitch } = FRONT_RAIL
   ctx.fillStyle = flatArtColor('#702f2d', night)
   ctx.fillRect(x, y + post, w, h)
@@ -222,17 +222,31 @@ function drawScoreboard(ctx: CanvasRenderingContext2D, stand: Grandstand, night:
   }
 }
 
-export function drawGrandstand(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawGrandstand(ctx: CanvasRenderingContext2D, variant: number, night: boolean, moving = false): void {
   const stand = GRANDSTANDS[variant] ?? GRANDSTANDS[0]
   ctx.save()
   drawFoundation(ctx, night)
   for (const tier of stand.tiers) drawTier(ctx, tier, stand.bench, night)
   drawStairs(ctx, night)
-  for (const [index, tier] of stand.tiers.entries()) drawSeatedPlush(ctx, tier, stand.offset + index, night)
-  drawFrontRail(ctx, night)
+  if (!moving) {
+    for (const [index, tier] of stand.tiers.entries()) drawSeatedPlush(ctx, tier, stand.offset + index, night)
+    drawFrontRail(ctx, night)
+    drawStandRoof(ctx, variant, night)
+  }
+  ctx.restore()
+}
+
+export function drawStandRoof(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const stand = GRANDSTANDS[variant] ?? GRANDSTANDS[0]
   for (const canopy of stand.canopies) drawCanopy(ctx, canopy, stand.colors, night)
   drawPennant(ctx, FLAGS.left, stand.flag, night)
   drawPennant(ctx, FLAGS.right, stand.flag, night)
   drawScoreboard(ctx, stand, night)
-  ctx.restore()
+}
+
+export function rows(variant: number) {
+  const stand = GRANDSTANDS[variant] ?? GRANDSTANDS[0]
+  return stand.tiers.map((tier, index) => ({
+    y: tier.y, paint: (ctx: CanvasRenderingContext2D, night: boolean) => drawSeatedPlush(ctx, tier, stand.offset + index, night),
+  }))
 }

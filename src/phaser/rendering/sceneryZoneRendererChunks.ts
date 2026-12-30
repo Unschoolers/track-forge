@@ -1,4 +1,5 @@
 import { isRaised } from '@/presentation/environments/reliefAtlas'
+import { isRoomLandmark } from '@/presentation/environments/kidsRoom/landmarks'
 import { hasMeadowLayer } from '@/presentation/environments/meadow/meadowAtlas'
 import { hasCityLayer } from '@/presentation/environments/cityscape/cityRelief'
 import { isDesertFeature } from '@/presentation/environments/desert/catalog'
@@ -9,7 +10,7 @@ import { zoneCellKey } from '@/domain/track/sceneryZones'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import { createArtCanvas } from '@/presentation/environments/meadowBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
-import { createCityBase, createMeadowBase, createReliefBase, createTowerBase, createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
+import { createRoomBase, createCityBase, createMeadowBase, createReliefBase, createTowerBase, createZoneStamp, drawCraneStamp, ZONE_STAMP_SCALE, zoneSpriteRotation } from '@/presentation/environments/zoneStamps'
 
 import { ZONE_CHUNK_SIZE as CHUNK_SIZE, zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 import { MAX_RACE_ZONE_TEXTURES, OFF_ROAD_CHUNKS, ROAD_DETAIL_CHUNKS, type ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
@@ -173,9 +174,11 @@ export interface ZoneMotion {
   readonly enabled: boolean
   readonly projectLandmarks: boolean
   readonly projectMeadow: boolean
+  readonly projectRoom: boolean
 }
 
 function stampFor(item: ZoneItem, night: boolean, motion: ZoneMotion): HTMLCanvasElement {
+  if (motion.projectRoom && isRoomLandmark(item.feature)) return createRoomBase(item, night)
   if (motion.projectMeadow && hasMeadowLayer(item)) return createMeadowBase(item, night)
   if (motion.projectLandmarks && item.feature === 'downtown-block') return createTowerBase(item, night)
   if (motion.projectLandmarks && isRaised(item)) return createReliefBase(item, night)
@@ -207,11 +210,18 @@ export function bakeZoneChunk(chunk: ZoneChunk, divisor: number, night: boolean,
   const { canvas, context } = createArtCanvas(width, height, trim ? { willReadFrequently: true } : undefined)
   const scale = 1 / divisor
   context.setTransform(scale, 0, 0, scale, ZONE_CHUNK_GUTTER - bounds.left * scale, ZONE_CHUNK_GUTTER - bounds.top * scale)
-  chunk.scene?.paint(context, night)
+  chunk.scene?.paint(context, night, motion.projectRoom)
   for (const item of chunk.items) drawBlockGround(context, item, night)
   for (const item of chunk.items) {
     drawZoneStamp(context, item, night, motion)
     if (item.crane) drawCraneStamp(context, item, night, motion.enabled)
   }
   return trim ? trimZoneTile(context, bounds, divisor, ZONE_CHUNK_GUTTER) : { canvas, bounds }
+}
+
+export function* tileKeys({ left, right, top, bottom }: WorldBounds): Iterable<string> {
+  if (![left, right, top, bottom].every(Number.isFinite)) return
+  for (let y = top / CHUNK_SIZE; y < bottom / CHUNK_SIZE; y++) {
+    for (let x = left / CHUNK_SIZE; x < right / CHUNK_SIZE; x++) yield zoneCellKey(x, y)
+  }
 }

@@ -25,7 +25,7 @@ interface Car {
   readonly color: string
 }
 
-const CONFIGURATIONS = [
+export const CONFIGURATIONS = [
   {
     roof: { x: -34, y: -35, w: 53, h: 29 }, paint: '#a64538', train: '#b73931',
     cars: [{ kind: 'coal', x: -38, w: 20, color: '#8a613b' }, { kind: 'passenger', x: -15, w: 25, color: '#67834a' }],
@@ -293,4 +293,14 @@ export function drawStation(ctx: CanvasRenderingContext2D, variant: number, nigh
   drawEngine(ctx, station.train, night)
   drawSignal(ctx, station.signalX, night)
   ctx.restore()
+}
+
+
+export function drawPlatformBase(ctx: CanvasRenderingContext2D, night: boolean): void {
+  drawPlatform(ctx, night)
+  drawRails(ctx, night)
+}
+
+export function drawStationHouse(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  drawDepot(ctx, CONFIGURATIONS[variant] ?? CONFIGURATIONS[0], night)
 }

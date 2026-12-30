@@ -29,7 +29,7 @@ Zones dress both the verges and the room beyond them. Brush along a single verge
 | Pillow Fort | Piped cushions and warm bulbs | Quilted panels, draped fabric, light strings, pennants and pitched blankets |
 | Brick City | Studded blocks and a concrete curb | Miniature streets, crossings, plazas, towers and a lifting crane over a construction site |
 | Art Desk | A ruler and crayon trails on ruled paper | Taped drawings on a shared wooden worktop with pencils and spilled paints |
-| Toy Railway | Wooden sleepers, rails and signals | A passing loop, sidings, platforms and a steam train with freight wagons |
+| Toy Railway | Wooden sleepers, rails and signals | A passing loop, sidings, platforms and a steam shuttle with a tender and optional passenger coach |
 | Under the Bed | Timber posts and bands of slatted shade | A scalloped valance, crossbeams, night stars and eyes in the shadows |
 | Toy Grandstand | Checkered barriers and floodlights | Curved tiers of toy fans, stairs, a concourse and lighting rigs |
 
@@ -41,17 +41,30 @@ The existing six manual prop IDs still represent obstacles. Their overhead frame
 
 Zone items are decorative. Placement respects the road, water and hand-placed obstacles. Only brush cells are saved. Socks, yarn, pillows and studded brick builds are exclusive to zones. Keep these out of the manual obstacle catalog and replay verifier.
 
+## Race motion
+
+The WebGL race renderer splits each landmark into fixed artwork in the existing tile and a set of moving parts in a single route atlas. The printed roads, platforms and lawns stay anchored as the camera moves. The editor, flyover, Canvas and still views keep complete illustrations.
+
+- **Toy Railway** uses the same main line as the printed rail yard. Paint a continuous strip around a horizontal track to give the train space to move. The planner reserves a 38-unit band on either side of the centreline, splits it around roads including branches, terrain and placed obstacles, and leaves a 10-unit inset at each end. Usable runs start at 160 units. A 282-unit run adds a coach, and runs over 960 units split into shorter shuttles. Compact depots have their own train. The boiler, roof, funnel, rods, steam, signal and barrier share the same clock. Night adds a beam and lit windows.
+- **Brick City** raises roofs over shaded wall faces. A large construction site needs room for the entire crane swing. The arm, shadow and dangling load share a pivot.
+- **Pillow Fort** separates the tent fabric and swinging string lights. **Laundry Room** spins the wash behind the door and floats bubbles above the machines and baskets.
+- **Art Desk** lifts the sketchbook, turns a page corner and moves a pencil across the paper. **Under the Bed** has blinking eyes, a felt kitten and orbiting stars. **Toy Grandstand** staggers the spectators by row beneath the awning.
+
+The room plan uses the race clock and deterministic site phases. Returning to a site resumes the same motion. A site that cannot accommodate the moving object keeps its ground artwork. These are visual layers only. Neither the train nor the crane participates in collisions or replay state.
+
 ## Persistence and cost
 
 The optional `kidsRoomAppearance` contains `texturePaint` and `sceneryZones`. Slot 0 is hardwood, 1 wool and 2 quilt. The existing chunk and signed row codecs apply. Meadow retains the root fields. Cityscape uses `cityscapeAppearance` and Desert uses `desertAppearance`. The editor snapshots and saves all three nested layers in a stable order. Changing themes hides inactive layers. Clearing or exporting empty layers omits them. There is no automatic painting or migration. Preserve the original before editing a decorated track with a client that predates this field.
 
 Ground and paint use the same world-aligned night tile variant. Stars are drawn during tile creation. Plush recoloring occurs when caching a sprite. Roadside patterns are baked into the shared road tiles. Their editor cache keys include nearby zone bands and shoreline changes. The same bounded stamp cache holds toys and buildings. The paper and walnut rims follow the existing terrain contours in the baked hill tiles. Snow keeps its own surface treatment. The manual, bedroom and plush atlases use the normal-map and paint checks in [environment authoring](environment-authoring.md).
 
-The room backgrounds and landmarks share the existing static scenery chunks and their 22 MiB budget. Only active Kids’ Room zones create a scene plan. The renderer bakes even a painted tile with no standalone buildings. The mask clears the full road, branches, bridge decks and authored terrain, preserving water, hill rims and route markings. A one-cell border keeps rounded corners and binding consistent across tiles. The last day or night panel per used kind is reused across edits, up to seven panels (10.5 MiB of uncompressed RGBA). The flyover reuses visible tile canvases under a separate 3,145,728-pixel target. No new sprites update while driving.
+The room backgrounds and landmarks share the existing static scenery chunks and their 22 MiB budget. Only active Kids’ Room zones create a scene plan. The renderer bakes even a painted tile with no standalone buildings. The mask clears the full road, branches, bridge decks and authored terrain, preserving water, hill rims and route markings. A one-cell border keeps rounded corners and binding consistent across tiles. The last day or night panel per used kind is reused across edits, up to seven panels (10.5 MiB of uncompressed RGBA). The flyover reuses visible tile canvases under a separate 3,145,728-pixel target. Animated races also build one transparent cutout atlas, capped at 2048 × 2048 pixels. The atlas contains only appearances used on the route. The same frame can serve every train, station or matching building. The scene index covers each moving object's full travel across tile boundaries. The renderer updates vertices and indices only for visible meshes and releases the sheet with the zone renderer.
 
 During a race the padded camera window keeps nearby lamp batches and zone textures resident. The renderer checks those candidates against the rotated camera before submitting sprites, including the complete light pool and its fixture. A turn can reveal the same sprites immediately. Headlight shadows retain all 32 strips and only build a mesh when a car actually blocks a ray.
 
 ## Verification
+
+Run `npx vitest run tests/presentation/roomTracks.test.ts tests/phaser/roomGeometry.test.ts tests/phaser/sceneryZoneRenderer.test.ts` for route clearance, timing, atlas packing, culling and disposal. For the 120 FPS target, compare the same painted lap on a Galaxy S25 at Medium in daylight and darkness. Include a broad railway and a crowded grandstand. Check the 8.33 ms frame budget, warm texture uploads, repeated laps and thermal behaviour. A desktop WebGL capture alone cannot establish the phone frame rate.
 
 Run `node qa/visual/district-review.mjs --environment kids-room --measure` for a disposable course with every brush, both light settings and race samples. Use `node qa/visual/paint-review.mjs` to audit the shipped art. Review touch targets and roadway contrast at driving zoom. Verify the replay bundle against the base revision before shipping.
 

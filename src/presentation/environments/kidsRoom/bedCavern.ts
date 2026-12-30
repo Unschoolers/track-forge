@@ -19,7 +19,7 @@ const SHADOWS = [
 ]
 const BEAM = { top: 93, foot: 405, thickness: 47, shade: 19, inset: 6, rim: 3 }
 const PILES = [{ x: 124, y: 136 }, { x: 636, y: 136 }, { x: 380, y: 405 }]
-const HIDEOUTS = [{ x: 185, y: 158 }, { x: 591, y: 174 }, { x: 332, y: 455 }]
+export const HIDEOUTS = [{ x: 185, y: 158 }, { x: 591, y: 174 }, { x: 332, y: 455 }]
 const EYES = { radius: 33, gap: 9, pupil: 3.8, eye: 7, glint: 1.6 }
 const MOONS = [
   { x: 47, y: 196, r: 13 }, { x: 98, y: 220, r: 5 }, { x: 143, y: 255, r: 8 },
@@ -119,7 +119,7 @@ function peeking(ctx: CanvasRenderingContext2D, x: number, y: number): void {
   }
 }
 
-export function drawBedCavern(ctx: CanvasRenderingContext2D, night: boolean): void {
+export function drawBedCavern(ctx: CanvasRenderingContext2D, night: boolean, moving = false): void {
   const { width, height, bay } = ROOM
   const ambient = ctx.createLinearGradient(0, 0, 0, height)
   ambient.addColorStop(0, '#170f28')
@@ -148,5 +148,5 @@ export function drawBedCavern(ctx: CanvasRenderingContext2D, night: boolean): vo
     drapery(ctx, night)
     ctx.restore()
   }
-  for (const { x, y } of HIDEOUTS) peeking(ctx, x, y)
+  if (!moving) for (const { x, y } of HIDEOUTS) peeking(ctx, x, y)
 }

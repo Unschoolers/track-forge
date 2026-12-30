@@ -93,7 +93,7 @@ const GATEHOUSE = [
   ] },
 ] as const satisfies readonly Tower[]
 
-const DISTRICTS = [SKYLINE, FIREHOUSE, WORKSITE, GATEHOUSE]
+export const DISTRICTS = [SKYLINE, FIREHOUSE, WORKSITE, GATEHOUSE]
 
 function plastic(ctx: CanvasRenderingContext2D, layer: BrickLayer, night: boolean, elevation = 0): void {
   const { x, y, w, h, color } = layer
@@ -189,7 +189,7 @@ function drawFirehouse(ctx: CanvasRenderingContext2D, night: boolean): void {
   for (let x = ladder.x; x < ladder.x + ladder.w; x += ladder.rungs) ctx.fillRect(x, ladder.y, ladder.h, ladder.lower)
 }
 
-const CRANE = { x: 16, y: -17, angle: -.54, radius: 9 }
+export const CRANE = { x: 16, y: -17, angle: -.54, radius: 9 }
 const BOOM = { end: -37, y: -4, w: 48, h: 8, color: '#f1ba48' }
 const BOOM_WEB = { y: 2.6, width: 2.4, gleam: .65, pitch: 6, start: -37, end: 11 }
 const CRANE_CAB = { x: -5, y: -8, w: 11, h: 11, color: '#de9546' }
@@ -218,16 +218,14 @@ function drawCrane(ctx: CanvasRenderingContext2D, night: boolean): void {
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
-  drawCraneBoom(ctx, night)
-  plastic(ctx, CRANE_CAB, night, LIFT.cab)
-  beacon(ctx, CRANE_CAB, night)
+  drawMiniArm(ctx, night)
   ctx.restore()
 }
 
 const FIREHOUSE_VARIANT = 1
-const WORKSITE_VARIANT = 2
+export const WORKSITE_VARIANT = 2
 
-export function drawBrickCity(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawBrickCity(ctx: CanvasRenderingContext2D, variant: number, night: boolean, moving = false): void {
   const district = DISTRICTS[variant] ?? SKYLINE
   ctx.save()
   softArtShadow(ctx, PLATE_SHADOW, night, SHADOW_OPACITY)
@@ -236,6 +234,23 @@ export function drawBrickCity(ctx: CanvasRenderingContext2D, variant: number, ni
   drawStreet(ctx, night)
   for (const tower of district) drawTower(ctx, tower, night)
   if (variant === FIREHOUSE_VARIANT) drawFirehouse(ctx, night)
-  if (variant === WORKSITE_VARIANT) drawCrane(ctx, night)
+  if (variant === WORKSITE_VARIANT && !moving) drawCrane(ctx, night)
+  if (variant === WORKSITE_VARIANT && moving) {
+    const { x, y, radius } = CRANE
+    fillArtEllipse(ctx, { x, y, rx: radius, ry: radius }, flatArtColor('#74604b', night))
+  }
   ctx.restore()
+}
+
+export function drawMiniArm(ctx: CanvasRenderingContext2D, night: boolean): void {
+  drawCraneBoom(ctx, night)
+  plastic(ctx, CRANE_CAB, night, LIFT.cab)
+  beacon(ctx, CRANE_CAB, night)
+}
+
+export function drawBrickCap(ctx: CanvasRenderingContext2D, tower: Tower, night: boolean): void {
+  const layer = tower.layers[tower.layers.length - 1] ?? tower.layers[0]
+  plastic(ctx, layer, night)
+  studGrid(ctx, layer, BRICK_STUD, night)
+  if (tower.beacon) beacon(ctx, layer, night)
 }

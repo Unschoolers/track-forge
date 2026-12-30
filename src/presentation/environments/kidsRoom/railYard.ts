@@ -17,7 +17,7 @@ interface TrackProfile {
 }
 
 const BOARD = { width: 768, height: 512, panel: 128, tuftPitch: 16 }
-const MAIN_Y = 240
+export const MAIN_Y = 240
 const TURNOUTS = {
   west: { x: 72, y: MAIN_Y },
   east: { x: 694, y: MAIN_Y },
@@ -398,7 +398,7 @@ function drawEngine(ctx: CanvasRenderingContext2D, palette: Palette, night: bool
   ctx.restore()
 }
 
-export function drawRailYard(ctx: CanvasRenderingContext2D, night: boolean): void {
+export function drawRailYard(ctx: CanvasRenderingContext2D, night: boolean, moving = false): void {
   const palette = night ? NIGHT : DAY
   ctx.save()
   ground(ctx, palette)
@@ -406,8 +406,10 @@ export function drawRailYard(ctx: CanvasRenderingContext2D, night: boolean): voi
   for (const tree of TREES) drawTree(ctx, tree, night, needles)
   platforms(ctx, palette, night)
   railwork(ctx, palette)
-  for (const wagon of CONSIST) drawWagon(ctx, wagon, palette, night)
-  drawEngine(ctx, palette, night)
+  if (!moving) {
+    for (const wagon of CONSIST) drawWagon(ctx, wagon, palette, night)
+    drawEngine(ctx, palette, night)
+  }
   for (const signal of SIGNALS) drawSignal(ctx, signal, palette, night)
   ctx.restore()
 }

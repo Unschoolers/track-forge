@@ -226,16 +226,15 @@ function paintPeeker(ctx: CanvasRenderingContext2D, peeker: BedPlan['peeker'], n
   }
 }
 
-export function drawBed(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawBed(ctx: CanvasRenderingContext2D, variant: number, night: boolean, moving = false): void {
   const plan = BED_PLANS[variant] ?? NAVY_BED
   ctx.save()
   softArtShadow(ctx, BED_CAST, night, CAST_OPACITY)
   paintBedFrame(ctx, plan, night)
   for (const pillow of plan.pillows) paintPillow(ctx, pillow, night)
-  paintBlanket(ctx, plan, night)
-  paintBedPosts(ctx, plan.wood, night)
+  if (!moving) drawBedCover(ctx, variant, night)
   paintBedLamp(ctx, plan.lampSide, night)
-  paintPeeker(ctx, plan.peeker, night)
+  if (!moving) paintPeeker(ctx, plan.peeker, night)
   ctx.restore()
 }
 
@@ -463,13 +462,31 @@ function paintDeskLamp(ctx: CanvasRenderingContext2D, lamp: DeskPlan['lamp'], ni
   ctx.restore()
 }
 
-export function drawDesk(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+export function drawDesk(ctx: CanvasRenderingContext2D, variant: number, night: boolean, moving = false): void {
   const plan = DESK_PLANS[variant] ?? MAPLE_DESK
   ctx.save()
   paintDeskSurface(ctx, plan.tabletop, night)
-  paintSketchbook(ctx, plan, night)
+  if (!moving) paintSketchbook(ctx, plan, night)
   paintTray(ctx, plan.tray, night)
   paintBrush(ctx, plan.brush, night)
   paintDeskLamp(ctx, plan.lamp, night)
   ctx.restore()
+}
+
+export function deskBook(variant: number) {
+  return (DESK_PLANS[variant] ?? MAPLE_DESK).book
+}
+
+export function bedEyes(variant: number) {
+  return (BED_PLANS[variant] ?? NAVY_BED).peeker
+}
+
+export function drawPages(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  paintSketchbook(ctx, DESK_PLANS[variant] ?? MAPLE_DESK, night)
+}
+
+export function drawBedCover(ctx: CanvasRenderingContext2D, variant: number, night: boolean): void {
+  const plan = BED_PLANS[variant] ?? NAVY_BED
+  paintBlanket(ctx, plan, night)
+  paintBedPosts(ctx, plan.wood, night)
 }

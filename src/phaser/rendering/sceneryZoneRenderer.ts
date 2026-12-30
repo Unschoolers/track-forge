@@ -1,5 +1,7 @@
 import { isRaised, reliefAtlas } from '@/presentation/environments/reliefAtlas'
 import { ReliefGeometry } from './reliefGeometry'
+import { isRoomLandmark } from '@/presentation/environments/kidsRoom/landmarks'
+import { prepareRoom, type RoomLayers } from './roomLayers'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { hasMeadowLayer, meadowAtlas } from '@/presentation/environments/meadow/meadowAtlas'
 import { hasMeadowFlier } from '@/presentation/environments/meadow/meadowPanels'
@@ -29,7 +31,7 @@ import { packMotionSheet } from './zoneMotionAtlas'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import type { ZoneRaceCoverage } from './sceneryZoneRaceCoverage'
 import {
-  bakeZoneChunk, chooseZoneChunkDivisor, planRaceZoneDivisors, planZoneChunks,
+  bakeZoneChunk, chooseZoneChunkDivisor, planRaceZoneDivisors, planZoneChunks, tileKeys,
   type ZoneChunk, type ZoneMotion, ZONE_CHUNK_GUTTER,
 } from './sceneryZoneRendererChunks'
 
@@ -141,12 +143,13 @@ function* zoneAnimationAtlas(scene: ZoneScene, key: string, items: readonly Zone
 }
 
 function animatedBase(item: ZoneItem, motion: ZoneMotion): boolean {
+  if (motion.projectRoom) return isRoomLandmark(item.feature)
   if (motion.projectMeadow) return hasMeadowLayer(item)
   return (motion.enabled && !!item.crane) || (motion.projectLandmarks && (item.feature === 'downtown-block' || hasCityLayer(item) || isRaised(item)))
 }
 
 function chunkSignature(chunk: ZoneChunk, divisor: number, night: boolean, motion: ZoneMotion): string {
-  const animated = chunk.items.some(item => animatedBase(item, motion))
+  const animated = (motion.projectRoom && !!chunk.scene) || chunk.items.some(item => animatedBase(item, motion))
   return `${animated}:${night}:${divisor}:${chunk.scene?.signature ?? ''}:${JSON.stringify(chunk.items)}`
 }
 
@@ -154,13 +157,6 @@ function cameraViewport(camera: ZoneCamera): GroundViewport {
   const { scrollX, scrollY, width, height, zoom } = camera
   const rotation = 'rotation' in camera && typeof camera.rotation === 'number' ? camera.rotation : 0
   return { centerX: scrollX + width * HALF, centerY: scrollY + height * HALF, width, height, zoom, rotation }
-}
-
-function* tileKeys({ left, right, top, bottom }: WorldBounds): Iterable<string> {
-  if (![left, right, top, bottom].every(Number.isFinite)) return
-  for (let y = top / ZONE_CHUNK_SIZE; y < bottom / ZONE_CHUNK_SIZE; y++) {
-    for (let x = left / ZONE_CHUNK_SIZE; x < right / ZONE_CHUNK_SIZE; x++) yield zoneCellKey(x, y)
-  }
 }
 
 function motionTiles(items: readonly ZoneItem[]): Map<string, ZoneItem[]> {
@@ -183,10 +179,11 @@ export class SceneryZoneRenderer {
   private motionByTile = new Map<string, ZoneItem[]>()
   private cranes: DockCranes | undefined
   private relief: ProjectedScenery | undefined
+  private room: RoomLayers | undefined
   private meadow: ProjectedScenery | undefined
   private cityLayers: CityLayers | undefined
   private towers: DowntownTowers | undefined
-  private motion: ZoneMotion = { enabled: false, projectLandmarks: false, projectMeadow: false }
+  private motion: ZoneMotion = { enabled: false, projectLandmarks: false, projectMeadow: false, projectRoom: false }
   private animationTexture: string | undefined
   private source: readonly ZoneItem[] | Pick<PreparedSceneryZones, 'itemsIn' | 'scenes'> | undefined
   private coverage: ZoneRaceCoverage | undefined
@@ -214,8 +211,18 @@ export class SceneryZoneRenderer {
     yield* this.renderChunks(chunks, !coverage, coverage)
     this.coverage = coverage
     this.clearAnimations()
-    if (moving.length) yield* this.prepareAnimations(moving)
+    yield* this.prepareMotion(moving, scenes)
     this.source = items
+  }
+
+  private *prepareMotion(moving: readonly ZoneItem[], scenes?: PreparedSceneryZones['scenes']) {
+    if (this.motion.projectRoom) {
+      const actions = scenes?.actions?.(this.coverage?.placementWindow) ?? []
+      if (actions.length || moving.length) {
+        this.motionByTile = motionTiles(moving)
+        this.room = yield* prepareRoom(this.scene, `${this.prefix}:room`, moving, actions, this.night)
+      }
+    } else if (moving.length) yield* this.prepareAnimations(moving)
   }
 
   /** Editor changes bake only intersecting tiles. A pan does not rethink the full track. */
@@ -224,7 +231,7 @@ export class SceneryZoneRenderer {
     if (this.source === source && this.night === night && sameZoneWindow(this.renderedWindow, tiles)) return
     if (this.motion.enabled) {
       this.clearAnimations()
-      this.motion = { enabled: false, projectLandmarks: false, projectMeadow: false }
+      this.motion = { enabled: false, projectLandmarks: false, projectMeadow: false, projectRoom: false }
     }
     const items = source.itemsIn(zoneItemWindow(tiles))
     this.night = night
@@ -236,8 +243,9 @@ export class SceneryZoneRenderer {
 
   update(elapsedMs: number): void {
     if (!this.motion.enabled || !Number.isFinite(elapsedMs)) return
-    if (this.meadow) {
-      this.meadow.update(Math.max(0, elapsedMs))
+    const exclusive = this.room?.layer ?? this.meadow
+    if (exclusive) {
+      exclusive.update(Math.max(0, elapsedMs))
       return
     }
     this.relief?.update(elapsedMs)
@@ -281,12 +289,14 @@ export class SceneryZoneRenderer {
       if (chunk && terrainChunkVisible(chunk.bounds, window)) visible.add(chunk)
     }
     this.bindChunks(visible)
-    this.bindAnimations(window)
+    if (this.room) this.room.bind(this.motionsIn(window), tileKeys(zoneChunkWindow(window)))
+    else this.bindAnimations(window)
     this.renderedWindow = window
   }
 
   /** Keep padded chunks bound so a turn can reveal them without any uploads. */
   cullChunks(inView: (bounds: WorldBounds) => boolean): void {
+    this.room?.layer.cull(inView)
     this.meadow?.cull(inView)
     this.relief?.cull(inView)
     this.cityLayers?.cull(inView)
@@ -376,7 +386,8 @@ export class SceneryZoneRenderer {
   private setMotion(animate: boolean): void {
     const project = animate && 'gl' in this.scene.renderer
     const projectMeadow = project && this.environment === 'grass'
-    this.motion = { enabled: animate, projectLandmarks: project && !projectMeadow, projectMeadow }
+    const projectRoom = project && this.environment === 'kids-room'
+    this.motion = { enabled: animate, projectLandmarks: project && !projectMeadow && !projectRoom, projectMeadow, projectRoom }
   }
 
   private moves(item: ZoneItem): boolean {
@@ -465,6 +476,8 @@ export class SceneryZoneRenderer {
   }
 
   private clearAnimations(): void {
+    this.room?.layer.destroy()
+    this.room = undefined
     this.meadow?.destroy()
     this.meadow = undefined
     this.relief?.destroy()
