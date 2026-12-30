@@ -1,4 +1,3 @@
-import { isOverheadBuilding } from '@/presentation/environments/sceneryView'
 import type Phaser from 'phaser'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
@@ -10,6 +9,7 @@ import { getSceneryAtlas, sceneryPropSpriteKind, type SceneryBitmapResolver } fr
 import { registerShadowAtlas } from './sceneryShadowAtlas'
 import { sceneryShadowCenter } from '@/presentation/environments/sceneryGroundEffects'
 import { registerSceneryFrame } from './sceneryAtlasTexture'
+import { isTallProp } from './sceneryHeight'
 
 const SPRITE_DEPTH_OFFSET = .01
 const CAST_OPACITY = .38
@@ -58,7 +58,7 @@ export class SceneryRenderer {
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
       left: left * GROUND_TILE_SIZE, top: top * GROUND_TILE_SIZE,
       right: right * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-    }, appearanceFor, includeContactShadows: !silhouettes, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isOverheadBuilding : undefined })
+    }, appearanceFor, includeContactShadows: !silhouettes, resolveBitmap: this.resolveBitmap, isForeground: this.foreground ? isTallProp : undefined })
     // Invalidate the previous cache as soon as its graphics are about to change.
     this.key = ''
     this.props = undefined
@@ -133,7 +133,7 @@ export class SceneryRenderer {
   private renderSprite(prop: SceneryBitmapSprite, index: number, night: boolean): void {
     const scene = this.graphics.scene
     const { texture, frame } = this.spriteFrame(prop, night)
-    const depth = (this.foreground && isOverheadBuilding(prop.kind) ? this.foreground.depth : this.graphics.depth) + SPRITE_DEPTH_OFFSET
+    const depth = (this.foreground && isTallProp(prop.kind) ? this.foreground.depth : this.graphics.depth) + SPRITE_DEPTH_OFFSET
     let sprite = this.sprites[index]
     if (!sprite) {
       sprite = scene.add.image(prop.x, prop.y, texture, frame).setDepth(depth)

@@ -1,7 +1,7 @@
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
 import type { ZoneItem } from '@/presentation/environments/zoneItem'
 import type { ProjectedGeometry } from './projectedGeometry'
-import { WORLD_RENDER_DEPTH } from './renderLayers'
+import { zoneLayerDepth } from './sceneryHeight'
 import type { ZoneMesh, ZoneScene } from './zoneRenderTypes'
 
 const HALF = .5
@@ -38,7 +38,7 @@ export class ProjectedScenery {
     mesh.useOrderedIndices = true
     mesh.setScale(scale)
     mesh.setRotation(item.angle)
-    mesh.setDepth(WORLD_RENDER_DEPTH.environmentScenery + this.elevation(item))
+    mesh.setDepth(zoneLayerDepth(item) + this.elevation(item))
     return { geometry, mesh, bounds: geometry.footprint() }
   }
 

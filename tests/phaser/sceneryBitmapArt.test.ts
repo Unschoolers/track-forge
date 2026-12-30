@@ -11,6 +11,8 @@ import { SCENERY_ATLASES, SCENERY_SPRITE_SIZE, propSpriteVariants, raceTreeSprit
 import * as sceneryBitmapArt from '@/presentation/environments/sceneryBitmapArt'
 import * as atlasTexture from '@/phaser/rendering/sceneryAtlasTexture'
 import * as shadowAtlas from '@/phaser/rendering/sceneryShadowAtlas'
+import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
+import { isTallProp } from '@/phaser/rendering/sceneryHeight'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 
 // Headless Phaser boundary. Keep image allocation and texture registration observable.
@@ -21,6 +23,7 @@ vi.mock('phaser', () => ({
         graphics: () => ({
           scene: this, depth: 0,
           clear: vi.fn(), fillStyle: vi.fn(), fillEllipse: vi.fn(),
+          beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), fillPath: vi.fn(),
           save: vi.fn(), restore: vi.fn(), translateCanvas: vi.fn(), rotateCanvas: vi.fn(),
         }),
       }
@@ -227,12 +230,17 @@ describe('generated scenery artwork', () => {
       const image = vi.fn()
       for (const sprite of sprites) image.mockReturnValueOnce(sprite)
       Object.assign(scene.add, { image })
-      const renderer = new SceneryRenderer(scene.add.graphics(), undefined, scene.add.graphics())
+      const ground = Object.assign(scene.add.graphics(), { depth: WORLD_RENDER_DEPTH.environmentScenery })
+      const foreground = Object.assign(scene.add.graphics(), { depth: WORLD_RENDER_DEPTH.tallScenery })
+      const renderer = new SceneryRenderer(ground, undefined, foreground)
       const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
       const props: readonly SceneryProp[] = [{ kind, x: 0, y: 0, variant: 2, facing: 'west', rotation: 30 }]
       renderer.render(view, environment, props, false)
       expect(register.mock.calls.map(call => call[1])).toEqual([frameName])
       expect(shadows).toHaveBeenCalledTimes(1)
+      expect(sprites[0]?.setDepth).toHaveBeenCalledExactlyOnceWith(ground.depth)
+      expect(sprites[1]?.setDepth).toHaveBeenCalledExactlyOnceWith(ground.depth)
+      expect(sprites[2]?.setDepth).toHaveBeenCalledExactlyOnceWith(foreground.depth + .01)
       renderer.render({ ...view, rotation: -Math.PI / 2 }, environment, props, false)
       expect(image).toHaveBeenCalledTimes(3)
       expect(register).toHaveBeenCalledTimes(1)
@@ -368,20 +376,19 @@ describe('generated scenery artwork', () => {
   })
 })
 
-it('routes only building bodies above ground vehicles, keeping contact shadows and small props below', () => {
+it('routes building bodies above ground vehicles, keeping contact shadows and small props below', () => {
   const props: readonly SceneryProp[] = [
     { kind: 'city-building', x: 0, y: 0 },
     { kind: 'city-house', x: 0, y: 0 },
     { kind: 'city-trash-bin', x: 0, y: 0 },
   ]
-  const isBuilding = (kind: SceneryProp['kind']) => kind === 'city-building' || kind === 'city-house'
-  const split = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: () => undefined, isForeground: isBuilding })
+  const split = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: () => undefined, isForeground: isTallProp })
   const original = buildSceneryRenderPlan('cityscape', props, 'day', { bounds, resolveBitmap: () => undefined })
   expect(split.foregroundPrimitives.length).toBeGreaterThan(0)
   expect(split.primitives.filter(shape => shape.kind === 'ellipse')).toHaveLength(3)
   expect(split.primitives.length + split.foregroundPrimitives.length).toBe(original.primitives.length)
   expect(original.foregroundPrimitives).toEqual([])
-  const bitmapPlan = buildSceneryRenderPlan('cityscape', props, 'night', { bounds, resolveBitmap: () => bitmap, isForeground: isBuilding })
+  const bitmapPlan = buildSceneryRenderPlan('cityscape', props, 'night', { bounds, resolveBitmap: () => bitmap, isForeground: isTallProp })
   expect(bitmapPlan.primitives.filter(shape => shape.color === 0x141a19)).toHaveLength(3)
   expect(bitmapPlan.primitives).toHaveLength(11)
   expect(bitmapPlan.foregroundPrimitives).toEqual([])
@@ -397,6 +404,49 @@ it('routes only building bodies above ground vehicles, keeping contact shadows a
   expect(sprites[0]?.setDepth).toHaveBeenCalledWith(8.01)
   expect(sprites[1]?.setDepth).toHaveBeenCalledWith(8.01)
   expect(sprites[2]?.setDepth).toHaveBeenCalledWith(1.01)
+  renderer.destroy()
+})
+
+it.each([
+  ['grass', 'grass-boulder', 'grass-shrub'],
+  ['grass', 'grass-boulder', 'grass-log'],
+  ['grass', 'grass-boulder', 'grass-wildflowers'],
+  ['cityscape', 'city-bus-stop', 'city-trash-bin'],
+  ['desert', 'desert-cactus', 'desert-rock-cluster'],
+  ['desert', 'desert-boulder', 'desert-rock-cluster'],
+  ['desert', 'desert-rock-spire', 'desert-rock-cluster'],
+  ['kids-room', 'kids-teddy', 'kids-book'],
+  ['kids-room', 'kids-dinosaur', 'kids-crayons'],
+  ['kids-room', 'kids-top', 'kids-book'],
+] as const)('resets pooled %s sprite depth between %s and %s', (environment, tall, low) => {
+  const scene = new Phaser.Scene()
+  const sprite = pooledImage()
+  const image = vi.fn(() => sprite)
+  Object.assign(scene.add, { image })
+  Object.assign(scene, { textures: { exists: () => true } })
+  const graphics = (depth: number) => Object.assign(scene.add.graphics(), { depth })
+  const renderer = new SceneryRenderer(graphics(WORLD_RENDER_DEPTH.environmentScenery), () => bitmap, graphics(WORLD_RENDER_DEPTH.tallScenery))
+  const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
+  for (const kind of [tall, low, tall]) {
+    renderer.render(view, environment, [{ kind, x: 0, y: 0 }], false)
+    const layer = kind === tall ? WORLD_RENDER_DEPTH.tallScenery : WORLD_RENDER_DEPTH.environmentScenery
+    expect(sprite.setDepth).toHaveBeenLastCalledWith(layer + .01)
+  }
+  expect(image).toHaveBeenCalledOnce()
+  renderer.destroy()
+})
+
+it('draws the vector shelter above cars but leaves its night light and contact shadow on the ground', () => {
+  const scene = new Phaser.Scene()
+  const ground = scene.add.graphics()
+  const foreground = scene.add.graphics()
+  const renderer = new SceneryRenderer(ground, () => undefined, foreground)
+  const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
+  renderer.render(view, 'cityscape', [{ kind: 'city-bus-stop', x: 0, y: 0 }], true)
+  expect(ground.fillEllipse).toHaveBeenCalledTimes(5)
+  expect(ground.fillPath).not.toHaveBeenCalled()
+  expect(foreground.fillPath).toHaveBeenCalled()
+  expect(foreground.fillEllipse).not.toHaveBeenCalled()
   renderer.destroy()
 })
 

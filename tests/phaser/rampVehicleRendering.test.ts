@@ -1,3 +1,4 @@
+import { manualSceneryCover } from '@/phaser/rendering/sceneryCover'
 import { RecordingVehicleShadows } from '../fixtures/recordingVehicleShadows'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
@@ -87,6 +88,18 @@ class Graphics {
 	fillCircle() {}
 	fillRect() {}
 }
+
+it('limits manual scenery outlines to the scaled cores of tall props and trees', () => {
+  const covers = manualSceneryCover({ environmentId: 'cityscape',
+    trees: [{ x: -12, y: 12, scale: .5 }],
+    scenery: [{ kind: 'city-house', x: 350, y: 0 }, { kind: 'city-trash-bin', x: 550, y: 0 }],
+  })
+  expect(covers?.({ x: 0, y: 12 })).toBe(true)
+  expect(covers?.({ x: 15, y: 12 })).toBe(false)
+  expect(covers?.({ x: 350, y: 0 })).toBe(true)
+  expect(covers?.({ x: 550, y: 0 })).toBe(false)
+  expect(manualSceneryCover({ trees: [] })).toBeUndefined()
+})
 
 describe('ramp vehicle rendering', () => {
   it('draws both ramp entrances below ground-level cars and leaves the deck above them', () => {
@@ -424,10 +437,22 @@ describe('ramp vehicle rendering', () => {
 		expect(lower.bodies).toHaveLength(1)
 		expect(upper.bodies).toHaveLength(0)
 
-		state = { ...state, vehicles: [{ ...covered, y: covered.y + 200 }] }
+		expect(upper.outlines).toHaveLength(0)
+		const open = { ...covered, y: covered.y + 200 }
+		state = { ...state, vehicles: [open] }
 		RaceScene.prototype.update.call(scene as never, 0, 16)
 		expect(lower.bodies).toHaveLength(1)
 		expect(upper.bodies).toHaveLength(0)
+		expect(upper.outlines).toHaveLength(0)
+
+		Object.assign(scene, { zoneRenderer: { covers: () => true, update: vi.fn() } })
+		RaceScene.prototype.update.call(scene as never, 0, 16)
+		expect(upper.outlines).toEqual(lower.bodies)
+		expect(upper.bodies).toHaveLength(0)
+		state = { ...state, vehicles: [{ ...open, z: 48, jumpFlight: true, grounded: false }] }
+		RaceScene.prototype.update.call(scene as never, 0, 16)
+		expect(upper.bodies).toHaveLength(1)
+		expect(upper.outlines).toHaveLength(0)
 	})
 })
 

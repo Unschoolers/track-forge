@@ -1,4 +1,4 @@
-import { paintDistrict } from '../districtArt'
+import { drawDistrictBase } from '../districtArt'
 import { districtRoof } from '../districtSheet'
 import { drawBerths, drawPierLights } from '../marinaArt'
 import { drawCityPad, drawCityTop } from '../zoneArtCity'
@@ -39,7 +39,7 @@ export function cityLayerFrame({ feature, variant }: ZoneItem) {
 
 export function paintCityBase(ctx: Context, { feature, variant, finish = 0 }: ZoneItem, night: boolean): void {
   switch (feature) {
-    case 'old-town-block': case 'freight-block': paintDistrict(ctx, feature, variant, { night, finish, layer: 'ground' }); break
+    case 'old-town-block': case 'freight-block': drawDistrictBase(ctx, feature, variant, night, finish); break
     case 'city-bench': case 'city-festival': drawCityPad(ctx, feature, variant, night); break
     case 'city-marina': drawBerths(ctx, variant, night); break
     default: throw new Error('Missing Cityscape foundation')
