@@ -29,7 +29,7 @@ export function isPlaygroundRules(value: unknown): value is PlaygroundRules {
     boundedInteger(rules.bonus, 1, FUSE.maxBonus)
   if (rules.kind === 'precision-jump') return isVector(rules.target)
   if (rules.kind !== 'coin-rush' || !Array.isArray(rules.coins) || rules.coins.length < 1 || rules.coins.length > MAX_COINS) return false
-  return rules.coins.every(isVector)
+  return Array.from(rules.coins).every(isVector)
 }
 
 export function objectivePoints(rules: PlaygroundRules): readonly Vector2[] {

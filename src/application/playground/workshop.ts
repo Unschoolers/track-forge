@@ -1,3 +1,4 @@
+import type { SavedPlayground } from '@/application/ports/playgroundStore'
 import type { Track, Vector2 } from '@/domain/model'
 import { starterLevel } from '@/domain/playground/levels'
 import { COIN_RADIUS, FUSE, MAX_COINS, type PlaygroundLevel, type PlaygroundRules } from '@/domain/playground/model'
@@ -85,24 +86,43 @@ export class PlaygroundWorkshop {
   private readonly drafts = new Map<string, ObjectiveDraft>()
   private track?: Track
   kind: Game = 'time-bomb'
-  source = 'starter'
+  source: 'draft' | 'starter' | 'saved' = 'starter'
+  saved: SavedPlayground | undefined
+
+  select(saved: SavedPlayground): void {
+    this.clearSaved()
+    this.saved = saved
+    this.kind = saved.level.rules.kind
+    this.source = 'saved'
+    this.drafts.set(`saved/${this.kind}`, new ObjectiveDraft(saved.level))
+  }
+
+  clearSaved(): void {
+    for (const key of this.drafts.keys()) if (key.startsWith('saved/')) this.drafts.delete(key)
+    this.saved = undefined
+    if (this.source === 'saved') this.source = 'starter'
+  }
+
+  private createLevel(track: Track, geometry: TrackGeometryService): PlaygroundLevel {
+    if (this.source === 'starter') return starterLevel(this.kind, normalizeTrackEnvironmentId(track.environmentId))
+    const course = this.source === 'saved' && this.saved ? this.saved.level.track : playableDraft(track, this.kind)
+    return { track: course, rules: draftRules(this.kind, geometry.get(course)) }
+  }
 
   open(track: Track, geometry: TrackGeometryService): ObjectiveDraft {
     if (this.track?.id !== track.id) {
       this.drafts.clear()
+      this.saved = undefined
       this.source = track.points.length > 1 ? 'draft' : 'starter'
     }
     this.track = track
-    const course = this.source === 'draft' ? playableDraft(track, this.kind) : track
     const key = `${this.source}/${this.kind}`
     const existing = this.drafts.get(key)
     if (existing) {
-      if (this.source === 'draft') existing.level = { track: course, rules: existing.level.rules }
+      if (this.source === 'draft') existing.level = { track: playableDraft(track, this.kind), rules: existing.level.rules }
       return existing
     }
-    const level = this.source === 'draft' ? { track: course, rules: draftRules(this.kind, geometry.get(course)) }
-      : starterLevel(this.kind, normalizeTrackEnvironmentId(track.environmentId))
-    const draft = new ObjectiveDraft(level)
+    const draft = new ObjectiveDraft(this.createLevel(track, geometry))
     this.drafts.set(key, draft)
     return draft
   }

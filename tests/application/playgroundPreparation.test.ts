@@ -79,6 +79,7 @@ describe('Playground preparation', () => {
     expect(isPlaygroundRules({ kind: 'time-bomb', seconds: 5, bonus: 1 })).toBe(true)
     expect(isPlaygroundRules({ kind: 'time-bomb', seconds: 4, bonus: 1 })).toBe(false)
     expect(isPlaygroundRules({ kind: 'coin-rush', coins: [{ x: Number.NaN, y: 0 }] })).toBe(false)
+    expect(isPlaygroundRules({ kind: 'coin-rush', coins: Array(2) })).toBe(false)
     expect(isPlaygroundRules({ kind: 'coin-rush', coins: [] })).toBe(false)
     expect(isPlaygroundRules({ kind: 'precision-jump', target: { x: 10_000_001, y: 0 } })).toBe(false)
   })
