@@ -1,3 +1,7 @@
+import { isCarId, type CarId } from '../carId.js'
+import { PLAYER_TUNING_REVISION, type PlayerTuning } from '../race/playerTuningContract.js'
+import { decodeCupPlayerTuning } from '../race/replayContract.js'
+
 /** Transport contract shared by the game, dashboard and Functions. No game runtime imports. */
 export const MAX_ARCADE_LEVEL_BYTES = 1_950_000
 export const MAX_ARCADE_LABEL = 80
@@ -31,8 +35,18 @@ export interface ArcadeCourse extends ArcadeCard {
   readonly level: unknown
 }
 
+export interface ArcadeBuild {
+  readonly car: CarId
+  readonly playerTuning?: PlayerTuning
+}
+
+export function validArcadeBuild(value: unknown): value is ArcadeBuild {
+  if (!value || typeof value !== 'object' || !('car' in value) || !isCarId(value.car)) return false
+  return !('playerTuning' in value) || decodeCupPlayerTuning(value.playerTuning)?.revision === PLAYER_TUNING_REVISION
+}
+
 /** Only the server may derive these values for leaderboard writes. */
-export interface ArcadeScore {
+export interface ArcadeScore extends ArcadeBuild {
   readonly count: number
   readonly timeMs: number
   readonly distance: number

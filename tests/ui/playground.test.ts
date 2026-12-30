@@ -47,6 +47,63 @@ describe('Playground objective editor', () => {
     view.dispose()
   })
 
+  it('sets the initial fuse and each checkpoint grant from the shared section map', () => {
+    const { view, controller, control } = editor()
+    const field = requireFixture(view.element.querySelector<HTMLInputElement>('#play-seconds'))
+    const enter = (seconds: number) => {
+      field.value = String(seconds)
+      field.dispatchEvent(new Event('change'))
+    }
+    const navigate = (direction: string) => requireFixture(view.element.querySelector<HTMLButtonElement>(`[data-action="analysis-${direction}"]`)).click()
+    const path = () => view.element.querySelector('.sector-map-highlight')?.getAttribute('d')
+    const initial = path()
+    expect(view.element.textContent).toContain('Start → CP 1')
+    enter(7)
+    navigate('next')
+    expect(view.element.textContent).toContain('CP 1 → CP 2')
+    expect(path()).not.toEqual(initial)
+    enter(12)
+    control('undo').click()
+    expect(field.value).toBe('5')
+    control('redo').click()
+    expect(field.value).toBe('12')
+    navigate('previous')
+    expect(field.value).toBe('7')
+    navigate('previous')
+    expect(view.element.textContent).toContain('CP 3 → Finish')
+    enter(300)
+    expect(control('start').disabled).toBe(true)
+    enter(8)
+    expect(view.element.textContent).toContain('32 s total')
+    control('start').click()
+    expect(controller.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      playground: expect.objectContaining({ rules: { kind: 'time-bomb', seconds: 7, bonus: 5, gateSeconds: [12, 5, 8] } }),
+    }))
+    view.dispose()
+  })
+
+  it.each(['coin-rush', 'precision-jump'])('accepts whole seconds for %s and retains the chosen timer across edits', kind => {
+    const { view, controller, control } = editor()
+    control(kind).click()
+    const field = requireFixture(view.element.querySelector<HTMLInputElement>('#play-seconds'))
+    expect(field.value).toBe('60')
+    for (const value of ['1', '300', '0', '301', '2.5', '']) {
+      field.value = value
+      field.dispatchEvent(new Event('change'))
+      expect(field.value).toBe(value === '1' ? '1' : '300')
+    }
+    if (kind === 'coin-rush') {
+      control('clear').click()
+      expect(field.value).toBe('300')
+      control('undo').click()
+    }
+    control('start').click()
+    expect(controller.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      playground: expect.objectContaining({ rules: expect.objectContaining({ kind, seconds: 300 }) }),
+    }))
+    view.dispose()
+  })
+
   it('shows the outcome with a retry action and offers a way back to the editor', () => {
     const { panel, view, track, controller, geometry } = editor()
     view.dispose()

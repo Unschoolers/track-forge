@@ -117,6 +117,39 @@ describe('local Playground storage', () => {
     expect(courseIdentity(requireFixture(reopened).level.track)).toBe(courseIdentity(original.track))
   })
 
+  it('keeps the initial fuse and each checkpoint grant in driving order', async () => {
+    memoryFactory()
+    const { track } = starterLevel('time-bomb', 'grass')
+    const rules = { kind: 'time-bomb', seconds: 2, bonus: 5, gateSeconds: [7, 9, 4] } as const
+    await new IndexedDbPlaygroundStore().create('Quick fuse', { track, rules })
+    const [reopened] = await new IndexedDbPlaygroundStore().list()
+    expect(reopened?.level.rules).toEqual(rules)
+  })
+
+  it.each([
+    ['coin-rush', 93] as const,
+    ['precision-jump', 117] as const,
+  ])('round trips a custom %s duration', async (kind, seconds) => {
+    memoryFactory()
+    const original = starterLevel(kind, 'grass')
+    const level: PlaygroundLevel = { ...original, rules: { ...original.rules, seconds } }
+    const saved = await new IndexedDbPlaygroundStore().create(kind, level)
+    const [reopened] = await new IndexedDbPlaygroundStore().list()
+    expect(reopened).toEqual(saved)
+    expect(reopened?.level.rules).toEqual(level.rules)
+  })
+
+  it.each(['coin-rush', 'precision-jump'] as const)('keeps an older %s level without a duration unchanged', async kind => {
+    memoryFactory()
+    const original = starterLevel(kind, 'grass')
+    expect(original.rules).not.toHaveProperty('seconds')
+    const saved = await new IndexedDbPlaygroundStore().create(kind, original)
+    const [reopened] = await new IndexedDbPlaygroundStore().list()
+    expect(reopened).toEqual(saved)
+    expect(reopened?.level.rules).toEqual(original.rules)
+    expect(reopened?.level.rules).not.toHaveProperty('seconds')
+  })
+
   it('round trips an editor draft with a branch, terrain and appearance', async () => {
     memoryFactory()
     const level = authoredLevel()

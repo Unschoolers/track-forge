@@ -1,3 +1,5 @@
+import type { CarId } from '@/domain/model'
+import { arcadeGarage, buildLabel } from './arcadeGarage'
 import type { AppOverlay } from '@/application/appState'
 import type { ArcadeClient } from '@/application/playground/arcadeClient'
 import type { ArcadeCard, ArcadeBoard, ArcadeKind, ArcadeScore } from '@/domain/playground/arcade'
@@ -28,13 +30,14 @@ function displayScore(kind: ArcadeKind, score: ArcadeScore) {
 function showBoard(list: HTMLElement, kind: ArcadeKind, board: ArcadeBoard) {
   const heading = element('h3', 'results-heading', 'Leaderboard')
   list.replaceChildren(heading)
-  if (board.best) list.append(element('strong', 'arcade-best', `Your best · ${displayScore(kind, board.best)}`))
+  if (board.best) list.append(element('strong', 'arcade-best', `Your best · ${displayScore(kind, board.best)}`),
+    element('small', 'arcade-tune', buildLabel(board.best)))
   if (!board.entries.length) list.append(element('p', 'play-help', 'No verified scores yet.'))
   const rows = createUiSurface('ol', 'arcade-rows', 'dense')
   board.entries.forEach((entry, i) => {
     const row = element('li', entry.mine ? 'arcade-best' : '')
     row.append(element('span', '', String(i + 1)), element('span', '', entry.mine ? 'You' : entry.name),
-      element('strong', '', displayScore(kind, entry)))
+      element('strong', '', displayScore(kind, entry)), element('small', 'arcade-tune', buildLabel(entry)))
     rows.append(row)
   })
   list.append(rows)
@@ -51,14 +54,15 @@ function gameTabs(card: ArcadeCard, live: readonly ArcadeCard[], controller: Pic
 
 export class ArcadePanel {
   readonly header = createPlaygroundHeader
+  private selectedCar?: CarId
   private readonly submissions = new WeakMap<Selection, Promise<ArcadeBoard>>()
 
   constructor(private readonly client: ArcadeClient, private readonly live: readonly ArcadeCard[]) {}
 
-  show(selection: Selection, controller: Pick<UiControllerPort, 'dispatch'>, geometry: TrackGeometryService, close: () => void) {
+  show(selection: Selection, controller: Pick<UiControllerPort, 'dispatch' | 'snapshot'>, geometry: TrackGeometryService, close: () => void) {
     const { client, live } = this
     const card = selection.card ?? live[0]
-    const frame = createModalFrame('Arcade', 'Everyone drives stock Blue.', close, 'playground-modal arcade-modal', 'dismiss')
+    const frame = createModalFrame('Arcade', 'Each car uses its Garage tuning.', close, 'playground-modal arcade-modal', 'dismiss')
     const abort = new AbortController()
     const { signal } = abort
     const mounted = { element: frame.overlay, dispose: () => abort.abort() }
@@ -74,9 +78,11 @@ export class ArcadePanel {
     main.append(feedback)
     body.append(main, board)
     frame.body.append(gameTabs(card, live, controller), body)
+    const state = controller.snapshot()
+    const initial = this.selectedCar ?? state.preferences.car
     let ready: PlaygroundLevel | undefined
     const play = button(selection.result ? 'Play again' : 'Play', 'arcade-play', () => {
-      if (ready && client.active() && !signal.aborted) controller.dispatch({ type: 'play-arcade', card, level: ready })
+      if (ready && client.active() && !signal.aborted) controller.dispatch({ type: 'play-arcade', card, level: ready, car: this.selectedCar ?? initial })
     }, 'button button-primary')
     play.disabled = true
     frame.footer.append(play)
@@ -86,7 +92,7 @@ export class ArcadePanel {
       const result = selection.result
       feedback.textContent = result ? summary(level.rules, result) : ''
       feedback.dataset.tone = result?.outcome ?? ''
-      main.append(arcadePreview(card.name, level, geometry))
+      main.append(arcadePreview(card.name, level, geometry), arcadeGarage(state, initial, car => { this.selectedCar = car }))
       ready = level
       play.disabled = false
     }).catch(() => {

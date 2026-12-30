@@ -8,11 +8,13 @@
 
 | Game | In the editor | During play |
 | --- | --- | --- |
-| Time Bomb | Draw a sprint or circuit with usable checkpoints. Set the initial fuse and the bonus per gate. | Cross checkpoints in order to add time. Cross the finish before the fuse reaches zero. |
-| Coin Rush | Tap to place up to 64 coins, including away from the road. Tap near a coin to remove it. On an empty draft a temporary starting strip provides a spawn. | Collect as many different coins as possible in 60 seconds. Collecting all of them ends the round early. |
-| Precision Jump | Draw a valid jump ramp and tap to move the bullseye. | The first landing from a ramp gives the distance to the center. A landing within 80 world units hits the target. The attempt expires after 60 seconds. |
+| Time Bomb | Draw a sprint or circuit with usable checkpoints. Use the Race Analysis arrows to highlight each section and set its seconds. Allow up to 300 seconds in total. | Start with the first section’s seconds. Each checkpoint adds the next section’s seconds to the unused time. Beat the fuse to defuse the bomb. |
+| Coin Rush | Tap to place up to 64 coins, including away from the road. Tap near a coin to remove it. On an empty draft a temporary starting strip provides a spawn. | Collect as many different coins as possible before time runs out. Each pickup counts, even if you miss another coin. Collecting every coin ends the round early. |
+| Precision Jump | Draw a valid jump ramp and tap to move the bullseye. | The first landing from a ramp gives the distance to the center. A landing within 80 world units hits the target. |
 
-The green dot marks the start. Blue dots show gates and purple dots show ramp lips. Pinch or scroll to zoom, drag to pan and tap the fit control to reset the view. Coins and targets must be on dry terrain. The editor checks geometry and water, but creators should drive their levels to check reachability.
+Coin Rush and Precision Jump accept 1–300 whole seconds. Both default to 60 seconds. In all three games, hold **Brake** for a quarter second at a stop to reverse. Release to slow down and resume forward driving.
+
+On the objective map the green dot marks the start. Blue dots show gates and purple dots show ramp lips. Pinch or scroll to zoom, drag to pan and tap the fit control to reset the view. Coins and targets must be on dry terrain. The editor checks geometry and water, but creators should drive their levels to check reachability.
 
 ## Saving and reopening
 
@@ -33,7 +35,7 @@ Studio checks the expected revision and Cosmos ETag. If a second admin window pu
 
 ## Verified scores
 
-All public games use stock Blue, normal difficulty, one run and fixed simulation steps. Playground previews can still use the editor driver's car and tuning. Pause freezes the run. Restart discards the input recording. Automatic recovery still follows the car rules. Manual recovery is disabled during ranked Arcade attempts.
+Choose any car in Arcade. Its saved Garage tuning applies for the run. Each course revision has one leaderboard across all cars. Each personal best records the driver, car and exact stat allocation or Stock. A slower retry leaves the original setup intact. Playground uses the editor driver's car and tuning. Pause freezes the run. Restart discards the input recording. Automatic recovery still follows the car rules. Manual recovery is disabled during ranked Arcade attempts.
 
 | Game | Eligible run | Rank order |
 | --- | --- | --- |
@@ -41,13 +43,17 @@ All public games use stock Blue, normal difficulty, one run and fixed simulation
 | Coin Rush | Collect at least one coin, then finish or reach the time limit | Most distinct coins, then earliest final pickup |
 | Precision Jump | First ramp landing within the target | Nearest to center, then fastest landing |
 
-The game sends only the course kind, publication revision and a bounded control recording. The API authenticates the player, loads that immutable course, replays the inputs in an isolated worker and computes the score. The submitted body cannot supply a track, tuning, score or player identity. The recording is transient. The player can retry an unconfirmed submission. Previous boards remain isolated by publication revision. Account removal includes Arcade records.
+The game sends the course kind, publication revision and a bounded control recording with its car and optional Garage allocation. The API authenticates the player, loads that immutable course, replays the inputs in an isolated worker and computes the score. The verifier checks the car, tuning revision and point budget before deriving vehicle physics. The submitted body cannot supply a track, physics overrides, score or player identity. The recording is transient. The player can retry an unconfirmed submission. Previous boards remain isolated by publication revision. Account removal includes Arcade records.
+
+### Compatibility
+
+Deploy the API before the client. Version 2 Arcade proofs include the build and support reversing. Version 1 proofs retain stock Blue and the original brake behavior on courses with legacy clocks. Existing levels keep their uniform checkpoint grants or 60-second defaults. Regular race proofs and physics versions are unchanged. No old board entries need migration. Before rolling back the API, withdraw courses using new clocks and restore the previous client.
 
 ## Execution boundaries
 
 - The editor loads the panel on demand. Starting a game imports the launch code, which uses the editor test-drive checks, selected car and tuning. Attempts use the existing practice-only lifecycle. They produce no race records, ghosts, replay submissions, rewards or currency.
 - The session binds one step at startup. Ordinary sessions keep their existing step function. Only Playground wraps the deterministic race step. The wrapper consumes simulation events and elapsed time, independent of the rendering frame rate. Free driving ignores route finishes and missed gates while retaining vehicle physics and water recovery.
-- The scene loads the objective renderer only for games that use it. Coins share one graphics object. Collection changes trigger a redraw and scene shutdown removes the listener. Time Bomb reuses the standard checkpoint renderer. The objective HUD and map belong to the active preview.
+- The scene loads the objective renderer only for games that use it. Coins share one graphics object. Collection changes trigger a redraw and scene shutdown removes the listener. Time Bomb reuses the standard checkpoint renderer. Only an expired fuse plays the scene-owned blast at the final car position. Its particles and shader run after the last simulation tick. Reduced motion removes camera shake and flying fragments. The objective HUD and map belong to the active preview.
 - Keep the shared race tick, normal scene update and regular HUD update free of game lookups, event scans and per-frame branches. Keep rules outside the track format, physics version and competitive replay contracts.
 
 ## Adding a game

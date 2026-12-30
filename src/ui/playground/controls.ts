@@ -1,5 +1,5 @@
 import type { PlaygroundWorkshop } from '@/application/playground/workshop'
-import { FUSE, type PlaygroundRules } from '@/domain/playground/model'
+import { PLAYGROUND_TIME_LIMIT } from '@/domain/playground/model'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { editorIcon } from '@/ui/editor/editorIcons'
 import { type GameKind, GAMES } from './catalog'
@@ -47,28 +47,47 @@ export function levelChooser(workshop: PlaygroundWorkshop, name: string, choose:
   return label
 }
 
-function secondsControl(name: string, value: number, min: number, max: number, change: (seconds: number) => void) {
-  const row = element('label', 'play-clock')
-  const output = element('strong', '', `${value} s`)
+export function secondsControl(change: (seconds: number) => void) {
+  const row = element('div', 'play-clock')
+  const label = element('label')
+  const field = element('input', 'name-input')
+  field.id = 'play-seconds'
+  field.type = 'number'
+  field.inputMode = 'numeric'
+  field.required = true
+  label.htmlFor = field.id
   const slider = element('input')
   slider.type = 'range'
-  slider.min = String(min)
-  slider.max = String(max)
-  slider.value = String(value)
-  slider.setAttribute('aria-label', name)
-  slider.addEventListener('input', () => { output.textContent = `${slider.value} s` })
+  for (const input of [field, slider]) {
+    input.min = String(PLAYGROUND_TIME_LIMIT.min)
+    input.max = String(PLAYGROUND_TIME_LIMIT.max)
+    input.step = '1'
+  }
+  field.addEventListener('focus', () => field.select())
+  field.addEventListener('keydown', event => {
+    if (event.key === 'Enter') field.blur()
+  })
+  field.addEventListener('change', () => {
+    if (!field.validity.valid) {
+      field.reportValidity()
+      field.value = slider.value
+      return
+    }
+    change(field.valueAsNumber)
+  })
+  slider.addEventListener('input', () => { field.value = slider.value })
   slider.addEventListener('change', () => change(slider.valueAsNumber))
-  row.append(element('span', '', name), slider, output)
-  return row
-}
-
-export function fuseControls(rules: Extract<PlaygroundRules, {kind: 'time-bomb'}>, update: (rules: PlaygroundRules) => void) {
-  const clock = element('div', 'play-clocks')
-  clock.append(
-    secondsControl('Fuse', rules.seconds, FUSE.min, FUSE.max, seconds => update({ ...rules, seconds })),
-    secondsControl('Per gate', rules.bonus, 1, FUSE.maxBonus, bonus => update({ ...rules, bonus })),
-  )
-  return clock
+  const unit = element('span', '', 's')
+  unit.setAttribute('aria-hidden', 'true')
+  row.append(label, slider, field, unit)
+  function set(name: string, value: number) {
+    label.textContent = name
+    field.setAttribute('aria-label', name)
+    field.setAttribute('aria-description', '1 to 300 seconds')
+    slider.setAttribute('aria-label', `${name} in seconds`)
+    field.value = slider.value = String(value)
+  }
+  return { row, set }
 }
 
 export function mapButton(icon: 'fit' | 'undo' | 'redo' | 'clear', title: string, action: () => void) {

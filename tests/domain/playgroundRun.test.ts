@@ -11,6 +11,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 
 const COAST = { steering: 0, throttle: 0, braking: false }
 const DRIVE = { ...COAST, throttle: 0.5 }
+const BRAKE = { ...COAST, braking: true }
 const RANDOM = { next: () => 0.5 }
 
 function soloStage({ jump = false, checkpoints = [0.4, 0.7] }: {
@@ -39,7 +40,119 @@ function approachGate(state: RaceState, gate: number, distance = 1): RaceState {
   return withPlayer(state, { x: sample.x - distance, y: sample.y, pathIndex: index - 1, angle: 0, speed: 180, vx: 180 })
 }
 
+function brakeTicks(run: ReturnType<typeof createPlaygroundRun>, initial: RaceState, count: number): RaceState {
+  let state = initial
+  for (let tick = 0; tick < count; tick += 1) state = run.step(state, BRAKE, RACE_TICK_SECONDS, RANDOM).state
+  return state
+}
+
+describe('Playground brake reverse', () => {
+  it('keeps a short brake tap stopped and leaves ordinary race stepping unchanged', () => {
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 500, y: 500 }] })
+    const initial = soloStage()
+    const tapped = brakeTicks(run, initial, 1)
+    expect(requireFixture(tapped.vehicles[0])).toMatchObject({ x: requireFixture(initial.vehicles[0]).x, speed: 0 })
+    expect(tapped.playerPhysics).toBeUndefined()
+
+    let normal = initial
+    for (let tick = 0; tick < 20; tick += 1) normal = stepRace(normal, BRAKE, RACE_TICK_SECONDS, RANDOM).state
+    expect(normal.playerPhysics).toBeUndefined()
+    expect(requireFixture(normal.vehicles[0]).angle).toBeCloseTo(requireFixture(initial.vehicles[0]).angle)
+  })
+
+  it('engages reverse only after holding at rest, preserves forward chassis heading and releases back to forward', () => {
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 500, y: 500 }] })
+    const initial = soloStage()
+    const shortHold = brakeTicks(run, initial, 14)
+    expect(requireFixture(shortHold.vehicles[0]).speed).toBe(0)
+    const held = brakeTicks(run, initial, 15)
+    const reversed = requireFixture(held.vehicles[0])
+    expect(reversed.x).toBeLessThan(requireFixture(initial.vehicles[0]).x)
+    expect(reversed.angle).toBeCloseTo(requireFixture(initial.vehicles[0]).angle, 5)
+    expect(held.cameraHints.roadAngle).toBeCloseTo(initial.cameraHints.roadAngle, 5)
+
+    let released = held
+    for (let tick = 0; tick < 240 && requireFixture(released.vehicles[0]).speed > 1; tick += 1) {
+      released = run.step(released, COAST, RACE_TICK_SECONDS, RANDOM).state
+    }
+    expect(requireFixture(released.vehicles[0]).speed).toBeLessThanOrEqual(1)
+    const stoppedX = requireFixture(released.vehicles[0]).x
+    released = run.step(released, COAST, RACE_TICK_SECONDS, RANDOM).state
+    const forward = run.step(released, DRIVE, RACE_TICK_SECONDS, RANDOM).state
+    expect(requireFixture(forward.vehicles[0]).x).toBeGreaterThan(stoppedX)
+    expect(requireFixture(released.vehicles[0]).angle).toBeCloseTo(requireFixture(initial.vehicles[0]).angle, 5)
+  })
+
+  it('mirrors the steering sign while reverse travel keeps the chassis and camera facing forward', () => {
+    const steer = (amount: number) => {
+      const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 500, y: 500 }] })
+      let state = brakeTicks(run, soloStage(), 14)
+      for (let tick = 0; tick < 20; tick += 1) {
+        state = run.step(state, { ...BRAKE, steering: amount }, RACE_TICK_SECONDS, RANDOM).state
+      }
+      return state
+    }
+    const left = steer(-0.7)
+    const right = steer(0.7)
+    const leftPlayer = requireFixture(left.vehicles[0])
+    const rightPlayer = requireFixture(right.vehicles[0])
+    const startY = requireFixture(soloStage().vehicles[0]).y
+    expect((leftPlayer.y - startY) * (rightPlayer.y - startY)).toBeLessThan(0)
+    expect(leftPlayer.angle * rightPlayer.angle).toBeLessThan(0)
+    expect(left.cameraHints.roadAngle).toBeCloseTo(soloStage().cameraHints.roadAngle, 5)
+    expect(right.cameraHints.roadAngle).toBeCloseTo(soloStage().cameraHints.roadAngle, 5)
+  })
+
+  it('clears a partial hold in the air and during manual recovery, and resets the hold on retry', () => {
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 500, y: 500 }] })
+    const initial = soloStage()
+    let airborne = initial
+    for (let tick = 0; tick < 15; tick += 1) {
+      airborne = run.step(withPlayer(airborne, { grounded: false }), BRAKE, RACE_TICK_SECONDS, RANDOM).state
+    }
+    expect(airborne.playerPhysics).toBeUndefined()
+
+    const partial = brakeTicks(run, initial, 14)
+    run.reset()
+    const afterReset = brakeTicks(run, partial, 1)
+    expect(afterReset.playerPhysics).toBeUndefined()
+
+    let recovering = withPlayer(initial, { manualRecoveryUntilTick: initial.tick + 10 })
+    recovering = brakeTicks(run, recovering, 15)
+    expect(recovering.playerPhysics).toBeUndefined()
+  })
+
+  it('does not count a paused brake hold toward reverse', () => {
+    const run = createPlaygroundRun({ kind: 'coin-rush', coins: [{ x: 500, y: 500 }] })
+    const initial = soloStage()
+    const paused = { ...initial, paused: true }
+    for (let tick = 0; tick < 20; tick += 1) expect(run.step(paused, BRAKE, RACE_TICK_SECONDS, RANDOM).state).toBe(paused)
+    expect(run.read().count).toBe(0)
+    expect(run.step(brakeTicks(run, initial, 14), BRAKE, RACE_TICK_SECONDS, RANDOM).state.playerPhysics).toBeUndefined()
+  })
+})
+
 describe('Time Bomb playground run', () => {
+  it('uses each authored checkpoint grant in order, carries the fuse forward and resets it', () => {
+    const run = createPlaygroundRun({ kind: 'time-bomb', seconds: 5, bonus: 2, gateSeconds: [3, 7, 11] })
+    const finish = finishGateNumber(soloStage())
+    expect(finish).toBeGreaterThan(2)
+    const first = run.step(approachGate({ ...soloStage(), elapsed: 4 }, 1), COAST, RACE_TICK_SECONDS, RANDOM)
+    const firstCrossing = first.events.find(event => event.type === 'gate-crossed' && event.gate === 1)
+    if (firstCrossing?.type !== 'gate-crossed') throw new Error('Missing first gate crossing')
+    expect(run.read().count).toBe(1)
+    expect(run.read().remaining).toBeCloseTo(8 - first.state.elapsed, 7)
+
+    const second = run.step(approachGate({ ...first.state, elapsed: 7 }, 2), COAST, RACE_TICK_SECONDS, RANDOM)
+    const secondCrossing = second.events.find(event => event.type === 'gate-crossed' && event.gate === 2)
+    if (secondCrossing?.type !== 'gate-crossed') throw new Error('Missing second gate crossing')
+    expect(run.read().count).toBe(2)
+    expect(run.read().remaining).toBeCloseTo(15 - second.state.elapsed, 7)
+
+    run.reset()
+    expect(run.read()).toMatchObject({ remaining: 5, count: 0 })
+  })
+
   it('awards real swept gates before the fuse expires and uses the exact finish time', () => {
     const run = createPlaygroundRun({ kind: 'time-bomb', seconds: 5, bonus: 2 })
     let state = { ...soloStage(), elapsed: 4.99 }
@@ -137,11 +250,36 @@ describe('Coin Rush playground run', () => {
     const start = withPlayer(soloStage(), { x: 0, y: 0 })
     const first = run.step(start, COAST, RACE_TICK_SECONDS, RANDOM)
     run.step({ ...first.state, elapsed: 60 - RACE_TICK_SECONDS }, COAST, RACE_TICK_SECONDS, RANDOM)
-    expect(run.read()).toMatchObject({ count: 1, remaining: 0, outcome: 'timeout' })
+    expect(run.read()).toMatchObject({ count: 1, remaining: 0, outcome: 'complete' })
+  })
+
+  it('uses a custom duration through the exact 300 second cap', () => {
+    const run = createPlaygroundRun({ kind: 'coin-rush', seconds: 300, coins: [{ x: 0, y: 0 }, { x: 200, y: 0 }] })
+    const beforeLimit = withPlayer({ ...soloStage(), elapsed: 300 - 2 * RACE_TICK_SECONDS }, { x: 0, y: 0 })
+    const lastLiveFrame = run.step(beforeLimit, COAST, RACE_TICK_SECONDS, RANDOM).state
+    expect(run.read().remaining).toBeCloseTo(RACE_TICK_SECONDS, 10)
+    expect(run.read().outcome).toBeUndefined()
+    run.step({ ...lastLiveFrame, elapsed: 300 - RACE_TICK_SECONDS }, COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(run.read()).toMatchObject({ count: 1, remaining: 0, outcome: 'complete' })
+
+    const emptyRun = createPlaygroundRun({ kind: 'coin-rush', seconds: 300, coins: [{ x: 500, y: 500 }] })
+    const emptyBeforeLimit = { ...soloStage(), elapsed: 300 - RACE_TICK_SECONDS }
+    emptyRun.step(emptyBeforeLimit, COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(emptyRun.read()).toMatchObject({ count: 0, remaining: 0, outcome: 'timeout' })
   })
 })
 
 describe('Precision Jump playground run', () => {
+  it('uses a custom duration through the exact 300 second cap', () => {
+    const run = createPlaygroundRun({ kind: 'precision-jump', seconds: 300, target: { x: 100, y: 0 } })
+    const beforeLimit = { ...soloStage(), elapsed: 300 - 2 * RACE_TICK_SECONDS }
+    const lastLiveFrame = run.step(beforeLimit, COAST, RACE_TICK_SECONDS, RANDOM).state
+    expect(run.read().remaining).toBeCloseTo(RACE_TICK_SECONDS, 10)
+    expect(run.read().outcome).toBeUndefined()
+    run.step({ ...lastLiveFrame, elapsed: 300 - RACE_TICK_SECONDS }, COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(run.read()).toMatchObject({ remaining: 0, outcome: 'timeout' })
+  })
+
   it('ignores an ordinary impact on the target', () => {
     const run = createPlaygroundRun({ kind: 'precision-jump', target: { x: 100, y: 0 } })
     const state = withPlayer(soloStage(), { x: 100, y: 0, z: 1, verticalVelocity: -180, grounded: false })

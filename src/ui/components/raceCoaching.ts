@@ -6,16 +6,10 @@ import type { RaceCoaching, SectorComparison } from '@/application/race/raceCoac
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { formatGap, ghostGapTone } from '@/ui/screens/raceHudGap'
-import { createSectorMap } from './sectorMap'
+import { createSectorPicker } from './sectorMap'
 
 const references = { personal: 'Personal ghost', friend: 'Friend ghost', creator: 'Creator ghost', weekly: 'Cup rival' }
 type Selection = { readonly lap: number; readonly sector: SectorComparison }
-
-function sectorName(sector: SectorComparison, count: number): string {
-  const start = sector.gate === 1 ? 'Start' : `CP ${sector.gate - 1}`
-  const end = sector.gate === count ? 'Finish' : `CP ${sector.gate}`
-  return `${start} → ${end}`
-}
 
 function extremes(laps: RaceCoaching['laps']) {
   let loss: Selection | undefined
@@ -37,12 +31,6 @@ function highlight(label: string, choice: Selection, select: (choice: Selection)
   return control
 }
 
-function navigation(label: string, arrow: string, move: () => void) {
-  const action = button(arrow, `analysis-${label.toLowerCase()}`, move, 'modal-close')
-  action.setAttribute('aria-label', `${label} sector`)
-  return action
-}
-
 function timing(label: string) {
   const group = element('div', 'sector-time')
   const value = element('strong')
@@ -58,14 +46,8 @@ export function createRaceCoaching(coaching: RaceCoaching, practice?: (gate: num
   const count = first.length
   const { gain, loss } = extremes(laps)
   let selected = loss ?? gain ?? { lap: 0, sector: first[0] }
-  const { map, show } = createSectorMap(route, first)
+  const { map, controls, show } = createSectorPicker(route, first, step)
   const artwork = createUiSurface('div', 'sector-art', 'artwork')
-  const title = element('h4', 'sector-title')
-  const lapLabel = element('span', 'sector-lap')
-  const name = element('strong')
-  title.append(lapLabel, name)
-  const controls = element('div', 'sector-nav')
-  controls.append(navigation('Previous', '‹', () => step(-1)), title, navigation('Next', '›', () => step(1)))
   const times = element('div', 'sector-times')
   const player = timing('You')
   const rival = timing(references[origin])
@@ -99,9 +81,7 @@ export function createRaceCoaching(coaching: RaceCoaching, practice?: (gate: num
     const { lap, sector } = choice
     selected = choice
     if (start) start.hidden = !safeSector(route, sector.gate)
-    show(laps[lap] ?? [], sector)
-    name.textContent = sectorName(sector, count)
-    lapLabel.textContent = laps.length > 1 ? `Lap ${lap + 1} of ${laps.length} · Sector ${sector.gate}` : `Sector ${sector.gate} of ${count}`
+    show(sector, lap, laps.length, laps[lap] ?? [])
     player.value.textContent = formatRaceTime(sector.time)
     rival.value.textContent = formatRaceTime(sector.reference)
     gap.value.textContent = formatGap(sector.delta)

@@ -12,9 +12,9 @@ import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { button, element } from '@/ui/dom'
 import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
 import { GAMES, summary } from './catalog'
-import { gameChoices, fuseControls, levelChooser, mapButton } from './controls'
+import { gameChoices, levelChooser, mapButton } from './controls'
 import { createPlaygroundHeader } from './hud'
-import { objectiveMap } from './map'
+import { objectiveEditor } from './timing'
 import './playground.css'
 
 interface PanelContext {
@@ -30,10 +30,7 @@ function levelEditor(context: PanelContext) {
   const { draft, result, controller, geometry, play } = context
   const { track, rules } = draft.level
   const compiled = geometry.get(track)
-  const map = objectiveMap(draft.level, compiled.path, compiled.start.position, (point, radius) => {
-    if (rules.kind === 'time-bomb') return
-    refresh(draft.place(point, radius))
-  })
+  const map = objectiveEditor(draft, compiled, change, refresh)
   const content = element('div', 'play-content')
   const detail = element('div', 'play-detail')
   const readout = element('strong', 'play-readout')
@@ -41,15 +38,19 @@ function levelEditor(context: PanelContext) {
   const tools = element('div', 'play-tools')
   const undo = mapButton('undo', 'Undo objective edit', () => { draft.history(false); refresh() })
   const redo = mapButton('redo', 'Redo objective edit', () => { draft.history(true); refresh() })
-  const clear = mapButton('clear', 'Clear coins', () => change({ kind: 'coin-rush', coins: [] }))
+  const clear = mapButton('clear', 'Clear coins', () => {
+    const current = draft.level.rules
+    if (current.kind === 'coin-rush') change({ ...current, coins: [] })
+  })
   const controls = element('div', 'play-settings')
+  controls.append(...map.settings)
   const feedback = element('p', 'play-feedback')
   feedback.setAttribute('role', 'status')
   tools.append(readout, undo, redo)
   if (rules.kind === 'coin-rush') tools.append(clear)
   tools.append(mapButton('fit', 'Fit map', map.reset))
   const instructions = element('div', 'play-instructions')
-  instructions.append(feedback, element('p', 'play-help', GAMES[rules.kind].help), controls)
+  instructions.append(controls, feedback, element('p', 'play-help', GAMES[rules.kind].help))
   detail.append(tools, instructions)
   content.append(map.stage, detail)
   refresh(undefined, result)
@@ -65,9 +66,7 @@ function levelEditor(context: PanelContext) {
     undo.disabled = !draft.canUndo
     redo.disabled = !draft.canRedo
     clear.disabled = current.kind !== 'coin-rush' || !current.coins.length
-    readout.textContent = current.kind === 'coin-rush' ? `${current.coins.length} coins` : 'Objectives'
-    if (current.kind === 'time-bomb') controls.replaceChildren(fuseControls(current, change))
-    map.draw(current)
+    readout.textContent = map.draw(current) ?? 'Objectives'
     const prepared = preparePlayground(draft.level, controller.snapshot().preferences, geometry)
     const error = 'error' in prepared ? prepared.error : undefined
     play.disabled = Boolean(error)

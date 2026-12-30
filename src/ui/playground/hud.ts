@@ -45,7 +45,8 @@ function counter(game: PlaygroundRun, snapshot: RaceSessionSnapshot): string {
     const car = snapshot.state?.vehicles[0]
     return car ? String(Math.round(Math.hypot(car.x - rules.target.x, car.y - rules.target.y))) : '—'
   }
-  const total = rules.kind === 'coin-rush' ? rules.coins.length : snapshot.state?.timingGates?.length ?? 0
+  if (rules.kind === 'coin-rush') return String(progress.count)
+  const total = snapshot.state?.timingGates?.length ?? 0
   return `${progress.count}/${total}`
 }
 

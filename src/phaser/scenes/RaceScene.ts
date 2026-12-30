@@ -35,13 +35,8 @@ import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnost
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
 import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
-import {
-  advanceRaceCamera,
-  createRaceCamera,
-  raceCameraView, raceCameraRotation,
-  RACE_CAMERA_TUNING,
-  type RaceCameraState,
-} from '@/phaser/camera/raceCamera'
+import { advanceRaceCamera, createRaceCamera, raceCameraView, raceCameraRotation,
+  RACE_CAMERA_TUNING, type RaceCameraState } from '@/phaser/camera/raceCamera'
 import { createRaceCheckpointBatches, type RaceCheckpointBatch } from '@/phaser/rendering/trackCues'
 import { NearbyTireEffects, type NearbyEffectPose } from '@/phaser/rendering/nearbyTireEffects'
 import { renderRaceEffects, type RaceEffectLayer } from '@/phaser/rendering/raceEffectsRenderer'
@@ -246,7 +241,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
-    if ((this.snapshot?.editorTestDrive || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller)) return
+    if ((this.snapshot?.editorTestDrive || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, () => this.disposeVehicles())) return
     this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
     this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }
@@ -939,8 +934,6 @@ export class RaceScene extends Phaser.Scene {
     this.nativeParticles?.destroy()
     this.nativeParticles = undefined
     this.nearbyTires = undefined
-    this.lightTrails?.destroy()
-    this.lightTrails = undefined
     this.nearbyFrames = []
     this.raceEffectLayers = DEFAULT_EFFECT_LAYERS
     delete this.lowerRaceEffects
@@ -957,7 +950,9 @@ export class RaceScene extends Phaser.Scene {
     this.disposeRendering()
   }
 
-  private disposeRendering(): void {
+  private disposeVehicles(): void {
+    this.lightTrails?.destroy()
+    this.lightTrails = undefined
     this.topperSprites?.destroy()
     this.topperSprites = undefined
     this.vehicleSprites?.destroy()
@@ -968,6 +963,10 @@ export class RaceScene extends Phaser.Scene {
     this.vehicleLights = undefined
     this.nightBeamRenderer?.destroy()
     this.nightBeamRenderer = undefined
+  }
+
+  private disposeRendering(): void {
+    this.disposeVehicles()
     this.terrainChunks = []
     this.hillBatches = this.hillPrimitives = this.waterBatches = this.waterPrimitives = 0
     this.bridgeBatches = this.bridgePrimitives = this.lampBatches = 0

@@ -7,6 +7,10 @@ Inspired by [Adopting Liquid Glass](https://developer.apple.com/documentation/te
 - Editorial headlines, readable sentence-case control labels and title-case section headings, tabular numerals for timings. No nested panels for decoration. Circular icon buttons and capsule actions; concentric radii on grouped controls.
 - Motion communicates interaction, not ornament. No idle animated glass or device-motion effects.
 
+## Course sections
+
+Race Analysis and Playground share `createSectorPicker` in `src/ui/components/sectorMap.ts`. The same arrows, interval label and highlighted path follow the driving direction from Start through the checkpoints to Finish. Analysis supplies lap deltas. Time Bomb supplies a whole-second control for the highlighted interval.
+
 ## Mobile keyboard behavior
 
 Do not automatically focus text inputs or other form controls when opening or rebuilding a screen or dialog. Focus a safe navigation action or the dialog itself; retain explicit keyboard navigation and allow text entry only after deliberate interaction. Prefer touch-friendly selection over identifier entry.

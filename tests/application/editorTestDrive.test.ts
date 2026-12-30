@@ -8,6 +8,7 @@ import type { Preferences, TrackStore } from '@/application/ports/storage'
 import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { editorTestDriveSpawn, prepareEditorTestDrive, previewStep } from '@/application/race/editorTestDrive'
+import { bindDetonation } from '@/application/playground/detonation'
 import { RaceSession, type RaceResult } from '@/application/race/raceSession'
 import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
 import { starterLevel } from '@/domain/playground/levels'
@@ -28,6 +29,18 @@ const preference: Preferences = {
   car: 'red', difficulty: 'hard', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true,
 }
 const input: DriverInput = { steering: 0, throttle: 1, braking: false }
+const parkedInput: DriverInput = { steering: 0, throttle: 0, braking: false }
+
+function shortFuseLevel() {
+  const level = starterLevel('time-bomb', 'grass')
+  if (level.rules.kind !== 'time-bomb') throw new Error('Missing Time Bomb starter rules.')
+  return { ...level, rules: { ...level.rules, seconds: 5 } }
+}
+
+function timeOutPreview(race: RaceSession, game: PlaygroundRun): void {
+  for (let frame = 0; frame < 80 && !game.read().outcome; frame += 1) race.advance(0.125, parkedInput)
+  expect(game.read().outcome).toBe('timeout')
+}
 
 function createFixture(playgroundAuthor = true) {
   const account: CloudAccount = { userId: 'driver', accountKind: 'registered', ...(playgroundAuthor ? { ownerPremium: true as const } : {}), progress: {
@@ -507,6 +520,86 @@ describe('Playground test drive', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
+  it('holds an editor Time Bomb timeout on the bound scene until detonation completes', async () => {
+    const { controller, race } = createFixture()
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
+    controller.dispatch({ type: 'test-drive-editor', playground: shortFuseLevel() })
+    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+    const game = requireFixture(race.snapshot().setup?.playground)
+    let finish: (() => void) | undefined
+    let position: { x: number; y: number } | undefined
+    const unbind = bindDetonation(game, (car, done) => { position = { x: car.x, y: car.y }; finish = done })
+    try {
+      timeOutPreview(race, game)
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } })
+      expect(finish).toBeTypeOf('function')
+      expect(position).toEqual({ x: expect.any(Number), y: expect.any(Number) })
+      const remaining = game.read().remaining
+      race.advance(0.5, parkedInput)
+      expect(game.read()).toMatchObject({ outcome: 'timeout', remaining })
+      expect(controller.snapshot().mode).toBe('race')
+
+      finish?.()
+      expect(controller.snapshot()).toMatchObject({ mode: 'editor', editorTestDrive: undefined,
+        overlay: { type: 'editor-menu', section: 'playground', result: { outcome: 'timeout' } } })
+      expect(race.snapshot().state).toBeNull()
+      const returned = controller.snapshot()
+      finish?.()
+      expect(controller.snapshot()).toBe(returned)
+    } finally { unbind() }
+  })
+
+  it('holds an Arcade Time Bomb timeout and ignores a detonation callback after restart', async () => {
+    const { controller, race } = createFixture()
+    const card: ArcadeCard = { kind: 'time-bomb', name: 'Short Fuse', revision: 'r-timeout' }
+    const level = shortFuseLevel()
+    controller.dispatch({ type: 'open-arcade', card })
+    controller.dispatch({ type: 'play-arcade', card, level, car: 'red' })
+    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card }))
+    const game = requireFixture(race.snapshot().setup?.playground)
+    let finish: (() => void) | undefined
+    const unbind = bindDetonation(game, (_car, done) => { finish = done })
+    try {
+      timeOutPreview(race, game)
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } })
+      expect(finish).toBeTypeOf('function')
+      const remaining = game.read().remaining
+      race.advance(0.5, parkedInput)
+      expect(game.read()).toMatchObject({ outcome: 'timeout', remaining })
+      const finishedRunId = race.snapshot().runId
+
+      controller.dispatch({ type: 'restart-race' })
+      expect(race.snapshot().runId).not.toBe(finishedRunId)
+      expect(game.read()).not.toHaveProperty('outcome')
+      const restarted = controller.snapshot()
+      finish?.()
+      expect(controller.snapshot()).toBe(restarted)
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } })
+      expect(race.snapshot().state?.phase).toBe('countdown')
+    } finally { unbind() }
+  })
+
+  it('ignores an editor detonation callback after the preview is abandoned', async () => {
+    const { controller, race } = createFixture()
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'open-editor-menu', section: 'playground' })
+    controller.dispatch({ type: 'test-drive-editor', playground: shortFuseLevel() })
+    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+    const game = requireFixture(race.snapshot().setup?.playground)
+    let finish: (() => void) | undefined
+    const unbind = bindDetonation(game, (_car, done) => { finish = done })
+    try {
+      timeOutPreview(race, game)
+      controller.dispatch({ type: 'exit-editor-test-drive' })
+      expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-menu', section: 'playground',
+        result: { outcome: 'timeout' } } })
+      const abandoned = controller.snapshot()
+      finish?.()
+      expect(controller.snapshot()).toBe(abandoned)
+    } finally { unbind() }
+  })
+
   it('cancels a pending lazy launch when the editor menu closes and allows another attempt', async () => {
     const { controller, race, writes } = createFixture()
     controller.dispatch({ type: 'open-editor' })
@@ -538,7 +631,7 @@ describe('Playground test drive', () => {
     const level = starterLevel(card.kind, 'grass')
     controller.dispatch({ type: 'open-arcade', card })
     expect(controller.snapshot().overlay).toEqual({ type: 'arcade', card })
-    controller.dispatch({ type: 'play-arcade', card, level })
+    controller.dispatch({ type: 'play-arcade', card, level, car: 'red' })
     await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } }))
     expect(race.snapshot().setup).toMatchObject({ arcade: true, editorTestDrive: true, playground: { rules: level.rules } })
     expect(controller.snapshot().editorTestDrive).toBeUndefined()
@@ -555,10 +648,10 @@ describe('Playground test drive', () => {
 
     for (let frame = 0; frame < 200 && race.snapshot().state; frame += 1) race.advance(0.125, input)
     expect(controller.snapshot()).toMatchObject({ mode: 'home', arcade: undefined, overlay: { type: 'arcade', card,
-      result: { outcome: 'complete' }, proof: { version: 1, controls: expect.any(Array) } } })
+      result: { outcome: 'complete' }, proof: { version: 2, build: { car: 'red' }, controls: expect.any(Array) } } })
     expect(race.snapshot().state).toBeNull()
 
-    controller.dispatch({ type: 'play-arcade', card, level })
+    controller.dispatch({ type: 'play-arcade', card, level, car: 'red' })
     await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } }))
     expect(race.snapshot().setup?.playground?.read()).toMatchObject({ remaining: 20, count: 0 })
     expect(race.snapshot().setup?.playground?.read()).not.toHaveProperty('outcome')
