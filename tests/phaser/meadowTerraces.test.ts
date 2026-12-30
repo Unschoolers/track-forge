@@ -6,6 +6,8 @@ import { asTrackId } from '@/domain/model'
 import { EMPTY_TERRAIN, paintTerrain } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry, type TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { TerraceMotion } from '@/phaser/rendering/terraceMotion'
+import { DESERT_FRAMES } from '@/presentation/environments/desert/terraceArt'
 import { createTerrainTerraces } from '@/phaser/rendering/terrainTerraces'
 import type { ZoneMesh, ZoneScene } from '@/phaser/rendering/zoneRenderTypes'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
@@ -197,4 +199,25 @@ describe('terrain terrace meshes', () => {
     expect(create).not.toHaveBeenCalled()
     expect(terraceArt.terrainTerraceArt).not.toHaveBeenCalled()
   })
+})
+
+it.each([.9, 1.1])('roots desert plants at reach %s while keeping parallax and rolling tumbleweed', reach => {
+  const sprite = vi.fn()
+  const brush = new TerraceMotion({ sprite }, 'desert', false)
+  const sample = terrainTerraceSpans(geometryWithHills(true).path, 'desert')[0]
+  if (!sample) throw new Error('Missing desert bank')
+  const anchor = { ...sample.a, index: 4, reach, upper: false, phase: 0, wind: 0 }
+  brush.detail(anchor, 0, 0, 0)
+  brush.detail(anchor, 0, 0, 1)
+  brush.detail(anchor, 100, 0, 1)
+  const [start, later, moved] = sprite.mock.calls
+  expect(start?.[0]).toBe(reach > 1 ? DESERT_FRAMES.cactus : DESERT_FRAMES.yucca)
+  expect(later).toEqual(start)
+  expect(moved?.[1]).not.toBe(start?.[1])
+  expect(moved?.[4]).toBe(start?.[4])
+  const tumbleweed = { ...anchor, index: 8 }
+  brush.detail(tumbleweed, 0, 0, 0)
+  brush.detail(tumbleweed, 0, 0, 1)
+  expect(sprite.mock.calls[3]?.[0]).toBe(DESERT_FRAMES.tumble)
+  expect(sprite.mock.calls[4]?.[4]).not.toBe(sprite.mock.calls[3]?.[4])
 })

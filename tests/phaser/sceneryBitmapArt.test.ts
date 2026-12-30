@@ -207,11 +207,11 @@ describe('generated scenery artwork', () => {
     expect(buildSceneryRenderPlan('desert', [{ ...prop, rotation: 45 }], 'day', { bounds, resolveBitmap: () => bitmap }).sprites).toHaveLength(1)
   })
 
-  it('culls upright props using an extent that covers the camera headings of a cached window', () => {
+  it('culls flip-only desert artwork at its world-aligned extent', () => {
     const radius = getTrackEnvironment('desert').scenery['desert-cactus']?.radius ?? 0
     expect(radius).toBeGreaterThan(0)
-    const prop = { kind: 'desert-cactus' as const, x: bounds.right + radius * 1.2, y: 0, rotation: 180 }
-    const outside = { ...prop, x: bounds.right + radius * 1.5 }
+    const prop = { kind: 'desert-cactus' as const, x: bounds.right + radius * .98, y: 0, rotation: 180 }
+    const outside = { ...prop, x: bounds.right + radius * 1.02 }
     const plan = buildSceneryRenderPlan('desert', [prop, outside], 'day', { bounds, resolveBitmap: () => bitmap })
     expect(plan.sprites).toHaveLength(1)
     expect(plan.sprites[0]).toMatchObject({ x: prop.x, upright: true, rotation: 0, mirrored: true })
@@ -272,7 +272,7 @@ describe('generated scenery artwork', () => {
     expect(register).not.toHaveBeenCalled()
   })
 
-  it('counter-rotates bodies and both shadow quads in a cached window and resets reused images', () => {
+  it.each(['desert-cactus', 'desert-rock-spire'] as const)('roots %s and both shadows through turns and pool reuse', kind => {
     const atlas = SCENERY_ATLASES.find(item => item.id === 'desert')
     if (!atlas) throw new Error('Missing desert atlas')
     vi.spyOn(sceneryBitmapArt, 'getSceneryAtlas').mockReturnValue({ ...atlas, source: bitmap })
@@ -287,16 +287,16 @@ describe('generated scenery artwork', () => {
     const graphics = scene.add.graphics()
     const renderer = new SceneryRenderer(graphics)
     const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
-    const cactus = { kind: 'desert-cactus' as const, x: 0, y: 0, rotation: 180 }
+    const rooted = { kind, x: 0, y: 0, rotation: 180 }
     const boulder = { kind: 'desert-boulder' as const, x: 100, y: 0, rotation: 45 }
-    const props = [cactus, boulder]
+    const props = [rooted, boulder]
     renderer.render(view, 'desert', props, false)
     renderer.render({ ...view, rotation: .4 }, 'desert', props, false)
     renderer.render({ ...view, rotation: .4 }, 'desert', props, false)
     expect(graphics.clear).toHaveBeenCalledTimes(1)
     expect(image).toHaveBeenCalledTimes(6)
     for (const sprite of upright) {
-      expect(sprite.setRotation.mock.calls).toEqual([[0], [-.4]])
+      expect(sprite.setRotation.mock.calls).toEqual([[0]])
       expect(sprite.setFlipX.mock.calls).toEqual([[true]])
     }
     for (const sprite of flat) {
@@ -310,20 +310,20 @@ describe('generated scenery artwork', () => {
     expect(graphics.clear).toHaveBeenCalledTimes(2)
     expect(image).toHaveBeenCalledTimes(6)
     for (const sprite of upright) {
-      expect(sprite.setRotation.mock.calls).toEqual([[0], [-.4], [2 * Math.PI / 3]])
+      expect(sprite.setRotation.mock.calls).toEqual([[0], [2 * Math.PI / 3]])
       expect(sprite.setFlipX.mock.calls).toEqual([[true], [false]])
       expect(sprite.destroy).not.toHaveBeenCalled()
     }
 
-    const nightProps = [cactus]
+    const nightProps = [rooted]
     renderer.render(view, 'desert', nightProps, true)
     renderer.render({ ...view, rotation: -.5 }, 'desert', nightProps, true)
     const [cast, contact, body] = upright
     expect(cast.destroy).toHaveBeenCalledOnce()
     expect(contact.destroy).toHaveBeenCalledOnce()
-    expect(cast.setRotation).toHaveBeenCalledTimes(3)
-    expect(contact.setRotation).toHaveBeenCalledTimes(3)
-    expect(body.setRotation.mock.calls.slice(-2)).toEqual([[0], [.5]])
+    expect(cast.setRotation).toHaveBeenCalledTimes(2)
+    expect(contact.setRotation).toHaveBeenCalledTimes(2)
+    expect(body.setRotation.mock.calls).toEqual([[0], [2 * Math.PI / 3], [0]])
     expect(body.setFlipX).toHaveBeenLastCalledWith(true)
     expect(graphics.clear).toHaveBeenCalledTimes(3)
     expect(graphics.fillEllipse).toHaveBeenCalledOnce()
