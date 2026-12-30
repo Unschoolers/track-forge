@@ -3,6 +3,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
 import type { PlaygroundStore, SavedPlayground } from '@/application/ports/playgroundStore'
+import { verifyArcadeScore } from '@/application/playground/arcadeVerification'
 import { createArcadeClient } from '@/application/playground/arcadeClient'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { handleAndroidBack } from '@/application/androidBackNavigation'
@@ -895,6 +896,19 @@ describe('Arcade editor previews', () => {
     expect(controller.snapshot()).toMatchObject({ mode: 'home', arcade: undefined, overlay: { type: 'arcade', card,
       result: { outcome: 'complete' }, proof: { version: 2, build: { car: 'red' }, controls: expect.any(Array) } } })
     expect(race.snapshot().state).toBeNull()
+
+    const finished = controller.snapshot().overlay
+    if (finished.type !== 'arcade') throw new Error('Expected the completed Arcade run.')
+    const checking = verifyArcadeScore(finished, {
+      ranked: () => true,
+      submit: async () => ({ revision: card.revision, entries: [] }),
+    })
+    expect(controller.canNavigateNotification()).toBe(false)
+    expect(handleAndroidBack(controller.snapshot(), command => controller.dispatch(command))).toBe(true)
+    controller.dispatch({ type: 'open-arcade', card })
+    expect(controller.snapshot().overlay).toBe(finished)
+    await checking
+    expect(controller.canNavigateNotification()).toBe(true)
 
     controller.dispatch({ type: 'play-arcade', card, level, car: 'red' })
     await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } }))

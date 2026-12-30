@@ -118,10 +118,6 @@
   color: #ffd380;
   background: linear-gradient(0deg, #f8b94147, #fad36a12);
 }
-#app .home-screen .home-modes[data-ui-surface] [data-action='home-mode-arcade'][aria-pressed='true'] {
-  color: #8cebdc;
-  background: linear-gradient(0deg, #43dabb47, #8cebdc12);
-}
 .home-modes .home-hero-icon { color: #ffd380; width: 1.15em; height: 1.15em; }
 .home-cup-time {
   grid-column: 1 / -1;
@@ -143,10 +139,6 @@
   border-radius: 3px;
   background: #ffa15d;
   box-shadow: 0 0 8px #ff8121b8;
-}
-.home-modes [data-action='home-mode-arcade'][aria-pressed='true']::after {
-  background: currentColor;
-  box-shadow: 0 0 8px #43dabbb8;
 }
 .home-navigation .home-collection-unread::after,
 .home-navigation .home-rewards-ready::after,
@@ -191,15 +183,6 @@
 #app .home-screen .home-cup .home-start[data-liquid-glass][data-menu-action-intent='primary'] {
   --lg-tint: rgb(255 194 88 / 90%);
   --menu-optical-rim: #ffe1a9;
-}
-.home-arcade {
-  --menu-static-primary-fill: #6be8cd;
-  --menu-static-primary-border: #b5ffeb;
-}
-#app .home-screen .home-arcade .home-start[data-liquid-glass][data-menu-action-intent='primary'] {
-  --lg-tint: rgb(107 232 205 / 90%);
-  --menu-optical-rim: var(--menu-static-primary-border);
-  color: #092d29;
 }
 .home-navigation-icon { width: 1.45rem; height: 1.45rem; flex: none; }
 #app .home-screen .home-navigation[data-ui-surface] .tf-menu-action {

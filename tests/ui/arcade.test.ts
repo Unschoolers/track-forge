@@ -26,6 +26,12 @@ const board = { revision: card.revision, entries: [{ name: 'Fast', mine: false, 
 function action(node: HTMLElement, id: string) {
   return requireFixture(node.querySelector<HTMLButtonElement>(`[data-action="${id}"]`))
 }
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail })
+  return { promise, resolve, reject }
+}
 function api() {
   return {
     publishedDrafts: async () => [], active: () => true, ranked: () => true, catalog: vi.fn(async (): Promise<readonly ArcadeCard[]> => [card]),
@@ -145,41 +151,141 @@ describe('Arcade play', () => {
     expect(client.catalog).toHaveBeenCalledTimes(3)
   })
 
-  it('only starts the published course, allows opt-in proof submission once and never exposes editing', async () => {
+  it('automatically verifies a completed run once across remount and gates replay until verification settles', async () => {
     const client = api()
+    const request = deferred<typeof board & { best: typeof score }>()
+    client.submit.mockReturnValue(request.promise)
     const panel = new ArcadePanel(client, [card, coins])
-    const port = controller()
+    const state = menuState()
+    const port = { ...controller(), snapshot: () => ({ ...state, preferences: { ...state.preferences, car: 'red' as const } }) }
     const proof = { controls: [] }
-    const view = panel.show({ type: 'arcade', card, proof }, port, geometry, noop)
+    const selection = { type: 'arcade' as const, card, result: { remaining: 0, count: 1, collected: new Set<number>(), outcome: 'complete' as const }, proof }
+    const view = panel.show(selection, port, geometry, noop)
     const play = action(view.element, 'arcade-play')
     expect(play.disabled).toBe(true)
-    await vi.waitFor(() => expect(play.disabled).toBe(false))
+    expect(action(view.element, 'close-dialog').disabled).toBe(true)
+    expect(view.element.dataset.check).toBe('verifying')
     expect(view.element.querySelector('[data-action="play-precision-jump"]')).toBeNull()
     expect(view.element.textContent).not.toContain('Edit')
-    expect(client.submit).not.toHaveBeenCalled()
-    expect(view.element.textContent).toContain('Green · Stock')
-    action(view.element, 'car-red').click()
+    await vi.waitFor(() => expect(client.submit).toHaveBeenCalledOnce())
+    expect(view.element.querySelector('[data-action="arcade-submit"]')).toBeNull()
+    expect(client.board).not.toHaveBeenCalled()
+    expect(play.disabled).toBe(true)
     expect(view.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
-    const submit = action(view.element, 'arcade-submit')
-    submit.click()
-    submit.click()
-    await vi.waitFor(() => expect(view.element.textContent).toContain('Your best · 10.045s'))
-    expect(client.submit).toHaveBeenCalledExactlyOnceWith(card, proof)
-    play.click()
+    const changeCar = action(view.element, 'car-green')
+    expect(changeCar.disabled).toBe(true)
+    changeCar.click()
+    expect(view.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
+    view.dispose()
+    const remounted = panel.show(selection, port, geometry, noop)
+    expect(client.submit).toHaveBeenCalledOnce()
+    expect(client.board).not.toHaveBeenCalled()
+    expect(action(remounted.element, 'arcade-play').disabled).toBe(true)
+    action(remounted.element, 'play-coin-rush').click()
+    expect(port.dispatch).not.toHaveBeenCalled()
+    request.resolve({
+      revision: card.revision,
+      entries: [{ name: 'Fast', mine: true, ...score }],
+      best: score,
+    })
+    await vi.waitFor(() => expect(remounted.element.querySelector('.cup-rank-own')?.textContent).toContain('10.045s'))
+    expect(remounted.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
+    expect(remounted.element.querySelectorAll('.cup-track-row')).toHaveLength(1)
+    expect(remounted.element.querySelector('.cup-track-row')?.classList.contains('cup-rank-own')).toBe(true)
+    expect(remounted.element.querySelectorAll('.cup-racer-score')).toHaveLength(1)
+    expect(remounted.element.querySelectorAll('.cup-racer-car-art')).toHaveLength(1)
+    expect(remounted.element.querySelectorAll('.cup-leaderboard-avatar')).toHaveLength(1)
+    expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('Fast')
+    expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('Green · Stock')
+    expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('10.045s')
+    const replay = action(remounted.element, 'arcade-play')
+    expect(replay.disabled).toBe(false)
+    replay.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'play-arcade', card, level, car: 'red' })
-    action(view.element, 'play-coin-rush').click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-arcade', card: coins })
+    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'open-arcade', card: coins })
+    expect(client.submit).toHaveBeenCalledExactlyOnceWith(card, proof)
+    remounted.dispose()
+  })
+
+  it('offers a retry after failure, permits exit, and does not retry when remounted', async () => {
+    const client = api()
+    const panel = new ArcadePanel(client, [card])
+    const selection = { type: 'arcade' as const, card, result: { remaining: 0, count: 1, collected: new Set<number>(), outcome: 'complete' as const }, proof: { controls: [] } }
+    client.submit.mockRejectedValueOnce(new Error('rejected'))
+    const close = vi.fn()
+    const failed = panel.show(selection, controller(), geometry, close)
+    await vi.waitFor(() => expect(action(failed.element, 'arcade-submit').textContent).toBe('Retry'))
+    expect(client.submit).toHaveBeenCalledOnce()
+    expect(action(failed.element, 'arcade-play').disabled).toBe(true)
+    action(failed.element, 'close-dialog').click()
+    expect(close).toHaveBeenCalledOnce()
+    failed.dispose()
+    const restored = panel.show(selection, controller(), geometry, noop)
+    await vi.waitFor(() => expect(action(restored.element, 'arcade-submit').textContent).toBe('Retry'))
+    expect(client.submit).toHaveBeenCalledOnce()
+    action(restored.element, 'arcade-submit').click()
+    await vi.waitFor(() => expect(restored.element.querySelector('.cup-rank-own')?.textContent).toContain('Your best'))
+    expect(restored.element.dataset.check).toBe('verified')
+    expect(client.submit).toHaveBeenCalledTimes(2)
+    expect(client.submit).toHaveBeenNthCalledWith(2, card, selection.proof)
+    restored.dispose()
+  })
+
+  it('keeps a second failed verification retryable and hides old results after an account change', async () => {
+    let active = true
+    const client = { ...api(), active: () => active }
+    const request = deferred<typeof board & { best: typeof score }>()
+    client.submit.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockReturnValue(request.promise)
+    const panel = new ArcadePanel(client, [card])
+    const view = panel.show({ type: 'arcade', card, proof: {} }, controller(), geometry, noop)
+    await vi.waitFor(() => expect(view.element.dataset.check).toBe('failed'))
+    action(view.element, 'arcade-submit').click()
+    await vi.waitFor(() => expect(view.element.dataset.check).toBe('failed'))
+    action(view.element, 'arcade-submit').click()
+    expect(client.submit).toHaveBeenCalledTimes(3)
+    active = false
+    request.resolve({ ...board, best: score })
+    await vi.waitFor(() => expect(view.element.dataset.check).toBe('expired'))
+    expect(view.element.querySelector('.cup-track-row')).toBeNull()
+    expect(view.element.querySelector('[data-action="arcade-submit"]')).toBeNull()
+    expect(action(view.element, 'close-dialog').disabled).toBe(false)
+    view.dispose()
+  })
+
+  it('shows an off-list verified best once in the returned standings', async () => {
+    const client = api()
+    const panel = new ArcadePanel(client, [card])
+    const best = { ...score, timeMs: 9000 }
+    client.submit.mockResolvedValue({ ...board, best })
+    const view = panel.show({ type: 'arcade', card, result: { remaining: 0, count: 1, collected: new Set<number>(), outcome: 'complete' }, proof: { controls: [] } }, controller(), geometry, noop)
+    await vi.waitFor(() => expect(view.element.querySelectorAll('.cup-rank-own')).toHaveLength(1))
+    expect(view.element.querySelectorAll('.cup-track-row')).toHaveLength(2)
+    expect(view.element.querySelectorAll('.cup-racer-score')).toHaveLength(2)
+    expect(view.element.querySelector('.cup-rank-own')?.textContent).toContain('9.000s')
+    expect(view.element.textContent?.match(/9\.000s/g)).toHaveLength(1)
     view.dispose()
   })
 
   it('lets guests play without score submission and offers Arcade pause actions', async () => {
-    const panel = new ArcadePanel({ ...api(), ranked: () => false }, [card])
+    const client = { ...api(), ranked: () => false }
+    const panel = new ArcadePanel(client, [card])
     const view = panel.show({ type: 'arcade', card, proof: {} }, controller(), geometry, noop)
     await vi.waitFor(() => expect(view.element.textContent).toContain('Sign in to post'))
     expect(view.element.querySelector('[data-action="arcade-submit"]')).toBeNull()
-    expect(action(view.element, 'arcade-play').disabled).toBe(false)
+    await vi.waitFor(() => expect(action(view.element, 'arcade-play').disabled).toBe(false))
+    expect(client.submit).not.toHaveBeenCalled()
     const pause = createPauseModal({ arcade: true, resume: noop, restart: noop, abandon: noop, options: noop })
     expect(action(pause, 'abandon-race').textContent).toBe('BACK TO ARCADE')
+    view.dispose()
+  })
+
+  it('does not submit a completed result without proof', async () => {
+    const client = api()
+    const panel = new ArcadePanel(client, [card])
+    const view = panel.show({ type: 'arcade', card, result: { remaining: 0, count: 1, collected: new Set<number>(), outcome: 'complete' } }, controller(), geometry, noop)
+    await vi.waitFor(() => expect(action(view.element, 'arcade-play').disabled).toBe(false))
+    expect(client.submit).not.toHaveBeenCalled()
+    expect(client.board).toHaveBeenCalledOnce()
     view.dispose()
   })
 })

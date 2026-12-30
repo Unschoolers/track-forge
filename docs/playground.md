@@ -1,6 +1,6 @@
 # Arcade tracks and Studio
 
-**Players** open **Home → Arcade → Mini Games** after the first course is published. The menu lists only live games. Guests can play and read scores. Registered players can choose **Verify & post** after an eligible run. Leaving without posting discards that run. The server stores only each player's best verified score for the current edition and shows the top ten and the player's best.
+**Players** open **Home → Arcade → Mini Games** after the first course is published. The menu lists only live games. Guests can play and read scores. Eligible runs by signed-in players verify automatically before returning to the challenge. If verification fails, choose **Retry** or close Arcade to leave without confirmation. The server stores only each player's best verified score for the current edition and shows the top ten and the player's best.
 
 In **Creator Workshop → New Track**, choose **Circuit** or **Point to point**. Both create standard races by default. Only the owner sees the optional game choices under **Point to point**. Select **Time Bomb**, **Coin Rush** or **Precision Jump**, then tap **Create track**.
 
@@ -47,7 +47,7 @@ Choose any car in Arcade. Its saved Garage tuning applies for the run. Each cour
 | Coin Rush | Collect at least one coin, then finish or reach the time limit | Most distinct coins, then earliest final pickup |
 | Precision Jump | First ramp landing within the target | Nearest to center, then fastest landing |
 
-The game sends the course kind, publication revision and a bounded control recording with its car and optional Garage allocation. The API authenticates the player, loads that immutable course, replays the inputs in an isolated worker and computes the score. The verifier checks the car, tuning revision and point budget before deriving vehicle physics. The submitted body cannot supply a track, physics overrides, score or player identity. The recording is transient. The player can retry an unconfirmed submission. Previous boards remain isolated by publication revision. Account removal includes Arcade records.
+The game sends the course kind, publication revision and a bounded control recording with its car and optional Garage allocation. The API authenticates the player, loads that immutable course, replays the inputs in an isolated worker and computes the score. The verifier checks the car, tuning revision and point budget before deriving vehicle physics. The submitted body cannot supply a track, physics overrides, score or player identity. The recording is transient. Each return to Arcade owns one verification request across UI refreshes. Replay, game switching and Back wait for it to settle. The accepted response already contains the current standings, so the game skips a separate leaderboard read. Only a failed request can be retried. Guests, editor previews, abandoned runs and runs without a qualifying proof bypass submission. Previous boards remain isolated by publication revision. Account removal includes Arcade records.
 
 ### Compatibility
 
@@ -70,7 +70,7 @@ Deploy the API before the client. Version 2 Arcade proofs include the build and 
 6. Cover timing boundaries, recovery, restart, course validation and practice-only isolation. Run the focused suites below and preview the `editor-new-track` and `arcade` menus in portrait and landscape. Verify a normal race after exiting.
 
 ```sh
-npx vitest run tests/domain/playgroundRun.test.ts tests/application/playgroundPreparation.test.ts tests/application/editorTestDrive.test.ts tests/ui/playground.test.ts tests/infrastructure/indexedDbPlaygroundStore.test.ts tests/application/arcadeManualRecovery.test.ts tests/application/arcadeClient.test.ts tests/ui/arcade.test.ts
+npx vitest run tests/domain/playgroundRun.test.ts tests/application/playgroundPreparation.test.ts tests/application/editorTestDrive.test.ts tests/ui/playground.test.ts tests/infrastructure/indexedDbPlaygroundStore.test.ts tests/application/arcadeManualRecovery.test.ts tests/application/arcadeVerification.test.ts tests/application/arcadeClient.test.ts tests/ui/arcade.test.ts
 npm --prefix apps/api run build
 (cd apps/api && npx vitest run tests/arcade)
 ```

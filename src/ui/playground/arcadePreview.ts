@@ -4,25 +4,53 @@ import { createUiSurface, element } from '@/ui/dom'
 import { dot, levelMap } from './map'
 import './playground.css'
 
-function goal(rules: PlaygroundRules): string {
-  switch (rules.kind) {
-    case 'time-bomb': return rules.gateSeconds
-      ? `Start with ${rules.seconds}s. Checkpoints add time up to ${totalFuse(rules, rules.gateSeconds.length)}s total.`
-      : `Start with ${rules.seconds}s. Each gate adds ${rules.bonus}s. Finish before the fuse runs out.`
-    case 'coin-rush': return `Collect as many coins as you can in ${rules.seconds ?? PLAYGROUND_SECONDS}s. Earliest last pickup breaks ties.`
-    case 'precision-jump': return `Jump within ${rules.seconds ?? PLAYGROUND_SECONDS}s. Your first landing counts. Closest to the center wins.`
-  }
-}
-
-export function arcadePreview(name: string, level: PlaygroundLevel, geometry: TrackGeometryService) {
+function objectiveMap(name: string, level: PlaygroundLevel, geometry: TrackGeometryService) {
   const { track, rules } = level
   const { path, start } = geometry.get(track)
-  const preview = createUiSurface('section', 'arcade-preview', 'dense')
   const map = createUiSurface('div', 'play-stage arcade-map', 'artwork')
   const { svg, unit } = levelMap(path, rules, track)
   svg.setAttribute('aria-label', `${name} course and objectives`)
   svg.append(dot(start.position, unit, 'start'))
   map.append(svg)
-  preview.append(element('h3', 'arcade-name', name), map, element('p', 'play-help', goal(rules)))
+  return map
+}
+
+export function arcadePreview(name: string, level: PlaygroundLevel, geometry: TrackGeometryService) {
+  const preview = createUiSurface('section', 'arcade-preview', 'dense')
+  const { rules } = level
+  const goal = `${clockLabel(rules)} · ${rules.seconds ?? PLAYGROUND_SECONDS}s. ${instructions(rules)}`
+  preview.append(element('h3', 'arcade-name', name), objectiveMap(name, level, geometry), element('p', 'play-help', goal))
   return preview
+}
+
+function clockLabel(rules: PlaygroundRules) {
+  return rules.kind === 'time-bomb' ? 'Start' : 'Limit'
+}
+
+function instructions(rules: PlaygroundRules) {
+  switch (rules.kind) {
+    case 'time-bomb': return rules.gateSeconds
+      ? `Reach each gate to extend the fuse. Up to ${totalFuse(rules, rules.gateSeconds.length)}s total.`
+      : `Each gate adds ${rules.bonus}s. Finish before the fuse runs out.`
+    case 'coin-rush': return 'Collect the most coins. First to that total wins ties.'
+    case 'precision-jump': return 'Closest to center wins. First landing only.'
+  }
+}
+
+export function arcadeChallenge(name: string, geometry: TrackGeometryService) {
+  const preview = createUiSurface('section', 'arcade-challenge', 'artwork')
+  const copy = element('div', 'arcade-brief')
+  const clock = element('strong', 'arcade-clock')
+  const title = element('h3', 'arcade-name', name)
+  title.title = name
+  const help = element('p', 'play-help', 'Loading course…')
+  copy.append(title, clock, help)
+  preview.append(copy)
+  function show(level: PlaygroundLevel) {
+    const { rules } = level
+    clock.append(`${rules.seconds ?? PLAYGROUND_SECONDS}s`, element('small', '', clockLabel(rules)))
+    help.textContent = instructions(rules)
+    preview.append(objectiveMap(name, level, geometry))
+  }
+  return { preview, show, help }
 }
