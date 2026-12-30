@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wheeligans · Drift</title>
+  <link rel="stylesheet" href="./lab.css">
+</head>
+<body id="app" data-graphics-quality="medium">
+<main class="tf-menu" data-ui-material="glass" data-menu-material="static">
+  <div class="tf-menu-media"></div>
+  <section id="setup" hidden>
+    <div class="preview">
+      <header><div><small>WHEELIGANS</small><h1>Drift</h1></div>
+        <button type="button" class="button" id="reset">Reset course</button>
+      </header>
+      <canvas id="layout" aria-label="Course editor. Drag a dot to reshape a bend."></canvas>
+      <p id="hint" role="status"></p>
+    </div>
+    <div class="choices">
+      <div>
+        <small>CITYSCAPE &nbsp; / &nbsp; PARKING LOT</small>
+        <div class="row">
+          <button type="button" class="button" id="sprint" aria-pressed="true">Point to point</button>
+          <button type="button" class="button" id="circuit" aria-pressed="false">Circuit · 2 laps</button>
+        </div>
+      </div>
+      <div><small>CAR</small><div class="row" id="cars"></div></div>
+      <div>
+        <small>ACCELERATION</small>
+        <div class="row"><button type="button" class="button" id="auto" aria-pressed="true">Automatic</button>
+          <button type="button" class="button" id="manual" aria-pressed="false">Manual</button></div>
+      </div>
+      <p>Turn, tap the brake, then hold the slide. Link bends to raise your multiplier. Outside the cones you lose the current slide.</p>
+      <button type="button" class="button button-primary" id="drive">Test drive</button>
+      <p class="keys">← → steer &nbsp; · &nbsp; Space brake &nbsp; · &nbsp; ↑ gas &nbsp; · &nbsp; R retry</p>
+    </div>
+  </section>
+  <section id="result" hidden>
+    <small>WHEELIGANS &nbsp; / &nbsp; DRIFT</small>
+    <h1 id="title">Paused</h1><p id="stats"></p>
+    <button type="button" class="button button-primary" id="resume">Resume</button>
+    <div class="row"><button type="button" class="button" id="back">Edit course</button>
+      <button type="button" class="button" id="again">Retry</button></div>
+  </section>
+  <p id="loading" role="status">Preparing the lot…</p>
+</main>
+<section class="race-screen" id="race" data-ui-surface="live" hidden>
+  <canvas id="world"></canvas>
+  <header class="race-hud">
+    <div class="hud-card" data-ui-surface="live"><small>BANKED</small><b id="score"></b></div>
+    <div class="hud-card" data-ui-surface="live"><small id="chain"></small><b id="slide"></b></div>
+    <div class="hud-card" data-ui-surface="live"><small id="lap"></small><b id="time"></b></div>
+    <button type="button" class="race-pause" aria-label="Pause" id="pause"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+    <button type="button" class="race-pause" aria-label="Retry" id="retry">↻</button>
+  </header>
+  <canvas id="map" width="320" height="220" aria-label="Minimap"></canvas>
+  <strong id="cue"></strong>
+</section>
+<script type="module" src="./lab.ts"></script>
+</body>
+</html>
