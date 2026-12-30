@@ -35,8 +35,6 @@ export class SceneryRenderer {
   private props: readonly SceneryProp[] | undefined
   private readonly shadows: Phaser.GameObjects.Image[] = []
   private readonly sprites: Phaser.GameObjects.Image[] = []
-  private readonly uprightSprites: Phaser.GameObjects.Image[] = []
-  private uprightRotation = 0
 
   constructor(private readonly graphics: Phaser.GameObjects.Graphics, private readonly resolveBitmap: SceneryBitmapResolver = resolveAtlas,
     private readonly foreground?: Phaser.GameObjects.Graphics, private readonly material: SurfaceWeathering = 'none') {}
@@ -49,10 +47,7 @@ export class SceneryRenderer {
     const bottom = Math.ceil(bounds.bottom / GROUND_TILE_SIZE) + 1
     const drag = preview ? `${preview.index}:${preview.position.x}:${preview.position.y}:${preview.rotation}` : ''
     const key = `${environmentId}:${night}:${left}:${top}:${right}:${bottom}:${drag}`
-    if (this.key === key && this.props === props) {
-      this.updateUprightRotation(0 - view.rotation)
-      return
-    }
+    if (this.key === key && this.props === props) return
     const { shown, appearanceFor } = preview ? previewProps(props, preview) : { shown: props, appearanceFor: sceneryPropSpriteKind }
     const silhouettes = !night && this.resolveBitmap === resolveAtlas
     const plan = buildSceneryRenderPlan(environmentId, shown, night ? 'night' : 'day', { bounds: {
@@ -62,8 +57,6 @@ export class SceneryRenderer {
     // Invalidate the previous cache as soon as its graphics are about to change.
     this.key = ''
     this.props = undefined
-    this.uprightSprites.length = 0
-    this.uprightRotation = 0 - view.rotation
     this.drawPrimitives(this.graphics, plan.primitives)
     if (this.foreground) this.drawPrimitives(this.foreground, plan.foregroundPrimitives)
     this.renderShadows(silhouettes ? plan.sprites : [])
@@ -72,15 +65,8 @@ export class SceneryRenderer {
     this.props = props
   }
 
-  private updateUprightRotation(rotation: number): void {
-    if (this.uprightSprites.length === 0 || this.uprightRotation === rotation) return
-    for (let index = 0; index < this.uprightSprites.length; index++) this.uprightSprites[index]?.setRotation(rotation)
-    this.uprightRotation = rotation
-  }
-
   private orientSprite(sprite: Phaser.GameObjects.Image, prop: SceneryBitmapSprite): void {
-    sprite.setFlipX(prop.mirrored).setRotation(prop.upright ? this.uprightRotation : prop.rotation)
-    if (prop.upright) this.uprightSprites.push(sprite)
+    sprite.setFlipX(prop.mirrored).setRotation(prop.rotation)
   }
 
   private renderSprites(sprites: readonly SceneryBitmapSprite[], night: boolean): void {
@@ -176,7 +162,6 @@ export class SceneryRenderer {
   destroy(): void {
     for (const shadow of this.shadows.splice(0)) shadow.destroy()
     for (const sprite of this.sprites.splice(0)) sprite.destroy()
-    this.uprightSprites.length = 0
     this.key = ''
     this.props = undefined
   }

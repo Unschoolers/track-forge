@@ -501,7 +501,7 @@ describe('race flyover renderer', () => {
     expect(ellipses.invocationCallOrder[shade]).toBeLessThan(requireFixture(draws.invocationCallOrder[roof]))
   })
 
-  it('keeps mirrored elevations vertical as the flyover camera yaws and lets flat props turn with the ground', () => {
+  it('keeps mirrored cacti and rotated boulders on the same ground as the flyover camera yaws', () => {
     const base = createStarterTrack(asTrackId('upright-flyover'), 1)
     const track = {
       ...base,
@@ -523,7 +523,7 @@ describe('race flyover renderer', () => {
       const rotate = requireFixture(frame.methods.get('rotate')).mock
       const heading = requireFixture(rotate.calls[0])[0]
       headings.push(heading)
-      expect(requireFixture(rotate.calls[1])[0] + heading).toBeCloseTo(0)
+      expect(rotate.calls[1]).toEqual([0])
       expect(rotate.calls[2]).toEqual([Math.PI / 3])
       const draw = requireFixture(frame.methods.get('drawImage')).mock
       const mirror = requireFixture(frame.methods.get('scale')).mock

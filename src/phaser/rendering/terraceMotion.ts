@@ -11,7 +11,7 @@ const FAN = { half: 18, speed: 2.1, repeat: 12 }
 const BOT = { half: 18, arm: 9, blade: 7, rpm: 8, bob: 2.4, sway: .36 }
 const DUNE = {
   crystal: 16, glimmer: 4, shine: 11, pulse: 2.8, turn: .43, bush: 16, drift: .88,
-  tumble: 11, pace: 2.5, roll: 21, bounce: 4, lean: .2, wind: 1.63, cycle: 16, seed: 8,
+  tumble: 11, pace: 2.5, roll: 21, bounce: 4, cycle: 16, seed: 8,
 }
 const TOY = {
   pin: 19, base: 16, spin: 3.65, turn: 1.68, axle: 14, pair: 9.6, gap: 16.4,
@@ -77,9 +77,8 @@ export class TerraceMotion {
       pen.sprite(DESERT.tumble, x + step * Math.cos(a.heading), y + step * Math.sin(a.heading) - bob,
         DUNE.tumble, step / DUNE.tumble)
     } else {
-      const wind = Math.sin(time * DUNE.wind + a.wind)
       const plant = a.reach > 1 ? DESERT.cactus : DESERT.yucca
-      pen.sprite(plant, x + wind * DUNE.pace, y, DUNE.bush * a.reach, a.phase + wind * DUNE.lean)
+      pen.sprite(plant, x, y, DUNE.bush * a.reach, a.phase)
     }
   }
 

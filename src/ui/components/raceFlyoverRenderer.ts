@@ -159,7 +159,7 @@ export function createRaceFlyoverRenderer(geometry: TrackGeometry, track: Track,
     drawTerrain(ctx, player, radius)
     drawZones?.(ctx, worldView)
     drawRoad(ctx, visible, worldView)
-    drawScenery(ctx, player, radius, visible, rotation)
+    drawScenery(ctx, player, radius, visible)
     drawLandmarks(ctx, visible)
     if (!ghost) {
       drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
@@ -342,7 +342,7 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
     .map(tree => ({ ...tree, frame: raceTreeSpriteKind(tree) }))
 
   function drawScenery(
-    ctx: CanvasRenderingContext2D, player: Vector2, radius: number, visible: (x: number, y: number) => boolean, rotation: number,
+    ctx: CanvasRenderingContext2D, player: Vector2, radius: number, visible: (x: number, y: number) => boolean,
   ): void {
     const left = Math.floor((player.x - radius) / GROUND_TILE_SIZE)
     const right = Math.ceil((player.x + radius) / GROUND_TILE_SIZE)
@@ -357,7 +357,7 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
       }, resolveBitmap: flyoverAtlas, includeContactShadows: false, includeRoofShadows: true })
     }
     drawSceneryPrimitives(ctx)
-    drawScenerySprites(ctx, rotation)
+    drawScenerySprites(ctx)
     drawTrees(ctx, visible)
   }
 
@@ -377,11 +377,11 @@ function createFlyoverSceneryPainter(track: Track, environmentId: TrackEnvironme
     ctx.globalAlpha = 1
   }
 
-  function drawScenerySprites(ctx: CanvasRenderingContext2D, rotation: number): void {
+  function drawScenerySprites(ctx: CanvasRenderingContext2D): void {
     for (const sprite of scenery.sprites) {
       ctx.save()
       ctx.translate(sprite.x, sprite.y)
-      ctx.rotate(sprite.upright ? 0 - rotation : sprite.rotation)
+      ctx.rotate(sprite.rotation)
       if (sprite.mirrored) ctx.scale(-1, 1)
       const { x, y } = sceneryAtlasCell(sprite.frame)
       ctx.drawImage(sprite.image, x, y, SCENERY_SPRITE_SIZE, SCENERY_SPRITE_SIZE, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size)

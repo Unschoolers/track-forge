@@ -6,7 +6,7 @@ const THREE_QUARTER_TURN = 270
 const FULL_TURN = 360
 const SCENERY_FACING_ANGLES = { south: 0, west: 90, north: 180, east: 270 } as const satisfies Record<SceneryFacing, number>
 
-/** Desert plants retain their elevation artwork as the camera turns. */
+/** Flip-only desert artwork keeps its authored world heading. */
 export function canStandUpright(kind: SceneryPropKind): boolean {
   return kind === 'desert-cactus' || kind === 'desert-rock-spire'
 }

@@ -13,8 +13,7 @@ function* visibleScenery(environmentId: TrackEnvironmentId, props: readonly Scen
   for (const prop of props) {
     const art = scenery[prop.kind]
     if (!art) continue
-    // An upright quad can have any world heading during the lifetime of this window.
-    const radius = canStandUpright(prop.kind) ? art.radius * sceneryScale(prop) * Math.SQRT2 : scenerySquareHalfExtent(art.radius, prop)
+    const radius = canStandUpright(prop.kind) ? art.radius * sceneryScale(prop) : scenerySquareHalfExtent(art.radius, prop)
     if (prop.x + radius < bounds.left || prop.x - radius > bounds.right || prop.y + radius < bounds.top || prop.y - radius > bounds.bottom) continue
     yield { prop, art }
   }
