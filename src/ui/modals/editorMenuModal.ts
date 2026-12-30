@@ -44,7 +44,8 @@ function createIdentity(trackName: string, actions: { readonly share: () => void
 function createSettings(environmentId: TrackEnvironmentId, routeKind: RouteKind,
   actions: { readonly setRouteKind: (routeKind: RouteKind) => void; readonly setEnvironment: (environmentId: TrackEnvironmentId) => void }): HTMLElement {
   const ids = Object.keys(SCENERY_KINDS_BY_ENVIRONMENT) as TrackEnvironmentId[]
-  const settings = createUiSurface('section', 'editor-menu-settings')
+  // Each selector owns its lens. A group lens here would suppress both.
+  const settings = createUiSurface('section', 'editor-menu-settings', 'dense')
   settings.append(
     element('h3', 'results-heading', 'Track settings'),
     settingSelect('Environment', 'menu-environment', environmentId,
