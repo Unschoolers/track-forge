@@ -127,6 +127,7 @@ export const coreMenus = {
     review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
   arcade: () => arcadePreview(),
+  'arcade-standings': () => arcadePreview('standings'),
   drift: () => createDriftModal({ type: 'drift' }, { snapshot: menuState, dispatch: noop }, noop),
   'arcade-loading': () => arcadePreview('loading'),
   'arcade-empty': () => arcadePreview('empty'),

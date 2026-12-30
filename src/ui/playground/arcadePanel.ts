@@ -152,12 +152,12 @@ export class ArcadePanel {
         if (posting) {
           console.warn('Arcade verification failed.', error)
           setCheck('failed')
-        } else standings.status.textContent = 'Leaderboard unavailable.'
+        } else standings.showStatus('Leaderboard unavailable.')
         return
       }
       if (!current()) return
-      standings.show(board)
       if (posting) setCheck('verified')
+      standings.show(board)
     }
   }
 }

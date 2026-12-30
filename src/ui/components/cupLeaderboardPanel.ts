@@ -7,6 +7,7 @@ import { playerTuningLabel } from '@/domain/race/playerTuning'
 import { formatRaceTime } from '@/ui/format'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createStandingRow, PODIUM, podiumTone } from './standingRow'
+import { renderLeaderboardPodium, showPodiumStatus } from './leaderboardPodium'
 
 function rankedEntries(result: CupLeaderboard) {
   let rank = 0
@@ -36,26 +37,9 @@ interface HeroRankRequest {
   readonly podium?: HTMLElement
 }
 
-function podiumStatus(podium: HTMLElement | undefined, message: string): void {
-  podium?.replaceChildren(element('p', 'cup-hero-podium-status', message))
-}
-
 function renderHeroPodium(podium: HTMLElement, result: CupLeaderboard): void {
-  // The board already contains one best result per account, in rank order.
-  const racers = rankedEntries(result).slice(0, PODIUM.third)
-  if (!racers.length) {
-    podiumStatus(podium, 'No published results yet.')
-    return
-  }
-  podium.replaceChildren(...racers.map(({ entry, rank }) => {
-    const row = createUiSurface('div', 'cup-hero-podium-row', 'dense')
-    row.dataset.podium = podiumTone(rank)
-    const name = element('span', 'cup-hero-podium-name', entry.name)
-    name.title = entry.name
-    row.append(element('span', 'cup-hero-podium-rank', `#${rank}`),
-      createRacerPortrait(entry.name, entry.avatar), name)
-    return row
-  }))
+  // Preserve the board's competition ranks, including ties.
+  renderLeaderboardPodium(podium, rankedEntries(result).map(({ entry, rank }) => ({ ...entry, rank })))
 }
 
 function heroAccountCurrent({ cloud, owner, epoch }: Pick<HeroRankRequest, 'cloud' | 'owner' | 'epoch'>): boolean {
@@ -73,27 +57,27 @@ async function readHeroRank({ cloud, owner, epoch, week, signal, podium }: HeroR
     if (signal.aborted) return
     if (!heroAccountCurrent({ cloud, owner, epoch })) {
       show('—', 'Connect to rank')
-      podiumStatus(podium, 'Connect to view standings.')
+      showPodiumStatus(podium, 'Connect to view standings.')
       return
     }
     if (!result || result.ranking !== CUP_RANKING) {
       showPreloadedRank('unavailable', show)
-      podiumStatus(podium, 'Standings unavailable.')
+      showPodiumStatus(podium, 'Standings unavailable.')
       return
     }
     if (podium && 'entries' in result) renderHeroPodium(podium, result)
-    else if (podium) podiumStatus(podium, 'Standings unavailable.')
+    else if (podium) showPodiumStatus(podium, 'Standings unavailable.')
     const rank = 'rank' in result ? result.rank : result.personalBest ? personalRank(result) : null
     showPreloadedRank(rank === undefined ? 'unavailable' : rank, show)
   } catch {
     if (signal.aborted) return
     if (!heroAccountCurrent({ cloud, owner, epoch })) {
       show('—', 'Connect to rank')
-      podiumStatus(podium, 'Connect to view standings.')
+      showPodiumStatus(podium, 'Connect to view standings.')
       return
     }
     showPreloadedRank('unavailable', show)
-    podiumStatus(podium, 'Standings unavailable.')
+    showPodiumStatus(podium, 'Standings unavailable.')
   }
 }
 
@@ -104,7 +88,7 @@ function resolveHeroRank(cloud: CloudProgressPort | undefined, menu: AppSnapshot
   const owner = cloud?.snapshot()?.userId
   if (!cloud || !owner || cloud.requiresReconnect?.()) {
     show('—', 'Connect to rank')
-    podiumStatus(podium, 'Connect to view standings.')
+    showPodiumStatus(podium, 'Connect to view standings.')
     return
   }
   const cached = menu?.status === 'ready' && menu.week === week && menu.rank !== undefined
@@ -114,11 +98,11 @@ function resolveHeroRank(cloud: CloudProgressPort | undefined, menu: AppSnapshot
   }
   if (!cloud.cupRank && !cloud.cupLeaderboard) {
     showPreloadedRank('unavailable', show)
-    podiumStatus(podium, 'Standings unavailable.')
+    showPodiumStatus(podium, 'Standings unavailable.')
     return
   }
   if (!cached) showPreloadedRank('loading', show)
-  podiumStatus(podium, 'Loading standings…')
+  showPodiumStatus(podium, 'Loading standings…')
   const update: HeroRankDisplay = (value, detail) => {
     if (cached && detail === 'Rank unavailable') return
     show(value, detail)

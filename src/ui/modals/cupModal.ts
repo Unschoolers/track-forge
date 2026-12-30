@@ -8,6 +8,7 @@ import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { WEEKLY_CUP_XP, weeklyCupXpEligible } from '@/domain/progression/weeklyCupXp'
 import { SEASON_CHAMPIONSHIP } from '@/domain/race/seasonChampionship'
 import { createRaceIcon, type RaceIcon } from '@/ui/components/raceIcon'
+import { createLeaderboardPodium } from '@/ui/components/leaderboardPodium'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { bindVehicleSkin } from '@/ui/components/vehicleSkinPreview'
 import { vehicleSkinDefinition, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -424,19 +425,9 @@ function appendFeaturedCup(context: CupModalContext): void {
 }
 
 function createHeroPodium(navigate: CupMenuActions['navigate']): HTMLElement {
-  const section = createUiSurface('section', 'cup-hero-podium-section', 'dense')
-  const heading = element('h3', 'cup-hero-podium-heading', 'Current leaders')
-  const podium = createUiSurface('div', 'cup-hero-podium', 'dense')
+  const { section, podium } = createLeaderboardPodium({ title: 'Current leaders', action: 'cup-select-leaderboard',
+    actionLabel: titles.leaderboard, openLeaderboard: () => navigate('leaderboard') })
   podium.dataset.cupHeroPodium = ''
-  podium.setAttribute('aria-live', 'polite')
-  podium.append(element('p', 'cup-hero-podium-status', 'Loading standings…'))
-  const header = element('div', 'cup-leaders-header')
-  const board = button('', 'cup-select-leaderboard', () => navigate('leaderboard'), 'button tf-menu-icon-action cup-leaders-action')
-  board.setAttribute('aria-label', titles.leaderboard)
-  board.title = titles.leaderboard
-  board.append(cupIcon('leaderboard'))
-  header.append(heading, board)
-  section.append(header, podium)
   return section
 }
 

@@ -49,11 +49,11 @@ function arcadeState() {
   return { ...state, preferences: { ...state.preferences, profileAvatarId: 'starter:champion', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue } } }
 }
 
-type Preview = 'scores' | 'loading' | 'empty' | 'verifying' | 'verified' | 'retry'
+type Preview = 'scores' | 'standings' | 'loading' | 'empty' | 'verifying' | 'verified' | 'retry'
 
 /** Isolated, read-only preview. There is no verifier or database connection. */
 export function arcadePreview(mode: Preview = 'scores') {
-  const card = mode === 'empty' ? bomb : mode === 'scores' || mode === 'loading' ? rush : jump
+  const card = mode === 'empty' ? bomb : mode === 'scores' || mode === 'standings' || mode === 'loading' ? rush : jump
   const live = card === jump ? [rush, jump] : [bomb, rush, jump]
   const panel = new ArcadePanel({
     active: () => true, ranked: () => true,
@@ -70,5 +70,6 @@ export function arcadePreview(mode: Preview = 'scores') {
     proof: {}, result: { remaining: 0, count: 1, distance: 31.36, collected: new Set<number>(), outcome: 'complete' as const },
   } : {}
   const view = panel.show({ type: 'arcade', card, ...finish }, { dispatch: noop, snapshot: arcadeState }, new TrackGeometryService(), noop)
+  if (mode === 'standings') queueMicrotask(() => view.element.querySelector<HTMLButtonElement>('[data-action="arcade-leaderboard"]')?.click())
   return onDispose(view.element, view.dispose)
 }

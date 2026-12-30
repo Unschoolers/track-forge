@@ -3,8 +3,8 @@ import { profileAvatarContext } from '@/application/progression/profileAvatarCon
 import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
 import { CAR_SPECS } from '@/domain/config'
 import type { ArcadeBoard, ArcadeKind, ArcadeScore } from '@/domain/playground/arcade'
-import { createHomeHeroIcon } from '@/ui/components/homeNavigationIcon'
-import { createStandingRow, podiumTone } from '@/ui/components/standingRow'
+import { createLeaderboardPodium, renderLeaderboardPodium, showPodiumStatus } from '@/ui/components/leaderboardPodium'
+import { createStandingRow, PODIUM, podiumTone } from '@/ui/components/standingRow'
 import { createUiSurface, element } from '@/ui/dom'
 import { DISTANCE_DECIMALS } from './catalog'
 
@@ -30,28 +30,47 @@ function personalRank(rank: number) {
 
 export function arcadeStandings(kind: ArcadeKind, state: AppSnapshot) {
   const section = createUiSurface('section', 'arcade-board cup-leaderboard', 'dense')
-  const heading = element('h3', 'arcade-heading', 'Leaderboard')
-  heading.prepend(createHomeHeroIcon('cup'))
-  const status = element('p', 'play-help', 'Loading standings…')
-  status.setAttribute('role', 'status')
+  const personal = element('div', 'arcade-personal')
+  let ownOnPodium = false
   const rows = element('ol', 'cup-track-list')
+  rows.id = 'arcade-verified-scores'
+  rows.hidden = true
   rows.setAttribute('aria-label', 'Verified scores')
-  section.append(heading, status, rows)
+  const { section: preview, podium, action } = createLeaderboardPodium({
+    title: 'Current leaders', action: 'arcade-leaderboard', actionLabel: 'Show full leaderboard',
+    openLeaderboard: () => setExpanded(rows.hidden === true),
+  })
+  function setExpanded(expanded: boolean) {
+    rows.hidden = !expanded
+    podium.hidden = expanded
+    personal.hidden = ownOnPodium && !expanded
+    action.setAttribute('aria-expanded', String(expanded))
+    const label = expanded ? 'Hide full leaderboard' : 'Show full leaderboard'
+    action.setAttribute('aria-label', label)
+    action.title = label
+  }
+  action.disabled = true
+  action.setAttribute('aria-controls', rows.id)
+  action.setAttribute('aria-expanded', 'false')
+  const own = element('ul', 'cup-track-list arcade-own-best')
+  own.setAttribute('aria-label', 'Your best score')
+  section.append(preview, personal, own, rows)
 
   function show(board: ArcadeBoard) {
     const index = board.entries.findIndex(entry => entry.mine)
-    if (index >= 0) heading.append(personalRank(index + 1))
+    ownOnPodium = index >= 0 && index < PODIUM.third
+    personal.replaceChildren(...(index >= 0 ? [personalRank(index + 1)] : []))
     const avatar = selectProfileAvatar(profileAvatarContext(state))
-    const entries = board.entries.map((entry, i) => {
-      const driver = entry.mine && avatar ? { ...entry, avatar } : entry
-      return createStandingRow(driver, i + 1, metrics(kind, entry))
-    })
+    const entries = board.entries.map((entry, i) => ({ ...entry, rank: i + 1, ...(entry.mine && avatar ? { avatar } : {}) }))
+    renderLeaderboardPodium(podium, entries.map(entry => ({ ...entry, score: metrics(kind, entry).score })), 'Be the first to set a score.')
+    rows.replaceChildren(...entries.map(entry => createStandingRow(entry, entry.rank, metrics(kind, entry))))
+    action.disabled = !entries.length
+    setExpanded(!rows.hidden && entries.length > 0)
+    own.replaceChildren()
     if (board.best && index < 0) {
-      const own = { ...board.best, name: 'Your best', mine: true, ...(avatar ? { avatar } : {}) }
-      entries.unshift(createStandingRow(own, undefined, metrics(kind, own)))
+      const best = { ...board.best, name: 'Your best', mine: true, ...(avatar ? { avatar } : {}) }
+      own.append(createStandingRow(best, undefined, metrics(kind, best)))
     }
-    status.textContent = entries.length ? '' : 'Be the first to set a score.'
-    rows.replaceChildren(...entries)
   }
-  return { section, status, show }
+  return { section, show, showStatus: (message: string) => showPodiumStatus(podium, message) }
 }
