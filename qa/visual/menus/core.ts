@@ -1,3 +1,4 @@
+import { ARCADE_KINDS } from '@/domain/playground/arcade'
 import { arcadePreview } from './arcade'
 import { PlaygroundPanel } from '@/ui/playground/panel'
 import { editorReviewPreview } from './editorReview'
@@ -48,6 +49,7 @@ function home(mode: HomeMode = 'solo') {
     quests: { ledger: newQuestLedger(Date.now()), error: null,
       ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } },
   }, {
+    bindArcade: update => update(ARCADE_KINDS.length, () => Promise.resolve()),
     geometry, lobby: { mode }, profile: noop, inbox: noop, unreadInbox: 3, options: noop, quests: noop,
     career: noop, race: noop, raceAgain: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
     shop: noop, collection: noop, forgePass: noop, discover: noop, placeRacer: () => true,
@@ -112,7 +114,7 @@ function playerName(edit: boolean) {
 
 export const coreMenus = {
   home, 'home-tracks': () => activate(home(), 'tracks'), 'home-cup': () => home('cup'),
-  'home-multiplayer': () => home('multiplayer'), title,
+  'home-multiplayer': () => home('multiplayer'), 'home-arcade': () => home('arcade'), title,
   library: () => library('race'), 'library-filters': () => activate(library('race'), 'library-discovery-toggle'),
   workshop: () => library('edit'), 'race-setup': raceSetup,
   pause: () => createPauseModal({ resume: noop, restart: noop, garage: noop, options: noop, abandon: noop, exportRace: noop }),

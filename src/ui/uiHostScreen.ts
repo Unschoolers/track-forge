@@ -53,11 +53,12 @@ function connectedSyncStatus(account: CloudAccount | undefined, info: CloudSyncI
   return info?.lastSuccess != null ? 'synced' : 'connected'
 }
 
-function bindHomeIndicators(screen: HTMLElement, context: ScreenContext, state: AppSnapshot): void {
+function bindHomeIndicators(
+  screen: HTMLElement, context: ScreenContext, state: AppSnapshot, stopArcade?: () => void,
+): void {
   const refresh = () => updateOptionsSyncBadge(screen, homeSyncStatus(context.runtime))
   refresh()
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
-  const stopArcade = context.arcade?.bind(screen, context.runtime.cloudProgress, context.controller, state)
   const stopClock = bindHomeCupClock(screen)
   const stopDialogue = bindHomeDialogue(screen, state, context.runtime.homeDialogue)
   const stopMotion = bindHomeRacerMotion(screen, state)
@@ -110,15 +111,30 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
   }
 }
 
+function homeAccountActions(context: ScreenContext) {
+  const account = context.runtime.cloudProgress?.snapshot()
+  const guest = account?.accountKind === 'guest'
+  return {
+    guest,
+    inbox: (guest || account?.inboxAllowed) ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
+    friends: (guest || account?.friendsAllowed) ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
+    unreadInbox: context.unreadInbox,
+  }
+}
+
 function createHostHomeScreen(
   state: AppSnapshot,
   context: ScreenContext,
   openLibrary: (purpose: 'edit' | 'race') => void,
 ): HTMLElement {
-  const guest = context.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
   const selectBackground = context.controller.selectSeasonBackground?.bind(context.controller)
+  let stopArcade: (() => void) | undefined
+  if (state.overlay.type === 'arcade') context.lobby.mode = 'arcade'
   const screen = createHomeScreen(state, {
-        guest,
+        bindArcade: update => {
+          stopArcade = context.arcade?.bind(update, context.runtime.cloudProgress, context.controller, state)
+        },
+        ...homeAccountActions(context),
         lobby: context.lobby,
         geometry: context.runtime.geometry,
         profile: () => context.controller.dispatch({ type: 'open-options', returnTo: 'home', tab: 'profile' }),
@@ -135,9 +151,6 @@ function createHostHomeScreen(
         } : {}),
         quests: () => context.controller.dispatch({ type: 'open-quests' }),
         career: () => context.controller.dispatch({ type: 'open-career' }),
-        inbox: (guest || context.runtime.cloudProgress?.snapshot()?.inboxAllowed) ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
-        friends: (guest || context.runtime.cloudProgress?.snapshot()?.friendsAllowed) ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
-        unreadInbox: context.unreadInbox,
         garage: () => context.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
         shop: () => context.controller.dispatch({ type: 'open-shop' }),
         collection: () => context.controller.dispatch({ type: 'open-collection' }),
@@ -161,7 +174,7 @@ function createHostHomeScreen(
             tab: 'updates',
           }) : undefined,
       })
-  bindHomeIndicators(screen, context, state)
+  bindHomeIndicators(screen, context, state, stopArcade)
   return screen
 }
 

@@ -8,6 +8,7 @@ const raceIconPaths = {
   custom: 'M12 5v14 M5 12h14',
   weekly: 'M7 3h10v6a5 5 0 0 1-10 0z M7 5H3v3a4 4 0 0 0 4 4 M17 5h4v3a4 4 0 0 1-4 4 M12 14v5 M8 21h8',
   leaderboard: 'M4 20v-7h4v7z M10 20V4h4v16z M16 20v-11h4v11z',
+  arcade: 'M8 5.5h8c3 0 4.1 2 4.7 5l1.2 6a2.5 2.5 0 0 1-4.3 2L14.5 15h-5l-3.1 3.5a2.5 2.5 0 0 1-4.3-2l1.2-6c.6-3 1.7-5 4.7-5Z M6 10.5h4 M8 8.5v4 M15 11.5h.1 M17.5 9h.1',
   nearby: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M16 14a5 5 0 0 1 6 5v1',
   completed: 'M3 12a9 9 0 1 0 3-7 M3 4v5h5 M12 7v5l3 2',
   car: 'M3 15v-3l2-2 2-5h10l2 5 2 2v3 M3 15h18v4h-3v-2H6v2H3z M5 10h14',
