@@ -30,6 +30,11 @@ function soloPanel(state: AppSnapshot, actions: HomeActions) {
     if (outline) repeat.append(outline)
     panel.append(repeat)
   } else panel.append(primary('Race', 'race', actions.race, flag, 'Choose a track to race'))
+  if (state.playgroundAuthor && actions.drift) {
+    const drift = createMenuAction('Drift', 'home-drift', actions.drift)
+    drift.classList.add('home-drift')
+    panel.append(drift)
+  }
   return panel
 }
 

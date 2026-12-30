@@ -23,6 +23,7 @@ export interface RaceSetup {
   readonly shopTrial?: ShopAppearance
   /** Editor draft preview. Never contributes to records or progression. */
   readonly editorTestDrive?: true
+  readonly driftTrial?: import('@/domain/race/driftTrial').DriftTrial
   /** Published Arcade attempt. Practice only and never manually recoverable. */
   readonly arcade?: true
   readonly playground?: import('@/domain/playground/model').PlaygroundRun
@@ -54,6 +55,10 @@ export interface RaceSetup {
 /** Test drives have no effect on records, ghosts or progression. */
 export function isRaceTestDrive(setup: RaceSetup | null | undefined): boolean {
   return Boolean(setup?.sectorPractice || setup?.skinTrial || setup?.shopTrial || setup?.editorTestDrive || setup?.arcade)
+}
+
+export function usesEditorApproach(setup: RaceSetup | null): boolean {
+  return Boolean(setup?.editorTestDrive && !setup.driftTrial)
 }
 
 export function isTransientPreview(setup: RaceSetup | null): boolean {

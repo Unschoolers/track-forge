@@ -1,3 +1,4 @@
+import { createDriftModal } from '@/ui/modals/driftModal'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
 import { arcadePreview } from './arcade'
 import { createTrackKindModal } from '@/ui/editor/trackKind'
@@ -126,6 +127,7 @@ export const coreMenus = {
     review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
   }),
   arcade: () => arcadePreview(),
+  drift: () => createDriftModal({ type: 'drift' }, { snapshot: menuState, dispatch: noop }, noop),
   'arcade-loading': () => arcadePreview('loading'),
   'arcade-empty': () => arcadePreview('empty'),
   'arcade-verifying': () => arcadePreview('verifying'),

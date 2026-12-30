@@ -1,3 +1,7 @@
+import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
+import { raceShopAppearance } from '@/application/race/raceShopAppearance'
+import type { AppSnapshot } from '@/application/appState'
+import type { RaceSetup } from '@/application/race/raceSession'
 import { registerRaceBody } from './vehicleFiltering'
 import { getCarPaint, type PaintGarage, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
@@ -21,6 +25,14 @@ const REFLECTION_ORDINAL_OFFSET = 0.5
 const HALF_BODY_WIDTH = 0.5
 
 /** A test drive only changes this scene's staged body. The next race reads ownership again. */
+export function racePlayerAppearance(snapshot: AppSnapshot, setup: RaceSetup | null) {
+  const car = setup?.car ?? snapshot.preferences.car
+  const skinTrial = setup?.skinTrial
+  if (!skinTrial) return raceShopAppearance(snapshot, car)
+  return equippedShopAppearance({ car, garage: snapshot.quests?.ledger.paintGarage,
+    skin: racePlayerSkin(car, snapshot.quests, skinTrial), wallet: undefined })
+}
+
 export function racePlayerSkin(car: CarId, ownership: VehicleSkinOwnership | undefined, trial?: VehicleSkinId): VehicleSkinId | undefined {
   return matchesVehicleSkin(trial, car) ? trial : equippedVehicleSkin(ownership, car)
 }

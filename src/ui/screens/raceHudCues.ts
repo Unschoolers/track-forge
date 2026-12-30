@@ -1,3 +1,4 @@
+import { usesEditorApproach } from '@/application/race/raceSessionTypes'
 import type { AppSnapshot } from '@/application/appState'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { CURATED_CUP_ROUNDS, cupRoundCount } from '@/application/race/circuitCup'
@@ -14,6 +15,10 @@ function countdownLabel(telemetry: RaceSessionSnapshot['telemetry']): string {
   if (telemetry.waitingForStart) return 'WAIT'
   if (telemetry.phase === 'countdown') return String(countdownCue(telemetry.countdown)).toUpperCase()
   return telemetry.phase === 'running' && telemetry.elapsed < GO_SIGNAL_SECONDS ? 'GO' : ''
+}
+
+function countdownSignal(text: string) {
+  return text === 'GO' ? 'green' : text === '3' ? 'red' : text ? 'yellow' : ''
 }
 
 export function createRaceHudCountdown(state: AppSnapshot) {
@@ -46,9 +51,9 @@ export function createRaceHudCountdown(state: AppSnapshot) {
     setHiddenIfChanged(loading, !pending)
     setHiddenIfChanged(countdownValue, pending)
     setTextIfChanged(loading, pending ? `${Math.floor(progress * 100)}%` : '')
-    const countdownText = pending || snapshot.setup?.editorTestDrive ? '' : countdownLabel(telemetry)
+    const countdownText = pending || usesEditorApproach(snapshot.setup) ? '' : countdownLabel(telemetry)
     if (countdownValue.textContent !== countdownText) countdownValue.textContent = countdownText
-    const signal = countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : ''
+    const signal = countdownSignal(countdownText)
     setAttributeIfChanged(countdown, 'data-signal', pending ? 'loading' : signal)
     countdown.classList.toggle('visible', pending || countdownText !== '')
     if (roundIntro) setHiddenIfChanged(roundIntro, telemetry.phase !== 'countdown' || snapshot.setup?.cupTraining === true)

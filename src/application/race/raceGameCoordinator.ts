@@ -37,6 +37,7 @@ import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainS
 
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
+  readonly driftOwner?: () => string | undefined
   readonly challengeOwner?: () => string | undefined
   readonly challengeEpoch?: () => number | undefined
   readonly receivedGhosts?: ReceivedChallengeGhostStore
@@ -62,6 +63,11 @@ interface RaceGameDependencies {
 const DRIVE_TIME_DECIMALS = 2
 
 type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
+type DriftCommand = Extract<AppCommand, { type: 'start-drift' }>
+type DriftReturn = Pick<DriftCommand, 'layout' | 'car'> & Pick<AppSnapshot, 'currentTrack'> & {
+  readonly owner: string
+  readonly epoch: number | undefined
+}
 type ArcadeReturn = Pick<AppSnapshot, 'currentTrack'> & { readonly card: ArcadeCard; readonly proof: () => unknown }
 type ArcadeOverlay = Extract<AppSnapshot['overlay'], { readonly type: 'arcade' }>
 type PreparedArcadeAttempt = Exclude<ReturnType<typeof prepareArcadeAttempt>, { readonly error: string }>
@@ -75,6 +81,7 @@ export class RaceGameCoordinator {
   private shopTrial: ShopTrialContext | undefined
   private pendingShopTrial: AppSnapshot['overlay'] | undefined
   private editorTestDriveReturn: EditorTestDriveReturn | undefined
+  private driftReturn: DriftReturn | undefined
   private arcadeReturn: ArcadeReturn | undefined
 
   constructor(private readonly dependencies: RaceGameDependencies) {}
@@ -121,6 +128,11 @@ export class RaceGameCoordinator {
   }
 
   dispatchEditorTestDrive(command: AppCommand): boolean {
+    if (this.driftReturn) return this.dispatchPreview(command)
+    if (command.type === 'open-drift' || command.type === 'start-drift') {
+      this.dispatchDrift(command)
+      return true
+    }
     if (command.type === 'test-drive-editor') {
       const { editor, currentTrack } = this.state
       if (editor.objectives && currentTrack) void this.launchPlayground({ track: currentTrack, rules: editor.objectives })
@@ -131,7 +143,57 @@ export class RaceGameCoordinator {
     return this.dispatchPreview(command)
   }
 
+  private dispatchDrift(command: DriftCommand | { type: 'open-drift' }): void {
+    const owner = this.dependencies.driftOwner?.()
+    const state = this.state
+    if (!owner || !canAuthorPlayground(state) || state.mode !== 'home' || this.dependencies.nearbyBusy()) return
+    if (command.type === 'open-drift') {
+      if (state.overlay.type === 'none') this.dependencies.update({ ...state, overlay: { type: 'drift' } })
+    } else if (state.overlay.type === 'drift') {
+      void this.launchDrift(state.overlay, { owner, epoch: this.dependencies.challengeEpoch?.(),
+        layout: command.layout, car: command.car, currentTrack: state.currentTrack })
+    }
+  }
+
+  private sameDriftOwner(context: DriftReturn): boolean {
+    return context.owner === this.dependencies.driftOwner?.() && context.epoch === this.dependencies.challengeEpoch?.()
+  }
+
+  private canLaunchDrift(overlay: AppSnapshot['overlay'], context: DriftReturn): boolean {
+    const { nearbyBusy, raceSession, isDestroyed } = this.dependencies
+    return !isDestroyed?.() && this.state.mode === 'home' && this.state.overlay === overlay &&
+      this.sameDriftOwner(context) && !nearbyBusy() && !raceSession.snapshot().state
+  }
+
+  private async launchDrift(overlay: AppSnapshot['overlay'], context: DriftReturn): Promise<void> {
+    try {
+      const { prepareDriftPreview } = await import('./driftPreview')
+      if (!this.canLaunchDrift(overlay, context)) return
+      const { track, setup } = prepareDriftPreview(context.layout, context.car)
+      if (!this.startEditorTestDriveSession(track, setup)) throw new Error('Drift preview unavailable')
+      this.driftReturn = context
+      this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, editorTestDrive: true,
+        overlay: { type: 'none' }, notice: null })
+    } catch {
+      if (this.canLaunchDrift(overlay, context)) {
+        this.dependencies.update({ ...this.state, notice: 'Could not start Drift. Reset the course and try again.' })
+      }
+    }
+  }
+
+  private leaveDrift(state: AppSnapshot, context: DriftReturn): AppSnapshot {
+    this.driftReturn = undefined
+    const run = this.dependencies.raceSession.snapshot().setup?.driftTrial?.read()
+    const showResult = run && run.status !== 'driving'
+    const { layout, car, currentTrack } = context
+    const overlay: AppSnapshot['overlay'] = this.sameDriftOwner(context) ? { type: 'drift', layout, car,
+      ...(showResult ? { result: { finished: run.status === 'finished', score: run.score.banked, bestSlide: run.score.bestSlide } } : {}),
+    } : { type: 'none' }
+    return { ...state, currentTrack, mode: 'home', editorTestDrive: undefined, paused: false, overlay, notice: null }
+  }
+
   dispatchArcade(command: AppCommand): boolean {
+    if (this.driftReturn) return false
     if (this.arcadeReturn) return this.dispatchPreview(command)
     if (command.type === 'play-arcade') {
       void this.launchArcade(command.card, command.level, command.car)
@@ -294,6 +356,12 @@ export class RaceGameCoordinator {
 
   observeEditorTestDrive(snapshot: RaceSessionSnapshot): boolean {
     if (!snapshot.setup?.editorTestDrive) return false
+    if (this.driftReturn) {
+      if (snapshot.state?.phase === 'finished' || !this.sameDriftOwner(this.driftReturn)) {
+        this.dependencies.update(this.leaveDrift(this.state, this.driftReturn))
+      }
+      return true
+    }
     const { result, runId } = snapshot
     if (!result) return true
     const leave = () => {
@@ -310,10 +378,13 @@ export class RaceGameCoordinator {
   }
 
   interruptEditorTestDrive(state: AppSnapshot): AppSnapshot {
+    if (state.overlay.type === 'drift' && !this.dependencies.driftOwner?.()) return { ...state, overlay: { type: 'none' } }
+    if (this.driftReturn && !this.sameDriftOwner(this.driftReturn)) return this.leaveDrift(state, this.driftReturn)
     return state.editorTestDrive && state.mode !== 'race' ? this.leaveEditorTestDrive(state, null) : state
   }
 
   private leaveEditorTestDrive(state: AppSnapshot, notice: string | null): AppSnapshot {
+    if (this.driftReturn) return this.leaveDrift(state, this.driftReturn)
     const draft = this.editorTestDriveReturn
     if (!draft) return state
     this.editorTestDriveReturn = undefined

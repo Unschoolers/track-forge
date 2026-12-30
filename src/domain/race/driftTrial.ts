@@ -1,0 +1,154 @@
+import {
+	type DriftRun,
+	recoverDriftRun,
+	startDriftRun,
+	stepDriftRun,
+} from '@/domain/race/driftRun'
+import {
+	advanceRaceEffects,
+	createRaceEffectsState,
+} from '@/domain/race/effects'
+import {
+	RACE_TICK_SECONDS,
+	type RaceStep,
+	type RaceStepResult,
+} from '@/domain/race/raceEngine'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
+import type { RandomSource } from '@/domain/race/randomSource'
+import { buildRaceCameraHints } from '@/domain/race/trackContext'
+
+interface DriftProjectionOptions {
+	readonly previousCamera?: RaceState['cameraHints'] | null | undefined
+	readonly effects?: RaceState['effects'] | undefined
+	readonly deltaSeconds?: number | undefined
+	readonly random?: RandomSource | undefined
+}
+
+export class DriftTrial {
+	private run: DriftRun | undefined
+
+	readonly step: RaceStep = (state, input, _deltaSeconds, random) =>
+		this.advance(state, input, random)
+
+	constructor(private readonly seconds: number) {}
+
+	initialize(state: RaceState): RaceState {
+		const player = state.vehicles.find((vehicle) => vehicle.player)
+		if (!player) throw new Error('Drift trial requires a player vehicle')
+		this.run = startDriftRun(
+			state.path,
+			player.car,
+			state.totalLaps,
+			this.seconds,
+			state.reversed,
+		)
+		return this.project(state, this.run, state.elapsed)
+	}
+
+	recover(state: RaceState): RaceState {
+		const run = recoverDriftRun(this.read())
+		this.run = run
+		const recovered = this.project(state, run, state.elapsed, {
+			previousCamera: null,
+			effects: createRaceEffectsState(),
+		})
+		return { ...recovered, cameraHints: { ...recovered.cameraHints, shake: 0 } }
+	}
+
+	read(): DriftRun {
+		if (!this.run) throw new Error('Drift trial has not been initialized')
+		return this.run
+	}
+
+	private advance(
+		state: RaceState,
+		input: Parameters<RaceStep>[1],
+		random: RandomSource,
+	): RaceStepResult {
+		if (state.phase !== 'running') return { state, events: [] }
+		const previous = this.read()
+		const run = stepDriftRun(previous, input)
+		this.run = run
+		const elapsed =
+			state.elapsed +
+			(run.status === 'finished'
+				? (run.progress.finishFraction ?? 1) * RACE_TICK_SECONDS
+				: RACE_TICK_SECONDS)
+		const projected = this.project(state, run, elapsed, {
+			deltaSeconds: RACE_TICK_SECONDS,
+			random,
+		})
+		const events =
+			run.status === 'finished' && previous.status === 'driving'
+				? [{ type: 'race-finished' as const, reason: 'finished' as const }]
+				: []
+		return { state: projected, events }
+	}
+
+	private project(
+		state: RaceState,
+		run: DriftRun,
+		elapsed: number,
+		{
+			previousCamera = state.cameraHints,
+			effects = state.effects,
+			deltaSeconds = 0,
+			random,
+		}: DriftProjectionOptions = {},
+	): RaceState {
+		const vehicle = projectVehicle(run, state, elapsed)
+		const cameraHints = buildRaceCameraHints(
+			state.path,
+			vehicle,
+			state.reversed,
+			previousCamera ?? undefined,
+			deltaSeconds,
+		)
+		const nextEffects = random
+			? advanceRaceEffects(effects, [vehicle], [], deltaSeconds, {
+					random,
+					tick: state.tick,
+					isRaised: () => false,
+				})
+			: effects
+		return {
+			...state,
+			vehicles: [vehicle],
+			elapsed,
+			phase: run.status === 'driving' ? state.phase : 'finished',
+			tick: deltaSeconds > 0 ? state.tick + 1 : state.tick,
+			cameraHints,
+			effects: nextEffects,
+		}
+	}
+}
+
+function projectVehicle(
+	run: DriftRun,
+	state: RaceState,
+	elapsed: number,
+): RaceVehicle {
+	const segmentCount = run.course.segments.length
+	const cursorIndex = Math.round(run.progress.cursor)
+	const travelIndex =
+		segmentCount > 0
+			? ((cursorIndex % segmentCount) + segmentCount) % segmentCount
+			: 0
+	const pathIndex = state.reversed
+		? state.path.closed
+			? (segmentCount - travelIndex) % segmentCount
+			: Math.max(0, segmentCount - 1 - travelIndex)
+		: travelIndex
+	const finishedAt = run.status === 'finished' ? elapsed : null
+	return {
+		...run.driver,
+		pathIndex,
+		pathDistance: run.progress.routeDistance,
+		lap: run.progress.lap - 1,
+		nextSector: run.progress.gate + 1,
+		finishedAt,
+		gridApproach: false,
+		currentSurface: 'street',
+		onCurb: false,
+	}
+}

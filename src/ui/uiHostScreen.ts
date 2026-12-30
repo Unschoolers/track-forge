@@ -1,3 +1,5 @@
+import { usesEditorApproach } from '@/application/race/raceSessionTypes'
+import { createDriftHeader } from './screens/driftHud'
 import { createPlaygroundHeader } from './playground/hud'
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
@@ -73,6 +75,7 @@ function bindHomeIndicators(
 
 function previewActions(context: ScreenContext) {
   const setup = context.runtime.raceSession.snapshot().setup
+  if (setup?.driftTrial) return { header: createDriftHeader }
   if (setup?.arcade && context.arcade?.panel) return { header: context.arcade.panel.header }
   const edit = () => context.controller.dispatch({ type: 'exit-editor-test-drive' })
   const game = setup?.playground
@@ -103,7 +106,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
           }),
       },
     )
-    if (state.editorTestDrive && context.runtime.editorViewport) {
+    if (context.runtime.editorViewport && usesEditorApproach(context.runtime.raceSession.snapshot().setup)) {
       holdDriveMarker(raceHud.element, state, context.runtime.raceSession.snapshot(), context.runtime.editorViewport.camera)
     }
     context.setCleanup(() => raceHud.destroy())
@@ -142,6 +145,7 @@ function createHostHomeScreen(
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
         nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
+        drift: () => context.controller.dispatch({ type: 'open-drift' }),
         raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
         cup: () => context.controller.dispatch({ type: 'open-cup' }),
         resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),

@@ -1,0 +1,21 @@
+.home-mode-panel:has(.home-drift) { grid-template-columns: minmax(0, 1fr) 25%; }
+.home-mode-panel .home-drift { padding-inline: .3rem; }
+.drift-modal .modal-card { width: min(100%, 32rem); }
+.drift-modal .modal-body, .drift-options, .drift-map { display: grid; gap: .75rem; align-content: center; }
+.drift-map { justify-items: center; gap: .35rem; }
+.drift-map canvas { width: min(100%, 48dvh); aspect-ratio: 16 / 11; touch-action: none; border-radius: .75rem; }
+.drift-hint { font-size: .82rem; text-align: center; }
+.drift-modal .tf-menu-choice-label { font-size: .88rem; padding-inline: .18rem; }
+.drift-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.3fr; gap: .5rem; }
+.drift-modal .tf-menu-action { padding-inline: .45rem; font-size: .96rem; }
+.drift-score .race-lap-line { grid-template-columns: auto; gap: 0; }
+@media (orientation: landscape) and (min-width: 600px) {
+  .drift-modal .modal-card { width: min(100%, 54rem); }
+  .drift-modal .modal-body { grid-template-columns: 1fr 1fr; align-items: center; }
+  .drift-map canvas { width: min(100%, 64dvh); }
+}
+@media (max-height: 450px) {
+  .drift-modal .modal-card { gap: .4rem; padding-block: .5rem; }
+  .drift-modal .modal-header, .drift-modal .modal-footer { padding-block: .25rem; }
+  .drift-options { gap: .35rem; }
+}

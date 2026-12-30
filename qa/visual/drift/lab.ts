@@ -9,9 +9,9 @@ import { bindRaceHudControls, createRaceHudControls } from '@/ui/screens/raceHud
 import { setTextIfChanged } from '@/ui/screens/raceHudDom'
 import { stage } from './camera'
 import { driveClock } from './clock'
-import { editor } from './editor'
-import { road } from './layouts'
-import { loadImage, paints, parking } from './lot'
+import { editor } from '@/ui/driftEditor'
+import { road } from '@/domain/race/driftLayouts'
+import { loadImage, paints, parking } from '@/presentation/driftLot'
 
 function get<T extends HTMLElement>(selector: string, type: new () => T) {
   const node = document.querySelector(selector)

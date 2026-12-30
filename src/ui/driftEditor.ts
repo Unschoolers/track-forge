@@ -1,11 +1,11 @@
 import { TAU } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import { createDriftCourse } from '@/domain/race/driftCourse'
-import { HALF, LOT, circuit, distance, overlaps, road, sprint, type Layout } from './layouts'
-import { context, lot } from './lot'
+import { HALF, LOT, circuit, distance, overlaps, validLayout, road, sprint, type Layout } from '@/domain/race/driftLayouts'
+import { context, lot } from '@/presentation/driftLot'
 
 const { width: WIDTH, height: HEIGHT, margin } = LOT
-const HANDLE = { radius: 26, grabRadius: 86, spacing: 95 }
+const HANDLE = { radius: 26, grabRadius: 86 }
 
 function pointAt(canvas: HTMLCanvasElement, event: PointerEvent) {
   const area = canvas.getBoundingClientRect()
@@ -25,14 +25,6 @@ function handles(ctx: CanvasRenderingContext2D, layout: Layout) {
   }
 }
 
-function validLayout(layout: Layout) {
-  const first = layout.points[0]
-  return first && layout.points.every((point, i) => {
-    const next = layout.points[i + 1] ?? (layout.laps > 1 ? first : undefined)
-    return !next || distance(point, next) > HANDLE.spacing
-  })
-}
-
 function preview(ctx: CanvasRenderingContext2D, surface: CanvasPattern, layout: Layout) {
   const path = road(layout)
   const course = createDriftCourse(path, layout.laps)
@@ -41,12 +33,13 @@ function preview(ctx: CanvasRenderingContext2D, surface: CanvasPattern, layout: 
   return course
 }
 
-export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: HTMLElement) {
+export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: HTMLElement, initial = sprint) {
   const ctx = context(canvas)
   canvas.width = WIDTH
   canvas.height = HEIGHT
   const layouts = { sprint, circuit }
-  let key: keyof typeof layouts = 'sprint'
+  let key: keyof typeof layouts = initial.laps > 1 ? 'circuit' : 'sprint'
+  layouts[key] = initial
   let selected = -1
 
   function show() {
@@ -90,3 +83,5 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
     reset() { layouts[key] = key === 'sprint' ? sprint : circuit; show() },
   }
 }
+
+export { parking } from '@/presentation/driftLot'

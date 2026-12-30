@@ -8,7 +8,7 @@ import type { RoadPath } from '@/domain/track/roadPathTypes'
 export const DRIFT_HALF_WIDTH = ROAD_GEOMETRY.surfaceWidth
 
 const WIDTH_SQUARED = DRIFT_HALF_WIDTH * DRIFT_HALF_WIDTH
-const CHECKPOINT_COUNT = 3
+export const DRIFT_CHECKPOINT_COUNT = 3
 const TURN_THRESHOLD = 0.09
 const MIN_BEND_SAMPLES = 4
 // The canonical centerline samples are six units apart. A gap under one
@@ -180,14 +180,14 @@ function compileGates(path: RoadPath, reversed: boolean): DriftGate[] {
   if (path.points.length <= 1) return []
   const segments = path.points.length - Number(!path.closed)
   const gates: DriftGate[] = []
-  for (let index = 0; index <= CHECKPOINT_COUNT + 1; index++) {
-    const travelPosition = index * segments / (CHECKPOINT_COUNT + 1)
+  for (let index = 0; index <= DRIFT_CHECKPOINT_COUNT + 1; index++) {
+    const travelPosition = index * segments / (DRIFT_CHECKPOINT_COUNT + 1)
     const lower = Math.floor(travelPosition)
     const lowerDistance = routeDistance(path, reversed, lower)
     const upperDistance = routeDistance(path, reversed, lower + 1)
     const distance = lowerDistance + (upperDistance - lowerDistance) * (travelPosition - lower)
     const position = reversed ? segments - travelPosition : travelPosition
-    const kind = index === 0 ? 'start' : index === CHECKPOINT_COUNT + 1 ? 'finish' : 'checkpoint'
+    const kind = index === 0 ? 'start' : index === DRIFT_CHECKPOINT_COUNT + 1 ? 'finish' : 'checkpoint'
     const gate = gateAt(path, reversed, position, { kind, distance, cursor: lower })
     if (gate) gates.push(gate)
   }

@@ -2,7 +2,7 @@ import type { Vector2 } from '@/domain/model'
 import { DRIFT_HALF_WIDTH, type DriftCourse, type DriftGate } from '@/domain/race/driftCourse'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { buildRoadRibbon, type RoadRibbonSample } from '@/domain/track/trackGeometry'
-import { HALF } from './layouts'
+import { HALF } from '@/domain/race/driftLayouts'
 import { RoadStamp, STAMPS } from '@/presentation/roadDecorationArt'
 import asphalt from '@/assets/environments/cityscape/service-asphalt.webp'
 import blue from '@/assets/vehicles/blue.webp'
@@ -110,7 +110,7 @@ function drawArrow(ctx: CanvasRenderingContext2D, point: RoadRibbonSample) {
   ctx.restore()
 }
 
-export function lot(path: RoadPath, course: DriftCourse, surface: CanvasPattern) {
+export function lot(path: RoadPath, course: DriftCourse, surface?: CanvasPattern) {
   const samples = buildRoadRibbon(path)
   if (!samples[0]) throw new Error('Missing ribbon')
   const sprite = coneSprite(samples[0])
@@ -121,8 +121,10 @@ export function lot(path: RoadPath, course: DriftCourse, surface: CanvasPattern)
   const lane = trace(path.points, path.closed)
   const arrows = samples.filter((_, i) => i % ARROW.stride === ARROW.first)
   return (ctx: CanvasRenderingContext2D, center: Vector2, radius: number) => {
-    ctx.fillStyle = surface
-    ctx.fillRect(center.x - radius, center.y - radius, radius + radius, radius + radius)
+    if (surface) {
+      ctx.fillStyle = surface
+      ctx.fillRect(center.x - radius, center.y - radius, radius + radius, radius + radius)
+    }
     ctx.strokeStyle = '#080d1a4d'
     ctx.lineWidth = DRIFT_HALF_WIDTH + DRIFT_HALF_WIDTH
     ctx.stroke(lane)

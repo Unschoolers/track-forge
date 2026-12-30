@@ -138,6 +138,10 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
   })
   const race = new RaceGameCoordinator({
     raceSession: dependencies.raceSession,
+    driftOwner: () => {
+      const account = dependencies.cloudProgress?.snapshot()
+      return playgroundAuthor(account) ? account?.userId : undefined
+    },
     challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
     challengeEpoch: () => dependencies.cloudProgress?.accountEpoch?.(),
     readShopTrialConfig: () => readShopTrialConfig(dependencies.cloudProgress, dependencies.isOnline?.()),

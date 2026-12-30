@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { startDriftRun, stepDriftRun } from '@/domain/race/driftRun'
 import { driveClock } from '../../qa/visual/drift/clock'
-import { circuit, overlaps, road, sprint, type Layout } from '../../qa/visual/drift/layouts'
+import { circuit, overlaps, road, sprint, type Layout } from '@/domain/race/driftLayouts'
 
 type Segment = readonly [ticks: number, steering: number, brakeTicks?: number]
 const sBend: Segment[] = [[90, 0], [52, -1, 6], [18, 0], [93, 1, 6], [44, 0], [211, -1, 6], [90, 0]]

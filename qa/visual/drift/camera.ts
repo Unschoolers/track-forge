@@ -4,8 +4,8 @@ import type { DriftRun } from '@/domain/race/driftRun'
 import { wrapAngleRadians } from '@/domain/geometry/math'
 import { advanceRaceCamera, createRaceCamera, raceCameraRotation, raceCameraView } from '@/phaser/camera/raceCamera'
 import { TAU } from '@/domain/config'
-import { HALF, LOT } from './layouts'
-import { context, lot, trace } from './lot'
+import { HALF, LOT } from '@/domain/race/driftLayouts'
+import { context, lot, trace } from '@/presentation/driftLot'
 
 const BODY = { length: 38, axle: 11, halfTrack: 7, shadow: { y: 2, length: 21, height: .56 } }
 const POINTER = { tip: 98, tail: 60, notch: 40 }
