@@ -173,14 +173,15 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  { surface = 'none', track }: {
+  { surface = 'none', track, motion }: {
+    readonly motion?: boolean | undefined
     readonly surface?: SurfaceWeathering
     readonly track?: Pick<Track, 'points' | 'environmentId' | 'cityscapeAppearance' | 'desertAppearance' | 'kidsRoomAppearance'>
   } = {},
 ): RaceTrackVisibility | undefined {
   const points = track?.points ?? []
   const roadZones = track ? activeSceneryZones(track) : undefined
-  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, { surface, roadZones })
+  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, { surface, roadZones, motion })
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
   // Complete atlas tiles include shoulders, road base and textured fill.
   // Only the untextured fallback needs the original ribbon graphics.
@@ -205,6 +206,12 @@ export function renderRaceTrackGeometryBase(
     renderTrackMarkers(geometry, night, () => graphics)
   }
   addRoadTransitionBatches(markings, geometry.path, night)
+  return raceVisibility(bitmap, markings, updateVisibility)
+}
+
+function raceVisibility(
+  bitmap: MeadowBitmapRenderer | undefined, markings: ReturnType<typeof createMarkingBatches>, updateVisibility: UpdateRaceTrack | undefined,
+): RaceTrackVisibility {
   const refresh = bitmap && atlasMarkingVisibility(bitmap, markings.batches)
   const update: UpdateRaceTrack = (view, paddedViewport, inView) => {
     updateVisibility?.(view, paddedViewport)

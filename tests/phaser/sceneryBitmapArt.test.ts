@@ -13,6 +13,8 @@ import * as atlasTexture from '@/phaser/rendering/sceneryAtlasTexture'
 import * as shadowAtlas from '@/phaser/rendering/sceneryShadowAtlas'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { isTallProp } from '@/phaser/rendering/sceneryHeight'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { MeadowElevation } from '@/phaser/rendering/meadowElevation'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 
 // Headless Phaser boundary. Keep image allocation and texture registration observable.
@@ -466,4 +468,39 @@ describe('snow deposit variation', () => {
     }
     expect([...indices].reverse().map(snowSceneryTransform)).toEqual([...transforms].reverse())
   })
+})
+
+it('moves the boulder and its night contact within a cached Meadow window without rebuilding either', () => {
+  const cells = Array.from({ length: 36 }, (_, i) => ({
+    kind: 'hill' as const, level: 2 as const, column: 1 + i % 6, row: 9 + Math.floor(i / 6),
+  }))
+  const field = new MeadowElevation(buildTrackGeometry({
+    routeKind: 'point-to-point', terrain: { cellSize: 32, cells },
+    points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }],
+  }).path)
+  const scene = new Phaser.Scene()
+  const sprite = {
+    ...pooledImage(), x: 0, y: 0,
+    setPosition(x: number, y: number) { this.x = x; this.y = y; return this },
+  }
+  const contact = { ...pooledImage(), x: 0, y: 0, setSmoothness: vi.fn().mockReturnThis() }
+  const image = vi.fn(() => sprite)
+  const ellipse = vi.fn(() => contact)
+  Object.assign(scene.add, { image, ellipse })
+  Object.assign(scene, { textures: { exists: () => true } })
+  const renderer = new SceneryRenderer(scene.add.graphics(), () => bitmap)
+  renderer.elevation = field
+  const props = [{ kind: 'grass-boulder', x: 128, y: 384 }] as const
+  const view = { centerX: 116, centerY: 384, width: 96, height: 96, zoom: 1, rotation: 0 }
+  renderer.render(view, 'grass', props, true)
+  expect(sprite.x).toBeGreaterThan(128)
+  expect(contact.x).toBeGreaterThan(133)
+  renderer.render({ ...view, centerX: 140 }, 'grass', props, true)
+  expect(sprite.x).toBeLessThan(128)
+  expect(contact.x).toBeLessThan(133)
+  expect(image).toHaveBeenCalledOnce()
+  expect(ellipse).toHaveBeenCalledOnce()
+  renderer.destroy()
+  expect(contact.destroy).toHaveBeenCalledOnce()
+  expect(sprite.destroy).toHaveBeenCalledOnce()
 })
