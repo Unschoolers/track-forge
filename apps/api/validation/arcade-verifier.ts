@@ -6,7 +6,8 @@ import { resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { MAX_ARCADE_LEVEL_BYTES, validArcadeBuild, type ArcadeBuild, type ArcadeScore } from '@/domain/playground/arcade'
 import { isPlaygroundRules } from '@/domain/playground/levels'
 import { PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundProgress, type PlaygroundRules } from '@/domain/playground/model'
-import { ARCADE_BUILD, ARCADE_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION, type ArcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
+import { ARCADE_BUILD, BUILD_ARCADE_PROOF_VERSION, COIN_FINISH_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION,
+  arcadeProofVersion, type ArcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
 import { createPlaygroundRun } from '@/domain/playground/run'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
@@ -116,7 +117,7 @@ function arcadeControls(value: unknown): ArcadeTape | undefined {
   const build = replayBuild(value)
   if (!build) return
   const version = value.version
-  if (version !== ARCADE_PROOF_VERSION && version !== LEGACY_ARCADE_PROOF_VERSION) return
+  if (version !== LEGACY_ARCADE_PROOF_VERSION && version !== BUILD_ARCADE_PROOF_VERSION && version !== COIN_FINISH_PROOF_VERSION) return
   try {
     const tape = decodeControls(value.controls)
     if (tape.controls.every(([, , , , recover]) => recover === 0)) return { ...tape, version, build }
@@ -179,6 +180,7 @@ export function verifyArcadeProof(value: unknown, proof: unknown): ArcadeScore |
   const level = decodeLevel(value)
   if (!level) return null
   if (tape.version === LEGACY_ARCADE_PROOF_VERSION && !legacyClock(level.rules)) return null
+  if (tape.version === COIN_FINISH_PROOF_VERSION && arcadeProofVersion(level) !== tape.version) return null
   const state = spawn(level, tape.build)
   return state && withinRunBudget(level.rules, state) ? replay(level, state, tape) : null
 }

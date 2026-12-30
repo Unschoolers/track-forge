@@ -11,6 +11,7 @@ import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
+import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateArcadeLevel, verifyArcadeProof } from '../../validation/arcade-verifier'
 
@@ -77,25 +78,62 @@ describe('Arcade replay verification', () => {
     expect(verifyArcadeProof(stored, { version: 3, controls: [controlRow(ticks)] })).toBeNull()
   })
 
-  it.each(['complete', 'partial at timeout'] as const)('scores a Coin Rush %s using the last distinct pickup tick', outcome => {
+  it('scores a partial finish by the last pickup and requires the exact v3 finish tick', () => {
     const coin = { x: 140, y: 150 }
-    const coins = outcome === 'complete' ? [coin] : [coin, { x: 150, y: 10_000 }]
-    const { stored, proof, progress } = drive({ track: straight, rules: { kind: 'coin-rush', coins } })
-    expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
-    expect(progress.outcome).toBe('complete')
-    if (outcome === 'partial at timeout') expect(progress.remaining).toBe(0)
-    const score = verifyArcadeProof(stored, proof)
+    const level = { track: straight, rules: { kind: 'coin-rush', coins: [coin, { x: 0, y: 10_000 }] } } satisfies PlaygroundLevel
+    const { stored, proof, progress, result } = drive(level)
+    const ticks = Math.round((result.playerTime ?? 0) / RACE_TICK_SECONDS)
+    const tape = (length: number) => ({ version: 3, build: blueDriver, controls: [[length, 0, 1, 0, 0]] })
+    expect(proof).toEqual(tape(ticks))
+    expect(progress).toMatchObject({ outcome: 'complete', count: 1 })
+    expect(progress.remaining).toBeGreaterThan(0)
     const completion = drive({ track: straight, rules: { kind: 'coin-rush', coins: [coin] } })
-    expect(score).toEqual({ count: 1, timeMs: Math.round((completion.result.playerTime ?? 0) * 1000), distance: 0, car: 'blue' })
-    expect(score?.timeMs).toBeGreaterThan(0)
-    expect(score?.timeMs).toBeLessThan(60_000)
+    expect(completion.progress.outcome).toBe('complete')
+    const timeMs = Math.round((completion.result.playerTime ?? 0) * 1000)
+    expect(timeMs).toBeGreaterThan(0)
+    expect(timeMs).toBeLessThan(ticks * RACE_TICK_SECONDS * 1000)
+    const score = { count: 1, timeMs, distance: 0, car: 'blue' }
+    expect(verifyArcadeProof(completion.stored, completion.proof)).toEqual(score)
+    expect(verifyArcadeProof(stored, proof)).toEqual(score)
+    expect(verifyArcadeProof(stored, tape(ticks - 1))).toBeNull()
+    expect(verifyArcadeProof(stored, tape(ticks + 1))).toBeNull()
+
+    // Older clients could drive past the stripe until their 60-second clock expired.
+    const controls = [[3600, 0, 1, 0, 0]]
+    expect(verifyArcadeProof(stored, { version: 1, controls })).toEqual(score)
+    expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls })).toEqual(score)
+    expect(verifyArcadeProof(stored, { ...tape(ticks), version: 2 })).toBeNull()
+    expect(verifyArcadeProof(stored, { ...tape(ticks), version: 4 })).toBeNull()
+  })
+
+  it.each([timeBomb, jump])('rejects a v3 envelope for an otherwise valid $rules.kind run', level => {
+    const { stored, proof } = drive(level)
+    if (!proof || typeof proof !== 'object') throw new Error('Expected a captured control tape.')
+    expect(verifyArcadeProof(stored, proof)).not.toBeNull()
+    expect(verifyArcadeProof(stored, { ...proof, version: 3 })).toBeNull()
+  })
+
+  it.each([
+    { name: 'temporary spawn strip', track: { ...straight, points: [], recoveryCheckpoints: [] } },
+    { name: 'legacy circuit', track: createStarterTrack(straight.id, 1) },
+  ])('retains v2 on a $name and rejects a relabelled v3 proof', ({ track }) => {
+    const first = track.points[0] ?? { x: 0, y: 0 }
+    const coins = [{ x: first.x, y: first.y, scale: 1.5 }, { x: 0, y: 10_000 }]
+    const { stored, progress, proof } = drive({ track, rules: { kind: 'coin-rush', seconds: 7, coins } })
+    expect(progress).toMatchObject({ outcome: 'complete', remaining: 0, count: 1 })
+    expect(proof).toMatchObject({ version: 2 })
+    if (!proof || typeof proof !== 'object') throw new Error('Expected a captured control tape.')
+    expect(verifyArcadeProof(stored, proof)).toMatchObject({ count: 1 })
+    expect(verifyArcadeProof(stored, { ...proof, version: 3 })).toBeNull()
   })
 
   it('rejects a Coin Rush timeout with zero pickups', () => {
     const { stored, proof, progress } = drive({ track: straight, rules: { kind: 'coin-rush', coins: [{ x: 0, y: 10_000 }] } })
     expect(progress).toMatchObject({ outcome: 'timeout', count: 0 })
     expect(proof).toBeUndefined()
-    expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls: [[3600, 0, 1, 0, 0]] })).toBeNull()
+    for (const version of [2, 3]) {
+      expect(verifyArcadeProof(stored, { version, build: blueDriver, controls: [[3600, 0, 1, 0, 0]] })).toBeNull()
+    }
   })
 
   it('preserves validated objective scale and rejects malformed or unplaced server rules', () => {
@@ -159,8 +197,10 @@ describe('Arcade replay verification', () => {
       const proof = prepared.proof()
       if (!proof || typeof proof !== 'object' || !('controls' in proof)) throw new Error('Expected a captured control tape.')
       expect(session.snapshot().state?.vehicles[0]?.x).toBeLessThan(spawnX)
-      expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
+      expect(proof).toMatchObject({ version: 3, build: { car: 'blue' } })
       expect(verifyArcadeProof(stored, proof)).toEqual({ count: 1, distance: 0, timeMs: expect.any(Number), car: 'blue' })
+      expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls: proof.controls }))
+        .toEqual({ count: 1, distance: 0, timeMs: expect.any(Number), car: 'blue' })
       expect(verifyArcadeProof(stored, { version: 1, controls: proof.controls })).toBeNull()
     } finally { session.destroy() }
   })
@@ -180,7 +220,7 @@ describe('Arcade replay verification', () => {
     const { proof, stored, progress } = drive({ track: straight, rules })
     expect(progress).toMatchObject({ count: 1, outcome: 'complete', remaining: 0 })
     const controls = [[180, 0, 1, 0, 0]]
-    expect(proof).toEqual({ version: 2, build: { car: 'blue' }, controls })
+    expect(proof).toEqual({ version: 3, build: { car: 'blue' }, controls })
     expect(verifyArcadeProof(stored, proof)).toMatchObject({ count: 1, car: 'blue' })
     expect(verifyArcadeProof(stored, { version: 1, controls })).toBeNull()
     expect(verifyArcadeProof(stored, { version: 2, build: blueDriver, controls: [[181, 0, 1, 0, 0]] })).toBeNull()

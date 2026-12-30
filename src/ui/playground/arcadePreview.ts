@@ -1,4 +1,4 @@
-import { PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundRules } from '@/domain/playground/model'
+import { hasCoinFinish, PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundRules } from '@/domain/playground/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { createUiSurface, element } from '@/ui/dom'
 import { dot, levelMap } from './map'
@@ -18,7 +18,7 @@ function objectiveMap(name: string, level: PlaygroundLevel, geometry: TrackGeome
 export function arcadePreview(name: string, level: PlaygroundLevel, geometry: TrackGeometryService) {
   const preview = createUiSurface('section', 'arcade-preview', 'dense')
   const { rules } = level
-  const goal = `${clockLabel(rules)} · ${rules.seconds ?? PLAYGROUND_SECONDS}s. ${instructions(rules)}`
+  const goal = `${clockLabel(rules)} · ${rules.seconds ?? PLAYGROUND_SECONDS}s. ${instructions(level)}`
   preview.append(element('h3', 'arcade-name', name), objectiveMap(name, level, geometry), element('p', 'play-help', goal))
   return preview
 }
@@ -27,12 +27,16 @@ function clockLabel(rules: PlaygroundRules) {
   return rules.kind === 'time-bomb' ? 'Start' : 'Limit'
 }
 
-function instructions(rules: PlaygroundRules) {
+function instructions(level: PlaygroundLevel) {
+  const { rules } = level
   switch (rules.kind) {
     case 'time-bomb': return rules.gateSeconds
       ? `Reach each gate to extend the fuse. Up to ${totalFuse(rules, rules.gateSeconds.length)}s total.`
       : `Each gate adds ${rules.bonus}s. Finish before the fuse runs out.`
-    case 'coin-rush': return 'Collect the most coins. First to that total wins ties.'
+    case 'coin-rush': {
+      const finish = hasCoinFinish(level) ? ' Cross the line with a coin to finish.' : ''
+      return `Collect the most coins.${finish} First to that total wins ties.`
+    }
     case 'precision-jump': return 'Closest to center wins. First landing only.'
   }
 }
@@ -49,7 +53,7 @@ export function arcadeChallenge(name: string, geometry: TrackGeometryService) {
   function show(level: PlaygroundLevel) {
     const { rules } = level
     clock.append(`${rules.seconds ?? PLAYGROUND_SECONDS}s`, element('small', '', clockLabel(rules)))
-    help.textContent = instructions(rules)
+    help.textContent = instructions(level)
     preview.append(objectiveMap(name, level, geometry))
   }
   return { preview, show, help }

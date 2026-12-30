@@ -1,10 +1,12 @@
+import { ROAD_GEOMETRY } from '@/domain/config'
 import { clamp, distance } from '@/domain/geometry/math'
-import { finishGateNumber } from '@/domain/race/arcadeTimingGate'
+import { finishGateNumber, pendingTimingGateIndex } from '@/domain/race/arcadeTimingGate'
+import { roadGateCrossingFraction, timingGateCrossingRadius } from '@/domain/race/progress'
 import { type RaceEvent, type RaceStep, type RaceStepResult, stepRace } from '@/domain/race/raceEngine'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { coinRadius, PLAYGROUND_SECONDS, targetRadius, type ObjectivePoint, type PlaygroundProgress, type PlaygroundRules, type PlaygroundRun } from './model'
 import { createPlaygroundDrive } from './drive'
-import { ARCADE_PROOF_VERSION, type ArcadeProofVersion } from './proof'
+import { COIN_FINISH_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION, type ArcadeProofVersion } from './proof'
 
 const CLOCK_EPSILON = 1e-9
 
@@ -49,35 +51,53 @@ function timeBomb({ seconds, bonus, gateSeconds }: Extract<PlaygroundRules, { ki
   } }
 }
 
-function coinIsInReach(coin: ObjectivePoint, before: RaceVehicle, player: RaceVehicle): boolean {
+function coinIsInReach(coin: ObjectivePoint, before: RaceVehicle, player: RaceVehicle, until: number): boolean {
   const radius = coinRadius(coin)
-  if (!before.grounded) return distance(coin, player) <= radius
+  if (!before.grounded) return until === 1 && distance(coin, player) <= radius
   const dx = player.x - before.x
   const dy = player.y - before.y
   const squaredLength = dx * dx + dy * dy
   if (squaredLength === 0) return distance(coin, player) <= radius
-  const position = clamp(((coin.x - before.x) * dx + (coin.y - before.y) * dy) / squaredLength, 0, 1)
+  const position = clamp(((coin.x - before.x) * dx + (coin.y - before.y) * dy) / squaredLength, 0, until)
   return distance(coin, { x: before.x + position * dx, y: before.y + position * dy }) <= radius
 }
 
-function collectCoins(coins: readonly ObjectivePoint[], collected: ReadonlySet<number>, { frame, player, before }: PlaygroundTick): ReadonlySet<number> {
-  if (!player.grounded || frame.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) return collected
+function collectCoins(coins: readonly ObjectivePoint[], collected: ReadonlySet<number>, { player, before }: PlaygroundTick, until = 1): ReadonlySet<number> {
+  if (!player.grounded) return collected
   let next: Set<number> | undefined
   for (const [index, coin] of coins.entries()) {
-    if (collected.has(index) || !coinIsInReach(coin, before, player)) continue
+    if (collected.has(index) || !coinIsInReach(coin, before, player, until)) continue
     next ??= new Set(collected)
     next.add(index)
   }
   return next ?? collected
 }
 
-function coinRush(coins: readonly ObjectivePoint[], seconds: number): PlaygroundPolicy {
+// Free driving resets sector progress. Test the physical stripe independently of checkpoints.
+function coinFinishFraction({ frame, before, player }: PlaygroundTick): number | undefined {
+  const race = frame.state
+  if (race.path.closed) return
+  const finish = pendingTimingGateIndex(race, finishGateNumber(race))
+  return roadGateCrossingFraction(race.path, before, player, finish, {
+    reversed: race.reversed, roadRadius: timingGateCrossingRadius(ROAD_GEOMETRY.onRoadRadius, true),
+    roadEnvelopeRadius: ROAD_GEOMETRY.onRoadRadius,
+  })
+}
+
+function coinRush(coins: readonly ObjectivePoint[], seconds: number, useFinish: boolean): PlaygroundPolicy {
   return { seconds, freeDrive: true, advance(progress, tick) {
     const remaining = timeLeft(seconds, tick.frame.state.elapsed)
     if (remaining === 0) return { ...progress, remaining, outcome: progress.count > 0 ? 'complete' : 'timeout' }
-    const collected = collectCoins(coins, progress.collected, tick)
+    if (tick.frame.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === tick.player.id)) {
+      return { ...progress, remaining }
+    }
+    const crossing = useFinish ? coinFinishFraction(tick) : undefined
+    let collected = collectCoins(coins, progress.collected, tick, crossing)
+    const finished = crossing !== undefined && collected.size > 0
+    // A zero-coin pass stays live. A later pickup in this tick cannot finish it retroactively.
+    if (crossing !== undefined && !finished) collected = collectCoins(coins, collected, tick)
     const count = collected.size
-    return { remaining, count, collected, outcome: count === coins.length ? 'complete' : undefined }
+    return { remaining, count, collected, outcome: finished || count === coins.length ? 'complete' : undefined }
   } }
 }
 
@@ -92,10 +112,10 @@ function precisionJump(target: ObjectivePoint, seconds: number): PlaygroundPolic
   } }
 }
 
-function playgroundPolicy(rules: PlaygroundRules): PlaygroundPolicy {
+function playgroundPolicy(rules: PlaygroundRules, version: ArcadeProofVersion): PlaygroundPolicy {
   switch (rules.kind) {
     case 'time-bomb': return timeBomb(rules)
-    case 'coin-rush': return coinRush(rules.coins, rules.seconds ?? PLAYGROUND_SECONDS)
+    case 'coin-rush': return coinRush(rules.coins, rules.seconds ?? PLAYGROUND_SECONDS, version === COIN_FINISH_PROOF_VERSION)
     case 'precision-jump': return precisionJump(rules.target, rules.seconds ?? PLAYGROUND_SECONDS)
   }
 }
@@ -142,10 +162,10 @@ function playerIn(state: RaceState): RaceVehicle | undefined {
   return state.vehicles.find(vehicle => vehicle.player)
 }
 
-export function createPlaygroundRun(rules: PlaygroundRules, version: ArcadeProofVersion = ARCADE_PROOF_VERSION): PlaygroundRun {
-  const drive = version === ARCADE_PROOF_VERSION ? createPlaygroundDrive() : undefined
+export function createPlaygroundRun(rules: PlaygroundRules, version: ArcadeProofVersion = COIN_FINISH_PROOF_VERSION): PlaygroundRun {
+  const drive = version === LEGACY_ARCADE_PROOF_VERSION ? undefined : createPlaygroundDrive()
   const advance = drive?.step ?? stepRace
-  const policy = playgroundPolicy(rules)
+  const policy = playgroundPolicy(rules, version)
   const initial = (): PlaygroundProgress => ({ remaining: policy.seconds, count: 0, collected: new Set() })
   let progress = initial()
   const step: RaceStep = (state, input, deltaSeconds, random, observeAiDecision) => {

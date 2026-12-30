@@ -912,6 +912,27 @@ describe('Arcade editor previews', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
+  it.each(['editor', 'arcade'])('ends Coin Rush with a partial score at the finish in %s', async context => {
+    const { controller, race, writes } = createFixture()
+    const saved = savedArcade('coin-rush')
+    const card: ArcadeCard = { kind: 'coin-rush', name: saved.name, revision: 'r-coins' }
+    if (context === 'editor') {
+      controller.dispatch({ type: 'edit-arcade-track', saved })
+      controller.dispatch({ type: 'test-drive-editor' })
+    } else {
+      controller.dispatch({ type: 'open-arcade', card })
+      controller.dispatch({ type: 'play-arcade', card, level: saved.level, car: 'red' })
+    }
+    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+    const game = requireFixture(race.snapshot().setup?.playground)
+    for (let i = 0; i < 100 && !game.read().outcome; i++) race.advance(0.125, input)
+    expect(game.read().outcome).toBe('complete')
+    expect(game.read().remaining).toBeGreaterThan(0)
+    if (context === 'editor') expect(controller.snapshot()).toMatchObject({ mode: 'editor', notice: expect.stringContaining('Finished!') })
+    else expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'arcade', card, proof: { version: 3 } } })
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
   it('runs a published Arcade challenge as practice and returns Home with its result after retry', async () => {
     const { controller, race, writes, ghosts } = createFixture()
     const card: ArcadeCard = { kind: 'time-bomb', name: 'Sunday Sprint', revision: 'r1' }

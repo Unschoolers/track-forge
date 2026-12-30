@@ -1,14 +1,16 @@
 import type { Preferences } from '@/application/ports/storage'
 import type { ArcadeBuild } from '@/domain/playground/arcade'
 import type { PlaygroundLevel, PlaygroundRun } from '@/domain/playground/model'
-import { ARCADE_BUILD, ARCADE_PROOF_VERSION, scoreableArcadeRun } from '@/domain/playground/proof'
+import { ARCADE_BUILD, arcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
 import { createPlaygroundRun } from '@/domain/playground/run'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { ProofCapture } from '@/application/race/proofCapture'
 import { preparePlayground } from './prepare'
 
-function recordArcadeRun(game: PlaygroundRun, build: ArcadeBuild): { game: PlaygroundRun; proof: () => unknown } {
+function recordArcadeRun(level: PlaygroundLevel, build: ArcadeBuild): { game: PlaygroundRun; proof: () => unknown } {
+  const version = arcadeProofVersion(level)
+  const game = createPlaygroundRun(level.rules, version)
   const setup = { ...ARCADE_BUILD, ...build }
   let capture = new ProofCapture(setup)
   let fixedTicks = true
@@ -32,7 +34,7 @@ function recordArcadeRun(game: PlaygroundRun, build: ArcadeBuild): { game: Playg
     },
     proof() {
       const result = capture.snapshot()
-      return result.status === 'complete' ? { version: ARCADE_PROOF_VERSION, build, controls: result.controls } : undefined
+      return result.status === 'complete' ? { version, build, controls: result.controls } : undefined
     },
   }
 }
@@ -42,6 +44,6 @@ export function prepareArcadeAttempt(level: PlaygroundLevel, geometry: TrackGeom
   if ('error' in preview) return preview
   const { car, playerTuning } = preview.setup
   const build = { car, ...(playerTuning ? { playerTuning } : {}) }
-  const { game, proof } = recordArcadeRun(createPlaygroundRun(level.rules), build)
+  const { game, proof } = recordArcadeRun(level, build)
   return { track: preview.track, setup: { ...preview.setup, playground: game }, proof }
 }

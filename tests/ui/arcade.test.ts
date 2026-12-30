@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createRaceHudCheckpoint } from '@/ui/screens/raceHudCues'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { ArcadeLauncher } from '@/ui/screens/arcadeLauncher'
+import { arcadePreview } from '@/ui/playground/arcadePreview'
 import { ArcadePanel } from '@/ui/playground/arcadePanel'
 import { createArcadeStudio } from '@/ui/admin/arcadeStudio'
 import { createPauseModal } from '@/ui/modals/pauseModal'
@@ -64,6 +65,15 @@ describe('Arcade publishing', () => {
     const modal = showEditorMenu({ ...state, editor, playgroundAuthor: true }, controller(), { close: noop, share: noop })
     expect(modal.querySelector('[data-action="menu-route-kind"]')).toBeNull()
     expect(modal.querySelector('[data-action="menu-environment"]')).toBeTruthy()
+  })
+
+  it('explains the finish only on Coin Rush courses with a real finish line', () => {
+    const course = starterLevel('coin-rush', 'grass')
+    const preview = (track: typeof course.track) => arcadePreview('Rush', { ...course, track }, geometry).textContent
+    const instruction = 'Cross the line with a coin to finish.'
+    expect(preview(course.track)).toContain(instruction)
+    expect(preview({ ...course.track, points: [] })).not.toContain(instruction)
+    expect(preview({ ...course.track, routeKind: 'circuit' })).not.toContain(instruction)
   })
 
   it('filters private drafts by type, previews, confirms replacement and separately confirms withdrawal', async () => {

@@ -45,6 +45,11 @@ export interface PlaygroundLevel {
   readonly rules: PlaygroundRules
 }
 
+// Check the authored track before preparation adds a temporary spawn strip to an empty draft.
+export function hasCoinFinish({ rules, track }: PlaygroundLevel): boolean {
+  return rules.kind === 'coin-rush' && track.routeKind === 'point-to-point' && track.points.length > 0
+}
+
 export interface PlaygroundProgress {
   readonly remaining: number
   readonly count: number
