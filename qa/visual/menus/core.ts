@@ -52,8 +52,11 @@ function home(mode: HomeMode = 'solo') {
   })
 }
 
-function options(tab: OptionsTab, connected = false) {
-  const state: AppSnapshot = { ...menuState(), overlay: { type: 'options', returnTo: 'home' } }
+function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapshot['preferences']> = {}) {
+  const base = menuState()
+  const state: AppSnapshot = {
+    ...base, preferences: { ...base.preferences, ...controls }, overlay: { type: 'options', returnTo: 'home' },
+  }
   const actions = { close: noop, editAvatar: noop, editTopper: noop, editPlayerName: noop, preferences: noop,
     setDifficulty: noop, setVolume: noop, previewVolume: noop }
   if (tab === 'updates') return createOptionsModal(state, actions, {
@@ -127,6 +130,8 @@ export const coreMenus = {
   'track-delete': () => createTrackDeleteModal(track.name, noop, noop),
   'options-race': () => options('race'), 'options-audio': () => options('audio'),
   'options-display': () => options('display'), 'options-controls': () => options('controls'),
+  'hud-wheel': () => activate(options('controls'), 'controlSize-custom'),
+  'hud-buttons': () => activate(options('controls', false, { steeringLayout: 'buttons', pedalMode: 'manual' }), 'controlSize-custom'),
   'options-profile': () => options('profile'), 'update-required': () => options('updates'),
   'options-account': () => options('profile', true),
   'account-actions': () => activate(options('profile', true), 'cloud-account-menu'),

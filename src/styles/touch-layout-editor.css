@@ -1,0 +1,66 @@
+.options-modal .control-sizes .choice-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: .3rem;
+}
+.options-modal .options-tab-panel .control-sizes .setup-choice {
+  min-width: 0;
+  padding-inline: .1rem;
+  font-size: clamp(.65rem, 3vw, .74rem);
+}
+.options-modal.editing-touch-layout { padding: 0; }
+#app .options-modal.editing-touch-layout .modal-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  display: block;
+  box-shadow: none;
+}
+.touch-layout-tools {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: calc(env(safe-area-inset-top) + 6px) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  max-width: 60rem;
+  margin: auto;
+}
+.touch-layout-tools .modal-title { margin: 0; font-size: clamp(1.15rem, 5vw, 1.75rem); }
+.touch-layout-tools .button { padding-inline: clamp(.55rem, 3vw, 1.4rem); }
+.touch-layout-tools .setup-section.touch-layout-size {
+  grid-area: 2 / 1 / 3 / -1;
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  padding: 0 .9rem;
+  gap: .6rem;
+  margin: 0;
+  font-size: .85rem;
+}
+.touch-layout-size output { text-align: end; font-variant-numeric: tabular-nums; font-weight: 700; }
+.touch-layout-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  font-size: .78rem;
+  line-height: 1.3;
+  text-shadow: 0 1px 3px var(--color-bg);
+}
+@media (orientation: landscape) {
+  .touch-layout-tools { grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
+  .touch-layout-tools .setup-section.touch-layout-size { grid-area: auto; }
+}
+@media (orientation: landscape) and (max-width: 740px) {
+  .touch-layout-tools { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .touch-layout-tools .modal-title { display: none; }
+  .touch-layout-tools .setup-section.touch-layout-size { grid-template-columns: auto minmax(0, 1fr) auto; }
+}
+#ui-root .touch-layout-preview[data-layout='drag'] .steering-pad { pointer-events: auto; }
+.touch-layout-preview [data-action^='position-'] { cursor: grab; touch-action: none; }
+.touch-layout-preview [data-action^='position-']:active { cursor: grabbing; }
+.touch-layout-preview [data-action^='position-'][aria-pressed='true'] {
+  outline: 2px solid var(--menu-control-selected-fill);
+  outline-offset: 3px;
+}

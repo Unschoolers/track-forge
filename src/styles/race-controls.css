@@ -28,3 +28,34 @@
   .race-controls { --steer-button-size: 52px; --pedal-size: 5rem; }
   .race-controls[data-size='large'] { --steer-button-size: 60px; --pedal-size: 5.3125rem; }
 }
+
+/* Keep the pause/timing row and the device edges clear. The layout editor
+   uses the same containing block, including in an immersive WebView. */
+.race-controls[data-size='custom'] {
+  top: calc(env(safe-area-inset-top) + 136px);
+}
+@media (orientation: landscape) {
+  .race-controls[data-size='custom'] { top: calc(env(safe-area-inset-top) + 88px); }
+}
+.race-controls[data-size='custom'] .race-boost-control {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+}
+.race-controls[data-positioned] .touch-steer-hint { display: none; }
+.race-controls[data-positioned] :is(.steering-pad, .steer-button, .brake-button, .throttle-button, .recover-button) {
+  position: absolute;
+  left: var(--control-x);
+  top: var(--control-y);
+  width: var(--control-width);
+  height: var(--control-height);
+  --fitted-pedal-size: var(--control-width);
+  margin: 0;
+  padding: 0;
+  transition: none;
+}
+#ui-root .race-controls[data-positioned][data-layout='drag'] .steering-pad {
+  transform: none;
+  font-size: calc(var(--control-width) / 4.75);
+}

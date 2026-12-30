@@ -7,6 +7,7 @@ import { element } from '@/ui/dom'
 import { createRaceHudHeader } from './raceHudHeader'
 import { createRaceHudCountdown, createRaceHudCheckpoint, createRaceHudFeedback } from './raceHudCues'
 import { createRaceHudControls, bindRaceHudControls, updateRaceHudControlAvailability, updateRaceHudBoost } from './raceHudControls'
+import { watchRaceLayout } from './touchControlLayout'
 import { createRaceHudFps } from './raceHudFps'
 import { setDisabledIfChanged } from './raceHudDom'
 import { raceLoadProgress } from '@/presentation/raceLoadProgress'
@@ -91,11 +92,13 @@ export function createRaceHud(
   }
   const stopProgress = progress.subscribe(() => countdown.update(raceSession.snapshot(), progress.current))
   update(raceSession.snapshot())
+  const stopLayout = watchRaceLayout(controlView, state.preferences)
   let unsubscribe: Unsubscribe | undefined = raceSession.subscribe(update)
 
   return {
     element: screen,
     destroy() {
+      stopLayout?.()
       stopProgress()
       unsubscribe?.()
       unsubscribe = undefined

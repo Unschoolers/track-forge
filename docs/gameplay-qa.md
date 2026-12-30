@@ -83,6 +83,33 @@ Hold the wheel or a steering arrow while using the pedals. Each finger releases 
 
 Tap Recover, the missed-checkpoint Reset Now action, or Pause with a second finger while driving. Each action must respond once on contact, even if the browser omits the click. After recovery or a solo pause, held inputs clear and require a fresh press. Check both hands, automatic and manual pedals, and portrait and short landscape.
 
+## Custom touch HUD
+
+Open Options → Controls → Control size → Custom from home and from a paused race.
+Drag or pinch the wheel, both arrows independently in Buttons mode, Brake, Gas
+in Manual pedals mode, and Recover. A tap selects a control for the size slider.
+Keep a 48 CSS pixel minimum hit target. Check that a control dragged across
+another one can reach either side without hiding the other control.
+
+- Rotate with unsaved edits. Save both orientations, reload, and compare their
+  centers and hit areas in a race. Check simultaneous steering, throttle and
+  braking, the Boost Practice button, and the pause button on a short phone.
+- Verify Back cancels, Reset affects only the visible arrangement, and switching
+  between Standard, Large and Custom retains previously saved layouts. Check
+  both steering hands and both pedal modes. A new combination starts at Standard.
+- Use `npm run qa:menus -- --screens options-controls,hud-wheel,hud-buttons`
+  to inspect the actual editor. Include compact and compact-landscape in narrow
+  screen checks. Physical-device reach and frame pacing still require hardware.
+
+Custom layouts live in the local preference snapshot. Each orientation, steering
+mode, pedal mode and steering hand has its own entry. Coordinates are fractions
+of the available travel after subtracting control dimensions and safe insets.
+The editor and race measure the same Standard controls and resolve collisions on
+mount and viewport changes. There is no layout work on the race frame path.
+Malformed layouts leave the other preferences intact. The existing presets
+need no layout data or observer. The wheel lift and hint described below apply
+to the presets. Custom keeps the same canvas steering response.
+
 ## Drag steering and visible wheel feedback
 
 The drag layout shows the wheel on the selected steering side. On phones the wheel sits 24 CSS pixels inward from its original position, mirrored for right-hand steering. The wheel diameter still adapts to the space reserved for manual pedals. It stays above the drag hint and passes touches through to the canvas. The wheel and orange rim dot indicate the signed steering command up to ±100° of visual rotation. Drag anywhere on the exposed playfield or use the draggable desktop wheel.

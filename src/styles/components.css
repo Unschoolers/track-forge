@@ -55,7 +55,7 @@
   font-style: italic;
   font-display: swap;
 }
-.race-screen { --race-display: 'Barlow Condensed', Inter, sans-serif; }
+.race-screen, .touch-layout-preview { --race-display: 'Barlow Condensed', Inter, sans-serif; }
 .race-hud {
   --race-hud-surface: linear-gradient(160deg, #34404bea, #111a24ee 48%, #090e17ec);
   --race-hud-rim: #ffffff52;

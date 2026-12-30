@@ -25,6 +25,7 @@ export const STORAGE_KEYS = {
   steeringLayout: 'trackforge-steering-layout',
   steeringHand: 'trackforge-steering-hand',
   controlSize: 'trackforge-control-size',
+  touchLayouts: 'trackforge-touch-layouts-v1',
   steeringSensitivity: 'trackforge-steering-sensitivity',
   dynamicZoom: 'trackforge-dynamic-zoom',
   comfortCamera: 'trackforge-comfort-camera',
