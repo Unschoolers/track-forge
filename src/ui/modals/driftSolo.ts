@@ -19,10 +19,10 @@ export function describeDrift(layout: Layout): string {
 }
 
 async function drawMap(canvas: HTMLCanvasElement, layout: Layout) {
-  const { parking, renderDriftLot, context } = await import('@/ui/driftEditor')
+  const { driftMapSurface, renderDriftLot, context } = await import('@/ui/driftEditor')
   canvas.width = LOT.width
   canvas.height = LOT.height
-  renderDriftLot(context(canvas), await parking(), layout)
+  renderDriftLot(context(canvas), await driftMapSurface(layout), layout)
 }
 
 export function createDriftSolo(overlay: DriftOverlay, layout: Layout, controller: Controller, close: () => void) {

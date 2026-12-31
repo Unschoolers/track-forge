@@ -63,7 +63,7 @@ function editorContentChanges(previous: EditableContent, editor: EditableContent
     cosmeticPaintChanged(previous, editor), raceChanged }
 }
 
-function projectEditableTrack(
+export function projectEditableTrack(
   track: Track, editor: EditorState, update: { readonly raceChanged: boolean; readonly raceRevision: number; readonly updatedAt: number },
 ): Track {
   const base = { ...track }

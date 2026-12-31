@@ -3,11 +3,14 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 
 const driveTimeout = 45_000
-const lot = { width: 1600, height: 1100, margin: 90 }
 const circuit = [
-  { x: 400, y: 836 }, { x: 1152, y: 836 }, { x: 1344, y: 550 },
-  { x: 1152, y: 264 }, { x: 400, y: 264 }, { x: 224, y: 550 },
+  { x: -300, y: 260 }, { x: 300, y: 260 }, { x: 430, y: 0 },
+  { x: 300, y: -260 }, { x: -300, y: -260 }, { x: -430, y: 0 },
 ]
+const zoomSteps = 6
+const expansion = 2
+const artwork = { oasis: -180, cactus: 230 }
+const readDraft = page => page.evaluate(() => window.__trackForgeQa.snapshot().editor)
 const base = 5
 const stock = [base, base, base, base]
 const powered = [base, base, base + 1, base - 1]
@@ -45,13 +48,50 @@ async function editorCanvasPoint(page, point) {
 }
 
 async function tapCoursePoint(page, point) {
-  assert.ok(point.x >= lot.margin && point.x <= lot.width - lot.margin &&
-    point.y >= lot.margin && point.y <= lot.height - lot.margin, 'Drift taps must stay inside the marked lot boundary')
   const screen = await editorCanvasPoint(page, point)
   assert.ok(screen.x > screen.left && screen.x < screen.right && screen.y > screen.top && screen.y < screen.bottom,
     `Fitted Drift point (${point.x}, ${point.y}) is outside the game canvas`)
   assert.ok(screen.canvasTarget, `Fitted Drift point (${point.x}, ${point.y}) is covered by an editor control`)
   await page.touchscreen.tap(screen.x, screen.y)
+}
+
+async function editorAction(page, drawer, action) {
+  const target = controls(page).action(action)
+  if (!await target.isVisible()) await page.locator(`.editor-${drawer}-summary`).tap()
+  await target.tap()
+}
+
+async function expandCircuit(page, original, tap) {
+  const points = async () => (await readDraft(page)).controlPoints
+  const span = list => Math.max(...list.map(point => point.x)) - Math.min(...list.map(point => point.x))
+  await editorAction(page, 'view', 'expand-track')
+  const expanded = await points()
+  assert.equal(span(expanded), span(original) * expansion, 'Expand should double the width of the road layout')
+  assert(expanded.some(point => point.x < 0), 'The course should cross the old lot boundary')
+  await tap('undo')
+  await expect.poll(points).toEqual(original)
+  await tap('redo')
+  await expect.poll(points).toEqual(expanded)
+  return expanded
+}
+
+async function decorateCircuit(page, out, tap) {
+  await tap('editor-menu')
+  await page.getByRole('combobox', { name: 'Environment' }).selectOption('desert')
+  await tap('drift-done')
+  await expect.poll(() => readDraft(page)).toMatchObject({ environmentId: 'desert' })
+  for (const [tool, brush, x] of [
+    ['texture', 'texture-material-1', 0], ['zone', 'zone-kind-desert-oasis', artwork.oasis], ['tree', 'scenery-desert-cactus', artwork.cactus],
+  ]) {
+    await editorAction(page, 'toolbox', tool)
+    await tap(brush)
+    const before = await readDraft(page)
+    await tapCoursePoint(page, { x, y: 0 })
+    await expect.poll(async () => (await readDraft(page)).history).toBeGreaterThan(before.history)
+    await screenshot(page, out, `drift-${tool}`)
+  }
+  await expect.poll(() => readDraft(page)).toMatchObject({ scenery: [{ kind: 'desert-cactus' }] })
+  await tap('swap-road-props')
 }
 
 async function drawCircuit(page, out, tap) {
@@ -65,9 +105,12 @@ async function drawCircuit(page, out, tap) {
   const emptyDraft = await page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)
   await screenshot(page, out, 'drift-editor-blank')
 
+  for (let step = 0; step < zoomSteps; step++) await editorAction(page, 'view', 'zoom-out')
   for (const point of circuit) await tapCoursePoint(page, point)
-  const drawn = await page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)
-  assert.ok(drawn.length === circuit.length, 'Touch taps did not add Drift course points')
+  const original = (await readDraft(page)).controlPoints
+  assert.equal(original.length, circuit.length, 'Touch taps did not add Drift course points')
+  const drawn = await expandCircuit(page, original, tap)
+  await decorateCircuit(page, out, tap)
   const seconds = page.locator('#play-seconds')
   const laps = page.locator('#drift-laps')
   await expect(seconds).toBeVisible()
@@ -91,10 +134,12 @@ async function drawCircuit(page, out, tap) {
     try {
       await page.setViewportSize({ width: originalViewport.height, height: originalViewport.width })
       await expect(editor).toBeVisible()
+      await editorAction(page, 'view', 'fit-track')
       await screenshot(page, out, 'drift-editor-landscape')
     } finally {
       await page.setViewportSize(originalViewport)
       await expect(editor).toBeVisible()
+      await editorAction(page, 'view', 'fit-track')
     }
   }
 
@@ -102,6 +147,7 @@ async function drawCircuit(page, out, tap) {
   await expect(testDrive).toBeEnabled({ timeout: driveTimeout })
   await testDrive.tap()
   await expect(page.locator('.drift-score:visible').first()).toBeVisible({ timeout: driveTimeout })
+  await screenshot(page, out, 'drift-play')
   await tap('pause')
   await expect(page.locator('.pause-modal .modal-title')).toHaveText('Drift paused')
   await tap('abandon-race')
@@ -166,6 +212,7 @@ async function tuneGreen(page, out, tap) {
   await tap('close-dialog')
   await tap('drift-edit-course')
   await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible()
+  await expect.poll(() => readDraft(page)).toMatchObject({ environmentId: 'desert', scenery: [{ kind: 'desert-cactus' }] })
   await screenshot(page, out, 'drift-editor-edit')
   await saveCourse(page, tap)
   return map
@@ -186,8 +233,8 @@ async function checkPersonalBest(page, out, tap) {
   await tap('drift-draw-sprint')
   await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible({ timeout: driveTimeout })
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().camera)).toMatchObject({ zoom: expect.any(Number) })
-  await tapCoursePoint(page, { x: 400, y: 550 })
-  await tapCoursePoint(page, { x: 1152, y: 550 })
+  await tapCoursePoint(page, { x: -140, y: 0 })
+  await tapCoursePoint(page, { x: 140, y: 0 })
   await saveCourse(page, tap, 'Straight shot')
   await tap('load-track')
   const open = page.getByRole('button', { name: /^Open Straight shot,/ })
@@ -255,5 +302,5 @@ async function exerciseDrift(page, out) {
   await expect(action('drift-tune')).toHaveText('Tune Green')
   assert.ok(await map(), 'Solo course map should still render after retry and quit')
   await checkPersonalBest(page, out, tap)
-  console.log('Drift passed. Checked editor, garage, timeout, retry, quit and a Solo best across car changes and reopening.')
+  console.log('Non-admin Drift passed. Checked expansion, paint, zones, props, garage, timeout, retry, quit and a Solo best across car changes and reopening.')
 }

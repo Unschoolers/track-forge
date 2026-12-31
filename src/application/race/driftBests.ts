@@ -14,7 +14,9 @@ type Result = NonNullable<DriftOverlay['result']>
 
 /** The save revision is a write token. Only a change to the course or the rules resets its best. */
 export function driftBestTargets({ layout, course }: Selection, preferences: Settings) {
-  const geometry = courseIdentity(driftDraftTrack(layout, 'Drift'))
+  // Drift uses only the cone corridor. Even trees and props are decorative.
+  const { points, routeKind, laps, seconds } = layout
+  const geometry = courseIdentity(driftDraftTrack({ points, routeKind, laps, seconds }, 'Drift'))
   return (car: CarId): DriftBestTarget => {
     const build = preferences.driftBuilds?.[car] ?? DEFAULT_DRIFT_BUILD
     const key = JSON.stringify([SCORING_REVISION, course?.id ?? null, geometry, layout.laps, layout.seconds,

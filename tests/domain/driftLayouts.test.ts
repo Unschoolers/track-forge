@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CarId } from '@/domain/model'
+import { PAINT_SAMPLES } from '@/domain/track/texturePaint'
 import { startDriftRun, stepDriftRun } from '@/domain/race/driftRun'
 import { driveClock } from '../../qa/visual/drift/clock'
 import {
@@ -83,6 +84,42 @@ describe('saved Drift layouts', () => {
     if (preset.routeKind === 'circuit') expect(track.points.at(-1)).toMatchObject({ x: points[0]?.x, y: points[0]?.y })
   })
 
+  it('reuses editable scenery and paint in tracks while preserving the flat Drift road', () => {
+    const paint = [{ x: -1, y: 2, data: 'B'.repeat(PAINT_SAMPLES) }]
+    const appearance = {
+      environmentId: 'desert',
+      texturePaint: paint,
+      sceneryZones: [{ x: 2, y: 3, kind: 'forest', density: 40, seed: 12 }],
+      cityscapeAppearance: { sceneryZones: [{ x: 2, y: 3, kind: 'city-park', density: 51, seed: 18 }] },
+      desertAppearance: { texturePaint: paint },
+      kidsRoomAppearance: { sceneryZones: [{ x: 2, y: 3, kind: 'kids-toys', density: 100, seed: 4 }] },
+      trees: [{ x: 100, y: 120, season: 'autumn', variant: 3 }],
+      scenery: [{ x: 125, y: 190, kind: 'city-house', rotation: 30, scale: 1.25, variant: 2, facing: 'east' }],
+    } as const
+    const layout = normalizeDriftLayout({ ...sprint, ...appearance, terrain: { cells: [{ kind: 'hill' }] }, splits: [{ id: 'fake' }] })
+    expect(layout).toEqual({ ...sprint, ...appearance })
+    expect(driftTrack(layout)).toMatchObject({ ...appearance, terrain: { cells: [] } })
+    expect(driftTrack(layout).splits).toBeUndefined()
+    expect(road(layout).points).toEqual(road(sprint).points)
+  })
+
+  it('omits empty artwork and the default environment from the layout', () => {
+    const layout = normalizeDriftLayout({ ...sprint, environmentId: 'cityscape', trees: [], scenery: [],
+      cityscapeAppearance: { texturePaint: [] }, texturePaint: [], sceneryZones: [] })
+    expect(layout).toEqual(sprint)
+    expect(driftTrack(layout).environmentId).toBe('cityscape')
+  })
+
+  it.each([
+    { environmentId: 'unknown' },
+    { texturePaint: [{ x: 0, y: 0, data: 'A'.repeat(PAINT_SAMPLES) }] },
+    { desertAppearance: { sceneryZones: [{ x: 0, y: 0, kind: 'forest', density: 50, seed: 1 }] } },
+    { scenery: [{ x: 10, y: 20, kind: 'city-house', facing: 'left' }] },
+    { trees: [{ x: Number.MAX_SAFE_INTEGER, y: 10, season: 'spring' }] },
+  ])('rejects invalid artwork without discarding it', appearance => {
+    expect(() => normalizeDriftLayout({ ...sprint, ...appearance })).toThrow(/Invalid Drift/u)
+  })
+
   it.each([MIN_DRIFT_SECONDS, MAX_DRIFT_SECONDS])('accepts the %i-second deadline with ten circuit laps', seconds => {
     expect(normalizeDriftLayout({ ...circuit, laps: 10, seconds })).toMatchObject({ laps: 10, seconds })
   })
@@ -108,6 +145,13 @@ describe('saved Drift layouts', () => {
     expect(normalizeDriftLayout({ ...sprint, points }).points).toHaveLength(45)
   })
 
+  it.each([sprint, circuit])('preserves $routeKind coordinates beyond the old parking lot', preset => {
+    const points = preset.points.map(point => ({ ...point, x: point.x - 2400, y: point.y + 1800 }))
+    const layout = { ...preset, points }
+    expect(normalizeDriftLayout(layout)).toEqual(layout)
+    expect(road(layout).closed).toBe(preset.routeKind === 'circuit')
+  })
+
   it.each([
     { layout: { ...sprint, points: [sprint.points[0]] }, message: 'sprint' },
     { layout: { ...circuit, points: circuit.points.slice(0, 2) }, message: 'circuit' },
@@ -126,8 +170,8 @@ describe('saved Drift layouts', () => {
     expect(() => normalizeDriftLayout({ ...circuit, laps })).toThrow('Invalid drift lap count')
   })
 
-  it.each([undefined, { x: NaN, y: 960 }, { x: 89, y: 960 }, { x: 295, y: 960 }])(
-    'rejects missing, non-finite, out-of-bounds or overly close controls %j', point => {
+  it.each([undefined, { x: NaN, y: 960 }, { x: Number.MAX_SAFE_INTEGER, y: 960 }, { x: 295, y: 960 }])(
+    'rejects missing, non-finite, numerically unsafe or overly close controls %j', point => {
       const points = [point, ...sprint.points.slice(1)]
       expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Invalid drift')
     },
@@ -144,6 +188,13 @@ describe('saved Drift layouts', () => {
   it('rejects a long retraced stroke without expanding it into a sampled road', () => {
     const points = Array.from({ length: 4000 }, (_, i) => i % 2 ? { x: 1370, y: 800 } : { x: 210, y: 185 })
     expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Drift sections overlap')
+  })
+
+  it.each([
+    { layout: sprint, points: [{ x: 0, y: 0 }, { x: 100_001, y: 0 }] },
+    { layout: circuit, points: [{ x: 0, y: 0 }, { x: 40_000, y: 0 }, { x: 40_000, y: 20_000 }] },
+  ])('bounds sampling for a long $layout.routeKind, including the circuit closing edge', ({ layout, points }) => {
+    expect(() => normalizeDriftLayout({ ...layout, points })).toThrow('Drift course is too long')
   })
 
   it('checks spacing between the last and first controls on a one-lap circuit', () => {

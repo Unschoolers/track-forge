@@ -48,7 +48,8 @@ export function createEditorToolPalette(
   )
   const choices = element('div', 'editor-toolbox-items')
   for (const definition of tools) {
-    if (state.driftEditor ? !driftTool(definition.id) : !editorToolAvailable(definition.id, state.editor)) continue
+    if (state.driftEditor && !driftTool(definition.id)) continue
+    if (!editorToolAvailable(definition.id, state.editor)) continue
     const tool = editorIconButton(
       definition.icon,
       definition.id,
@@ -63,7 +64,7 @@ export function createEditorToolPalette(
   }
   drawer.append(summary, choices)
   palette.append(drawer)
-  if (!state.driftEditor && (active.id === 'draw' || active.id === 'tree')) {
+  if (active.id === 'draw' || active.id === 'tree') {
     const next = active.id === 'draw' ? 'tree' : 'draw'
     const label = next === 'tree' ? 'Props' : 'Road'
     const swap = editorIconButton(next, 'swap-road-props', `Switch to ${label}`, () => actions.tool(next), 'icon-button editor-quick-tool')

@@ -61,10 +61,9 @@ export function trackPicker(allowGames: boolean, initialRoute: RouteKind, initia
   const modes = createUiSurface('div', 'track-modes', 'dense')
   const showModes = () => {
     modes.replaceChildren()
-    if (!allowGames) return
     const options: TrackMode[] = ['race']
     if (allowDrift) options.push('drift')
-    if (routeKind === 'point-to-point') options.push(...ARCADE_KINDS)
+    if (allowGames && routeKind === 'point-to-point') options.push(...ARCADE_KINDS)
     if (options.length === 1) return
     const label = allowDrift ? 'Race type' : 'Game'
     modes.append(element('span', 'name-label', label),

@@ -94,7 +94,7 @@ export function createNameModal(
   if (state.overlay.purpose === 'create') {
     if (!actions.choose) throw new Error('Track kind picker requires a selection callback')
     return createTrackKindModal(actions.choose, actions.close, state.playgroundAuthor === true,
-      state.mode === 'home' ? actions.drawDrift : undefined)
+      state.mode === 'home' && state.driftAvailable ? actions.drawDrift : undefined)
   }
   return createNameForm(state, actions)
 }

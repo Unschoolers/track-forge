@@ -179,6 +179,7 @@ export interface AppSnapshot {
   readonly editorTestDrive?: true | undefined
   /** Fixed published Arcade challenge while a run is active. */
   readonly arcade?: ArcadeCard | undefined
+  readonly driftAvailable?: true | undefined
   readonly playgroundAuthor?: true | undefined
   readonly profileAvatarAccount?: string | undefined
   readonly rankedSetupAvailable?: boolean | undefined

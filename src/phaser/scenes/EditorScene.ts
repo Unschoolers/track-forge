@@ -1,7 +1,9 @@
 import { editorFitViewport } from '@/phaser/camera/editorFitViewport'
-import { DriftEditorLayer, LOT_CORNERS } from '@/phaser/rendering/driftEditorLayer'
+import { DriftEditorLayer, driftRoadGesture } from '@/phaser/rendering/driftEditorLayer'
+import { driftParkingTile } from '@/phaser/rendering/driftGround'
 import { arcadeEditorChanged, arcadeFramingPoints, arcadeInputFor, drawArcadeEditor } from '@/phaser/rendering/arcadeEditor'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
+import { DRIFT_ZONE_ROAD_CLEARANCE } from '@/presentation/environments/zonePlacementConstraints'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
 import { renderEditorIssues } from '@/phaser/rendering/editorIssues'
@@ -109,7 +111,7 @@ function needsRoadRaster({ path }: TrackGeometry): boolean {
 
 export class EditorScene extends Phaser.Scene {
   private driftLayer: DriftEditorLayer | undefined
-  private readonly zones = new EditorZoneLayer(this, () => this.trackGeometry())
+  private readonly zones = new EditorZoneLayer(this, () => this.trackGeometry(), () => this.driftLayer ? DRIFT_ZONE_ROAD_CLEARANCE : undefined)
   private groundRenderer: GroundTextureRenderer | undefined
   private environmentSceneryRenderer: SceneryRenderer | undefined
   private gridGraphics?: Phaser.GameObjects.Graphics
@@ -164,26 +166,26 @@ export class EditorScene extends Phaser.Scene {
   private createRenderResources(): void {
     this.gridGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.editorGrid)
     this.roadPreviewGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.editorOverlay + 1)
-    if (this.currentSnapshot?.driftEditor) {
-      this.driftLayer = new DriftEditorLayer(this)
-      this.cameraTrackId = undefined
-      return
-    }
     this.groundRenderer = new GroundTextureRenderer(this, true)
-    this.terrainGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
     this.environmentSceneryRenderer = new SceneryRenderer(this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery))
     this.sceneryGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery)
     this.treeCanopyGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery + 0.01)
     this.treePreviewGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery)
     this.treePreviewCanopyGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery + 0.01)
+    this.terrainPreviewGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrainPreview)
+    this.overlayGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.editorOverlay)
+    if (this.currentSnapshot?.driftEditor) {
+      this.driftLayer = new DriftEditorLayer(this)
+      this.cameraTrackId = undefined
+      return
+    }
+    this.terrainGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
     this.trackGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
     this.roadMarkingGraphics = this.add.graphics().setDepth(ROAD_MARKINGS_DEPTH)
     this.structureUnderlayGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureUnderlay)
     this.structureDeckGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureDeck)
     this.structureWallGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureWall)
     this.lampGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
-    this.terrainPreviewGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrainPreview)
-    this.overlayGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.editorOverlay)
     this.terrainPresentation = new EditorTerrainPresentation(this, this.terrainGraphics, WORLD_RENDER_DEPTH.terrain)
     const decorations = [this.roadMarkingGraphics, this.structureUnderlayGraphics,
       this.structureDeckGraphics, this.structureWallGraphics, this.lampGraphics]
@@ -295,13 +297,10 @@ export class EditorScene extends Phaser.Scene {
     if (this.revealSceneryPending) this.revealScenery()
     const { width, height } = this.viewport()
     const view = { centerX: this.editorCamera.x, centerY: this.editorCamera.y, width, height, zoom: this.editorCamera.zoom, rotation: 0 }
-    if (this.driftLayer && this.currentSnapshot) {
-      this.driftLayer.render(this.currentSnapshot, view)
-      this.renderRoadDragPreview()
-      return
-    }
+    if (this.currentSnapshot) this.driftLayer?.render(this.currentSnapshot, view)
     this.renderPendingGeometry()
-    if (this.currentSnapshot && !this.currentRenderState?.roadDrag) this.zones.render(this.currentSnapshot, view)
+    const snapshot = this.currentSnapshot
+    if (snapshot && !this.currentRenderState?.roadDrag && !(this.driftLayer && driftRoadGesture(snapshot.editor))) this.zones.render(snapshot, view)
     this.renderRoadDragPreview()
     this.terrainPresentation?.renderRaster(this.editorCamera, width, height, this.rasterizeWorld)
     this.terrainPresentation?.renderBitmap(view)
@@ -341,7 +340,6 @@ export class EditorScene extends Phaser.Scene {
     if (!routeEditorCanvasPointer(this.game.canvas, event, {
       input, sample: event => this.pointerSample(event), canStart, canHover: canStart && paintTool,
     })) return
-    if (this.driftLayer) return
     if (paintTool) {
       this.previewRenderPending = true
       return
@@ -368,7 +366,6 @@ export class EditorScene extends Phaser.Scene {
     const changes = this.pointerRenderChanges()
     const previousPreview = this.editorInput?.sceneryPreview() ?? null
     this.editorInput?.cancelActiveGesture()
-    if (this.driftLayer) return
     this.renderChanges(changes)
     this.previewRenderPending ||= usesGroundBrush(this.currentSnapshot?.editorUi.tool)
     this.refreshTreePreview(previousPreview)
@@ -403,10 +400,6 @@ export class EditorScene extends Phaser.Scene {
       this.previewRenderPending = true
     }
     const cameraChanged = this.updateCameraForSnapshot(snapshot, previousRenderState)
-    if (this.driftLayer) {
-      if (cameraChanged || snapshot.editorUi.grid !== oldSnapshot?.editorUi.grid) this.renderGridPresentation()
-      return
-    }
     this.renderSnapshotChanges(snapshot, previousRenderState, cameraChanged, { gestureContextChanged, previousPreview, oldSnapshot })
     this.updateSplitSelection(snapshot, oldSnapshot)
   }
@@ -466,18 +459,22 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private frameCourse(cameraAction: Parameters<typeof applyEditorCameraAction>[1], snapshot: AppSnapshot): void {
-    const framingRoad = cameraAction !== 'zoom-in' && !snapshot.driftEditor
-    const road = framingRoad ? this.trackGeometry().path : undefined
-    const path = road?.splits ? road.points.concat(...road.splits.map(arm => arm.path.points)) : road?.points ?? []
     Object.assign(
       this.editorCamera,
       applyEditorCameraAction(
         this.editorCamera,
         cameraAction,
-        snapshot.driftEditor ? LOT_CORNERS : arcadeFramingPoints(snapshot.editor, path),
+        cameraAction === 'zoom-in' ? [] : this.framingPoints(snapshot),
         cameraAction === 'zoom-in' ? this.viewport() : this.fitViewport(),
       ),
     )
+  }
+
+  private framingPoints(snapshot: AppSnapshot) {
+    if (this.driftLayer) return this.driftLayer.framingPoints(snapshot)
+    const road = this.trackGeometry().path
+    const points = road.splits ? road.points.concat(...road.splits.map(arm => arm.path.points)) : road.points
+    return arcadeFramingPoints(snapshot.editor, points)
   }
 
   private renderSnapshotChanges(
@@ -532,6 +529,16 @@ export class EditorScene extends Phaser.Scene {
 
   private renderPendingGeometry(): void {
     if (!this.worldRenderPending && !this.overlayRenderPending) return
+    if (this.driftLayer) {
+      if (this.overlayRenderPending && this.currentSnapshot) {
+        this.overlayGraphics?.clear()
+        this.renderSelectedScenery(this.currentSnapshot)
+        this.lastOverlayZoom = this.editorCamera.zoom
+      }
+      this.worldRenderPending = false
+      this.overlayRenderPending = false
+      return
+    }
     const geometry = this.trackGeometry()
     if (this.worldRenderPending) {
       this.worldRenderPending = false
@@ -678,6 +685,8 @@ export class EditorScene extends Phaser.Scene {
   private renderGroundPresentation(): void {
     if (!this.currentSnapshot) return
     const camera = this.cameras.main
+    if (this.driftLayer) this.groundRenderer?.setEditorGroundReplacement(
+      this.currentSnapshot.editor.environmentId === 'cityscape' ? driftParkingTile() : undefined)
     this.groundRenderer?.render(
       {
         centerX: this.editorCamera.x,
@@ -730,7 +739,7 @@ export class EditorScene extends Phaser.Scene {
           zoneMaskSelection(saved, selected))
       }
       renderTextureBrushCursor(graphics, this.editorInput?.texture.cursor(), this.editorCamera.zoom)
-    } else {
+    } else if (!this.driftLayer) {
       this.renderTerrainPreviewPresentation(graphics)
     }
   }
@@ -888,7 +897,7 @@ export class EditorScene extends Phaser.Scene {
     const snapshot = this.currentSnapshot ?? this.controller.snapshot()
     return this.geometry.get({
       routeKind: snapshot.editor.routeKind,
-      points: snapshot.editor.points,
+      points: this.driftLayer?.geometryPoints(snapshot.editor) ?? snapshot.editor.points,
       splits: snapshot.editor.splits,
       terrain: snapshot.editor.terrain,
       ...(snapshot.editor.start ? { start: snapshot.editor.start } : {}),
@@ -916,7 +925,6 @@ export class EditorScene extends Phaser.Scene {
 
   private onEditorResize(): void {
     this.revealSceneryPending = Boolean(this.currentSnapshot?.editorUi.selectedScenery)
-    if (this.driftLayer && this.currentSnapshot) this.frameCourse('fit', this.currentSnapshot)
     // Phaser resizes the viewport around its old origin. Re-center it on
     // the same road section used by editorScreenToWorld after rotation.
     this.applyCamera()
@@ -930,6 +938,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private readonly invalidateRasters = (): void => {
+    this.driftLayer?.invalidate()
     this.zones.destroy()
     this.terrainPresentation?.invalidateRaster()
     this.roadRaster?.invalidate()

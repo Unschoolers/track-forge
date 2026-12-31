@@ -586,7 +586,7 @@ function appendLibraryDiscoveryFilters(state: AppSnapshot, view: MutableLibraryV
 
 function appendDriftEntry(header: HTMLElement, state: AppSnapshot, actions: TrackLibraryActions) {
   const { overlay } = state
-  if (!state.playgroundAuthor || !actions.openDrift || overlay.type !== 'track-library') return
+  if (!state.driftAvailable || !actions.openDrift || overlay.type !== 'track-library') return
   if (overlay.purpose !== 'race' && overlay.purpose !== 'edit') return
   header.append(button('Drift', 'library-drift', actions.openDrift, 'tf-menu-action tf-menu-action--secondary'))
 }

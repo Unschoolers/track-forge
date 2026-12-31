@@ -181,7 +181,7 @@ export class RaceGameCoordinator {
 
   private driftEditorOwner(state: AppSnapshot): string | undefined {
     if (state.mode !== 'home' && !(state.mode === 'editor' && state.driftEditor)) return undefined
-    if (!canAuthorPlayground(state) || this.dependencies.nearbyBusy()) return undefined
+    if (this.dependencies.nearbyBusy()) return undefined
     return this.dependencies.driftOwner?.()
   }
 

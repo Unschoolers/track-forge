@@ -45,7 +45,7 @@ function driftPreview(mode: 'save' | 'tools' | 'drawing' | 'blank') {
   const draft = state.driftEditor
   if (!draft) throw new Error('Missing Drift editor')
   if (mode === 'save') return createDriftRules(state, draft, { dispatch: noop }, noop)
-  if (mode === 'tools') return createDriftTools(draft, { dispatch: noop }, noop)
+  if (mode === 'tools') return createDriftTools(state, draft, { dispatch: noop }, noop)
   return createEditorChrome(state, {
     reverseDrift: noop, driftRules: noop, camera: noop, copyScenery: noop, dismissScenery: noop, editorViewport: undefined, tool: noop,
     surface: noop, texture: noop, zone: noop, decoration: noop, structure: noop, terrainMode: noop, terrainRadius: noop,
@@ -69,13 +69,13 @@ function title() {
 
 function home(mode: HomeMode = 'solo') {
   return createHomeScreen({
-    ...menuState(), career: { owner: 'preview', readOnly: false, error: null, progress: { totalXp: 2400, mastery: {} } },
+    ...menuState(), driftAvailable: true, career: { owner: 'preview', readOnly: false, error: null, progress: { totalXp: 2400, mastery: {} } },
     quests: { ledger: newQuestLedger(Date.now()), error: null,
       ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } },
   }, {
     bindArcade: update => update(ARCADE_KINDS.length, () => Promise.resolve()),
     geometry, lobby: { mode }, profile: noop, inbox: noop, unreadInbox: 3, options: noop, quests: noop,
-    career: noop, race: noop, raceAgain: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
+    career: noop, race: noop, raceAgain: noop, drift: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
     shop: noop, collection: noop, forgePass: noop, discover: noop, placeRacer: () => true,
   })
 }
@@ -98,8 +98,8 @@ function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapsh
   return onDispose(activate(panel, `options-tab-${tab}`), () => cleanup())
 }
 
-function library(purpose: 'edit' | 'race', admin = false) {
-  return createTrackLibraryModal({ ...menuState(), ...(admin ? { playgroundAuthor: true as const } : {}), overlay: { type: 'track-library', purpose } }, {
+function library(purpose: 'edit' | 'race', player = false) {
+  return createTrackLibraryModal({ ...menuState(), driftAvailable: player ? true : undefined, overlay: { type: 'track-library', purpose } }, {
     openDrift: noop, selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
     receiveNearby: noop, importFile: noop, delete: noop, close: noop, create: noop, setTags: noop, ghostTime: () => ghostSeconds,
   }, geometry)
@@ -162,7 +162,7 @@ export const coreMenus = {
     { snapshot: menuState, dispatch: noop }, noop),
   'drift-drawing': () => driftPreview('drawing'),
   'drift-blank': () => driftPreview('blank'),
-  'drift-new': () => createTrackKindModal(noop, noop, true, noop),
+  'drift-new': () => createTrackKindModal(noop, noop, false, noop),
   'drift-settings': () => driftPreview('save'),
   'drift-tools': () => driftPreview('tools'),
   drift: () => createDriftModal({ type: 'drift' }, { snapshot: menuState, dispatch: noop }, noop),

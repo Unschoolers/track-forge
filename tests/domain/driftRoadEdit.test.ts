@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createEditorState } from '@/domain/editor/editorState'
-import { editDriftRoad } from '@/domain/editor/driftRoadEdit'
+import { editDriftRoad } from '../fixtures/editDriftRoad'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
-import { LOT, MIN_SPACING, street } from '@/domain/race/driftLayouts'
+import { MIN_SPACING, street } from '@/domain/race/driftLayouts'
 import type { EditorState } from '@/domain/editor/editorState'
 import type { Vector2 } from '@/domain/model'
 
@@ -52,20 +52,20 @@ describe('Drift road editor adapter', () => {
     expect(editDriftRoad(closed, { type: 'end-gesture' }).history).toHaveLength(1)
   })
 
-  it('clamps native move, insert and draw touches to the parking lot', () => {
+  it('keeps world coordinates from native move, insert and draw commands', () => {
     let current = editor('point-to-point', [first, second, third])
     current = editDriftRoad(current, { type: 'move-point', index: 1, point: { x: -400, y: 1400 } })
-    expect(current.points[1]).toMatchObject({ x: LOT.margin, y: LOT.height - LOT.margin, surface: 'street' })
+    expect(current.points[1]).toMatchObject({ x: -400, y: 1400, surface: 'street' })
     current = editDriftRoad(current, { type: 'insert-point', index: 1, point: { x: 10_000, y: 10_000, surface: 'street' } })
-    expect(current.points[1]).toMatchObject({ x: LOT.width - LOT.margin, y: LOT.height - LOT.margin, surface: 'street' })
+    expect(current.points[1]).toMatchObject({ x: 10_000, y: 10_000, surface: 'street' })
     const drawn = draw(editor('point-to-point'), [{ x: -20, y: 2_000 }, second])
-    expect(drawn.points[0]).toMatchObject({ x: LOT.margin, y: LOT.height - LOT.margin, surface: 'street' })
+    expect(drawn.points[0]).toMatchObject({ x: -20, y: 2_000, surface: 'street' })
   })
 
-  it('ignores malformed native positions instead of clamping them into the road', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER])('rejects an unsafe native position (%s)', x => {
     const initial = editor('point-to-point')
     const malformed = editDriftRoad(initial, {
-      type: 'add-point', point: { x: Number.NaN, y: second.y, surface: 'street' },
+      type: 'add-point', point: { x, y: second.y, surface: 'street' },
     })
     expect(malformed).toBe(initial)
   })
@@ -79,7 +79,7 @@ describe('Drift road editor adapter', () => {
     expect(editDriftRoad(reversedCircuit, { type: 'undo' }).points).toEqual(circuitEditor.points)
   })
 
-  it('clears only road points and ignores unrelated editor commands', () => {
+  it('clears the course and ignores gameplay tools', () => {
     const initial = editor('circuit', [first, second, third])
     const cleared = editDriftRoad(initial, { type: 'clear' })
     expect(cleared.points).toEqual([])
@@ -96,5 +96,24 @@ describe('Drift road editor adapter', () => {
     const begun = editDriftRoad(erased, { type: 'begin-gesture' })
     const moved = editDriftRoad(begun, { type: 'move-point', index: 0, point: { x: 300, y: 300 } })
     expect(editDriftRoad(moved, { type: 'cancel-gesture' }).points).toEqual(erased.points)
+  })
+
+  it('uses shared twofold expansion around the course center and restores it on undo', () => {
+    const initial = editor('circuit', [first, second, third, fourth])
+    const expanded = editDriftRoad(initial, { type: 'expand', factor: 2 })
+    expect(expanded.points).toEqual(street([
+      { x: -50, y: -25 }, { x: 950, y: -25 }, { x: 950, y: 875 }, { x: -50, y: 875 },
+    ]))
+    expect(expanded.history).toHaveLength(1)
+    expect(editDriftRoad(expanded, { type: 'undo' }).points).toEqual(initial.points)
+  })
+
+  it.each([
+    ['sprint beyond the shared length budget', 'point-to-point', [{ x: 0, y: 0 }, { x: 50_001, y: 0 }]],
+    ['circuit beyond the budget including its closing edge', 'circuit', [{ x: 0, y: 0 }, { x: 20_000, y: 0 }, { x: 20_000, y: 20_000 }]],
+    ['course beyond safe coordinates', 'point-to-point', [{ x: 9_999_300, y: 0 }, { x: 9_999_900, y: 0 }]],
+  ] as const)('rejects expansion of a %s', (_label, route, points) => {
+    const initial = editor(route, points)
+    expect(editDriftRoad(initial, { type: 'expand', factor: 2 })).toBe(initial)
   })
 })

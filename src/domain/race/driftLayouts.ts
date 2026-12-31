@@ -1,16 +1,22 @@
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { asTrackId, type RouteKind, type Track, type TrackPoint, type Vector2 } from '@/domain/model'
+import { DEFAULT_DRIFT_ENVIRONMENT, driftAppearance, normalizeDriftAppearance, type DriftAppearance } from '@/domain/race/driftAppearance'
 import { DRIFT_CHECKPOINT_COUNT, DRIFT_HALF_WIDTH } from '@/domain/race/driftCourse'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
+import { CrossingWorkLimitError } from '@/domain/track/crossings'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
+import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadLength'
 
+// Legacy preview dimensions and QA framing.
 export const LOT = { width: 1600, height: 1100, margin: 90 }
 export const HALF = 0.5
 export const MIN_DRIFT_SECONDS = 10
 export const MAX_DRIFT_SECONDS = 300
 export const MIN_DRIFT_POINTS = 2
+const MAX_DRIFT_COORDINATE = 10_000_000
+const MAX_DRIFT_CROSSING_PAIR_CHECKS = 100_000
 
-export interface Layout {
+export interface Layout extends DriftAppearance {
   readonly routeKind: RouteKind
   readonly points: readonly TrackPoint[]
   readonly laps: number
@@ -64,14 +70,30 @@ export const circuit: Layout = {
   laps: 2, seconds: 45,
 }
 
-function pathPoints(layout: Layout) {
-  const points = street(layout.points)
+type DriftRoad = Pick<Layout, 'routeKind' | 'points'>
+
+function closeCircuit({ points, routeKind }: DriftRoad): readonly TrackPoint[] {
   const start = points[0]
-  return layout.routeKind === 'circuit' && start ? [...points, start] : points
+  return routeKind === 'circuit' && start ? [...points, start] : points
+}
+
+function pathPoints(layout: Layout): readonly TrackPoint[] {
+  return closeCircuit({ routeKind: layout.routeKind, points: street(layout.points) })
+}
+
+export function driftRoadWithinLengthLimit(layout: DriftRoad): boolean {
+  return roadControlLength({ routeKind: layout.routeKind, points: closeCircuit(layout) }) <= MAX_ROAD_CONTROL_LENGTH
 }
 
 export function road(layout: Layout): RoadPath {
-  return buildRoadPath(pathPoints(layout), EMPTY_TERRAIN, Infinity, layout.routeKind)
+  if (!layout.points.every(isDriftPosition)) throw new RangeError('Invalid drift coordinates')
+  if (!driftRoadWithinLengthLimit(layout)) throw new RangeError('Drift course is too long')
+  try {
+    return buildRoadPath(pathPoints(layout), EMPTY_TERRAIN, MAX_DRIFT_CROSSING_PAIR_CHECKS, layout.routeKind)
+  } catch (error) {
+    if (error instanceof CrossingWorkLimitError) throw new RangeError('Drift sections overlap', { cause: error })
+    throw error
+  }
 }
 
 const CORRIDOR_WIDTH = DRIFT_HALF_WIDTH + DRIFT_HALF_WIDTH
@@ -125,15 +147,15 @@ export const MIN_SPACING = 95
 export function validLayout(layout: Layout): boolean {
   const first = layout.points[0]
   return first !== undefined && layout.points.every((point, i) => {
-    if (!insideLot(point)) return false
+    if (!isDriftPosition(point)) return false
     // Sprints need distinct start and finish gates too.
     const next = layout.points[i + 1] ?? first
     return distance(point, next) > MIN_SPACING
   })
 }
 
-export function insideLot({ x, y }: Vector2) {
-  return x >= LOT.margin && x <= LOT.width - LOT.margin && y >= LOT.margin && y <= LOT.height - LOT.margin
+export function isDriftPosition({ x, y }: Vector2): boolean {
+  return Math.abs(x) <= MAX_DRIFT_COORDINATE && Math.abs(y) <= MAX_DRIFT_COORDINATE
 }
 
 // Reject repeated strokes before building a potentially huge sampled road.
@@ -186,7 +208,7 @@ export function normalizeDriftLayout(raw: unknown): Layout {
   const clean = { routeKind, laps, seconds, points: readDriftPoints(points, routeKind) } satisfies Layout
   if (!validLayout(clean)) throw new RangeError('Invalid drift point placement')
   if (retracesLane(clean) || overlaps(road(clean))) throw new RangeError('Drift sections overlap')
-  return clean
+  return { ...clean, ...normalizeDriftAppearance(raw) }
 }
 
 const PREVIEW_VERSION = 8
@@ -199,13 +221,16 @@ export function driftTrack(layout: Layout): Track {
 }
 
 /** The editor accepts incomplete drafts. Only driftTrack validates and closes a playable lap. */
-export function driftDraftTrack({ routeKind, points }: Layout, name: string): Track {
+export function driftDraftTrack(layout: Layout, name: string): Track {
+  const { routeKind, points } = layout
   const id = asTrackId(`drift-${routeKind}`)
+  const appearance = driftAppearance(layout)
   return {
     id, name, version: PREVIEW_VERSION, createdAt: 0, updatedAt: 0, raceRevision: 1,
-    origin: 'seeded', routeKind, lighting: 'day', environmentId: 'cityscape',
+    origin: 'seeded', routeKind, lighting: 'day', ...appearance,
+    environmentId: appearance.environmentId ?? DEFAULT_DRIFT_ENVIRONMENT,
     points: points.map((point, index) => ({ ...point, id: `${id}-${index}` })),
     start: { ratio: 0, reversed: false }, recoveryCheckpoints: DRIFT_CHECKPOINTS,
-    trees: [], terrain: EMPTY_TERRAIN,
+    trees: appearance.trees ?? [], terrain: EMPTY_TERRAIN,
   }
 }

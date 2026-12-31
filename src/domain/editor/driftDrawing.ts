@@ -17,7 +17,9 @@ export function layoutIssue(layout: Layout): string | undefined {
       case 'Invalid drift point count':
         return layout.routeKind === 'circuit' ? 'Add at least 3 points.' : 'Add at least 2 points.'
       case 'Invalid drift point placement':
-        return 'Keep points inside the lot and farther apart.'
+        return 'Keep points farther apart.'
+      case 'Drift course is too long':
+        return 'Shorten the course.'
       case 'Drift sections overlap':
         return 'Leave more space between sections.'
       case 'Invalid drift lap count':

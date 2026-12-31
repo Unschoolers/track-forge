@@ -1,100 +1,108 @@
 import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { driftLayout } from '@/application/editor/driftDraft'
-import { MAX_ROAD_CONTROL_LENGTH } from '@/domain/track/roadLength'
 import { createDriftCourse } from '@/domain/race/driftCourse'
-import { HALF, LOT, road } from '@/domain/race/driftLayouts'
+import { MIN_DRIFT_POINTS, road } from '@/domain/race/driftLayouts'
+import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { GroundViewport } from '@/presentation/environments/groundTexture'
-import { lot } from '@/presentation/driftLot'
-import { createDriftParking } from './driftGround'
+import { driftMarkingBounds, DriftMarkings } from './driftMarkings'
 import { pointHandles } from './editorRenderer'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 const KEY = 'drift-editor-markings'
-const GUIDE = { border: 0xffcc7d, line: 0xffb24d, invalid: 0xff775b, stroke: 3, outer: 0x09121a, shade: 0.66, opacity: 0.85 }
-export const LOT_CORNERS = [
-  { x: LOT.margin, y: LOT.margin },
-  { x: LOT.width - LOT.margin, y: LOT.height - LOT.margin },
-]
+const GUIDE = { line: 0xffb24d, invalid: 0xff775b, stroke: 3 }
+
+export function driftRoadGesture({ gestureStart, points }: AppSnapshot['editor']): boolean {
+  return gestureStart !== null && gestureStart.points !== points
+}
 
 /** Keep the editor texture separate while a test drive sleeps the scene. */
 export class DriftEditorLayer {
-  private readonly parking: ReturnType<typeof createDriftParking>
-  private readonly texture: Phaser.Textures.CanvasTexture
-  private readonly image: Phaser.GameObjects.Image
+  private readonly markings: DriftMarkings
   private readonly handles: Phaser.GameObjects.Graphics
   private previous?: AppSnapshot
-  private paintedPoints?: AppSnapshot['editor']['points']
+  private compiled?: { editor: AppSnapshot['editor']; path: RoadPath }
+  private circuit?: { controls: AppSnapshot['editor']['points']; closed: AppSnapshot['editor']['points'] }
+  private paintedPath?: RoadPath
   private zoom = 0
 
-  constructor(private readonly scene: Phaser.Scene) {
-    this.parking = createDriftParking(scene)
-    const texture = scene.textures.createCanvas(KEY, LOT.width, LOT.height)
-    if (!texture) throw new Error('Unable to draw Drift course')
-    this.texture = texture
-    this.image = scene.add.image(0, 0, KEY).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.road)
+  constructor(scene: Phaser.Scene) {
+    this.markings = new DriftMarkings(scene, KEY)
     this.handles = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.editorOverlay)
-    const frame = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
-    const extent = MAX_ROAD_CONTROL_LENGTH
-    frame.fillStyle(GUIDE.outer, GUIDE.shade)
-    frame.fillRect(-extent, -extent, extent + extent, extent)
-    frame.fillRect(-extent, LOT.height, extent + extent, extent)
-    frame.fillRect(-extent, 0, extent, LOT.height)
-    frame.fillRect(LOT.width, 0, extent, LOT.height)
-    frame.lineStyle(GUIDE.stroke, GUIDE.border, GUIDE.opacity)
-    frame.strokeRect(0, 0, LOT.width, LOT.height)
+  }
+
+  framingPoints(state: AppSnapshot) {
+    const path = this.pathFor(state)
+    const bounds = path && driftMarkingBounds(path.points)
+    return bounds ? [{ x: bounds.left, y: bounds.top }, { x: bounds.right, y: bounds.bottom }] : state.editor.points
+  }
+
+  geometryPoints({ points, routeKind }: AppSnapshot['editor']) {
+    const first = points[0]
+    if (routeKind !== 'circuit' || points.length <= MIN_DRIFT_POINTS || !first) return points
+    if (this.circuit?.controls !== points) this.circuit = { controls: points, closed: [...points, first] }
+    return this.circuit.closed
+  }
+
+  private sameHandles({ editor, editorUi, driftEditor }: AppSnapshot, zoom: number) {
+    const previous = this.previous
+    return previous?.editor.points === editor.points && previous.editor.routeKind === editor.routeKind &&
+      driftRoadGesture(previous.editor) === driftRoadGesture(editor) && previous.driftEditor?.issue === driftEditor?.issue &&
+      previous.editorUi.selectedPoint === editorUi.selectedPoint && this.zoom === zoom
   }
 
   render(state: AppSnapshot, view: GroundViewport): void {
-    const draft = state.driftEditor
-    if (!draft) return
-    this.parking.render(view)
+    this.renderMarkings(state, view)
+    if (this.sameHandles(state, view.zoom)) return
     const { editor, editorUi } = state
-    const previous = this.previous
-    const changed = this.courseChanged(state)
-    if (!changed && previous?.editorUi.selectedPoint === editorUi.selectedPoint && this.zoom === view.zoom) return
+    const drawing = driftRoadGesture(editor)
+    const issue = state.driftEditor?.issue
     this.zoom = view.zoom
     this.previous = state
-    const sketch = !!editor.gestureStart || !!draft.issue
-    if (changed) this.drawCourse(state, sketch)
     this.handles.clear()
-    if (sketch) this.drawSketch(editor, view.zoom)
+    if (drawing || issue) this.drawSketch(editor, view.zoom, drawing)
     pointHandles(this.handles, editor, editorUi.selectedPoint ?? -1, 1 / view.zoom)
   }
 
-  private drawSketch(editor: AppSnapshot['editor'], zoom: number) {
+  private pathFor(state: AppSnapshot): RoadPath | undefined {
+    const { driftEditor, editor } = state
+    if (!driftEditor || driftEditor.issue || driftRoadGesture(editor)) return undefined
+    const compiled = this.compiled
+    if (compiled?.editor.points === editor.points && compiled.editor.routeKind === editor.routeKind) return compiled.path
+    const path = road(driftLayout(state, driftEditor))
+    this.compiled = { editor, path }
+    return path
+  }
+
+  private renderMarkings(state: AppSnapshot, view: GroundViewport): void {
+    const path = this.pathFor(state)
+    if (!path || !state.driftEditor) { this.markings.hide(); return }
+    if (path !== this.paintedPath) {
+      this.markings.setCourse(path, createDriftCourse(path, state.driftEditor.laps))
+      this.paintedPath = path
+    }
+    this.markings.render(view)
+  }
+
+  private drawSketch(editor: AppSnapshot['editor'], zoom: number, drawing: boolean) {
     if (editor.points.length > 1) {
-      this.handles.lineStyle(GUIDE.stroke / zoom, editor.gestureStart ? GUIDE.line : GUIDE.invalid, 1)
+      this.handles.lineStyle(GUIDE.stroke / zoom, drawing ? GUIDE.line : GUIDE.invalid, 1)
       this.handles.beginPath()
       for (const [i, point] of editor.points.entries()) {
         if (i === 0) this.handles.moveTo(point.x, point.y)
         else this.handles.lineTo(point.x, point.y)
       }
-      if (editor.routeKind === 'circuit' && !editor.gestureStart) this.handles.closePath()
+      if (editor.routeKind === 'circuit' && !drawing) this.handles.closePath()
       this.handles.strokePath()
     }
   }
 
-  private courseChanged({ editor }: AppSnapshot) {
-    const before = this.previous?.editor
-    return before?.points !== editor.points || !!before.gestureStart !== !!editor.gestureStart
-  }
-
-  private drawCourse(state: AppSnapshot, sketch: boolean) {
-    const draft = state.driftEditor
-    this.image.setVisible(!sketch)
-    if (!draft || sketch || state.editor.points === this.paintedPoints) return
-    this.paintedPoints = state.editor.points
-    const path = road(driftLayout(state, draft))
-    const ctx = this.texture.getContext()
-    ctx.clearRect(0, 0, LOT.width, LOT.height)
-    lot(path, createDriftCourse(path, draft.laps))(ctx, { x: LOT.width * HALF, y: LOT.height * HALF }, LOT.width * HALF)
-    this.texture.refresh()
+  invalidate(): void {
+    this.markings.invalidate()
   }
 
   destroy() {
-    this.parking.destroy()
-    this.image.destroy()
-    this.scene.textures.remove(KEY)
+    this.markings.destroy()
+    this.handles.destroy()
   }
 }

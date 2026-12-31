@@ -4,8 +4,8 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
-import { STREET_JOIN_REACH, streetFrontages } from '@/presentation/environments/streetFrontages'
-import { zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
+import { FRONT_ROW_SETBACK, STREET_JOIN_REACH, streetFrontages } from '@/presentation/environments/streetFrontages'
+import { DRIFT_ZONE_ROAD_CLEARANCE, ZONE_ROAD_CLEARANCE, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 
 const terrain = { cellSize: 32, cells: [] }
 const arc = Array.from({ length: 25 }, (_, index) => ({
@@ -90,6 +90,16 @@ it('keeps both joins even in a window that excludes the neighboring buildings', 
   const lot = requireFixture(blocks(placement.all()).find(item => item.frontage?.left && item.frontage?.right))
   const bounds = { left: lot.x - 1, right: lot.x + 1, top: lot.y - 1, bottom: lot.y + 1 }
   expect(placement.itemsIn(bounds)).toEqual([lot])
+})
+
+it('retains Cityscape frontage rows and shifts their lots outside the Drift cones', () => {
+  const standard = blocks(planZones(cityCells, straight, [], [], 'cityscape'))
+  const placement = createZonePlacement(cityCells, straight, [], [], { environmentId: 'cityscape', roadClearance: DRIFT_ZONE_ROAD_CLEARANCE })
+  const drift = blocks(placement.all())
+  const driftSetback = FRONT_ROW_SETBACK + DRIFT_ZONE_ROAD_CLEARANCE - ZONE_ROAD_CLEARANCE
+  expect(standard.some(item => Math.abs(Math.abs(item.y) - FRONT_ROW_SETBACK) < 1)).toBe(true)
+  expect(drift.some(item => Math.abs(Math.abs(item.y) - driftSetback) < 1)).toBe(true)
+  expect(drift.every(item => Math.abs(item.y) - item.size * Math.SQRT1_2 >= DRIFT_ZONE_ROAD_CLEARANCE)).toBe(true)
 })
 
 it('opens both sides of an erased address while keeping the next joins intact', () => {

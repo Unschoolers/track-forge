@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { createEditorState, type EditorState } from '@/domain/editor/editorState'
-import { editDriftRoad } from '@/domain/editor/driftRoadEdit'
+import { editDriftRoad } from '../fixtures/editDriftRoad'
 import { layoutIssue, strokeControls } from '@/domain/editor/driftDrawing'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import {
-  circuit, distance, LOT, MIN_SPACING, normalizeDriftLayout, sprint, street,
+  circuit, distance, MIN_SPACING, normalizeDriftLayout, sprint, street,
 } from '@/domain/race/driftLayouts'
 import type { Layout } from '@/domain/race/driftLayouts'
 import type { Vector2 } from '@/domain/model'
@@ -104,14 +104,15 @@ describe('Drift drawing', () => {
     expect(erased.history).toHaveLength(2)
   })
 
-  it('clamps native move and reports invalid spacing until undo restores the layout', () => {
+  it('reports invalid spacing until undo restores the layout and accepts a moved point outside the old lot', () => {
     const initial = draw(blank(), [first, second, third])
     const moved = editDriftRoad(initial, { type: 'move-point', index: 1, point: first })
     expect(moved.points[1]).toMatchObject(first)
-    expect(layoutIssue(layoutWithPoints(sprint, moved))).toBe('Keep points inside the lot and farther apart.')
+    expect(layoutIssue(layoutWithPoints(sprint, moved))).toBe('Keep points farther apart.')
     expectUndo(moved, initial)
-    const clamped = editDriftRoad(initial, { type: 'move-point', index: 1, point: { x: -1, y: LOT.height + 1 } })
-    expect(clamped.points[1]).toMatchObject({ x: LOT.margin, y: LOT.height - LOT.margin })
+    const outside = editDriftRoad(initial, { type: 'move-point', index: 1, point: { x: 500, y: -400 } })
+    expect(outside.points[1]).toMatchObject({ x: 500, y: -400 })
+    expect(layoutIssue(layoutWithPoints(sprint, outside))).toBeUndefined()
   })
 
   it('uses native insertion, reversal and clear with shared undo history', () => {

@@ -1,15 +1,19 @@
 import { normalizeTrackName } from '@/application/library/trackName'
 import type { DriftCourseStore, SavedDriftCourse } from '@/application/ports/driftCourseStore'
 import { type KeyValueStore, readStorageValue } from '@/application/ports/storage'
+import { driftAppearance, type DriftAppearance } from '@/domain/race/driftAppearance'
 import { type Layout, normalizeDriftLayout } from '@/domain/race/driftLayouts'
+import { nestedAppearances, type EnvironmentAppearance } from '@/domain/track/environmentAppearance'
+import { MAX_TRACK_EXPORT_CHARS } from '@/domain/track/trackCodec'
 import { driftOwnerKey } from '@/infrastructure/storage/storageKeys'
 
-const FORMAT_VERSION = 1
+const LEGACY_FORMAT = 1
+const APPEARANCE_FORMAT = 2
 const MAX_COURSES = 64
-const MAX_STORAGE_LENGTH = 128_000
+const LEGACY_STORAGE_LENGTH = 128_000
 const MAX_ID_LENGTH = 64
 
-interface StoredLayout {
+interface StoredLayout extends DriftAppearance {
   readonly points: readonly { readonly x: number; readonly y: number }[]
   readonly seconds: number
   readonly laps: number
@@ -23,9 +27,11 @@ interface StoredCourse {
   readonly layout: StoredLayout
 }
 
-interface StoredEnvelope {
-  readonly version: typeof FORMAT_VERSION
-  readonly courses: readonly StoredCourse[]
+type StorageVersion = typeof LEGACY_FORMAT | typeof APPEARANCE_FORMAT
+
+interface CourseEnvelope<Course> {
+  readonly version: StorageVersion
+  readonly courses: readonly Course[]
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -51,22 +57,39 @@ function normalizedLayout(value: unknown): Layout {
   }
 }
 
+function freezeItems<T extends object>(items: readonly T[]): readonly Readonly<T>[] {
+  return Object.freeze(items.map(item => Object.freeze(item)))
+}
+
+function freezeLayer({ texturePaint, sceneryZones }: EnvironmentAppearance): EnvironmentAppearance {
+  return Object.freeze({
+    ...(texturePaint ? { texturePaint: freezeItems(texturePaint) } : {}),
+    ...(sceneryZones ? { sceneryZones: freezeItems(sceneryZones) } : {}),
+  })
+}
+
 function freezeCourse(course: SavedDriftCourse): SavedDriftCourse {
   const { layout } = course
   return Object.freeze({
-    id: course.id,
-    name: course.name,
-    revision: course.revision,
+    ...course,
     layout: Object.freeze({
-      points: Object.freeze(layout.points.map((point) => Object.freeze({ ...point }))),
-      laps: layout.laps,
-      seconds: layout.seconds,
-      routeKind: layout.routeKind,
+      ...layout,
+      points: freezeItems(layout.points),
+      ...freezeLayer(layout),
+      ...nestedAppearances(layout, freezeLayer),
+      ...(layout.scenery ? { scenery: freezeItems(layout.scenery) } : {}),
+      ...(layout.trees ? { trees: freezeItems(layout.trees) } : {}),
     }),
   })
 }
 
-function parseStoredCourse(value: unknown): SavedDriftCourse {
+function parseStoredLayout(layout: Record<string, unknown>, version: StorageVersion): Layout {
+  if (version === APPEARANCE_FORMAT) return normalizedLayout(layout)
+  const { points, laps, seconds, routeKind } = layout
+  return normalizedLayout({ points, laps, seconds, routeKind })
+}
+
+function parseStoredCourse(value: unknown, version: StorageVersion): SavedDriftCourse {
   if (
     !record(value) ||
     !validId(value.id) ||
@@ -78,13 +101,11 @@ function parseStoredCourse(value: unknown): SavedDriftCourse {
   }
   const name = canonicalName(value.name)
   if (name !== value.name || !record(value.layout)) throw new TypeError('Saved Drift course data is invalid.')
-  const layout = normalizedLayout(value.layout)
+  const layout = parseStoredLayout(value.layout, version)
   return freezeCourse({ id: value.id, name, revision: value.revision, layout })
 }
 
-function parseEnvelope(raw: string | null | undefined): readonly SavedDriftCourse[] {
-  if (raw === null) return []
-  if (raw === undefined || raw.length > MAX_STORAGE_LENGTH) throw new Error('Could not read saved Drift courses.')
+function readEnvelope(raw: string): CourseEnvelope<unknown> {
   let value: unknown
   try {
     value = JSON.parse(raw)
@@ -93,12 +114,20 @@ function parseEnvelope(raw: string | null | undefined): readonly SavedDriftCours
   }
   if (
     !record(value) ||
-    value.version !== FORMAT_VERSION ||
+    (value.version !== LEGACY_FORMAT && value.version !== APPEARANCE_FORMAT) ||
     !Array.isArray(value.courses) ||
     value.courses.length > MAX_COURSES
   )
     throw new Error('Saved Drift course data is invalid.')
-  const courses = value.courses.map(parseStoredCourse)
+  return { version: value.version, courses: value.courses }
+}
+
+function parseEnvelope(raw: string | null | undefined): CourseEnvelope<SavedDriftCourse> {
+  if (raw === null) return { version: LEGACY_FORMAT, courses: [] }
+  if (raw === undefined || raw.length > MAX_TRACK_EXPORT_CHARS) throw new Error('Could not read saved Drift courses.')
+  const envelope = readEnvelope(raw)
+  if (envelope.version === LEGACY_FORMAT && raw.length > LEGACY_STORAGE_LENGTH) throw new Error('Could not read saved Drift courses.')
+  const courses = envelope.courses.map(course => parseStoredCourse(course, envelope.version))
   const ids = new Set<string>()
   const names = new Set<string>()
   for (const course of courses) {
@@ -107,7 +136,7 @@ function parseEnvelope(raw: string | null | undefined): readonly SavedDriftCours
     ids.add(course.id)
     names.add(name)
   }
-  return courses
+  return { version: envelope.version, courses }
 }
 
 function storedLayout(layout: Layout): StoredLayout {
@@ -116,23 +145,21 @@ function storedLayout(layout: Layout): StoredLayout {
     seconds: layout.seconds,
     laps: layout.laps,
     routeKind: layout.routeKind,
+    ...driftAppearance(layout),
   }
 }
 
-function encode(courses: readonly SavedDriftCourse[]): string {
-  const envelope: StoredEnvelope = {
-    version: FORMAT_VERSION,
-    courses: courses.map((course) => ({
-      id: course.id,
-      name: course.name,
-      revision: course.revision,
-      layout: storedLayout(course.layout),
-    })),
-  }
-  return JSON.stringify(envelope)
+function encode(courses: readonly SavedDriftCourse[], previousVersion: StorageVersion): string {
+  const stored: readonly StoredCourse[] = courses.map((course) => ({ ...course, layout: storedLayout(course.layout) }))
+  const decorated = courses.some(course => Object.keys(driftAppearance(course.layout)).length > 0)
+  const version = decorated ? APPEARANCE_FORMAT : previousVersion
+  const encoded = JSON.stringify({ version, courses: stored })
+  return version === LEGACY_FORMAT && encoded.length > LEGACY_STORAGE_LENGTH
+    ? JSON.stringify({ version: APPEARANCE_FORMAT, courses: stored })
+    : encoded
 }
 
-function readCourses(storage: KeyValueStore, key: string): readonly SavedDriftCourse[] {
+function readCourses(storage: KeyValueStore, key: string): CourseEnvelope<SavedDriftCourse> {
   let raw: string | null | undefined
   try {
     raw = readStorageValue(storage, key)
@@ -145,12 +172,12 @@ function readCourses(storage: KeyValueStore, key: string): readonly SavedDriftCo
 function writeCourses(
   storage: KeyValueStore,
   key: string,
-  courses: readonly SavedDriftCourse[],
+  envelope: CourseEnvelope<SavedDriftCourse>,
   message: string,
 ): void {
   try {
-    const raw = encode(courses)
-    if (raw.length <= MAX_STORAGE_LENGTH && storage.set(key, raw)) return
+    const raw = encode(envelope.courses, envelope.version)
+    if (raw.length <= MAX_TRACK_EXPORT_CHARS && storage.set(key, raw)) return
   } catch {
     throw new Error(message)
   }
@@ -177,13 +204,14 @@ export class BrowserDriftCourseRepository implements DriftCourseStore {
   constructor(private readonly storage: KeyValueStore) {}
 
   list(owner: string): readonly SavedDriftCourse[] {
-    return Object.freeze([...readCourses(this.storage, driftOwnerKey('adminDriftCourses', owner))])
+    return Object.freeze(readCourses(this.storage, driftOwnerKey('adminDriftCourses', owner)).courses)
   }
 
   save(owner: string, input: SavedDriftCourse): SavedDriftCourse {
     const key = driftOwnerKey('adminDriftCourses', owner)
     const course = validateInput(input)
-    const current = [...readCourses(this.storage, key)]
+    const { courses, version } = readCourses(this.storage, key)
+    const current = [...courses]
     const index = current.findIndex((item) => item.id === course.id)
     const existing = current[index]
     if ((!existing && course.revision !== 0) || (existing && existing.revision !== course.revision)) {
@@ -194,10 +222,10 @@ export class BrowserDriftCourseRepository implements DriftCourseStore {
     }
     if (!existing && current.length >= MAX_COURSES) throw new Error('Saved Drift course limit reached.')
     if (course.revision === Number.MAX_SAFE_INTEGER) throw new RangeError('Drift course revision limit reached.')
-    const saved = freezeCourse({ ...course, revision: course.revision + 1 })
+    const saved = Object.freeze({ ...course, revision: course.revision + 1 })
     if (existing) current[index] = saved
     else current.push(saved)
-    writeCourses(this.storage, key, current, 'Could not save Drift course on this device.')
+    writeCourses(this.storage, key, { version, courses: current }, 'Could not save Drift course on this device.')
     return saved
   }
 
@@ -205,13 +233,14 @@ export class BrowserDriftCourseRepository implements DriftCourseStore {
     const key = driftOwnerKey('adminDriftCourses', owner)
     if (!validId(id) || !Number.isSafeInteger(revision) || revision < 1)
       throw new TypeError('Invalid Drift course revision.')
-    const current = [...readCourses(this.storage, key)]
+    const { courses, version } = readCourses(this.storage, key)
+    const current = [...courses]
     const index = current.findIndex((course) => course.id === id)
     const existing = current[index]
     if (!existing || existing.revision !== revision) {
       throw new Error('Drift course changed since it was loaded. Reload and try again.')
     }
     current.splice(index, 1)
-    writeCourses(this.storage, key, current, 'Could not remove Drift course from this device.')
+    writeCourses(this.storage, key, { version, courses: current }, 'Could not remove Drift course from this device.')
   }
 }

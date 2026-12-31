@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { circuit, normalizeDriftLayout, type Layout, sprint } from '@/domain/race/driftLayouts'
+import { PAINT_SAMPLES } from '@/domain/track/texturePaint'
 import { BrowserDriftCourseRepository } from '@/infrastructure/storage/driftCourseRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
@@ -69,7 +70,7 @@ describe('BrowserDriftCourseRepository', () => {
     expect(repository.list('admin-a')).toEqual([updated])
   })
 
-  it('round-trips legacy and variable-count layouts without changing saved coordinates', () => {
+  it('round-trips legacy routes and routes outside the old lot together without changing saved coordinates', () => {
     const storage = new MemoryStore()
     const repository = new BrowserDriftCourseRepository(storage)
     const shortSprint = normalizeDriftLayout({ ...sprint, points: sprint.points.slice(0, 2) })
@@ -79,14 +80,14 @@ describe('BrowserDriftCourseRepository', () => {
     const savedLegacy = repository.save('admin-a', course('legacy-course', 'Legacy', sprint))
     const savedSprint = repository.save('admin-a', course('short-sprint', 'Short Sprint', shortSprint))
     const savedCircuit = repository.save('admin-a', course('short-circuit', 'Short Circuit', shortCircuit))
+    const outside = { ...circuit, points: circuit.points.map(point => ({ ...point, x: point.x - 4000, y: point.y + 3400 })) }
+    const savedOutside = repository.save('admin-a', course('outside-course', 'Outer Circuit', outside))
 
-    expect(repository.list('admin-a')).toEqual([savedLegacy, savedSprint, savedCircuit])
-    expect(repository.list('admin-a').map((item) => item.layout.points.length)).toEqual([
-      sprint.points.length, 2, 3,
-    ])
+    expect(repository.list('admin-a')).toEqual([savedLegacy, savedSprint, savedCircuit, savedOutside])
+    expect(savedOutside.layout).toEqual(outside)
   })
 
-  it('leaves the previous library readable when another long course exceeds the storage budget', () => {
+  it('promotes coordinate-only libraries that cross the old storage limit', () => {
     const storage = new MemoryStore()
     const repository = new BrowserDriftCourseRepository(storage)
     const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
@@ -106,9 +107,60 @@ describe('BrowserDriftCourseRepository', () => {
     expect(courses.length).toBeLessThan(64)
     const before = encode()
     storage.set(key, before)
-    const extra = course('extra-long-course', 'Another long course', normalizeDriftLayout(layout))
-    expect(() => repository.save('admin-a', extra)).toThrow(/Could not save/u)
+    expect(repository.list('admin-a')).toHaveLength(courses.length)
     expect(storage.get(key)).toEqual(before)
+    const extra = course('extra-long-course', 'Another long course', normalizeDriftLayout(layout))
+    const saved = repository.save('admin-a', extra)
+    expect(storage.get(key)).toContain('"version":2')
+    const updated = repository.list('admin-a')
+    expect(updated).toHaveLength(courses.length + 1)
+    expect(updated.at(-1)).toEqual(saved)
+  })
+
+  it('writes version 2 when artwork is saved and preserves earlier courses on the same key', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
+    const legacy = repository.save('admin-a', course('legacy', 'Legacy'))
+    const layout: Layout = { ...circuit, environmentId: 'kids-room',
+      cityscapeAppearance: { texturePaint: [{ x: -2, y: 3, data: 'C'.repeat(PAINT_SAMPLES) }] },
+      kidsRoomAppearance: { sceneryZones: [{ x: -3, y: -1, kind: 'kids-toys', density: 85, seed: 16 }] },
+      scenery: [{ x: -600, y: 80, kind: 'kids-teddy', variant: 2, facing: 'east' }],
+    }
+    const styled = repository.save('admin-a', course('styled', 'Styled', layout))
+    expect(storage.get(key)).toContain('"version":2')
+    expect(styled.layout).toEqual(layout)
+    expect(repository.list('admin-a')).toEqual([legacy, styled])
+    expect(Object.isFrozen(styled.layout.cityscapeAppearance?.texturePaint?.[0])).toBe(true)
+    expect(Object.isFrozen(styled.layout.scenery?.[0])).toBe(true)
+  })
+
+  it('keeps the previous library intact when artwork exceeds the new storage budget', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
+    const legacy = repository.save('admin-a', course('legacy', 'Legacy'))
+    const before = storage.get(key)
+    const sceneryZones = Array.from({ length: 46_000 }, (_, x) => ({ x, y: 0, kind: 'forest' as const, density: 80, seed: 0 }))
+    expect(() => repository.save('admin-a', course('styled', 'Styled', { ...sprint, sceneryZones }))).toThrow(/Could not save/u)
+    expect(storage.get(key)).toEqual(before)
+    expect(repository.list('admin-a')).toEqual([legacy])
+  })
+
+  it('ignores unknown version 1 fields and preserves damaged version 2 data without a rewrite', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
+    const stored = { ...course('legacy', 'Legacy'), revision: 1, layout: { ...sprint, trees: 'bad' } }
+    const legacy = JSON.stringify({ version: 1, courses: [stored] })
+    storage.set(key, legacy)
+    expect(repository.list('admin-a')).toEqual([{ ...stored, layout: sprint }])
+    expect(storage.get(key)).toBe(legacy)
+
+    const damaged = JSON.stringify({ version: 2, courses: [stored] })
+    storage.set(key, damaged)
+    expect(() => repository.save('admin-a', course('extra', 'Extra'))).toThrow(/Invalid Drift course layout/u)
+    expect(storage.get(key)).toBe(damaged)
   })
 
   it('rejects duplicate names and stale updates or removals without changing saved data', () => {
@@ -139,7 +191,7 @@ describe('BrowserDriftCourseRepository', () => {
     storage.failWrite = false
     expect(() => repository.remove('admin-a', 'course-1', 1)).toThrow(/changed/u)
 
-    storage.values.set(`${STORAGE_KEYS.adminDriftCourses}:admin-a`, JSON.stringify({ version: 2, courses: [] }))
+    storage.values.set(`${STORAGE_KEYS.adminDriftCourses}:admin-a`, JSON.stringify({ version: 3, courses: [] }))
     expect(() => repository.list('admin-a')).toThrow(/invalid/u)
   })
 

@@ -15,7 +15,8 @@ import { createNameModal } from '@/ui/modals/nameModal'
 import { createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
 
 const geometry = new TrackGeometryService()
-const owner = { ...menuState(), playgroundAuthor: true as const }
+const player = { ...menuState(), driftAvailable: true as const }
+const owner = { ...player, playgroundAuthor: true as const }
 const time = starterLevel('time-bomb', 'grass')
 
 function action(node: HTMLElement, id: string) {
@@ -85,9 +86,10 @@ describe('one track editor', () => {
   it.each(['circuit', 'point-to-point'] as const)('draws a new Drift %s from the home creator', route => {
     const choose = vi.fn()
     const drawDrift = vi.fn()
-    const view = createNameModal({ ...owner, mode: 'home', overlay },
+    const view = createNameModal({ ...player, mode: 'home', overlay },
       { drawDrift, choose, close: noop, submit: noop })
     action(view, `kind-${route}`).click()
+    expect(view.textContent).not.toContain('Coin Rush')
     action(view, 'kind-drift').click()
     expect(action(view, 'kind-drift').getAttribute('aria-pressed')).toBe('true')
     action(view, 'create-draft').click()
@@ -109,7 +111,7 @@ describe('one track editor', () => {
     expect(drawDrift).not.toHaveBeenCalled()
   })
 
-  it('does not offer Drift to regular creators or while saving a copy', () => {
+  it('does not offer Drift when signed out or while saving a copy', () => {
     const regular = createNameModal({ ...menuState(), mode: 'home', overlay },
       { drawDrift: vi.fn(), choose: vi.fn(), close: noop, submit: noop })
     expect(regular.querySelector('[data-action="kind-drift"]')).toBeNull()

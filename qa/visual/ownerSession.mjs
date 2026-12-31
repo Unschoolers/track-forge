@@ -25,7 +25,7 @@ const fixture = {
 const authenticatedEndpoints = new Set(['session', 'inventory', 'profile/name/ensure', 'profile/name'])
 const requiredRequests = ['POST auth/email/start', 'POST auth/email/verify', 'GET session', 'GET inventory']
 
-function fixtureResponse(route, endpoint, { progress, traffic }) {
+function fixtureResponse(route, endpoint, { progress, traffic, owner }) {
   const request = route.request()
   const method = request.method()
   const headers = {
@@ -37,7 +37,7 @@ function fixtureResponse(route, endpoint, { progress, traffic }) {
   traffic.add(`${method} ${endpoint}`)
 
   const { userId, accountKind, ownerPremium, accessToken, refreshToken } = fixture
-  const account = { userId, accountKind, ownerPremium }
+  const account = { userId, accountKind, ...(owner ? { ownerPremium } : {}) }
   const json = body => route.fulfill({ headers, json: body })
   if (authenticatedEndpoints.has(endpoint)) assert.equal(request.headers().authorization, `Bearer ${accessToken}`)
   switch (endpoint) {
@@ -74,13 +74,13 @@ async function serveLocalGame(route, url, origin) {
   await route.fulfill({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) })
 }
 
-async function routeLocalGame(context, { origin, api, progress, traffic }) {
+async function routeLocalGame(context, { origin, api, progress, traffic, owner }) {
   await context.routeWebSocket('**/*', socket => socket.send(JSON.stringify({ type: 'connected' })))
   await context.route('**/*', route => {
     const url = new URL(route.request().url())
     if (url.origin === gameOrigin) return serveLocalGame(route, url, origin)
     if (url.origin === api.origin && url.pathname.startsWith(api.pathname)) {
-      return fixtureResponse(route, url.pathname.slice(api.pathname.length), { progress, traffic })
+      return fixtureResponse(route, url.pathname.slice(api.pathname.length), { progress, traffic, owner })
     }
     return route.abort('blockedbyclient')
   })
@@ -159,7 +159,7 @@ async function inspectOwner(browser, settings, promotions, inspect) {
   }
 }
 
-async function runOwnerSession(inspect, promotions) {
+async function runOwnerSession(inspect, promotions, owner) {
   const server = await createServer({
     root: repo, cacheDir: visualCacheDirectory(repo), logLevel: 'error',
     // The standalone sign-in path requires the normal web release metadata.
@@ -181,14 +181,14 @@ async function runOwnerSession(inspect, promotions) {
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--no-zygote', '--use-angle=swiftshader',
         '--enable-unsafe-swiftshader', `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${loopback}`],
     })
-    return await inspectOwner(browser, { ...settings, origin: address.origin }, promotions, inspect)
+    return await inspectOwner(browser, { ...settings, origin: address.origin, owner }, promotions, inspect)
   } finally {
     try { await browser?.close() } finally { await server.close() }
   }
 }
 
 /** Runs the caller's inspection from Home in a disposable synthetic owner's browser context. */
-export async function withOwnerHome(inspect, { out, promotions = 'seen' }) {
+export async function withOwnerHome(inspect, { out, promotions = 'seen', owner = true }) {
   assert(promotions === 'seen' || promotions === 'normal', 'Unknown owner fixture promotion mode')
-  return withVisualResources(out, () => runOwnerSession(inspect, promotions))
+  return withVisualResources(out, () => runOwnerSession(inspect, promotions, owner))
 }

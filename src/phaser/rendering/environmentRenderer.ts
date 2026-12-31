@@ -5,7 +5,7 @@ import { paintWetGround } from '@/presentation/environments/wetGroundArt'
 import { groundFrame } from '@/presentation/environments/daylightArt'
 import type Phaser from 'phaser'
 import type { RaceSun } from './raceSun'
-import { EditorGroundOverview } from './editorGroundOverview'
+import { EditorGroundOverview, type GroundRepeatSource } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { GROUND_TILE_SIZE, GROUND_TILE_VARIANTS, type GroundTile, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
@@ -21,6 +21,7 @@ import { GroundPaintRenderer } from './groundPaintRenderer'
 
 export type GroundTextureManager = Pick<Phaser.Textures.TextureManager, 'exists' | 'addCanvas'>
 export type GroundAtlasTextures = GroundTextureManager & RaceAtlasTextureManager
+const NO_GROUND_TILES: readonly GroundTile[] = []
 
 function baseTextureKey(environmentId: TrackEnvironmentId, night: boolean): string {
   return `trackforge-${environmentId}-hd-base-${night ? 'night' : 'day'}`
@@ -153,10 +154,15 @@ export class GroundTextureRenderer {
   private readonly baseImages: Phaser.GameObjects.Image[] = []
 
   private readonly overview: EditorGroundOverview | undefined
+  private editorGroundReplacement: GroundRepeatSource | undefined
 
   constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false, private readonly sun?: RaceSun, private readonly surface: SurfaceWeathering = 'none',
     private readonly atlasTextures?: GroundAtlasTextures) {
     if (preserveEditorOverview || surface === 'snow') this.overview = new EditorGroundOverview(scene)
+  }
+
+  setEditorGroundReplacement(replacement: GroundRepeatSource | undefined): void {
+    this.editorGroundReplacement = replacement
   }
 
   destroy(): void {
@@ -188,6 +194,15 @@ export class GroundTextureRenderer {
       return
     }
     this.updatePaint(view, environmentId, night, lowQuality, paint)
+    if (this.editorGroundReplacement && this.overview) {
+      this.overview.render(view, environmentId, night, undefined, this.editorGroundReplacement)
+      this.renderGroundTiles(NO_GROUND_TILES, environmentId, night, lowQuality, false)
+      return
+    }
+    this.renderEnvironmentTiles(view, environmentId, night, lowQuality)
+  }
+
+  private renderEnvironmentTiles(view: GroundViewport, environmentId: TrackEnvironmentId, night: boolean, lowQuality: boolean) {
     const tiles = this.visibleTiles(view)
     const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
     if (tiles.length === 0 && this.overview) {
