@@ -8,6 +8,7 @@ import type { ReplayOutcome, ReplaySetup } from '../../src/verification/replayCo
 
 const compiled = new URL('../../dist/apps/api/src/verification/replayVerification.js', import.meta.url).href
 const engine = new URL('../../dist/apps/api/src/race-verifier.mjs', import.meta.url).href
+const workerVerifier = new URL('../../dist/apps/api/src/verification/raceVerifier.js', import.meta.url).href
 const track = JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
   track: { id: 'straight', name: 'Straight stage', routeKind: 'point-to-point', version: 8,
     points: Array.from({ length: 13 }, (_, i) => ({ x: i * 100, y: 0, surface: 'street' })),
@@ -52,6 +53,30 @@ it('runs real packaged physics twice and generates the same finish and ghost', a
   await expect(verifyRaceProof(session, '111', track, proof, session.expiresAt)).rejects.toThrow('expired')
   await expect(verifyRaceProof(session, '111', track, encode([[simulated.ticks + 1, 0, 1, 0, 0]]), now + 60_000)).rejects.toThrow('after finish')
   await expect(verifyRaceProof(session, '111', track, encode([[60, 0, 0, 0, 0]]), now + 60_000)).rejects.toThrow('before finish')
+})
+
+it('verifies an exact stock Drift finish in the packaged worker and rejects extra controls or supplied points', async () => {
+  const { createRaceProofSession, raceProofHash } = await import(compiled)
+  const { raceVerifier } = await import(workerVerifier)
+  const content = JSON.stringify({ ...JSON.parse(track).track, id: `official-event-${'a'.repeat(64)}`, origin: 'seeded', lighting: 'day' })
+  const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('mixed cup'), roundIndex: 1,
+    lighting: 'day' as const, weather: 'clear' as const, driftSeconds: 60 }
+  const session = await createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 1, cup }, now)
+  const request = { session, userId: '111', content, receivedAt: now + 60_000 }
+  const controls = [[298, 0, 1, 0, 0]] as const
+  const proof = { version: 1, sessionId: session.sessionId, controls }
+  const result = await raceVerifier.verify({ ...request, raw: JSON.stringify(proof) })
+  expect(result).toMatchObject({ driftPoints: 0, timeMicros: 4_956_107, category: { build: 'stock', car: 'blue' } })
+  expect(result.frames.at(-1)).toMatchObject({ t: result.timeMicros / 1_000_000 })
+  expect(result.proofHash).not.toBe(raceProofHash({ ...session, setup: { ...session.setup, cup: { ...cup, driftSeconds: 59 } } }, controls))
+  for (const [tape, reason] of [
+    [[[297, 0, 1, 0, 0]], 'before finish'],
+    [[[299, 0, 1, 0, 0]], 'after finish'],
+    [[[1, 0, 1, 0, 1], [297, 0, 1, 0, 0]], 'Recovery is unavailable'],
+  ] as const) {
+    await expect(raceVerifier.verify({ ...request, raw: JSON.stringify({ ...proof, controls: tape }) })).rejects.toThrow(reason)
+  }
+  await expect(raceVerifier.verify({ ...request, raw: JSON.stringify({ ...proof, driftPoints: 50_000 }) })).rejects.toThrow('envelope')
 })
 
 it('records only accepted manual recovery cuts at the pre-step time', async () => {

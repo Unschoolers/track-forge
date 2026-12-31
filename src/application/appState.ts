@@ -218,7 +218,7 @@ export interface AppSnapshot {
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
-  readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly competitive?: true; readonly remainingRestarts?: number; readonly verifiedTimeMicros?: number; readonly proofState?: 'accepted' | 'unconfirmed'; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
+  readonly cupPractice?: { readonly title: string; readonly round: number; readonly totalRounds?: number; readonly certifying?: true; readonly competitive?: true; readonly remainingRestarts?: number; readonly verifiedTimeMicros?: number; readonly roundKind?: 'race' | 'drift'; readonly driftPoints?: number; readonly mixedScore?: { readonly raceMicros: number; readonly points: number; readonly race: number; readonly drift: number }; readonly proofState?: 'accepted' | 'unconfirmed'; readonly status: 'loading' | 'racing' | 'ready' | 'retry' | 'saving' | 'complete' } | undefined
   readonly weeklyCupLoading?: boolean
   readonly verifiedCupRival?: {
     readonly attemptId: string

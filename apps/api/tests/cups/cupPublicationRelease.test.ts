@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
+import { cupMixedReleasePolicy, requireCupMixedRelease, cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
 
 const policy = { github: '4031.1', play: '1250600' }
 beforeEach(() => {
@@ -102,4 +102,20 @@ it('requires a tuning-compatible floor on every released client before tuned pub
   expect(() => requireCupTunedRelease({ releasePolicy: policy, releaseVerified: true })).not.toThrow()
   vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '4032.1')
   expect(cupTunedReleasePolicy()).toBeNull()
+})
+
+it('keeps mixed publication closed until all released clients can score both rounds', () => {
+  for (const prefix of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED', 'SHIFTED', 'TUNED']) {
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_GITHUB_BUILD`, policy.github)
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_PLAY_BUILD`, policy.play)
+  }
+  expect(cupTunedReleasePolicy()).toEqual(policy)
+  expect(cupMixedReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_CUP_MIXED_GITHUB_BUILD', policy.github)
+  const body = { releasePolicy: policy, releaseVerified: true }
+  expect(() => requireCupMixedRelease(body)).toThrow(expect.objectContaining({ status: 409 }))
+  vi.stubEnv('TRACKFORGE_CUP_MIXED_PLAY_BUILD', policy.play)
+  expect(() => requireCupMixedRelease(body)).not.toThrow()
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '1250601')
+  expect(cupMixedReleasePolicy()).toBeNull()
 })

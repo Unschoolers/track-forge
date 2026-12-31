@@ -12,11 +12,12 @@ import { publishCertifiedPartitionedDraft, publishCupDraft, cancelScheduledCup }
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import { digest } from '../../../src/tracks/trackBackup.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
 import { requireNaturalPublicationWindow } from '../../../src/cups/cupPartitionCalendar.js'
 import { initializePartitionedCupSchedule } from '../../../src/cups/cupPartitionSchedule.js'
 import { checkDedicatedCupStorage } from '../../../src/cups/cupStorageReadiness.js'
 import { withCupScheduleLock } from '../../../src/cups/cupScheduleLock.js'
-import { requireCupVerifiedRelease } from '../../../src/cups/cupPublicationRelease.js'
+import { requireCupMixedRelease, requireCupVerifiedRelease } from '../../../src/cups/cupPublicationRelease.js'
 
 vi.mock('../../../src/cups/publishedSkin.js', () => ({ checkPublishedPrize: vi.fn() }))
 vi.mock('../../../src/cups/cupStorageReadiness.js', () => ({ checkDedicatedCupStorage: vi.fn() }))
@@ -31,6 +32,7 @@ vi.mock('../../../src/cups/cupPartitionSchedule.js', async importOriginal => ({
 }))
 vi.mock('../../../src/cups/cupPublicationRelease.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/cups/cupPublicationRelease.js')>(),
+  requireCupMixedRelease: vi.fn(),
   requireCupVerifiedRelease: vi.fn(),
 }))
 vi.mock('../../../src/admin/cups/adminCupCertification.js', () => ({ readDraftCertification: vi.fn() }))
@@ -168,6 +170,30 @@ it('does not select a new Cup if certification, the effective schedule or immuta
   vi.mocked(requireNaturalPublicationWindow).mockResolvedValueOnce({ startsAt: time + 86400000, endsAt: time + 8 * 86400000 })
     .mockRejectedValueOnce(new Error('Calendar changed'))
   await expect(publishCertifiedPartitionedDraft(config, verified, command, () => time)).rejects.toThrow('Calendar changed')
+  expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
+})
+
+it('requires the mixed release and rechecks calibration evidence under the schedule lock', async () => {
+  const { verified, window } = verifiedDraft()
+  const tracks = verified.tracks.slice(0, 2)
+  const definition: CupDraft['definition'] = { ...verified.definition, trackIds: verified.definition.trackIds.slice(0, 2),
+    roundSettings: verified.definition.roundSettings?.slice(0, 2), scoring: MIXED_CUP_SCORING,
+    calibration: { raceMicros: 20_000_000, driftPoints: 450, driftSeconds: 40 } }
+  const mixed = { ...verified, tracks, definition, id: cupDraftRevision(definition, tracks) }
+  const snapshot = snapshotFromDraft(mixed)
+  const command = { confirmed: mixed.id, revision: cupSnapshotRevision(snapshot), expectedRevision: null }
+  const clock = () => window.startsAt - 86_400_000
+
+  vi.mocked(requireCupMixedRelease).mockImplementationOnce(() => { throw new Error('Mixed release unavailable') })
+  await expect(publishCertifiedPartitionedDraft(config, mixed, command, clock)).rejects.toThrow('Mixed release unavailable')
+  expect(storeDraftCupCourses).not.toHaveBeenCalled()
+
+  vi.mocked(readDraftCertification).mockResolvedValueOnce(certification)
+    .mockResolvedValueOnce({ ...certification, complete: false })
+  await expect(publishCertifiedPartitionedDraft(config, mixed, command, clock)).rejects.toMatchObject({ status: 409 })
+  expect(withCupScheduleLock).toHaveBeenCalledOnce()
+  expect(requireCupMixedRelease).toHaveBeenCalledTimes(3)
+  expect(requireCupVerifiedRelease).not.toHaveBeenCalled()
   expect(initializePartitionedCupSchedule).not.toHaveBeenCalled()
 })
 

@@ -2,7 +2,17 @@
 
 The shared event catalog is `src/domain/race/weeklyEvents.ts`. Both the game and API resolve the same UTC week, featured vehicle, track IDs and optional reward. The current Vintage Cup is a complete working example. There is no per-event conditional in the calendar, Cup UI or settlement.
 
-## Weekly release checklist
+## Mixed Weekly Cup in Studio
+
+1. In **Create Cup**, choose the date, title and featured car. Check **Schedule** for the actual window. The date identifies the Cup, while a shifted calendar can move its start.
+2. In **Build the lineup**, choose **Race + Drift · 50 / 50**. Set the first track and its race conditions. Choose a Drift preset or import a course from the Drift editor’s **Export for Cup Studio** action on the owner account. Studio also accepts a layout, a calibration report or a private Drift draft. Choose one course from a multi-course file. The course supplies the timer and laps. The car comes from this Cup. Both rounds use stock performance.
+3. Set the usual Weekly Cup rewards. **Validate and review** starts a worker per course. Each tries 192 lines, split equally between manual and automatic pedals for Drift. Studio takes the best replayable Race time and positive banked Drift score. A failed search means no target was found within the budget. Review the car, course or deadline before retrying.
+4. Saving a private draft freezes both targets and starts server verification. Each worker reproduces its target, queues the controls for the existing private verification slot and continues searching up to 2,000 candidates. The meters distinguish verification from optimization. Keep Studio open. Use **Saved drafts → Verify and optimize** after an interruption. The manual in-game certification picker remains for timed Cups.
+5. Publish once both certificates match and the schedule, storage, reward and release checks pass. You can publish during optimization. Later discoveries can be exported for analysis and never change the draft or leaderboard. To change a target, make and recalibrate a new draft before scheduling.
+
+Each discipline has the same 1,000-point ceiling. Matching a target earns 500 points. Doubling performance in either discipline (halving Race time or doubling Drift points) earns 666.667 points. A finished zero-point Drift scores zero for that round. Running out of time leaves the run incomplete. Players can train both rounds locally. Mixed runs are solo, with no rival ghost. The usual shared starts, restarts, season placement and Weekly Cup reward rules apply once per Cup.
+
+## Built-in weekly release checklist
 
 1. Create or select three race-ready tracks. For existing built-ins, reuse their IDs. For player exports run:
 
@@ -192,7 +202,7 @@ The HUD and results show the best completed race, best lap, last lap and the las
 
 ### Private Drift Cup authoring
 
-The Drift Studio view imports deterministic calibration artifacts produced by `npm run qa:drift:calibrate`. It independently replays the clean scoring witnesses and holdout perturbations in a worker, displays each observed trajectory and its sensitivity separately for manual/automatic pedals, and exports locally reopenable ordered drafts with a single featured car and frozen build. No public schedule, existing Cup revision, scores, records, rewards or verification routes are changed. A private Drift export is not accepted as an ordinary verified race Cup; official Drift proof admission and scoring need an independently reviewed versioned contract. See [Discover clean scoring lines](drift-prototype.md#discover-clean-scoring-lines-and-prepare-a-drift-cup) for the calibration command and interpretation.
+The Drift Studio view imports deterministic calibration artifacts produced by `npm run qa:drift:calibrate`. It independently replays the clean scoring witnesses and holdout perturbations in a worker, displays each observed trajectory and its sensitivity separately for manual/automatic pedals, and exports locally reopenable ordered drafts with a single featured car and frozen build. Importing a private report into a mixed lineup reuses the course and clock only. Studio recalculates both references for the selected stock car. See [Discover clean scoring lines](drift-prototype.md#discover-clean-scoring-lines-and-prepare-a-drift-cup) for the calibration command and interpretation.
 
 ## Automatic Race verification in Cup Studio
 
@@ -203,4 +213,4 @@ The Drift Studio view imports deterministic calibration artifacts produced by `n
 
 Keep the admin page open. Switching dashboard tabs preserves work. Signing out, refreshing, closing the page or starting another search ends the local run. Completed server certificates survive. Submitted proofs can still finish. Resume the original draft first if interrupted. An unsubmitted session can reserve the slot for up to 15 minutes. The limit is 24 new sessions per owner per UTC day.
 
-Drift Studio remains a private replay and calibration tool. Only timed Race Cups use this publication path.
+Standalone Drift Studio remains private. For a scored Drift round use the [mixed Weekly Cup flow](#mixed-weekly-cup-in-studio).

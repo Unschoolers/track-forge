@@ -73,9 +73,10 @@ function bindHomeIndicators(
   })
 }
 
-function previewActions(context: ScreenContext) {
+function raceActions(context: ScreenContext, state: AppSnapshot) {
   const setup = context.runtime.raceSession.snapshot().setup
   if (setup?.driftTrial) return { header: createDriftHeader }
+  if (!state.editorTestDrive && !state.arcade) return {}
   if (setup?.arcade && context.arcade?.panel) return { header: context.arcade.panel.header }
   const edit = () => context.controller.dispatch({ type: 'exit-editor-test-drive' })
   const game = setup?.playground
@@ -99,7 +100,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
       context.runtime.raceSession,
       context.runtime.raceControls,
       {
-        ...(state.editorTestDrive || state.arcade ? previewActions(context) : {}),
+        ...raceActions(context, state),
         pause: () =>
           context.controller.dispatch({
             type: state.paused ? 'resume-race' : 'pause-race',

@@ -1,7 +1,8 @@
 import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { decodeRacerRef, type RacerRef } from '../../../../../src/domain/contentStudio/racers.js'
 import { requirePublishedRacer } from '../racerStore.js'
-import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { decodeMixedCupCalibration, MIXED_CUP_SCORING, MIXED_DRIFT_INDEX, MIXED_ROUNDS } from '../../../../../src/domain/race/mixedCup.js'
 import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -32,7 +33,7 @@ export interface CupDraft {
   readonly userId: typeof partition
   readonly kind: 'admin-cup-draft'
   readonly state: 'draft'
-  readonly definition: WeeklyEventDefinition & { readonly scoring?: typeof VERIFIED_CUP_SCORING | typeof TUNED_CUP_SCORING; readonly racerReward?: RacerRef }
+  readonly definition: WeeklyEventDefinition & Pick<CupSnapshot, 'scoring' | 'calibration'> & { readonly racerReward?: RacerRef }
   readonly tracks: readonly DraftTrack[]
   readonly createdAt: number
   readonly certificationSources?: readonly DraftCertificationSource[]
@@ -90,10 +91,20 @@ export function cupDraftRevision(definition: CupDraft['definition'], tracks: rea
   return hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
 }
 
-function draftScoring(value: unknown) {
-  if (value === undefined) return {}
-  if (value !== VERIFIED_CUP_SCORING && value !== TUNED_CUP_SCORING) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
-  return { scoring: value }
+function mixedDraftCalibration(value: unknown, settings: readonly CupRoundSettings[] | undefined) {
+  const targets = decodeMixedCupCalibration(value)
+  const drift = settings?.[MIXED_DRIFT_INDEX]
+  if (settings?.length !== MIXED_ROUNDS || !targets || drift?.lighting !== 'day' || drift.weather !== 'clear')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Choose one Race round and one Drift round with valid calibration targets. Drift requires daylight and clear weather.')
+  return targets
+}
+
+function draftRules(body: Record<string, unknown>, settings: readonly CupRoundSettings[] | undefined): Pick<CupSnapshot, 'scoring' | 'calibration'> {
+  const { scoring, calibration } = body
+  if (scoring === MIXED_CUP_SCORING) return { scoring, calibration: mixedDraftCalibration(calibration, settings) }
+  if (calibration !== undefined || (scoring !== undefined && scoring !== VERIFIED_CUP_SCORING && scoring !== TUNED_CUP_SCORING))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
+  return scoring === undefined ? {} : { scoring }
 }
 
 async function draftRacerReward(value: unknown): Promise<RacerRef | undefined> {
@@ -105,26 +116,38 @@ async function draftRacerReward(value: unknown): Promise<RacerRef | undefined> {
   return racerReward
 }
 
-export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication, activeReplacement = false): Promise<CupDraft> {
-  const body = object(input)
-  enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
+function draftEventIdentity(body: Record<string, unknown>) {
   const { title, date, car, eventId } = body
   if (!validTitle(title) || typeof eventId !== 'string' ||
       !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isCarId(car))
     throw new HttpError(HTTP_STATUS.badRequest, 'Enter a title, unique event ID, Monday UTC date and featured car.')
+  return { title: title.trim(), date, car, id: eventId, kind: 'special' as const }
+}
+
+function currentDraftReplacement(date: string, now: number, activeReplacement: boolean): boolean {
   const startsAt = Date.parse(`${date}T00:00:00Z`)
   const replacingCurrent = activeReplacement && startsAt === weeklyCupId(now) * DAY
   if (!Number.isFinite(startsAt) || (!replacingCurrent && startsAt <= now) || startsAt > now + 366 * DAY)
     throw new HttpError(HTTP_STATUS.badRequest, 'Choose a future Monday within one year or an unlocked current Cup.')
+  return replacingCurrent
+}
+
+export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication, activeReplacement = false): Promise<CupDraft> {
+  const body = object(input)
+  enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
+  const event = draftEventIdentity(body)
+  const { date, car } = event
+  const replacingCurrent = currentDraftReplacement(date, now, activeReplacement)
   const extraReward = reward(body.extraReward, car)
   await checkPublishedPrize(extraReward)
   const racerReward = await draftRacerReward(body.racerReward)
   const { tracks: exports, settings } = draftRounds(body)
+  const rules = draftRules(body, settings)
   // Reject occupied dates and IDs before expensive track validation.
-  const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
+  const candidate = { id: event.id, title: event.title, date, car, kind: event.kind,
     trackIds: exports.map((_, index) => `official-draft-${index + 1}`),
     ...(settings ? { roundSettings: settings } : {}),
-    ...draftScoring(body.scoring),
+    ...rules,
     ...(extraReward ? { extraReward } : {}), ...(racerReward ? { racerReward } : {}) }
   try { compileWeeklyEvents([...WEEKLY_EVENTS.filter(event => !replacingCurrent || event.date !== date), candidate]) }
   catch (error) { throw new HttpError(HTTP_STATUS.badRequest, error instanceof Error ? error.message : 'Invalid Cup schedule.') }

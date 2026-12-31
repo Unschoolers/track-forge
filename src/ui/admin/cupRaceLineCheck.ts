@@ -1,8 +1,8 @@
 import type { RaceLineMessage } from '@/application/calibration/checkRaceLines'
 import { createCupLineQueue, type CupLineTask } from '@/application/calibration/cupLineQueue'
-import type { RaceLineWitness } from '@/application/calibration/raceLineSearch'
+import type { CupLineWitness } from '@/application/calibration/mixedLineSearch'
+import { lineDetail, lineMetric } from './cupMixedCalibration'
 import { button, element } from '@/ui/dom'
-import { formatRaceTime } from '@/ui/format'
 import { createCupLineProgress, createLineMeter } from './cupLineProgress'
 import { startRoundSearch } from './cupRoundSearch'
 
@@ -15,7 +15,6 @@ interface LineCheck extends CupLineTask {
   readonly download: (json: string, name: string) => void
 }
 
-const time = (micros: number) => formatRaceTime(micros / 1_000_000)
 
 function proofPanel(options: LineCheck, progress: ReturnType<typeof createCupLineProgress>) {
   const meter = createLineMeter('Server verification')
@@ -33,7 +32,8 @@ function proofPanel(options: LineCheck, progress: ReturnType<typeof createCupLin
   function accepted(index: number, micros: number) {
     if (certified.has(index)) return
     certified.add(index)
-    label(index, `Server verified · ${time(micros)}`)
+    const points = index === 1 ? options.configuration.snapshot.calibration?.driftPoints : undefined
+    label(index, `Server verified · ${lineMetric(points ?? micros, !!points)}`)
     meter.set(certified.size / rows.length, `${certified.size} of ${rows.length} verified`)
     if (certified.size === rows.length) options.ready()
   }
@@ -56,22 +56,16 @@ function proofPanel(options: LineCheck, progress: ReturnType<typeof createCupLin
   }
 }
 
-function lineDetail(message: Extract<RaceLineMessage, {kind: 'search'}>) {
-  const { attempts, budget, best } = message
-  if (attempts === budget && best) return 'Replaying best line…'
-  return `${attempts}/${budget} attempts · ${best ? time(best) : 'Searching'}`
-}
-
 export function createCupRaceLineCheck(options: LineCheck) {
   const { draftId, configuration, signal, tracks, names } = options
-  const { car, roundSettings } = configuration.snapshot
+  const { car, roundSettings, calibration } = configuration.snapshot
   const progress = createCupLineProgress('Line optimization', names, 'searches finished')
   const proof = proofPanel(options, progress)
   let finished = 0
-  const lines = Array<RaceLineWitness | null>(tracks.length).fill(null)
+  const lines = Array<CupLineWitness | null>(tracks.length).fill(null)
   const save = button('Export best lines', 'export-race-lines', () => {
     const courses = names.map((name, index) => ({ name, trackId: configuration.snapshot.trackIds[index], best: lines[index] }))
-    options.download(JSON.stringify({ version: 1, draftId, revision: configuration.revision, car, roundSettings, courses }), 'cup-racing-lines.json')
+    options.download(JSON.stringify({ version: 1, draftId, revision: configuration.revision, car, roundSettings, calibration, courses }), 'cup-racing-lines.json')
   }, 'tf-menu-action')
   save.disabled = true
   progress.root.append(save)
@@ -80,7 +74,7 @@ export function createCupRaceLineCheck(options: LineCheck) {
     proof(index, message)
     if (message.kind === 'first') return
     if (message.kind === 'search') {
-      progress.update({ index, completed: Math.min(message.attempts, message.budget - 1), total: message.budget, detail: lineDetail(message) })
+      progress.update({ index, completed: Math.min(message.attempts, message.budget - 1), total: message.budget, detail: lineDetail(message, !!calibration && index === 1) })
       return
     }
     const best = message.kind === 'done' ? message.best : null
@@ -89,11 +83,12 @@ export function createCupRaceLineCheck(options: LineCheck) {
       options.searched()
       save.disabled = !lines.some(Boolean)
     }
-    const detail = best ? `Local best · ${time(best.timeMicros)}` : message.kind === 'error' ? message.error : 'No finish found in this search'
+    const detail = best ? `Local best · ${lineMetric(best.driftPoints ?? best.timeMicros, best.driftPoints !== undefined)}` : message.kind === 'error' ? message.error : 'No finish found in this search'
     progress.update({ index, completed: 1, total: 1, detail })
   }
   tracks.forEach((content, index) => {
-    startRoundSearch({ car, content, index, roundSettings }, signal, message => receive(index, message))
+    const mixed = calibration && { driftSeconds: calibration.driftSeconds, target: index === 0 ? calibration.raceMicros : calibration.driftPoints }
+    startRoundSearch({ car, content, index, roundSettings, ...(mixed ? { mixed } : {}) }, signal, message => receive(index, message))
   })
   return progress.root
 }

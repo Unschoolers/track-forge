@@ -1,3 +1,4 @@
+import { formatRaceMicros } from '@/ui/format'
 import { preparationCar, preparationGhost, type PreparationActions } from './racePreparation'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { Friend } from '@/domain/progression/friends'
@@ -411,6 +412,10 @@ function appendFeaturedArt(art: HTMLElement, context: CupModalContext, prize: HT
   }
 }
 
+function isMixedMenu(menu: CupModalContext['menu']) {
+  return menu?.status === 'ready' && !!menu.configuration.snapshot.calibration
+}
+
 function appendFeaturedCup(context: CupModalContext): void {
   const { frame, weekly, menu, actions } = context
   if (menu?.status === 'loading') setLoadingOverlay(frame.overlay, 'Loading Weekly Cup…')
@@ -431,8 +436,10 @@ function appendFeaturedCup(context: CupModalContext): void {
     const selected = selectedCupRacer(context)
     const prize = element('span', 'cup-featured-prize', selected ? `${selected.ref.label} cards · Top 3 Legendary` :
       weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week')
+    const format = isMixedMenu(menu)
+      ? 'Race + Drift · 50 / 50' : `${weekly.trackIds.length} solo time trials`
     details.append(
-      element('span', 'cup-format-note', `${capitalize(weekly.car)} only · ${weekly.trackIds.length} solo time trials · Global competition`),
+      element('span', 'cup-format-note', `${capitalize(weekly.car)} only · ${format} · Global competition`),
       createEventDeadline(weekly.endsAt),
       prize)
     const art = element('span', 'cup-featured-art')
@@ -528,7 +535,7 @@ function appendCupReview(context: CupDetailContext, configuration: WeeklyCupConf
   }
   appendTrackLineup(context)
   frame.body.append(preparationCar(state, configuration.snapshot.car, garage).element, setup)
-  if (actions.showGhost) frame.body.append(preparationGhost(state, actions.showGhost))
+  if (actions.showGhost && !configuration.snapshot.calibration) frame.body.append(preparationGhost(state, actions.showGhost))
 }
 
 function appendWeeklyPreparation(context: CupDetailContext, weekly: NonNullable<CupDetailContext['weekly']>): void {
@@ -564,7 +571,7 @@ function appendWeeklyPreparation(context: CupDetailContext, weekly: NonNullable<
     leader.append(cupIcon('ghost'), element('strong', '', 'Global leader ghost'))
     frame.body.append(leader)
   }
-  if (actions.showGhost) frame.body.append(preparationGhost(state, actions.showGhost))
+  if (actions.showGhost && !isMixedMenu(menu)) frame.body.append(preparationGhost(state, actions.showGhost))
 }
 
 function cupRacerRewardNote(week: number, selected: boolean): string {
@@ -623,8 +630,10 @@ function appendWeeklyFacts(context: CupDetailContext): void {
   const roundRule = verified ? `${MAX_VERIFIED_CUP_RESTARTS} retries per run` : 'One run each'
   const carRule = cupAllowsTuning(snapshot) ? 'Garage tuning locked per run' : verified ? 'Stock performance' : 'Garage tuning allowed'
   facts.append(fact('car', weekly ? `${capitalize(weekly.car)} only` : 'Unavailable', weekly ? carRule : 'No weekly event'),
-    fact('classic', `${lineup.length} rounds`, roundRule), fact('timer', 'Time trial', 'Solo'))
-  frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
+    fact('classic', `${lineup.length} rounds`, roundRule), snapshot?.calibration ? fact('timer', 'Race + Drift', '50 / 50') : fact('timer', 'Time trial', 'Solo'))
+  frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', snapshot?.calibration
+    ? 'Match a target for 500 Cup points. Beat it for more. Both rounds count equally and the highest total wins.'
+    : 'Fastest combined time wins.'))
 }
 
 function appendCupRules(context: CupDetailContext): void {
@@ -701,7 +710,8 @@ function createCupTrackRow(context: CupDetailContext, id: string, index: number,
   const name = createCupTrackName(track, weeklyLineup, index, pending)
   if (weeklyLineup) {
     const copy = element('div', 'cup-round-copy')
-    copy.append(element('span', 'cup-round-label', `Round ${index + 1}`), name)
+    const label = readyMenu?.configuration.snapshot.calibration ? `${index === 0 ? 'Race' : 'Drift'} · 50%` : `Round ${index + 1}`
+    copy.append(element('span', 'cup-round-label', label), name)
     appendCupRoundSettings(copy, readyMenu, index, track)
     row.append(copy)
   } else row.append(name)
@@ -718,9 +728,17 @@ function createCupTrackName(track: Track | undefined, weeklyLineup: boolean, ind
 }
 
 function appendCupRoundSettings(copy: HTMLElement, menu: ReadyWeeklyMenu | undefined, index: number, track: Track | undefined): void {
+  const calibration = menu?.configuration.snapshot.calibration
+  if (calibration) {
+    const target = index === 0 ? formatRaceMicros(calibration.raceMicros) : `${calibration.driftPoints} pts`
+    copy.append(element('span', 'cup-format-note', `Target ${target}`))
+  }
   const rounds = menu?.configuration.snapshot.roundSettings
   const settings = track ? cupRoundRaceSettings(rounds, index, track.lighting) : rounds?.[index]
-  if (settings) copy.append(createCupRoundConditions(settings))
+  if (!settings) return
+  const conditions = createCupRoundConditions(settings)
+  if (calibration && index === 1) conditions.append(element('span', '', ` · ${calibration.driftSeconds}s limit`))
+  copy.append(conditions)
 }
 
 function appendTrackLineup(context: CupDetailContext): void {
@@ -780,6 +798,7 @@ function appendVerifiedControls(context: CupDetailContext, configuration: Weekly
   const read = actions.readVerified
   appendVerifiedCupActions(frame, {
     enabled: connected && !state.weeklyCupLoading,
+    mixed: Boolean(configuration.snapshot.calibration),
     rounds: configuration.snapshot.trackIds.length,
     read: read ? () => read(configuration) : undefined,
     continue: rival => actions.startWeekly?.(week, rival),

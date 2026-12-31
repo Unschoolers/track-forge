@@ -10,6 +10,7 @@ import { createCupRepository } from '../../../src/cups/cupPartitionRepository.js
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import { digest } from '../../../src/tracks/trackBackup.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
 
 vi.mock('../../../src/admin/cups/adminCupDrafts.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/admin/cups/adminCupDrafts.js')>(),
@@ -56,6 +57,25 @@ it('reuses only matching genuine certificates with the current physics and cours
   expect(readPracticeCertificate).toHaveBeenNthCalledWith(2, config, original)
   vi.mocked(readPracticeCertificate).mockResolvedValue(null)
   await expect(readDraftRoundCertificate(config, next, { ...identity, physicsVersion: digest('new physics') })).resolves.toBeNull()
+})
+
+it('rechecks the frozen Drift points in direct and metadata-source certificates', async () => {
+  const calibration = { raceMicros: 20_000_000, driftPoints: 700, driftSeconds: 45 }
+  const tracks = draft.tracks.slice(0, 2)
+  const definition = { ...draft.definition, scoring: MIXED_CUP_SCORING, calibration,
+    trackIds: draft.definition.trackIds.slice(0, 2), roundSettings: draft.definition.roundSettings?.slice(0, 2) }
+  const original = { ...draft, definition, tracks, id: cupDraftRevision(definition, tracks) }
+  const renamed = copyCupDraftMetadata(original, 'Race and Drift', '2027-01-04', now)
+  const identity: PracticeCertificateIdentity = { userId: '111', draftId: renamed.id, revision: cupSnapshotRevision(snapshotFromDraft(renamed)),
+    physicsVersion: digest('physics'), roundIndex: 1, courseDigest: digest('frozen drift') }
+  const evidence = { timeMicros: 15_000_000, proofHash: digest('proof'), verificationMs: 100, ticks: 900, proofBytes: 100 }
+  const source = { ...identity, draftId: original.id, revision: cupSnapshotRevision(snapshotFromDraft(original)) }
+  vi.mocked(readPracticeCertificate).mockResolvedValueOnce({ ...identity, ...evidence })
+    .mockResolvedValueOnce({ ...source, ...evidence, driftPoints: 699 })
+  await expect(readDraftRoundCertificate(config, renamed, identity)).resolves.toBeNull()
+  vi.mocked(readPracticeCertificate).mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...source, ...evidence, driftPoints: 700 })
+  await expect(readDraftRoundCertificate(config, renamed, identity)).resolves.toMatchObject({ draftId: original.id, driftPoints: 700 })
 })
 
 it('blocks metadata edits of the active effective Cup even when its nominal date is still in the future', async () => {

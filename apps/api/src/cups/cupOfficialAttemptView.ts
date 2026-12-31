@@ -8,16 +8,26 @@ import { finalCupProofRef, finalCupProjectionId, verifiedCupRoundTimeMs } from '
 import { cupAllowances } from './cupAttemptLimits.js'
 import { cupStartsUsed, type OrderedAttemptRef, type OrderedCupAttempt } from './cupOrderedAttempt.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
+import { MIXED_CUP_SCORING, type MixedCupRoundResult } from '../../../../src/domain/race/mixedCup.js'
+import type { CupRoundReceipt } from './cupProofVerification.js'
 
 function publicSession(session: RaceProofSession) {
   const { sessionId, trackId, revision, physicsVersion, setup, issuedAt, expiresAt } = session
   return { sessionId, trackId, revision, physicsVersion, setup, issuedAt, expiresAt }
 }
 
-export function publicProofStatus(job: CupProofAdmissionJob) {
+function mixedRoundResult(receipt: CupRoundReceipt): MixedCupRoundResult {
+  return receipt.driftPoints === undefined ? { kind: 'race', timeMicros: receipt.timeMicros }
+    : { kind: 'drift', score: receipt.driftPoints }
+}
+
+export function publicProofStatus(job: CupProofAdmissionJob, mixed = false) {
   const sessionId = job.session.sessionId
-  if (job.resolution?.kind === 'projected' && job.verification?.kind === 'verified')
-    return { sessionId, status: 'verified' as const, timeMs: verifiedCupRoundTimeMs(job.verification.receipt.timeMicros) }
+  if (job.resolution?.kind === 'projected' && job.verification?.kind === 'verified') {
+    const { receipt } = job.verification
+    return { sessionId, status: 'verified' as const, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros),
+      ...(mixed ? { result: mixedRoundResult(receipt) } : {}) }
+  }
   if (job.resolution?.kind === 'cancelled') return { sessionId, status: 'cancelled' as const }
   if (job.resolution?.kind === 'rejected') return { sessionId, status: 'rejected' as const }
   return { sessionId, status: 'pending' as const }
@@ -79,6 +89,7 @@ export async function readOfficialAttemptView(config: ApiConfig, ref: OrderedAtt
   return { status, week: attempt.week, revision: attempt.revision, attemptId: attempt.id,
     physicsVersion: attempt.physicsVersion, endsAt: Math.min(endsAt, attempt.endsAt),
     ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}),
+    ...(attempt.calibration ? { scoring: MIXED_CUP_SCORING, mixedRoundResults: row.receipts.map(({ receipt }) => mixedRoundResult(receipt)) } : {}),
     roundCount: attempt.rounds.length, roundTimesMs: row.receipts.map(entry => verifiedCupRoundTimeMs(entry.receipt.timeMicros)),
     ...cupAllowances(cupStartsUsed(row), row.restartsUsed ?? 0, attempt.rounds.length, row.issuedCount),
     roundRestartRequired: Boolean(row.roundIssued || row.session),

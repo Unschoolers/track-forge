@@ -5,6 +5,7 @@ import { resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { recoverRacePlayer, stepSoloReplayTick, type RaceTickInput } from '@/domain/race/raceEngine'
 import { GhostRecording } from '@/application/race/ghostRecording'
 import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type ReplaySetup } from '../src/verification/replayContract'
+export { simulateCupDriftReplay } from './cupDriftReplay'
 
 const compiledTracks = new CompiledReplayTracks()
 

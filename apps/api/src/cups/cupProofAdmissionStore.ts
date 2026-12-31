@@ -8,7 +8,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { HttpError } from '../http/httpError.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
-import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
+import { decodeRaceProof, raceProofHash, validReplayDriftPoints, type RaceProofSession } from '../verification/replayVerification.js'
 import { MAX_REPLAY_BYTES, REPLAY_VERSION, sameCupPlayerTuning, validSetup } from '../verification/replayContract.js'
 import { isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js'
 import { usesCupPartition } from './cupStorageLocation.js'
@@ -95,12 +95,17 @@ function validStoredTape(job: CupProofAdmissionJob): boolean {
 }
 
 function assertVerification(job: CupProofAdmissionJob): void {
-  if (!validCupProofVerification(job.verification)) throw new Error('Invalid Cup proof verification state.')
-  if (job.resolution?.kind === 'projected' &&
-      (job.verification?.kind !== 'verified' || job.resolution.proofHash !== job.verification.receipt.proofHash))
-    throw new Error('Projection does not match the verified Cup receipt.')
-  if (job.resolution && job.resolution.kind !== 'projected' && job.verification)
+  const { verification, resolution } = job
+  if (!validCupProofVerification(verification)) throw new Error('Invalid Cup proof verification state.')
+  if (verification?.kind === 'verified' && !validReplayDriftPoints(verification.receipt.driftPoints, job.session.setup.cup?.driftSeconds))
+    throw new Error('Invalid Cup proof result discipline.')
+  if (!resolution) return
+  if (resolution.kind === 'projected') {
+    if (verification?.kind !== 'verified' || resolution.proofHash !== verification.receipt.proofHash)
+      throw new Error('Projection does not match the verified Cup receipt.')
+  } else if (verification) {
     throw new Error('Terminal unprojected proof retains an active verification state.')
+  }
 }
 
 type StoredProofJob = { readonly job: CupProofAdmissionJob; readonly etag: string }
@@ -149,7 +154,8 @@ function matchesAuthorizedRound(authorization: ReturnType<typeof cupRoundAuthori
     session.setup.car === expected.car && session.setup.laps === expected.laps &&
     sameCupPlayerTuning(session.setup.playerTuning, expected.playerTuning) &&
     context.attemptId === expected.cup.attemptId && context.revision === expected.cup.revision &&
-    context.lighting === expected.cup.lighting && context.weather === expected.cup.weather)
+    context.lighting === expected.cup.lighting && context.weather === expected.cup.weather &&
+    context.driftSeconds === expected.cup.driftSeconds)
 }
 
 function authorizeSession({ attempt, session, receivedAt }: StageProof): void {

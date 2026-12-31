@@ -925,5 +925,5 @@ jobs:
         if: steps.published.outputs.promote == 'true'
         run: |
           node scripts/browser-release.mjs compatible "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA"
-          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-tuned-v1
+          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-mixed-v1
           echo "Verified production GitHub minimum: $BUILD_RUN.$BUILD_ATTEMPT." >> "$GITHUB_STEP_SUMMARY"

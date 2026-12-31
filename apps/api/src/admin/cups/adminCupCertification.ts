@@ -5,9 +5,10 @@ import { configuredAdminOwner } from '../adminIdentity.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { prepareDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { readPracticeCertificate, type PracticeCertificateIdentity } from '../../cups/cupPracticeCertificate.js'
+import { matchesPracticeCalibration } from '../../cups/cupPracticeProofTypes.js'
 import { physicsVersion } from '../../verification/replayVerification.js'
 
-interface CertificationTarget {
+export interface CertificationTarget {
   readonly revision: string
   readonly rounds: readonly { readonly contentDigest: string }[]
 }
@@ -19,11 +20,9 @@ async function targetFromDraft(draft: CupDraft): Promise<CertificationTarget> {
  * Current physics and the exact round/course digest are mandatory for every source. */
 export async function readDraftRoundCertificate(config: ApiConfig, draft: CupDraft, identity: PracticeCertificateIdentity,
   sources = draftCertificationSources(draft)) {
-  const direct = await readPracticeCertificate(config, identity)
-  if (direct) return direct
-  for (const source of sources) {
-    const certificate = await readPracticeCertificate(config, { ...identity, ...source })
-    if (certificate) return certificate
+  for (const candidate of [identity, ...sources.map(source => ({ ...identity, ...source }))]) {
+    const certificate = await readPracticeCertificate(config, candidate)
+    if (certificate && matchesPracticeCalibration(draft.definition.calibration, identity.roundIndex, certificate)) return certificate
   }
   return null
 }
@@ -38,10 +37,11 @@ export async function readDraftCertification(config: ApiConfig, draft: CupDraft,
   const certificates = await Promise.all(rounds.map((round, roundIndex) => readDraftRoundCertificate(config, draft, {
     userId, draftId: draft.id, revision, physicsVersion: version, roundIndex, courseDigest: round.contentDigest,
   }, sources)))
-  return { physicsVersion: version, complete: certificates.length > 0 && certificates.every(Boolean),
+  return { physicsVersion: version, complete: certificates.length === draft.tracks.length && certificates.length > 0 && certificates.every(Boolean),
     courseDigests: rounds.map(round => round.contentDigest),
     rounds: certificates.map(certificate => certificate ? {
       timeMicros: certificate.timeMicros, verificationMs: certificate.verificationMs,
       ticks: certificate.ticks, proofBytes: certificate.proofBytes,
+      ...(certificate.driftPoints === undefined ? {} : { driftPoints: certificate.driftPoints }),
     } : null) }
 }

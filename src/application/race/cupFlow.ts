@@ -5,6 +5,7 @@ import { activeWeeklyCup, sameWeeklyCup, WeeklyCupMenuCache } from '@/applicatio
 import { RemoteCupCourseCache } from '@/application/race/remoteCupCourseCache'
 import { isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { cupExtraReward, cupSnapshotRevisionPayload, isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 
 import { compatibleWeeklyCupRevision, requireLegacyCupRace } from '@/application/race/weeklyCupCompatibility'
 import { FixedCupStart } from '@/application/race/fixedCupStart'
@@ -307,7 +308,8 @@ break
     if (request.cloud.rehearsalKey?.() || !request.cloud.cupRank) return
     try {
       const result = await request.cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, request.controller.signal, menu.week)
-      if (result.ranking !== CUP_RANKING) throw new Error('Invalid Weekly Cup rank.')
+      const expected = menu.configuration.snapshot.calibration ? MIXED_CUP_SCORING : CUP_RANKING
+      if (result.ranking !== expected) throw new Error('Invalid Weekly Cup rank.')
       this.patchWeeklyMenu(request, menu, { rank: result.rank })
     } catch (error) {
       if (!this.menuRequestCurrent(request)) return

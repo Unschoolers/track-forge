@@ -6,6 +6,7 @@ import { digest, isDigest } from '../tracks/trackBackup.js'
 import { MAX_VERIFIED_CUP_RESTARTS } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
+import { decodeMixedCupCalibration, MIXED_DRIFT_INDEX, MIXED_ROUNDS } from '../../../../src/domain/race/mixedCup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '../../../../src/domain/race/cupRoundSettings.js'
 import { isRemoteCupCourseId } from '../../../../src/domain/race/remoteCupCourse.js'
 import { decodeCupPlayerTuning, sameCupPlayerTuning, validSetup } from '../verification/replayContract.js'
@@ -71,14 +72,20 @@ function validAttemptTuning(attempt: CupAttempt): boolean {
 function validRounds(attempt: CupAttempt): boolean {
   const rounds = attempt.rounds
   return Array.isArray(rounds) && rounds.length > 0 && rounds.length <= MAX_CUP_ROUNDS &&
-    rounds.every(round => !!round && isRemoteCupCourseId(round.courseId) && isDigest(round.contentDigest) &&
-      !!decodeCupRoundSettings([round.settings], 1) && round.settings.laps <= MAX_CUP_ROUND_LAPS)
+    validDiscipline(attempt) && rounds.every((round, index) => !!round && isRemoteCupCourseId(round.courseId) && isDigest(round.contentDigest) &&
+      !!decodeCupRoundSettings([round.settings], 1) && round.settings.laps <= MAX_CUP_ROUND_LAPS &&
+      round.driftSeconds === (index === MIXED_DRIFT_INDEX ? attempt.calibration?.driftSeconds : undefined))
+}
+function validDiscipline(attempt: CupAttempt): boolean {
+  return attempt.calibration === undefined || (decodeMixedCupCalibration(attempt.calibration) !== undefined &&
+    attempt.playerTuning === undefined && attempt.rounds.length === MIXED_ROUNDS)
 }
 function validReceipts(row: OrderedCupAttempt): boolean {
   const receipts = row.receipts
   return Array.isArray(receipts) && receipts.length <= row.attempt.rounds.length &&
-    receipts.length <= row.issuedCount && receipts.every(entry => !!entry && isDigest(entry.jobId) &&
-      validCupRoundReceipt(entry.receipt)) && new Set(receipts.map(entry => entry.jobId)).size === receipts.length
+    receipts.length <= row.issuedCount && receipts.every((entry, index) => !!entry && isDigest(entry.jobId) &&
+      validCupRoundReceipt(entry.receipt) && (entry.receipt.driftPoints !== undefined) ===
+        (row.attempt.rounds[index]?.driftSeconds !== undefined)) && new Set(receipts.map(entry => entry.jobId)).size === receipts.length
 }
 function validSessionClock(session: RaceProofSession, attempt: CupAttempt): boolean {
   return Number.isSafeInteger(session.issuedAt) && session.issuedAt >= attempt.issuedAt &&
@@ -97,12 +104,14 @@ function validSession(row: OrderedCupAttempt): boolean {
 function validRoundSession(row: OrderedCupAttempt, s: RaceProofSession,
   cup: NonNullable<RaceProofSession['setup']['cup']>, round: CupAttempt['rounds'][number]): boolean {
   return cup.attemptId === row.attempt.id && cup.revision === row.attempt.revision &&
-    cup.roundIndex === row.receipts.length && cup.lighting === round.settings.lighting &&
-    cup.weather === round.settings.weather && s.setup.car === row.attempt.car &&
-    sameCupPlayerTuning(s.setup.playerTuning, row.attempt.playerTuning) &&
-    s.setup.laps === round.settings.laps && s.revision === round.contentDigest &&
-    s.trackId === digest(JSON.stringify(['weekly-cup-course', round.courseId])) &&
+    cup.roundIndex === row.receipts.length && s.setup.car === row.attempt.car &&
+    sameCupPlayerTuning(s.setup.playerTuning, row.attempt.playerTuning) && validRoundSetup(s, cup, round) &&
     (row.pendingJobId === undefined || row.pendingJobId === cupProofJobId(row.userId, s.sessionId))
+}
+function validRoundSetup(s: RaceProofSession, cup: NonNullable<RaceProofSession['setup']['cup']>, round: CupAttempt['rounds'][number]): boolean {
+  return cup.lighting === round.settings.lighting && cup.weather === round.settings.weather &&
+    cup.driftSeconds === round.driftSeconds && s.setup.laps === round.settings.laps && s.revision === round.contentDigest &&
+    s.trackId === digest(JSON.stringify(['weekly-cup-course', round.courseId]))
 }
 function validCompletedAttempts(row: OrderedCupAttempt): boolean {
   const completed = row.completedAttemptIds ?? []

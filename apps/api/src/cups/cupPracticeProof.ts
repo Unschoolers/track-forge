@@ -16,6 +16,7 @@ import { changePracticeProof, cosmosPracticeProofStore, MAX_PRACTICE_ISSUES_PER_
   practiceProofRef, readPracticeProofCourse, requirePracticeProof, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofStore.js'
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type PracticeProofDispatcher } from './cupPracticeProofProcessor.js'
 import { practiceProofPending } from './cupPracticeProofTypes.js'
+import type { MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 
 const DAY_MS = 86_400_000
 function matchesPracticeRound(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
@@ -48,7 +49,7 @@ function view(job: PracticeProofJob) {
 export class CupPracticeProofService {
   constructor(private readonly store: PracticeProofStore, private readonly dispatcher: PracticeProofDispatcher) {}
 
-  async start(draftId: string, session: RaceProofSession, content: string, preserveIssued = false) {
+  async start(draftId: string, session: RaceProofSession, content: string, preserveIssued = false, calibration?: MixedCupCalibration) {
     const day = Math.floor(session.issuedAt / DAY_MS)
     const job = await changePracticeProof(this.store, session.userId, current => {
       if (current && current.day > day) throw new Error('Practice proof clock moved backwards.')
@@ -65,7 +66,7 @@ export class CupPracticeProofService {
         throw new HttpError(HTTP_STATUS.conflict, 'An unexpired practice session is already issued. Finish it or wait for it to expire.')
       const count = current?.day === day ? current.issuedCount + 1 : 1
       if (count > MAX_PRACTICE_ISSUES_PER_DAY) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Practice certification quota reached.')
-      const next = newPracticeProofJob(draftId, session, day, count)
+      const next = newPracticeProofJob(draftId, session, day, count, calibration)
       return { next, result: next, content }
     })
     return this.dispatch(job)
@@ -122,8 +123,9 @@ async function sessionForDraft(draft: CupDraft, userId: string, now: number, rou
   const scope = studio ? 'cup-studio-line' : 'cup-private-practice'
   const session = await createRaceProofSession(userId, digest(JSON.stringify([scope, draft.id, course.trackId])),
     round.contentDigest, { car: snapshot.car, laps: round.settings.laps, cup: { attemptId: randomUUID(), revision,
-      roundIndex, lighting: round.settings.lighting, weather: round.settings.weather } }, now)
-  return { session, content: course.content }
+      roundIndex, lighting: round.settings.lighting, weather: round.settings.weather,
+      ...(round.driftSeconds === undefined ? {} : { driftSeconds: round.driftSeconds }) } }, now)
+  return { session, content: course.content, calibration: snapshot.calibration }
 }
 export function createPracticeProofProcessor(config: ApiConfig, store: PracticeProofStore) {
   return new CupPracticeProofProcessor({ store,
@@ -142,10 +144,11 @@ interface PreservedPracticeRound { readonly roundIndex: number; readonly preserv
 export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, round: number | PreservedPracticeRound = 0) {
   const roundIndex = typeof round === 'number' ? round : round.roundIndex
   const preserveIssued = typeof round !== 'number' && round.preserveIssued
-  const { session, content } = await sessionForDraft(draft, userId, now, roundIndex, preserveIssued)
+  const { session, content, calibration } = await sessionForDraft(draft, userId, now, roundIndex, preserveIssued)
   const certificate = await readDraftRoundCertificate(config, draft, certificateIdentity(draft.id, session))
-  if (certificate) return { status: 'verified' as const, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash, physicsVersion: certificate.physicsVersion }
-  return service(config).start(draft.id, session, content, preserveIssued)
+  if (certificate) return { status: 'verified' as const, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash,
+    ...(certificate.driftPoints === undefined ? {} : { driftPoints: certificate.driftPoints }), physicsVersion: certificate.physicsVersion }
+  return service(config).start(draft.id, session, content, preserveIssued, calibration)
 }
 export async function resumePracticeCertification(config: ApiConfig, userId: string, draftId: string, round?: number) {
   return service(config).resume(userId, draftId, round)

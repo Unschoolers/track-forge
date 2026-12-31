@@ -9,9 +9,11 @@ import { checkDedicatedCupStorage } from '../../cups/cupStorageReadiness.js'
 import { usesCupPartition } from '../../cups/cupStorageLocation.js'
 import { renamePublishedCup } from '../../cups/weeklyCupManifestStore.js'
 import { cupAllowsTuning, isVerifiedCup, cupDisplayTitle, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { cupPublicationReleasePolicy, requireCupPublicationRelease, cupRoundRulesReleasePolicy, cupTunedReleasePolicy, cupVerifiedReleasePolicy } from '../../cups/cupPublicationRelease.js'
+import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
+import { cupMixedReleasePolicy, cupPublicationReleasePolicy, requireCupPublicationRelease, cupRoundRulesReleasePolicy, cupTunedReleasePolicy, cupVerifiedReleasePolicy } from '../../cups/cupPublicationRelease.js'
 
 function publicationRelease(snapshot: CupSnapshot) {
+  if (snapshot.scoring === MIXED_CUP_SCORING) return cupMixedReleasePolicy()
   if (cupAllowsTuning(snapshot)) return cupTunedReleasePolicy()
   if (isVerifiedCup(snapshot)) return cupVerifiedReleasePolicy()
   return snapshot.roundSettings ? cupRoundRulesReleasePolicy() : cupPublicationReleasePolicy()

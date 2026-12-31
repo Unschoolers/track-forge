@@ -4,6 +4,8 @@ import type { RaceSessionPort, RaceSessionSnapshot, RaceSetup } from './raceSess
 import { normalizeRouteKind, type Track } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
+import { MIXED_DRIFT_INDEX } from '@/domain/race/mixedCup'
+import { DriftTrial } from '@/domain/race/driftTrial'
 import { SOLO_CUP_DIFFICULTY } from '@/domain/race/cupLeaderboard'
 import { cupCourseRaceRevision, isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -14,6 +16,7 @@ import { activeOfficialCupAttempt, decodeOfficialAttempt, decodeOfficialRival, s
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { activeWeeklyCup } from './weeklyCupMenuCache'
 import { TrainingSetupHistory } from './trainingSetupComparison'
+import { prepareFrozenDriftCourse } from './driftPreview'
 
 type TrainCommand = Extract<AppCommand, { type: 'train-cup-round' }>
 type CupOverlay = Extract<AppSnapshot['overlay'], { type: 'cup' }>
@@ -55,17 +58,27 @@ function courseFor(id: string, menuCourses: readonly Track[]): Track | undefined
     track.raceRevision === cupCourseRaceRevision(id))
 }
 
-function resolveRound(state: AppSnapshot, command: TrainCommand, now: number): TrainingRound | undefined {
+function currentTrainingMenu(state: AppSnapshot, command: TrainCommand, now: number) {
   const menu = state.weeklyCupMenu
   if (menu?.status !== 'ready' || menu.week !== command.week || menu.configuration.snapshot.week !== command.week ||
       menu.configuration.revision !== command.revision || !activeWeeklyCup(menu.configuration, now)) return undefined
-  const { car, trackIds, roundSettings } = menu.configuration.snapshot
+  return menu
+}
+
+function resolveRound(state: AppSnapshot, command: TrainCommand, now: number): TrainingRound | undefined {
+  const menu = currentTrainingMenu(state, command, now)
+  if (!menu) return undefined
+  const { car, trackIds, roundSettings, calibration } = menu.configuration.snapshot
   const id = Number.isInteger(command.roundIndex) && trackIds[command.roundIndex]
   const track = id ? courseFor(id, menu.courses) : undefined
   if (!track) return undefined
   const settings = cupRoundRaceSettings(roundSettings, command.roundIndex, track.lighting)
   if (normalizeRouteKind(track.routeKind) === 'point-to-point' && settings.laps !== 1) return undefined
-  return { track, configuration: menu.configuration, setup: { car, difficulty: SOLO_CUP_DIFFICULTY, mode: 'time-trial', cupTraining: true, ...settings } }
+  const setup: RaceSetup = { car, difficulty: SOLO_CUP_DIFFICULTY, mode: 'time-trial', cupTraining: true, ...settings }
+  const seconds = command.roundIndex === MIXED_DRIFT_INDEX ? calibration?.driftSeconds : undefined
+  if (seconds === undefined) return { track, configuration: menu.configuration, setup }
+  return { track: prepareFrozenDriftCourse(track, settings.laps, seconds), configuration: menu.configuration,
+    setup: { ...setup, mixedCup: true, driftTrial: new DriftTrial(seconds, undefined, state.preferences.pedalMode !== 'manual') } }
 }
 
 /** Local training with the frozen run build and an optional read-only verified rival. */
@@ -108,8 +121,13 @@ export class CupTrainingFlow {
     const state = this.state
     const { overlay } = state
     if (!trainingOverlay(overlay) || !this.available(state)) return
-    const round = resolveRound(state, command, this.dependencies.now())
-    if (!round || !this.raceReady(round.track)) {
+    let round: TrainingRound | undefined
+    try { round = resolveRound(state, command, this.dependencies.now()) }
+    catch (error) {
+      this.dependencies.update({ ...state, notice: error instanceof Error ? error.message : 'Could not load the Cup course.' })
+      return
+    }
+    if (!round || (!round.setup.driftTrial && !this.raceReady(round.track))) {
       this.dependencies.update({ ...state, notice: 'This Cup round is unavailable. Refresh the Weekly Cup and try again.' })
       return
     }
@@ -128,7 +146,8 @@ export class CupTrainingFlow {
     const saved = savedOfficialCupTuning(round.configuration, state.preferences.playerBuilds)
     const account = cloud?.snapshot()
     const readFrozen = Boolean(saved && account && account.accountKind !== 'guest')
-    const fetchRival = profile.owner && this.dependencies.isOnline() && isVerifiedCup(round.configuration.snapshot)
+    const { snapshot } = round.configuration
+    const fetchRival = !snapshot.calibration && profile.owner && this.dependencies.isOnline() && isVerifiedCup(snapshot)
       ? cloud?.verifiedCupLeaderRound?.bind(cloud)
       : undefined
     return { saved, readFrozen, fetchRival }

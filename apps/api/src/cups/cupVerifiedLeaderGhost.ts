@@ -264,15 +264,21 @@ async function friendStillAvailable(config: ApiConfig, input: LeaderRequest, use
     await availableFriendByRelationship(config, viewer, rival.relationship, input.now ?? Date.now()) === userId
 }
 
-/** Select on the server; never accept a player ID or proof/ghost document ID.
- * Each response contains a single bounded replay, with an optional projection
- * identity pin so successive round downloads cannot mix different rivals. */
-export async function readVerifiedLeaderGhost(config: ApiConfig, input: LeaderRequest) {
+function validateLeaderRequest(input: LeaderRequest): void {
   const { configuration, roundIndex, expectedProjectionId } = input
   if (!isVerifiedCup(configuration.snapshot) || !Number.isSafeInteger(roundIndex) ||
       roundIndex < 0 || roundIndex >= configuration.snapshot.trackIds.length ||
       (expectedProjectionId !== undefined && !isDigest(expectedProjectionId)))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid verified Cup ghost request.')
+}
+
+/** Select on the server; never accept a player ID or proof/ghost document ID.
+ * Each response contains a single bounded replay, with an optional projection
+ * identity pin so successive round downloads cannot mix different rivals. */
+export async function readVerifiedLeaderGhost(config: ApiConfig, input: LeaderRequest) {
+  validateLeaderRequest(input)
+  const { configuration, roundIndex, expectedProjectionId } = input
+  if (configuration.snapshot.calibration) return null
   const storage = usesCupPartition(configuration.snapshot.week) ? await partitionedLeaderStorage(config, input) : legacyLeaderStorage(config, input)
   const row = await findTarget(config, storage, input)
   if (!row || await hidden(config, input, row)) return null

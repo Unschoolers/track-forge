@@ -111,3 +111,16 @@ export function requireCupTunedRelease(body: Record<string, unknown>): void {
   if (!cupTunedReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release the tuning-compatible clients before publishing a tuned Cup.')
   requireCupPublicationRelease(body)
 }
+
+/** An older client cannot understand the second round or its score key. */
+export function cupMixedReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupTunedReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_MIXED_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_MIXED_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupMixedRelease(body: Record<string, unknown>): void {
+  if (!cupMixedReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release mixed Cup clients before publishing Race + Drift.')
+  requireCupPublicationRelease(body)
+}

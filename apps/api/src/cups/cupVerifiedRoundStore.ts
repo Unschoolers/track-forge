@@ -3,7 +3,7 @@ import { readCurrentPartitionItem } from '../infrastructure/partitionSessionFenc
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { describeVerifiedRace, MAX_GHOST_BYTES } from '../racing/raceRecords.js'
 import { digest } from '../tracks/trackBackup.js'
-import { decodeRaceProof, raceProofHash, replayBuildIdentity } from '../verification/replayVerification.js'
+import { decodeRaceProof, raceProofHash, replayBuildIdentity, validReplayDriftPoints } from '../verification/replayVerification.js'
 import type { VerifiedProof } from '../verification/replayWorker.js'
 import { readStoredProof, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { writePlayerOwnerBatch } from '../infrastructure/playerOwnerBatch.js'
@@ -30,14 +30,19 @@ export function ghostId(job: CupProofAdmissionJob, contentDigest: string): strin
 
 function requireVerifiedIdentity(job: CupProofAdmissionJob, proof: VerifiedProof): void {
   const { session } = job
-  const category = proof.category
+  if (!validReplayDriftPoints(proof.driftPoints, session.setup.cup?.driftSeconds))
+    throw new Error('Verified Cup result has the wrong discipline.')
   if (proof.userId !== job.userId || proof.sessionId !== session.sessionId ||
-      proof.finishedAt !== job.receivedAt || category.trackId !== session.trackId ||
-      category.revision !== session.revision || category.physicsVersion !== session.physicsVersion ||
-      category.car !== session.setup.car || category.laps !== session.setup.laps ||
-      category.mode !== 'time-trial' || category.difficulty !== 'normal' || category.build !== replayBuildIdentity(session.setup) ||
+      proof.finishedAt !== job.receivedAt || !sameReplayCategory(proof.category, session) ||
       proof.proofHash !== raceProofHash(session, decodeRaceProof(session.sessionId, job.raw).controls))
     throw new Error('Verified Cup result differs from the admitted proof.')
+}
+
+function sameReplayCategory(category: VerifiedProof['category'], session: CupProofAdmissionJob['session']): boolean {
+  return category.trackId === session.trackId && category.revision === session.revision &&
+    category.physicsVersion === session.physicsVersion && category.car === session.setup.car &&
+    category.laps === session.setup.laps && category.mode === 'time-trial' && category.difficulty === 'normal' &&
+    category.build === replayBuildIdentity(session.setup)
 }
 
 export function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, verificationMs: number) {
@@ -45,7 +50,8 @@ export function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, v
   const described = describeVerifiedRace(proof, job.receivedAt)
   const ghostDigest = described.record.ghostDigest
   const id = ghostId(job, ghostDigest)
-  const receipt = { timeMicros: proof.timeMicros, proofHash: proof.proofHash, ghostId: id, ghostDigest, verificationMs }
+  const receipt: CupRoundReceipt = { timeMicros: proof.timeMicros, proofHash: proof.proofHash, ghostId: id, ghostDigest, verificationMs,
+    ...(proof.driftPoints === undefined ? {} : { driftPoints: proof.driftPoints }) }
   if (!validCupRoundReceipt(receipt)) throw new Error('Invalid verified Cup round receipt.')
   const row: GhostRow = { id, kind: KIND, schemaVersion: 1, userId: job.userId, jobId: job.id, week: job.week,
     ttl: -1, digest: ghostDigest, content: described.content }

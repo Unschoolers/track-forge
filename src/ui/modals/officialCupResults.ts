@@ -3,11 +3,11 @@ import type { RaceResult } from '@/application/race/raceSession'
 import { MAX_VERIFIED_CUP_RESTARTS } from '@/domain/race/weeklyCupConfiguration'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, element } from '@/ui/dom'
-import { formatRaceTime } from '@/ui/format'
+import { formatRaceTime, formatMixedCupScore } from '@/ui/format'
 import { createCupFinishFrame, createCupFinishHero } from './cupFinishFrame'
 import type { ModalFrame } from './modalFrame'
 
-export type TrackFinish = Pick<RaceResult, 'playerTime' | 'trackName'>
+export type TrackFinish = Pick<RaceResult, 'playerTime' | 'trackName'> & Partial<Pick<RaceResult, 'outcome'>>
 type Finish = NonNullable<AppSnapshot['cupPractice']>
 export interface CupResultActions {
   readonly retry: () => void
@@ -44,7 +44,16 @@ function restartControl(left: number, confirm: () => void): HTMLButtonElement {
   return control
 }
 
+function driftHeading(finish: Finish): string {
+  if (finish.status === 'complete') return 'Drift verified'
+  if (finish.status === 'retry') return 'Drift not saved'
+  if (finish.status === 'loading') return 'Restarting track…'
+  if (finish.status === 'saving') return 'Checking score…'
+  return finish.proofState ? 'Score pending' : 'Drift points'
+}
+
 function finishHeading(finish: Finish): string {
+  if (finish.roundKind === 'drift') return driftHeading(finish)
   if (finish.status === 'complete') return 'Time verified'
   if (finish.status === 'retry') return 'Time not saved'
   if (finish.status === 'loading') return 'Restarting track…'
@@ -64,7 +73,8 @@ function trackChoices(frame: ModalFrame, finish: Finish, actions: CupResultActio
   const provisional = finish.status === 'ready'
   const restart = restartControl(finish.remainingRestarts ?? 0, () => confirm(true))
   const last = finish.round === finish.totalRounds
-  const keep = button(last ? 'Keep time & finish' : 'Keep time & continue', 'next-cup-practice', actions.next, primary)
+  const metric = finish.roundKind === 'drift' ? 'score' : 'time'
+  const keep = button(`Keep ${metric} & ${last ? 'finish' : 'continue'}`, 'next-cup-practice', actions.next, primary)
   keep.append(createRaceIcon('forward', 'cup-finish-icon'))
   const choices = provisional ? [restart, keep] : [restart, button('Back to Cup', 'exit-cup-practice', actions.exit, primary)]
   const warning = element('div', 'cup-finish-warning')
@@ -75,8 +85,8 @@ function trackChoices(frame: ModalFrame, finish: Finish, actions: CupResultActio
     back.setAttribute('aria-label', 'Back to Cup')
   }
   function confirm(replay: boolean) {
-    const question = replay ? 'Use 1 restart for this track?' : 'Leave without saving this time?'
-    const discard = replay && provisional ? 'Discard this time and use 1 restart?' : question
+    const question = replay ? 'Use 1 restart for this track?' : `Leave without saving this ${metric}?`
+    const discard = replay && provisional ? `Discard this ${metric} and use 1 restart?` : question
     warning.replaceChildren(element('strong', '', discard), element('span', '', confirmationCopy(finish, replay)))
     frame.body.append(warning)
     const cancel = button('Cancel', 'cancel-cup-finish', () => {
@@ -99,6 +109,27 @@ function trackChoices(frame: ModalFrame, finish: Finish, actions: CupResultActio
   }
 }
 
+function appendScore(frame: ModalFrame, finish: Finish, result: TrackFinish) {
+  if (finish.mixedScore) {
+    const { race, drift, raceMicros, points } = finish.mixedScore
+    const details = element('div', 'cup-finish-details')
+    const stats = element('dl', 'cup-finish-stats')
+    stats.append(element('dt', '', `Race · ${formatRaceTime(raceMicros / microsPerSecond)}`),
+      element('dd', '', formatMixedCupScore(race)),
+      element('dt', '', `Drift · ${finish.driftPoints} pts`), element('dd', '', formatMixedCupScore(drift)))
+    details.append(stats)
+    frame.body.append(createCupFinishHero('Cup points', formatMixedCupScore(points), 'Both rounds verified'), details)
+    return
+  }
+  if (finish.roundKind === 'drift' && result.outcome === 'timeout') {
+    frame.body.append(createCupFinishHero('Time ran out', 'DNF', 'Cross the finish before the clock expires.'))
+    return
+  }
+  const seconds = cupTimeSeconds(finish, result)
+  const time = finish.roundKind === 'drift' ? finish.driftPoints?.toString() ?? null : seconds === null ? null : formatRaceTime(seconds)
+  frame.body.append(createCupFinishHero(finishHeading(finish), time, finish.status === 'ready' && time ? 'Provisional' : undefined))
+}
+
 export function createOfficialCupResults(finish: Finish, result: TrackFinish, actions: CupResultActions): HTMLElement {
   const step = finish.totalRounds ? `Track ${finish.round} of ${finish.totalRounds}` : `Track ${finish.round}`
   const frame = createCupFinishFrame(result.trackName, `${finish.title} · ${step}`, 'screen')
@@ -108,9 +139,7 @@ export function createOfficialCupResults(finish: Finish, result: TrackFinish, ac
   back.append(createRaceIcon('back', 'cup-finish-icon'))
   frame.header.prepend(back)
   frame.body.setAttribute('role', 'status')
-  const seconds = cupTimeSeconds(finish, result)
-  const time = seconds === null ? null : formatRaceTime(seconds)
-  frame.body.append(createCupFinishHero(finishHeading(finish), time, finish.status === 'ready' && time ? 'Provisional' : undefined))
+  appendScore(frame, finish, result)
   if (finish.status === 'retry' || (finish.status === 'ready' && !finish.proofState)) {
     onBack = trackChoices(frame, finish, actions, back)
     return frame.overlay
@@ -127,8 +156,9 @@ function appendTimeCheck(frame: ModalFrame, finish: Finish, actions: CupResultAc
   } else if (finish.status === 'complete') {
     frame.footer.append(button('Done', 'exit-cup-practice', actions.next, primary))
   } else if (finish.proofState) {
-    const note = finish.proofState === 'unconfirmed' ? 'Keep this screen open and try again. No restart needed.' : 'Check the same time again without using a restart.'
+    const metric = finish.roundKind === 'drift' ? 'score' : 'time'
+    const note = finish.proofState === 'unconfirmed' ? 'Keep this screen open and try again. No restart needed.' : `Check the same ${metric} again without using a restart.`
     frame.body.append(element('p', 'cup-finish-note', note))
-    frame.footer.append(button('Check time again', 'next-cup-practice', actions.next, primary))
+    frame.footer.append(button(`Check ${metric} again`, 'next-cup-practice', actions.next, primary))
   }
 }

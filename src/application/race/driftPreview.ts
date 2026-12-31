@@ -1,8 +1,15 @@
-import { isCarId, type CarId } from '@/domain/model'
+import { isCarId, type CarId, type Track } from '@/domain/model'
 import { driftTrack, type Layout } from '@/domain/race/driftLayouts'
 import { DriftTrial } from '@/domain/race/driftTrial'
+import { mixedDriftLayout } from '@/domain/race/mixedDriftLayout'
 import type { Preferences } from '@/application/ports/storage'
 import type { RaceSetup } from './raceSessionTypes'
+
+/** Use the verifier's flat geometry while retaining the frozen course's identity and appearance. */
+export function prepareFrozenDriftCourse(track: Track, laps: number, seconds: number): Track {
+  const flat = driftTrack(mixedDriftLayout(track, laps, seconds))
+  return { ...track, points: flat.points, terrain: flat.terrain }
+}
 
 export function prepareDriftPreview(layout: Layout, car: CarId, preferences: Pick<Preferences, 'driftBuilds' | 'pedalMode'>) {
   if (!isCarId(car)) throw new RangeError('Unknown drift car')

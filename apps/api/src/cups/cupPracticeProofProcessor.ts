@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../verification/replayVerifier.js'
 import { changePracticeProof, requirePracticeProof, type PracticeProofRef, type PracticeProofStore, type PracticeProofSubmission } from './cupPracticeProofStore.js'
+import { matchesPracticeCalibration, type PracticeProofJob } from './cupPracticeProofTypes.js'
 
 const LEASE_MS = 60_000
 const RETRY_MS = 15_000
@@ -37,7 +38,7 @@ export class CupPracticeProofProcessor {
       const started = performance.now()
       const proof = await this.dependencies.verify({ session: job.session, userId: ref.userId,
         content, raw: submission.raw, receivedAt: submission.receivedAt })
-      outcome = { receipt: { timeMicros: proof.timeMicros, proofHash: proof.proofHash, verificationMs: Math.round(performance.now() - started) } }
+      outcome = verifiedOutcome(job, proof, Math.round(performance.now() - started))
     } catch (error) {
       if (error instanceof ReplayProofRejected) outcome = { rejected: true }
       else {
@@ -59,6 +60,14 @@ export class CupPracticeProofProcessor {
       return { next, result: next }
     })
   }
+}
+
+function verifiedOutcome(job: PracticeProofJob,
+  proof: VerifiedProof, verificationMs: number): Pick<PracticeProofSubmission, 'receipt' | 'rejected'> {
+  const round = job.session.setup.cup?.roundIndex
+  if (round === undefined || !matchesPracticeCalibration(job.calibration, round, proof)) return { rejected: true }
+  return { receipt: { timeMicros: proof.timeMicros, proofHash: proof.proofHash, verificationMs,
+    ...(proof.driftPoints === undefined ? {} : { driftPoints: proof.driftPoints }) } }
 }
 
 export interface PracticeProofDispatcher { dispatch(ref: PracticeProofRef): Promise<void> }

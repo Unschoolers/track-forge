@@ -1,10 +1,13 @@
 import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
+import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
 import { studioSkinId } from '../../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioRecord } from '../../../../../src/domain/contentStudio/catalog.js'
 import { readStudio } from '../../../src/admin/contentStudioStore.js'
 import { requirePublishedRacer } from '../../../src/admin/racerStore.js'
 import { expect, it, vi } from 'vitest'
 import { prepareCupDraft, draftSummary, saveCupDraft, deleteCupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
+import { snapshotFromDraft } from '../../../src/admin/cups/adminCupPublicationPreview.js'
+import { cupSnapshotRevision } from '../../../src/cups/historicalCupManifest.js'
 import { cosmosContainer } from '../../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import type { validatePublication } from '../../../src/tracks/publicationValidation.js'
@@ -114,4 +117,20 @@ it('freezes tuned scoring in a distinct future draft without modifying stock dra
   expect(stock.definition.scoring).toBe(VERIFIED_CUP_SCORING)
   expect(tuned.id).not.toBe(stock.id)
   await expect(prepareCupDraft({ ...input, scoring: 'unsupported' }, now, validate)).rejects.toMatchObject({ status: 400 })
+})
+
+it('binds calibrations to the exact two-round mixed draft and published revision', async () => {
+  const calibration = { raceMicros: 20_000_000, driftPoints: 120, driftSeconds: 35 }
+  const roundSettings = [{ laps: 2, lighting: 'night', weather: 'clear' }, { laps: 1, lighting: 'day', weather: 'clear' }]
+  const mixed = { ...input, tracks: ['one', 'two'], scoring: MIXED_CUP_SCORING, calibration, roundSettings }
+  const draft = await prepareCupDraft(mixed, now, validate)
+  const snapshot = snapshotFromDraft(draft)
+  expect(snapshot).toMatchObject({ scoring: MIXED_CUP_SCORING, calibration, roundSettings })
+  const changed = await prepareCupDraft({ ...mixed, calibration: { ...calibration, driftPoints: 121 } }, now, validate)
+  expect(changed.id).not.toBe(draft.id)
+  expect(cupSnapshotRevision(snapshotFromDraft(changed))).not.toBe(cupSnapshotRevision(snapshot))
+  await expect(prepareCupDraft({ ...mixed, calibration: undefined }, now, validate)).rejects.toMatchObject({ status: 400 })
+  await expect(prepareCupDraft({ ...mixed, scoring: VERIFIED_CUP_SCORING }, now, validate)).rejects.toMatchObject({ status: 400 })
+  await expect(prepareCupDraft({ ...mixed, roundSettings: [roundSettings[0], { ...roundSettings[1], lighting: 'night' }] }, now, validate))
+    .rejects.toMatchObject({ status: 400 })
 })

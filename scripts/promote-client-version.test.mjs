@@ -9,7 +9,7 @@ import { canPromoteClientRelease } from './check-client-release.mjs'
 function runPromotion(scenario, contract) {
   const dir = mkdtempSync(join(tmpdir(), 'release-policy-'))
   try {
-    writeFileSync(join(dir, 'az'), `#!/bin/bash\nif [[ "$*" == *"config appsettings list"* ]]; then echo 3665.1; elif [[ "$*" == *"config appsettings set"* && "$PROMOTION_CONTRACT" == "cup-tuned-v1" ]]; then echo "$*" > "$PROMOTION_STATE"; for name in ADVANCE CALENDAR ROUND_RULES VERIFIED SHIFTED TUNED; do [[ "$*" == *"TRACKFORGE_CUP_\${name}_GITHUB_BUILD=3665.1"* ]] || exit 1; done; else echo "Unexpected Azure command" >&2; exit 1; fi\n`, { mode: 0o755 })
+    writeFileSync(join(dir, 'az'), `#!/bin/bash\nif [[ "$*" == *"config appsettings list"* ]]; then echo 3665.1; elif [[ "$*" == *"config appsettings set"* && "$PROMOTION_CONTRACT" =~ ^cup-(tuned|mixed)-v1$ ]]; then if [[ "$PROMOTION_CONTRACT" == cup-mixed-v1 && "$*" != *TRACKFORGE_CUP_MIXED_GITHUB_BUILD=3665.1* ]]; then exit 1; fi; echo "$*" > "$PROMOTION_STATE"; for name in ADVANCE CALENDAR ROUND_RULES VERIFIED SHIFTED TUNED; do [[ "$*" == *"TRACKFORGE_CUP_\${name}_GITHUB_BUILD=3665.1"* ]] || exit 1; done; else echo "Unexpected Azure command" >&2; exit 1; fi\n`, { mode: 0o755 })
     writeFileSync(join(dir, 'curl'), `#!/bin/bash\nif [[ "$*" == *"OPTIONS"* ]]; then printf '%s\\r\\n' '${scenario === 'missing-header' ? 'Access-Control-Allow-Headers: authorization' : 'Access-Control-Allow-Headers: authorization,x-trackforge-client'}'; elif [[ "$*" == *"X-TrackForge-Client:"* ]]; then echo '{"required":false,"minimum":"3665.1"}'; else echo '{"required":true}'; fi\n`, { mode: 0o755 })
     return spawnSync('bash', ['scripts/promote-client-version.sh', 'github', '3665.1', ...(contract ? [contract] : [])], {
       encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, APP_NAME: 'trackforge-api-prod',
@@ -24,6 +24,11 @@ test('checks the configured production API before accepting an unchanged minimum
   assert.match(result.stdout, /Release policy already current/)
 })
 
+
+test('mixed promotion enforces every earlier floor and the mixed client', () => {
+  const result = runPromotion('ok', 'cup-mixed-v1')
+  assert.equal(result.status, 0, result.stderr)
+})
 
 test('promoting a tuned client atomically promotes all prerequisite floors', () => {
   const result = runPromotion('ok', 'cup-tuned-v1')

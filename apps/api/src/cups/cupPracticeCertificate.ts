@@ -5,7 +5,7 @@ import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { decodeRaceProof } from '../verification/replayVerification.js'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '../verification/replayContract.js'
-import type { PracticeProofJob } from './cupPracticeProofTypes.js'
+import { matchesPracticeCalibration, type PracticeProofJob } from './cupPracticeProofTypes.js'
 
 export interface PracticeCertificateIdentity {
   readonly userId: string
@@ -17,6 +17,7 @@ export interface PracticeCertificateIdentity {
 }
 export interface PracticeCertificate extends PracticeCertificateIdentity {
   readonly timeMicros: number
+  readonly driftPoints?: number
   readonly proofHash: string
   readonly verificationMs: number
   readonly ticks: number
@@ -47,15 +48,23 @@ export function certificateDocument(job: PracticeProofJob): PracticeCertificateD
   const identity = certificateIdentity(job.draftId, job.session)
   const certificate: PracticeCertificateDocument = { ...identity, id: certificateId(identity), kind: 'cup-practice-certificate', schemaVersion: 1, ttl: -1,
     timeMicros: receipt.timeMicros, proofHash: receipt.proofHash, verificationMs: receipt.verificationMs,
+    ...(receipt.driftPoints === undefined ? {} : { driftPoints: receipt.driftPoints }),
     ticks: decodeRaceProof(job.session.sessionId, submission.raw).ticks, proofBytes: Buffer.byteLength(submission.raw, 'utf8') }
-  if (!validMetrics(certificate)) throw new Error('Invalid practice certificate metrics.')
+  if (!validMetrics(certificate) || !matchesPracticeCalibration(job.calibration, identity.roundIndex, certificate))
+    throw new Error('Invalid practice certificate metrics.')
   return certificate
 }
 function validMetrics(row: PracticeCertificate): boolean {
   return isDigest(row.proofHash) && Number.isSafeInteger(row.timeMicros) && row.timeMicros > 0 && row.timeMicros <= 300_000_000 &&
     Number.isSafeInteger(row.verificationMs) && row.verificationMs >= 0 &&
-    Number.isSafeInteger(row.ticks) && row.ticks > 0 && row.ticks <= MAX_REPLAY_TICKS &&
-    Number.isSafeInteger(row.proofBytes) && row.proofBytes > 0 && row.proofBytes <= MAX_REPLAY_BYTES
+    validProofSize(row) && validDriftPoints(row.driftPoints)
+}
+function validProofSize({ ticks, proofBytes }: PracticeCertificate): boolean {
+  return Number.isSafeInteger(ticks) && ticks > 0 && ticks <= MAX_REPLAY_TICKS &&
+    Number.isSafeInteger(proofBytes) && proofBytes > 0 && proofBytes <= MAX_REPLAY_BYTES
+}
+function validDriftPoints(points: number | undefined) {
+  return points === undefined || (Number.isSafeInteger(points) && points > 0)
 }
 /** Reviewed forward compatibility for completed practice certificates only.
  * The archived production verifier bundles differ solely in the Monster Truck
@@ -75,8 +84,9 @@ export function matchPracticeCertificate(row: PracticeCertificateDocument, ident
       !validMetrics(row)) throw new Error('Invalid stored practice certificate.')
   if (row.revision !== identity.revision || !compatiblePracticeVerifier(row.physicsVersion, identity.physicsVersion) || row.courseDigest !== identity.courseDigest)
     return null
-  const { timeMicros, proofHash, verificationMs, ticks, proofBytes } = row
-  return { ...identity, physicsVersion: row.physicsVersion, timeMicros, proofHash, verificationMs, ticks, proofBytes }
+  const { timeMicros, driftPoints, proofHash, verificationMs, ticks, proofBytes } = row
+  return { ...identity, physicsVersion: row.physicsVersion, timeMicros, proofHash, verificationMs, ticks, proofBytes,
+    ...(driftPoints === undefined ? {} : { driftPoints }) }
 }
 export async function readPracticeCertificate(config: ApiConfig, identity: PracticeCertificateIdentity): Promise<PracticeCertificate | null> {
   await requireAccountNotDeleting(config, identity.userId)

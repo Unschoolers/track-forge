@@ -70,7 +70,7 @@ export class CompiledReplayTracks {
 /** Published Cup storage contains the frozen Track payload, not a signed
  * export envelope. Reuse the strict shared payload decoder; the caller has
  * already bound the exact frozen bytes to the trusted session digest. */
-function parseFrozenCup(content: string): ReturnType<typeof decodeReplayTrackExport> {
+export function parseFrozenCup(content: string): ReturnType<typeof decodeReplayTrackExport> {
   const invalid = { ok: false as const, message: 'Invalid frozen Cup course.' }
   if (content.length > MAX_TRACK_EXPORT_CHARS) return invalid
   let input: unknown

@@ -52,6 +52,20 @@ it('retains separate edited drafts but supersedes obsolete physics within a draf
   expect(matchPracticeCertificate(upgraded, certificateIdentity(draftId, upgradedSession))).not.toBeNull()
 })
 
+it('preserves verified Drift points and refuses mismatched or unconfigured evidence', () => {
+  const cup = session.setup.cup
+  if (!cup) throw new Error('Missing Cup round')
+  const driftSession = { ...session, setup: { ...session.setup, cup: { ...cup, roundIndex: 1, driftSeconds: 40 } } }
+  const calibration = { raceMicros: 12_000_000, driftPoints: 700, driftSeconds: 40 }
+  const submission = { ...certified.submission, receipt: { ...certified.submission.receipt, driftPoints: 700 } }
+  const calibrated = { ...certified, session: driftSession, calibration, submission }
+  const identity = certificateIdentity(draftId, driftSession)
+  expect(matchPracticeCertificate(certificateDocument(calibrated), identity)).toMatchObject({ driftPoints: 700 })
+  expect(() => certificateDocument({ ...calibrated, submission: certified.submission })).toThrow('Invalid practice certificate')
+  expect(() => certificateDocument({ ...calibrated, calibration: { ...calibration, driftPoints: 701 } })).toThrow('Invalid practice certificate')
+  expect(() => certificateDocument({ ...certified, submission })).toThrow('Invalid practice certificate')
+})
+
 // Exact production bundle digests from the reviewed cosmetic-only registry change.
 const previousVerifier = 'b5696474481cfa7cd356f90c30a9a2287c70eb1d4f60ba786b380655ebd82de5'
 const cosmeticVerifier = '5fd028fe82d72e494540debe340d4a41b4ec20b25be8ef3027b9284781265d94'

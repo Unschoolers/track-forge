@@ -36,3 +36,27 @@ it('atomically retires the exact slot and creates a bounded sanitized audit reco
   expect(operations[1].resourceBody).not.toHaveProperty('raw')
   expect(JSON.stringify(operations[1])).not.toContain(raw)
 })
+
+it('recovers the immutable calibration and atomically commits only matching Drift evidence', async () => {
+  const cup = session.setup.cup
+  if (!cup) throw new Error('Missing Cup round')
+  const drift = { ...session, setup: { ...session.setup, cup: { ...cup, roundIndex: 1, driftSeconds: 40 } } }
+  const calibration = { raceMicros: 12_000_000, driftSeconds: 40, driftPoints: 450 }
+  const issued = { ...newPracticeProofJob(draftId, drift, 0, 1, calibration), submission: job.submission }
+  const read = vi.fn().mockResolvedValue({ resource: { ...issued, _etag: 'issued-etag' } })
+  const batch = vi.fn().mockResolvedValue({ result: [{ statusCode: 200 }, { statusCode: 201 }] })
+  vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({ read }), items: { batch } } as unknown as ReturnType<typeof cosmosContainer>)
+  const store = cosmosPracticeProofStore(config)
+
+  await expect(store.read(session.userId)).resolves.toEqual({ job: issued, etag: 'issued-etag' })
+  const receipt = { timeMicros: 20_000, driftPoints: 450, verificationMs: 100, proofHash: digest('proof') }
+  const complete = { ...issued, submission: { ...issued.submission, receipt } }
+  await expect(store.write({ ...complete, submission: { ...complete.submission, receipt: { ...receipt, driftPoints: 449 } } }, 'issued-etag'))
+    .rejects.toThrow('does not match the frozen calibration')
+  expect(batch).not.toHaveBeenCalled()
+  await expect(store.write(complete, 'issued-etag')).resolves.toBe(true)
+  expect(batch).toHaveBeenCalledWith([
+    { operationType: 'Replace', id: job.id, ifMatch: 'issued-etag', resourceBody: complete },
+    { operationType: 'Upsert', resourceBody: expect.objectContaining({ kind: 'cup-practice-certificate', driftPoints: 450 }) },
+  ], session.userId)
+})

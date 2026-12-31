@@ -573,7 +573,9 @@ it('promotes the tuned Cup floor only for compatible published native clients', 
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const play = readFileSync('.github/workflows/promote-play-version.yml', 'utf8')
   const promotion = workflow.split('\n  promote-client-version:\n')[1] ?? ''
-  expect(promotion).toContain('bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-tuned-v1')
+  expect(promotion).toContain('bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT" cup-mixed-v1')
+  expect(play).toContain("grep -Fxq 'export const CUP_MIXED_CLIENT_CONTRACT = 1'")
+  expect(play.indexOf('contract=cup-mixed-v1')).toBeGreaterThan(play.indexOf('contract=cup-tuned-v1'))
   expect(play).toContain("grep -Fxq 'export const CUP_TUNED_CLIENT_CONTRACT = 1'")
   expect(play.indexOf('contract=cup-tuned-v1')).toBeGreaterThan(play.indexOf('contract=cup-verified-v2'))
 })

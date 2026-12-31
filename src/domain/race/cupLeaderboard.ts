@@ -1,3 +1,4 @@
+import { MIXED_CUP_SCORING, MIXED_TOTAL_UNITS } from './mixedCup.js'
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
@@ -62,6 +63,10 @@ export const CUP_DIFFICULTIES = ['easy', 'normal', 'hard'] as const
 type CupDifficulty = typeof CUP_DIFFICULTIES[number]
 export const CUP_POINTS = [10, 6, 4, 2] as const
 export const CUP_RANKING = 'time-v1' as const
+export type CupRanking = typeof CUP_RANKING | typeof MIXED_CUP_SCORING
+export function isCupRanking(value: unknown): value is CupRanking {
+  return value === CUP_RANKING || value === MIXED_CUP_SCORING
+}
 export const MAX_ROUND_MS = 3_600_000
 export function isCupBoard(value: unknown): value is CupBoard {
   return value === 'weekly-v1' || value === SOLO_WEEKLY_BOARD || (typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value))
@@ -96,6 +101,7 @@ export interface CupBoardEntry {
   readonly car: CarId
   readonly points: number
   readonly timeMs: number
+  readonly mixedPoints?: number
   readonly mine: boolean
   readonly moderation?: CupEntryModeration
   readonly avatar?: CupRacerAvatar
@@ -110,13 +116,13 @@ export interface CupLeaderboard {
   readonly totalPlayers?: number
   readonly neighbors?: readonly RankedCupEntry[]
   readonly weeklyReward?: string
-  readonly ranking?: typeof CUP_RANKING
+  readonly ranking?: CupRanking
 }
-export interface CupRankResponse { readonly ranking: typeof CUP_RANKING; readonly rank: number | null }
+export interface CupRankResponse { readonly ranking: CupRanking; readonly rank: number | null }
 export function decodeCupRankResponse(value: unknown): CupRankResponse | undefined {
-  if (!object(value) || value.ranking !== CUP_RANKING ||
+  if (!object(value) || !isCupRanking(value.ranking) ||
       !(value.rank === null || (typeof value.rank === 'number' && Number.isSafeInteger(value.rank) && value.rank >= 1))) return undefined
-  return { ranking: CUP_RANKING, rank: value.rank as number | null }
+  return { ranking: value.ranking, rank: value.rank }
 }
 
 /** Future verified weekly bonus. Strict percentile thresholds, highest tier only. */
@@ -194,34 +200,70 @@ function decodeEntryModeration(target: unknown, mine: boolean): CupEntryModerati
     ? { entryId: target.entryId, revision: target.revision } : undefined
 }
 
+function decodeEntryIdentity(value: Record<string, unknown>) {
+  const { name, car, points, timeMs, mine } = value
+  if (!validCupName(name) || !isCarId(car) || !boundedInteger(points, 0, MAX_CUP_ROUNDS * CUP_POINTS[0]) ||
+      !boundedInteger(timeMs, 1, MAX_CUP_ROUNDS * MAX_ROUND_MS) || typeof mine !== 'boolean') return undefined
+  return { name, car, points, timeMs, mine }
+}
+
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
-  if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || !boundedInteger(value.points, 0, MAX_CUP_ROUNDS * 10) || !boundedInteger(value.timeMs, 1, MAX_CUP_ROUNDS * MAX_ROUND_MS) || typeof value.mine !== 'boolean') return undefined
-  const moderation = decodeEntryModeration(value.moderation, value.mine)
+  if (!object(value)) return undefined
+  const identity = decodeEntryIdentity(value)
+  if (!identity) return undefined
+  const { mixedPoints } = value
+  if (mixedPoints !== undefined && !boundedInteger(mixedPoints, 0, MIXED_TOTAL_UNITS)) return undefined
+  const moderation = decodeEntryModeration(value.moderation, identity.mine)
   const avatar = decodeProfileAvatar(value.avatar)
   const playerTuning = decodeCupPlayerTuning(value.playerTuning)
   if (value.playerTuning !== undefined && !playerTuning) return undefined
   return { ...(moderation ? { moderation } : {}), ...(avatar ? { avatar } : {}), ...(playerTuning ? { playerTuning } : {}),
-    name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
+    ...(mixedPoints === undefined ? {} : { mixedPoints }), ...identity }
 }
-export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined {
-  if (!object(value) || !Array.isArray(value.entries) || value.entries.length > 25) return undefined
+function validLeaderboardMetrics(entries: readonly CupBoardEntry[], ranking: unknown) {
+  return entries.every(entry => ranking === MIXED_CUP_SCORING
+    ? entry.mixedPoints !== undefined && entry.timeMs === MIXED_TOTAL_UNITS + 1 - entry.mixedPoints
+    : entry.mixedPoints === undefined)
+}
+const LEADERBOARD_PAGE_SIZE = 25
+function decodeLeaderboardEntries(value: unknown): CupBoardEntry[] | undefined {
+  if (!Array.isArray(value) || value.length > LEADERBOARD_PAGE_SIZE) return undefined
   const entries: CupBoardEntry[] = []
-  for (const raw of value.entries as unknown[]) {
+  for (const raw of value) {
     const entry = decodeEntry(raw)
     if (!entry) return undefined
     entries.push(entry)
   }
-  const personalBest = value.personalBest === null ? null : decodeEntry(value.personalBest)
-  if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
-  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(value.weeklyReward))) return undefined
-  if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
-  const total = value.totalPlayers
-  const rank = value.personalRank
-  const nearby = value.neighbors
-  const standings = decodeStandings(total, rank, nearby, entries.length, personalBest)
+  return entries
+}
+
+function decodePersonalBest(value: unknown): CupBoardEntry | null | undefined {
+  if (value === null) return null
+  const personalBest = decodeEntry(value)
+  return personalBest?.mine ? personalBest : undefined
+}
+
+function decodeLeaderboardMetadata(value: Record<string, unknown>): Pick<CupLeaderboard, 'weeklyReward' | 'ranking'> | undefined {
+  const { weeklyReward, ranking } = value
+  if (weeklyReward !== undefined && (typeof weeklyReward !== 'string' ||
+      !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(weeklyReward))) return undefined
+  if (ranking !== undefined && !isCupRanking(ranking)) return undefined
+  return { ...(weeklyReward === undefined ? {} : { weeklyReward }), ...(ranking === undefined ? {} : { ranking }) }
+}
+
+export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined {
+  if (!object(value)) return undefined
+  const entries = decodeLeaderboardEntries(value.entries)
+  if (!entries) return undefined
+  const personalBest = decodePersonalBest(value.personalBest)
+  if (personalBest === undefined) return undefined
+  const metadata = decodeLeaderboardMetadata(value)
+  if (!metadata) return undefined
+  const standings = decodeStandings(value.totalPlayers, value.personalRank, value.neighbors, entries.length, personalBest)
   if (!standings.valid) return undefined
-  return { entries, personalBest, ...(standings.value ?? {}), ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}),
-    ...(value.ranking === CUP_RANKING ? { ranking: CUP_RANKING } : {}) }
+  const rows = [...entries, ...(standings.value?.neighbors ?? []), ...(personalBest ? [personalBest] : [])]
+  if (!validLeaderboardMetrics(rows, metadata.ranking)) return undefined
+  return { entries, personalBest, ...standings.value, ...metadata }
 }
 
 type DecodedStandings = Pick<CupLeaderboard, 'totalPlayers' | 'personalRank' | 'neighbors'>

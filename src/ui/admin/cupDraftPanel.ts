@@ -6,7 +6,9 @@ import { resolveRacerScene } from '@/domain/contentStudio/cardScenes'
 import { applyCupScene } from '@/ui/components/cardScene'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
-import { TUNED_CUP_SCORING, validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
+import { decodeMixedCupCalibration, MIXED_CUP_SCORING, MIXED_ROUNDS, type MixedCupCalibration } from '@/domain/race/mixedCup'
+import { createCupCalibration, lineMetric } from './cupMixedCalibration'
+import { validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
 import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
@@ -40,18 +42,29 @@ function cupArtworkClient(client?: CupClient): CupArtworkClient | undefined {
 }
 interface Summary {
   id: string
-  definition: { title: string; date: string; id: string; car: string; roundSettings?: readonly CupRoundSettings[]; racerReward?: RacerRef; extraReward?: { skinId: string; topRank: number } }
+  definition: { title: string; date: string; id: string; car: string; scoring?: string; calibration?: MixedCupCalibration; roundSettings?: readonly CupRoundSettings[]; racerReward?: RacerRef; extraReward?: { skinId: string; topRank: number } }
   tracks: { name: string; revision: string }[]
 }
+const LEGACY_ROUNDS = 3
+function validSummaryDefinition(value: Summary['definition'] | undefined): value is Summary['definition'] {
+  return !!value && typeof value.title === 'string' && typeof value.date === 'string' &&
+    typeof value.id === 'string' && typeof value.car === 'string'
+}
+
+function validSummaryTracks(tracks: Summary['tracks'] | undefined, definition: Summary['definition']): tracks is Summary['tracks'] {
+  if (!Array.isArray(tracks) || !tracks.length || tracks.length > MAX_CUP_ROUNDS ||
+      tracks.some(track => typeof track?.name !== 'string' || typeof track?.revision !== 'string')) return false
+  const { scoring, calibration, roundSettings } = definition
+  if (scoring === MIXED_CUP_SCORING ? tracks.length !== MIXED_ROUNDS || !decodeMixedCupCalibration(calibration) : calibration !== undefined)
+    return false
+  return roundSettings === undefined ? tracks.length === LEGACY_ROUNDS : !!decodeCupRoundSettings(roundSettings, tracks.length)
+}
+
 export function decodeCupSummary(value: unknown): Summary {
   if (!value || typeof value !== 'object') throw new Error('Invalid draft response.')
   const row = value as Partial<Summary>
-  if (typeof row.id !== 'string' || !/^[a-f0-9]{64}$/.test(row.id) || !row.definition ||
-      typeof row.definition.title !== 'string' || typeof row.definition.date !== 'string' ||
-      typeof row.definition.id !== 'string' || typeof row.definition.car !== 'string' ||
-      !Array.isArray(row.tracks) || row.tracks.length < 1 || row.tracks.length > MAX_CUP_ROUNDS ||
-      (row.definition.roundSettings === undefined ? row.tracks.length !== 3 : !decodeCupRoundSettings(row.definition.roundSettings, row.tracks.length)) ||
-      row.tracks.some(track => typeof track?.name !== 'string' || typeof track?.revision !== 'string')) throw new Error('Invalid draft response.')
+  if (typeof row.id !== 'string' || !/^[a-f0-9]{64}$/.test(row.id) || !validSummaryDefinition(row.definition) ||
+      !validSummaryTracks(row.tracks, row.definition)) throw new Error('Invalid draft response.')
   const racerReward = row.definition.racerReward === undefined ? undefined : decodeRacerRef(row.definition.racerReward ?? null)
   return { id: row.id, definition: { ...row.definition, ...(racerReward ? { racerReward } : {}) }, tracks: row.tracks }
 }
@@ -74,12 +87,19 @@ function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftCo
     schedule.hint(row.definition.date),
     element('p', '', `${row.definition.racerReward ? `${row.definition.racerReward.label} racer cards` : 'Standard ranked racer cards · Top 3 Legendary'}${row.definition.extraReward ? ` · Top ${row.definition.extraReward.topRank}: ${skins.label(row.definition.extraReward.skinId)}` : ''}`))
   if (row.definition.racerReward) detail.append(element('p', 'admin-muted racer-id', racerIdentity(row.definition.racerReward)))
+  const { calibration } = row.definition
+  if (calibration) detail.append(element('p', 'admin-muted', 'Stock car · Each target earns 500 Cup points.'))
   const list = element('ol', 'admin-cup-track-order')
   row.tracks.forEach((track, index) => {
     const item = element('li')
     item.append(element('span', 'admin-muted', `ROUND ${index + 1}`), element('strong', '', track.name))
     const settings = row.definition.roundSettings?.[index]
     if (settings) item.append(element('small', 'admin-muted', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
+    if (calibration) {
+      const metric = index === 0 ? lineMetric(calibration.raceMicros, false) : lineMetric(calibration.driftPoints, true)
+      const label = index === 0 ? 'Race' : `Drift · ${calibration.driftSeconds}s limit`
+      item.append(element('small', '', `${label} · 50% · Target ${metric}`))
+    }
     list.append(item)
   })
   detail.append(list, element('p', 'admin-muted', `Revision ${row.id.slice(0, 12)}`))
@@ -171,7 +191,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   function showView(view: 'schedule' | 'create' | 'drafts') {
     navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.indexOf(historySection) : calendar ? 1 : 0)
   }
-  return { element: panel, dispose: lines.dispose, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
+  return { element: panel, dispose() { composer.calibrator.dispose(); lines.dispose() }, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
     refresh: async () => {
       await skins.refresh()
       if (!current()) return
@@ -326,7 +346,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
         field('Cup ID date (Monday UTC)', date), schedule.hint(date), field('Featured vehicle', car)],
       validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
-    { title: 'Build the lineup', description: 'Choose the circuits in the order players will race them.',
+    { title: 'Build the lineup', description: 'Choose the format and courses for your featured car.',
       content: [lineup.root], validate: lineup.validate },
     { title: 'Choose rewards', description: 'Pick a racer to award their card and avatar together.',
       content: [field('Racer reward', racer), racerStatus, racerPreview, includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
@@ -334,7 +354,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
       content: [preview, review, save] },
   ])
   form.append(wizard.root)
-  return { ...fields, skins, schedule, updateSkins, controls, preview, save, resetReview, resetEventId, lineup, wizard, racer, loadRacers, selectedRacer }
+  return { ...fields, calibrator: createCupCalibration(review), skins, schedule, updateSkins, controls, preview, save, resetReview, resetEventId, lineup, wizard, racer, loadRacers, selectedRacer }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
@@ -460,7 +480,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     const exports = (value as { files?: unknown }).files
     if (!Array.isArray(exports) || exports.length !== source.tracks.length || exports.some(content => typeof content !== 'string' || !content))
       throw new Error('Missing frozen track exports.')
-    lineup.loadFrozen(exports as string[], source.tracks.map(track => track.name), source.definition.roundSettings)
+    lineup.loadFrozen(exports as string[], source.tracks.map(track => track.name), source.definition.roundSettings, source.definition.calibration)
     title.value = source.definition.title
     eventId.dataset.reused = 'true'
     eventId.value = source.definition.id
@@ -489,23 +509,35 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
   if (current()) { composer.wizard.show(0, false); car.focus() }
 }
 
+function sameCalibration(row: Summary, expected: MixedCupCalibration | undefined, car: string) {
+  if (expected && row.definition.car !== car) return false
+  return JSON.stringify(decodeMixedCupCalibration(row.definition.calibration)) === JSON.stringify(expected)
+}
+
+function reviewHint(row: Summary) {
+  return row.definition.calibration ? 'Save to verify both targets on the server. Further optimization will leave these targets fixed.' :
+    'Track readiness validated. Actual test races have not been completed. Save to start parallel line searches and server verification.'
+}
+
 async function validateCupDraft(context: CupDraftContext): Promise<void> {
   const { state, request, current, status, review, run, composer } = context
   const { title, eventId, date, car, skin, rank, lineup, save, resetReview } = composer
   resetReview()
   status.textContent = ''
   await run(async () => {
-    const rounds = await lineup.read()
+    const rounds = await composer.calibrator.prepare(car.value, await lineup.read())
+    if (!current()) return
     const selectedRacer = composer.selectedRacer()
-    const draft = { ...(selectedRacer ? { racerReward: racerRef(selectedRacer) } : {}), title: title.value, eventId: eventId.value, date: date.value, car: car.value, scoring: TUNED_CUP_SCORING, ...rounds,
+    const draft = { ...(selectedRacer ? { racerReward: racerRef(selectedRacer) } : {}), title: title.value, eventId: eventId.value, date: date.value, car: car.value, ...rounds,
       ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
     const row = decodeCupSummary(await request({ action: 'preview', draft }))
     if (!current()) return
     if (JSON.stringify(row.definition.racerReward ?? null) !== JSON.stringify(selectedRacer ? racerRef(selectedRacer) : null)) throw new Error('The racer reward could not be verified.')
     if (!sameRewardResponse(row.definition.extraReward ?? null, draft.extraReward ?? null)) throw new Error('The vehicle reward could not be verified.')
+    if (!sameCalibration(row, rounds.calibration, car.value))
+      throw new Error('Calibration targets changed. Review the lineup again.')
     state.prepared = { row, draft }
-    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted',
-      'Track readiness validated. Actual test races have not been completed. Save to start parallel line searches and server verification.'))
+    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted', reviewHint(row)))
     save.hidden = false
     status.textContent = 'Review the exact schedule, track order and rewards before saving.'
   })
@@ -581,7 +613,9 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   detail.dataset.date = row.definition.date
   const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · certification: not checked`)
   const legacyPractice = element('p', 'admin-muted', 'Legacy practice: not checked (optional).')
-  detail.append(readiness, legacyPractice, element('p', 'admin-muted', 'Verify and optimize reuses certified rounds. You can also drive any missing round in Championship → Cup testing. No track downloads or imports are needed.'))
+  legacyPractice.hidden = !!row.definition.calibration
+  detail.append(readiness, legacyPractice, element('p', 'admin-muted', row.definition.calibration ?
+    'Verify both targets to unlock publication. You can publish while optimization continues.' : 'Verify and optimize reuses certified rounds. You can also drive any missing round in Championship → Cup testing. No track downloads or imports are needed.'))
   const actions = element('div', 'admin-actions')
   actions.append(button('Verify and optimize', 'admin-cup-verify-lines', () => {
     if (!state.busy && current()) context.startLines(row)
@@ -617,7 +651,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
       readiness.textContent = `${row.tracks.length} frozen exports validated · certification: see preflight below`
     }
   }) }, 'tf-menu-action'))
-  actions.append(button('Check legacy practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
+  if (!row.definition.calibration) actions.append(button('Check legacy practice receipt', 'admin-cup-practice-receipt', () => { void run(async () => {
     const value = await request({ action: 'practice-receipt', id: row.id })
     if (!current()) return
     if (!value || typeof value !== 'object' || !('receipt' in value)) throw new Error('Invalid practice receipt response.')

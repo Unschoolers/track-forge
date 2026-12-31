@@ -9,6 +9,7 @@ import { creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { MIXED_CUP_SCORING, MIXED_TOTAL_UNITS } from '../../../../src/domain/race/mixedCup.js'
 import { decodeCupPlayerTuning, sameCupPlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import type { OrderedCupAttempt } from './cupOrderedAttempt.js'
@@ -49,7 +50,7 @@ function sameRounds(stored: VerifiedCupScore['rounds'], expected: VerifiedCupSco
 function sameScoreBoard(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
   return stored.kind === expected.kind && stored.id === expected.id && stored.leaderboardId === expected.leaderboardId &&
     stored.userId === expected.userId && stored.revision === expected.revision &&
-    stored.physicsVersion === expected.physicsVersion && stored.car === expected.car
+    stored.physicsVersion === expected.physicsVersion && stored.car === expected.car && stored.scoring === expected.scoring
 }
 
 function sameScoreSource(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
@@ -79,10 +80,16 @@ function compatibleScoreTuning(existing: VerifiedCupRecord, candidate: VerifiedC
 }
 
 function comparableBest(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
-  return sameScoreBoard(existing, candidate) && existing.points === candidate.points && compatibleScoreTuning(existing, candidate) && isDigest(existing.projectionId) &&
+  return sameScoreBoard(existing, candidate) && comparablePoints(existing, candidate) && compatibleScoreTuning(existing, candidate) && isDigest(existing.projectionId) &&
     Number.isSafeInteger(existing.timeMs) && existing.timeMs > 0 &&
     Array.isArray(existing.rounds) && existing.rounds.length === candidate.rounds.length &&
     existing.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt))
+}
+
+function comparablePoints(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
+  if (candidate.scoring !== MIXED_CUP_SCORING) return existing.points === candidate.points
+  return Number.isSafeInteger(existing.points) && existing.points >= 0 && existing.points <= MIXED_TOTAL_UNITS &&
+    existing.timeMs === MIXED_TOTAL_UNITS + 1 - existing.points && existing.rankKey === existing.timeMs
 }
 
 export function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
@@ -92,8 +99,8 @@ export function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: Ver
   }
   if (!comparableBest(existing, candidate) || existing.attemptId === candidate.attemptId)
     throw new Error('Official Cup score conflicts with existing publication.')
-  // All rounds must be completed, so elapsed time (not historic rankKey)
-  // is the sole ranking criterion. Equal times keep the first publication.
+  // The indexed sort key is elapsed milliseconds for Race Cups and the
+  // inverse calibrated score for mixed Cups. Exact ties keep the first publication.
   return existing.timeMs <= candidate.timeMs
 }
 

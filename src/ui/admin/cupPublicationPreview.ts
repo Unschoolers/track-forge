@@ -1,9 +1,10 @@
+import { matchesPracticeCalibration, MAX_DRIFT_POINTS } from '@/domain/race/mixedCup'
 import { decodeRacerRef, type RacerRef } from '@/domain/contentStudio/racers'
 import { cupSkinLabel } from './contentStudio/cupSkinChoices'
 import { cupExtraReward, decodeWeeklyCupConfiguration, isVerifiedCup } from '@/domain/race/weeklyCupConfiguration'
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
-import { formatRaceTime } from '@/ui/format'
+import { formatRaceMicros } from '@/ui/format'
 import { button, element, createUiSurface } from '@/ui/dom'
 
 const targetLabels = {
@@ -40,6 +41,7 @@ function decodeTarget(value: unknown) {
 }
 
 interface RoundCertificate {
+  readonly driftPoints?: number
   readonly timeMicros: number
   readonly verificationMs: number
   readonly ticks: number
@@ -54,7 +56,8 @@ function decodeRoundCertificate(value: unknown): RoundCertificate | null {
       !boundedInteger(value.verificationMs, 0, Number.MAX_SAFE_INTEGER) ||
       !boundedInteger(value.ticks, 1, MAX_REPLAY_TICKS) || !boundedInteger(value.proofBytes, 1, MAX_REPLAY_BYTES))
     throw new Error('Invalid round certificate.')
-  return { timeMicros: value.timeMicros, verificationMs: value.verificationMs, ticks: value.ticks, proofBytes: value.proofBytes }
+  if (value.driftPoints !== undefined && !boundedInteger(value.driftPoints, 1, MAX_DRIFT_POINTS)) throw new Error('Invalid Drift points.')
+  return { ...(value.driftPoints !== undefined ? { driftPoints: value.driftPoints } : {}), timeMicros: value.timeMicros, verificationMs: value.verificationMs, ticks: value.ticks, proofBytes: value.proofBytes }
 }
 function decodeCertification(value: unknown, count: number) {
   if (value === undefined) return { complete: false, rounds: Array<RoundCertificate | null>(count).fill(null) }
@@ -75,10 +78,19 @@ function appendCertification(panel: HTMLElement, certification: ReturnType<typeo
       panel.append(element('p', 'admin-muted', `${title} · Not certified`))
       continue
     }
-    panel.append(element('p', '', `${title} · Verified · ${formatRaceTime(round.timeMicros / 1_000_000)}`),
+    panel.append(element('p', '', `${title} · Verified · ${round.driftPoints ? `${round.driftPoints} drift pts` : formatRaceMicros(round.timeMicros)}`),
       element('p', 'admin-muted', `Verifier response ${round.verificationMs} ms · ${round.ticks}/${MAX_REPLAY_TICKS} ticks · ${Math.ceil(round.proofBytes / 1024)} KiB proof`))
   }
   if (certification.physicsVersion) panel.append(element('p', 'admin-muted', `Physics ${certification.physicsVersion.slice(0, 12)}`))
+}
+
+function decodeStorage(value: Record<string, unknown>) {
+  // Verified practice supersedes the optional, client-reported legacy receipt.
+  // A legacy receipt is neither necessary nor sufficient to authorize publication.
+  if (value.storageReady !== undefined && typeof value.storageReady !== 'boolean') throw new Error('Invalid storage readiness.')
+  const storageReady = value.storageReady !== false
+  const storageBlocker = typeof value.storageBlocker === 'string' ? value.storageBlocker : undefined
+  return { storageReady, storageBlocker }
 }
 
 export function decodeCupPublicationPreview(value: unknown, draftId: string) {
@@ -90,12 +102,10 @@ export function decodeCupPublicationPreview(value: unknown, draftId: string) {
   const policy = decodeCupPublicationPolicy(value.releasePolicy)
   const practice = value.practiceRecorded === true
   const certification = decodeCertification(value.certification, configuration.snapshot.trackIds.length)
-  // Verified practice supersedes the optional, client-reported legacy receipt.
-  // A legacy receipt is neither necessary nor sufficient to authorize publication.
-  if (value.storageReady !== undefined && typeof value.storageReady !== 'boolean') throw new Error('Invalid storage readiness.')
-  const storageReady = value.storageReady !== false
-  const storageBlocker = typeof value.storageBlocker === 'string' ? value.storageBlocker : undefined
-  if (value.publicationAvailable && (!policy || !certification.complete || !target.eligible || !storageReady))
+  if (certification.rounds.some((round, index) => round && !matchesPracticeCalibration(configuration.snapshot.calibration, index, round)))
+    throw new Error('The certificates do not match the calibration targets.')
+  const { storageReady, storageBlocker } = decodeStorage(value)
+  if (value.publicationAvailable && ![policy, certification.complete, target.eligible, storageReady].every(Boolean))
     throw new Error('Invalid publication preview.')
   const racerReward = value.racerReward === undefined ? undefined : decodeRacerRef(value.racerReward)
   return { racerReward, configuration, ...target, policy, practice, certification, storageReady, storageBlocker, available: value.publicationAvailable }

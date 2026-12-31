@@ -46,6 +46,11 @@ it('lists only draft metadata for the authenticated owner', async () => {
   vi.mocked(listCupDrafts).mockResolvedValue([{
     id, state: 'draft', definition: { id: 'winter', title: 'Winter', date: '2027-01-04', kind: 'standard', car: 'blue', trackIds: ['circuit'] },
     createdAt: 0, tracks: [{ name: 'Circuit', revision: id }],
+  }, {
+    id: 'b'.repeat(64), state: 'draft', definition: { id: 'mixed', title: 'Mixed', date: '2027-01-04', kind: 'standard',
+      car: 'red', trackIds: ['circuit', 'drift'], scoring: 'verified-mixed-v1',
+      calibration: { raceMicros: 30_000_000, driftPoints: 500, driftSeconds: 60 } },
+    createdAt: 0, tracks: [{ name: 'Circuit', revision: id }, { name: 'Drift', revision: id }],
   }])
   const result = await cupPracticeHandler(request('POST', 'list'), context)
   expect(result.status).toBe(200)

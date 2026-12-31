@@ -1,5 +1,28 @@
-import { ReplayControls, MAX_REPLAY_BYTES, REPLAY_VERSION, replayRandom, type ReplayControl, type ReplaySetup } from '@/domain/race/replayContract'
-import type { DriverInput } from '@/domain/race/raceState'
+import { ReplayControls, MAX_REPLAY_BYTES, REPLAY_VERSION, replayRandom, validSetup, type ReplayControl, type ReplaySetup } from '@/domain/race/replayContract'
+import type { DriverInput, RaceState } from '@/domain/race/raceState'
+import { DriftTrial } from '@/domain/race/driftTrial'
+import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
+import { RACE_TICK_SECONDS, stepRaceTick, type RaceStepResult } from '@/domain/race/raceEngine'
+import { normalizeRouteKind, type Track } from '@/domain/model'
+import type { GhostRun } from './ghostReplay'
+import type { RaceSetup } from './raceSessionTypes'
+
+export type ProofCapturePurpose = 'private' | { readonly driftAutoAccelerate: boolean }
+
+export function proofRaceSetup(track: Track, setup: ReplaySetup, ghost: { readonly run: GhostRun; readonly name: string } | undefined,
+  purpose: ProofCapturePurpose | undefined): RaceSetup {
+  if (!validSetup(setup) || (!setup.cup && setup.laps !== 1) ||
+      (normalizeRouteKind(track.routeKind) === 'point-to-point' && setup.laps !== 1)) throw new Error('Invalid proof capture setup.')
+  const base: RaceSetup = { car: setup.car, laps: setup.laps, difficulty: 'normal', mode: 'time-trial',
+    ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}) }
+  if (!setup.cup) return base
+  const { driftSeconds, lighting, weather } = setup.cup
+  const mixedCup = driftSeconds !== undefined || typeof purpose === 'object'
+  return { ...base, cupPractice: true, lighting, weather,
+    ...(mixedCup ? { mixedCup: true } : {}),
+    ...(driftSeconds === undefined ? {} : { driftTrial: new DriftTrial(driftSeconds) }),
+    ...(ghost ? { weeklyGhost: ghost.run, weeklyGhostName: ghost.name } : {}) }
+}
 
 export type ProofCaptureResult =
   | { readonly status: 'recording' }
@@ -13,7 +36,16 @@ export class ProofCapture {
   private ticks = 0
   private result: ProofCaptureResult = { status: 'recording' }
 
-  constructor(setup: ReplaySetup) { this.random = replayRandom(setup.seed) }
+  constructor(setup: ReplaySetup, private readonly driftAutoAccelerate = false) { this.random = replayRandom(setup.seed) }
+
+  advance(state: RaceState, input: DriverInput, drift: DriftTrial | undefined): RaceStepResult {
+    const controls = drift && this.driftAutoAccelerate ? applyDriftAutoThrottle(drift.read(), input) : input
+    const { steering, throttle, braking } = controls
+    const next = drift ? drift.step(state, controls, RACE_TICK_SECONDS, this.random)
+      : stepRaceTick(state, { tick: state.tick + 1, controls: { player: { steering, throttle, braking } } }, this.random)
+    this.record(controls, next.state.tick)
+    return next
+  }
 
   acceptedRecovery(): void {
     if (this.result.status !== 'recording') return

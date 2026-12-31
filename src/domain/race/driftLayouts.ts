@@ -198,9 +198,7 @@ function readDriftPoints(raw: unknown, routeKind: RouteKind): readonly TrackPoin
   return street(Array.from(raw, readDriftPoint))
 }
 
-/** Rebuild flat street controls from coordinates supplied by the editor or storage. */
-export function normalizeDriftLayout(raw: unknown): Layout {
-  if (!driftRecord(raw)) throw new TypeError('Invalid drift layout')
+function normalizeGeometryRecord(raw: Record<string, unknown>): Layout {
   const { routeKind, laps, seconds, points } = raw
   if (routeKind !== 'point-to-point' && routeKind !== 'circuit') throw new TypeError('Invalid drift route')
   if (!isRaceLapCount(laps) || (routeKind === 'point-to-point' && laps !== 1)) throw new RangeError('Invalid drift lap count')
@@ -208,7 +206,19 @@ export function normalizeDriftLayout(raw: unknown): Layout {
   const clean = { routeKind, laps, seconds, points: readDriftPoints(points, routeKind) } satisfies Layout
   if (!validLayout(clean)) throw new RangeError('Invalid drift point placement')
   if (retracesLane(clean) || overlaps(road(clean))) throw new RangeError('Drift sections overlap')
-  return { ...clean, ...normalizeDriftAppearance(raw) }
+  return clean
+}
+
+/** Rebuild flat street controls without loading presentation data. */
+export function normalizeDriftGeometry(raw: unknown): Layout {
+  if (!driftRecord(raw)) throw new TypeError('Invalid drift layout')
+  return normalizeGeometryRecord(raw)
+}
+
+/** Rebuild flat street controls and validate appearance supplied by the editor or storage. */
+export function normalizeDriftLayout(raw: unknown): Layout {
+  if (!driftRecord(raw)) throw new TypeError('Invalid drift layout')
+  return { ...normalizeGeometryRecord(raw), ...normalizeDriftAppearance(raw) }
 }
 
 const PREVIEW_VERSION = 8

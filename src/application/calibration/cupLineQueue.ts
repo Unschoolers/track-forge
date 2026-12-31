@@ -27,7 +27,7 @@ export function createCupLineQueue(task: CupLineTask, events: ProofEvents) {
     try {
       const result = await certifyRaceLine({
         request, draftId, round, settings: finish.settings, inputs: finish.line.inputs,
-        car: configuration.snapshot.car, revision: configuration.revision, signal,
+        calibration: configuration.snapshot.calibration, car: configuration.snapshot.car, revision: configuration.revision, signal,
         progress: (fraction, phase) => events.waiting(round, fraction, phase),
       })
       if (!signal.aborted) events.accepted(round, result.timeMicros)

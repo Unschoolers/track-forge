@@ -11,6 +11,7 @@ case "$channel" in
     round_rules_setting=TRACKFORGE_CUP_ROUND_RULES_GITHUB_BUILD
     verified_setting=TRACKFORGE_CUP_VERIFIED_GITHUB_BUILD
     shifted_setting=TRACKFORGE_CUP_SHIFTED_GITHUB_BUILD
+    mixed_setting=TRACKFORGE_CUP_MIXED_GITHUB_BUILD
     tuned_setting=TRACKFORGE_CUP_TUNED_GITHUB_BUILD
     ;;
   play)
@@ -22,6 +23,7 @@ case "$channel" in
     round_rules_setting=TRACKFORGE_CUP_ROUND_RULES_PLAY_BUILD
     verified_setting=TRACKFORGE_CUP_VERIFIED_PLAY_BUILD
     shifted_setting=TRACKFORGE_CUP_SHIFTED_PLAY_BUILD
+    mixed_setting=TRACKFORGE_CUP_MIXED_PLAY_BUILD
     tuned_setting=TRACKFORGE_CUP_TUNED_PLAY_BUILD
     ;;
   *) echo 'Invalid release channel.' >&2; exit 1 ;;
@@ -47,6 +49,7 @@ current=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_N
 settings=("$setting=$version")
 # Each newer client contract includes the previous compatibility floors.
 case "${3:-}" in
+  cup-mixed-v1) settings+=("$mixed_setting=$version") ;&
   cup-tuned-v1) settings+=("$tuned_setting=$version") ;&
   cup-verified-v2) settings+=("$shifted_setting=$version") ;&
   cup-verified-v1) settings+=("$verified_setting=$version") ;&

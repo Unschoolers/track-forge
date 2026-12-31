@@ -1,6 +1,7 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { CUP_VERIFIED_CLIENT_CONTRACT, decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { CUP_MIXED_CLIENT_CONTRACT, CUP_VERIFIED_CLIENT_CONTRACT, decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeFixedLeaderGhost, decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeChampionshipStandings, SEASON_CHAMPIONSHIP, type ChampionshipRoster, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
@@ -47,17 +48,18 @@ export class CloudCupClient {
       if (rank) return rank
       // Pre-rank-only APIs ignore the response selector and return the full board.
       const legacy = decodeCupLeaderboard(body)
-      if (!legacy || legacy.ranking !== CUP_RANKING) throw new Error('Invalid Cup rank response.')
-      if (legacy.personalBest === null) return { ranking: CUP_RANKING, rank: null }
-      if (legacy.personalRank !== undefined && legacy.personalRank !== null) return { ranking: CUP_RANKING, rank: legacy.personalRank }
+      if (!legacy?.ranking) throw new Error('Invalid Cup rank response.')
+      const { ranking } = legacy
+      if (legacy.personalBest === null) return { ranking, rank: null }
+      if (legacy.personalRank !== undefined && legacy.personalRank !== null) return { ranking, rank: legacy.personalRank }
       const mine = legacy.entries.find(entry => entry.mine)
-      if (!mine) throw new Error('Cup rank is unavailable from this API version.')
-      return { ranking: CUP_RANKING, rank: legacy.entries.filter(entry => entry.timeMs < mine.timeMs).length + 1 }
+      if (!mine || ranking !== CUP_RANKING) throw new Error('Cup rank is unavailable from this API version.')
+      return { ranking, rank: legacy.entries.filter(entry => entry.timeMs < mine.timeMs).length + 1 }
     }, signal)
   }
 
   officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return this.request(`weekly-cup/attempt?contract=${CUP_VERIFIED_CLIENT_CONTRACT}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    return this.request(`weekly-cup/attempt?contract=${CUP_VERIFIED_CLIENT_CONTRACT}&mixedContract=${CUP_MIXED_CLIENT_CONTRACT}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body) }, response => response.json(), signal)
   }
 
@@ -81,6 +83,7 @@ export class CloudCupClient {
     }, signal)
   }
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
+    if (configuration?.snapshot.scoring === MIXED_CUP_SCORING) return Promise.resolve(null)
     return this.readLeaderGhost(SOLO_WEEKLY_BOARD, week,
       value => decodeWeeklyLeaderGhost(value, week, configuration ? () => configuration.snapshot : undefined), signal)
   }

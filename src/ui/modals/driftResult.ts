@@ -12,7 +12,7 @@ const PRECISION = 2
 const TIME_DIGITS = 3
 type Result = NonNullable<DriftOverlay['result']>
 type Summary = { title: string; car: CarId; result: Result; best: DriftBest | null | undefined }
-type Actions = { prepare: () => void; retry: () => void; close: () => void }
+type Actions = { prepare?: () => void; retry: () => void; close: () => void }
 
 function points(score: number) {
   return `${score.toLocaleString('en-US')} pts`
@@ -78,7 +78,7 @@ export function driftFinish(summary: Summary, actions: Actions) {
   const primary = element('div', 'results-primary-actions')
   const retry = button('Retry', 'drift-retry', actions.retry, 'button button-primary')
   retry.prepend(createRaceIcon('restart', 'result-icon'))
-  primary.append(retry, button('Setup', 'drift-prepare', actions.prepare))
+  primary.append(retry, actions.prepare ? button('Setup', 'drift-prepare', actions.prepare) : button('Back to Cup', 'drift-exit-training', actions.close))
   frame.footer.classList.add('results-footer')
   frame.footer.append(primary)
   return frame.overlay
