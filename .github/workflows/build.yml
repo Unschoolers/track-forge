@@ -31,7 +31,6 @@ jobs:
       build_run: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
       build_attempt: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       web_artifact_id: ${{ steps.web-artifact.outputs.artifact-id }}
-      preview_web_artifact_id: ${{ steps.preview-web-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -143,28 +142,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Keep the separate preview update channel for existing installations.
-      # Both channels now use the same production cloud capabilities.
-      - name: Build legacy update channel web assets
-        if: steps.changes.outputs.release == 'true'
-        run: npx vite build --outDir dist-preview
-        env:
-          VITE_TRACKFORGE_UPDATE_CHANNEL: preview
-          TRACKFORGE_FIREBASE_WEB_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_WEB_CONFIG_JSON }}
-          TRACKFORGE_FIREBASE_VAPID_KEY: ${{ vars.TRACKFORGE_FIREBASE_VAPID_KEY }}
-          VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
-          VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
-      - uses: actions/upload-artifact@v7.0.2
-        if: steps.changes.outputs.release == 'true'
-        id: preview-web-artifact
-        with:
-          name: preview-web-build-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist-preview/
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-
-
   deploy-admin:
     needs: web-build
     if: needs.web-build.outputs.admin == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID != '' && vars.TRACKFORGE_ADMIN_API_URL != ''
@@ -192,7 +169,6 @@ jobs:
       TRACKFORGE_FIREBASE_CONFIG_JSON: ${{ vars.TRACKFORGE_FIREBASE_CONFIG_JSON }}
     outputs:
       apk_artifact_id: ${{ steps.apk.outputs.artifact-id }}
-      preview_apk_artifact_id: ${{ steps.preview-apk.outputs.artifact-id }}
       version_code: ${{ steps.version.outputs.TRACKFORGE_VERSION_CODE }}
       version_name: ${{ steps.version.outputs.TRACKFORGE_VERSION_NAME }}
       build_run: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
@@ -263,50 +239,8 @@ jobs:
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/download-artifact@v8.0.2
-        if: needs.web-build.outputs.release == 'true'
-        with:
-          artifact-ids: ${{ needs.web-build.outputs.preview_web_artifact_id }}
-          path: dist-preview
-          merge-multiple: true
-      - name: Assemble separate unsigned cloud account preview APK
-        if: needs.web-build.outputs.release == 'true'
-        env:
-          TRACKFORGE_UPDATE_CHANNEL: preview
-        run: |
-          rm -rf dist
-          mv dist-preview dist
-          npx cap sync android
-          cd android
-          bash ../scripts/gradle-ci-retry.sh assembleDebug --build-cache
-      - name: Verify unsigned preview APK metadata
-        if: needs.web-build.outputs.release == 'true'
-        run: |
-          shopt -s nullglob
-          apks=(android/app/build/outputs/apk/debug/*.apk)
-          if [ "${#apks[@]}" -ne 1 ]; then
-            echo 'Expected exactly one unsigned preview APK.' >&2
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "${apks[0]}" > "$RUNNER_TEMP/trackforge-preview-badging.txt"
-          node scripts/android-build-policy.mjs metadata "$RUNNER_TEMP/trackforge-preview-badging.txt" "$TRACKFORGE_VERSION_CODE" "$TRACKFORGE_VERSION_NAME"
-          cp "${apks[0]}" trackforge-preview-unsigned.apk
-          if cmp -s trackforge-unsigned.apk trackforge-preview-unsigned.apk; then
-            echo 'Production and preview APKs must not be identical.' >&2
-            exit 1
-          fi
-      - name: Upload unsigned preview for isolated signing
-        if: needs.web-build.outputs.release == 'true'
-        id: preview-apk
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: trackforge-preview-unsigned-${{ github.run_number }}-${{ github.run_attempt }}-${{ github.sha }}
-          path: trackforge-preview-unsigned.apk
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
       - name: Explain build artifact
-        run: printf '## Android build\n\nUnsigned QA artifact verified. Installable APKs are signed and published from main in the protected android-signing environment.\n' >> "$GITHUB_STEP_SUMMARY"
+        run: printf '## Android build\n\nUnsigned QA artifact verified. The installable APK is signed and published from main in the protected android-signing environment.\n' >> "$GITHUB_STEP_SUMMARY"
 
 
   windows:
@@ -670,8 +604,25 @@ jobs:
         if: steps.stage.outputs.deploy == 'false'
         run: node scripts/browser-release.mjs compatible "$BUILD_RUN" "$BUILD_ATTEMPT" "$GITHUB_SHA"
 
-  sign-and-release:
+  # The same verified source produces a distinct, Play-compatible bundle.
+  play-aab:
+    name: Play AAB
     needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]
+    if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/play-aab.yml
+    # The reusable workflow needs named mappings even for environment secrets.
+    secrets:
+      TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+      TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD }}
+      TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD }}
+    with:
+      version_code: ${{ needs.web-build.outputs.play_version_code }}
+      version_name: ${{ needs.web-build.outputs.version_name }}
+
+  sign-and-release:
+    needs: [web-build, android, windows, play-aab]
     if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
     environment: android-signing
     concurrency:
@@ -708,11 +659,16 @@ jobs:
           artifact-ids: ${{ needs.android.outputs.apk_artifact_id }}
           path: unsigned-apk
           merge-multiple: true
-      - name: Download verified unsigned preview APK
+      - name: Require the signed Play artifact ID
+        env:
+          SIGNED_AAB_ID: ${{ needs.play-aab.outputs.signed_artifact_id }}
+        run: |
+          [[ "$SIGNED_AAB_ID" =~ ^[1-9][0-9]*$ ]] || { echo '::error::Missing signed Play bundle artifact ID.'; exit 1; }
+      - name: Download verified signed Play bundle
         uses: actions/download-artifact@v8.0.2
         with:
-          artifact-ids: ${{ needs.android.outputs.preview_apk_artifact_id }}
-          path: unsigned-preview
+          artifact-ids: ${{ needs.play-aab.outputs.signed_artifact_id }}
+          path: play-bundle
           merge-multiple: true
       - name: Download verified Windows executable
         uses: actions/download-artifact@v8.0.2
@@ -743,38 +699,35 @@ jobs:
           java --class-path "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" scripts/VerifyApkSigner.java trackforge-debug.apk > "$RUNNER_TEMP/trackforge-certificates.txt"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging trackforge-debug.apk > "$RUNNER_TEMP/trackforge-badging.txt"
           node scripts/android-build-policy.mjs verify "$RUNNER_TEMP/trackforge-badging.txt" "$RUNNER_TEMP/trackforge-certificates.txt" "$VERSION_CODE" "$VERSION_NAME"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$key_file" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out trackforge-preview.apk unsigned-preview/trackforge-preview-unsigned.apk
-          java --class-path "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" scripts/VerifyApkSigner.java trackforge-preview.apk > "$RUNNER_TEMP/trackforge-preview-certificates.txt"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging trackforge-preview.apk > "$RUNNER_TEMP/trackforge-preview-badging.txt"
-          node scripts/android-build-policy.mjs verify "$RUNNER_TEMP/trackforge-preview-badging.txt" "$RUNNER_TEMP/trackforge-preview-certificates.txt" "$VERSION_CODE" "$VERSION_NAME"
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/trackforge-signing.keystore"
-      - name: Publish production APK, cloud account preview APK and portable Windows EXE
+      - name: Publish Android APK, Windows EXE and signed Google Play AAB
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLAY_VERSION_CODE: ${{ needs.web-build.outputs.play_version_code }}
           VERSION_CODE: ${{ needs.android.outputs.version_code }}
           VERSION_NAME: ${{ needs.android.outputs.version_name }}
           BUILD_RUN: ${{ needs.android.outputs.build_run }}
           BUILD_ATTEMPT: ${{ needs.android.outputs.build_attempt }}
         run: |
           tag="android-build-${BUILD_RUN}-${BUILD_ATTEMPT}"
+          test -s play-bundle/trackforge-play.aab
+          assets=(trackforge-debug.apk windows-exe/TrackForge.exe play-bundle/trackforge-play.aab)
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
+          printf '[Android APK](%s/trackforge-debug.apk) · [Windows EXE](%s/TrackForge.exe) · [Google Play AAB](%s/trackforge-play.aab)\n\n' "$url" "$url" "$url" > downloads.md
           gh api "repos/$GH_REPO/releases?per_page=100" --paginate --slurp > releases.json
           if gh release view "$tag" --repo "$GH_REPO" --json targetCommitish,assets > existing-release.json 2>/dev/null; then
             if [ "$(jq -r '.targetCommitish' existing-release.json)" != "$GITHUB_SHA" ]; then
               echo 'Existing release has a different source commit; refusing replacement.' >&2
               exit 1
             fi
-            if ! jq -e '.assets[] | select(.name == "trackforge-debug.apk")' existing-release.json > /dev/null; then
-              gh release upload "$tag" trackforge-debug.apk --repo "$GH_REPO"
-            fi
-            if ! jq -e '.assets[] | select(.name == "trackforge-preview.apk")' existing-release.json > /dev/null; then
-              gh release upload "$tag" trackforge-preview.apk --repo "$GH_REPO"
-            fi
-            if ! jq -e '.assets[] | select(.name == "TrackForge.exe")' existing-release.json > /dev/null; then
-              gh release upload "$tag" windows-exe/TrackForge.exe --repo "$GH_REPO"
-            fi
+            for file in "${assets[@]}"; do
+              if ! jq -e --arg name "${file##*/}" 'any(.assets[]; .name == $name)' existing-release.json > /dev/null; then
+                gh release upload "$tag" "$file" --repo "$GH_REPO"
+              fi
+            done
           else
             # Notes are calculated from the previous published APK, not the last commit.
             # Conditional Android builds can skip web-only commits or several releases.
@@ -804,24 +757,22 @@ jobs:
               printf "## What's Changed\n\nFirst published Android build.\n" > player-notes.md
             fi
             {
+              cat downloads.md
               cat player-notes.md
-              printf '\n### Build details\n\nTrackForge %s (Android version code %s).\n\n' "$VERSION_NAME" "$VERSION_CODE"
-              printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-debug.apk includes optional Google account sign-in and server-controlled cloud sync. trackforge-preview.apk remains a separate compatibility update channel. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              printf '\n### Build details\n\nTrackForge %s (APK code %s, Google Play code %s).\n\n' "$VERSION_NAME" "$VERSION_CODE" "$PLAY_VERSION_CODE"
+              printf 'Install the APK on Android. If you used the preview, install this APK over it once without uninstalling. The AAB is for Google Play Console. The portable Windows EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same network.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             } > release-notes.md
             for attempt in 1 2 3; do
-              if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md --latest=false; then
+              if gh release create "$tag" "${assets[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md --latest=false; then
                 break
               fi
-              # A 502 can happen after GitHub committed the release. Confirm all three assets
-              # before treating it as success; partial releases remain a hard failure.
-              if gh release view "$tag" --repo "$GH_REPO" --json targetCommitish,assets > recovered-release.json 2>/dev/null; then
-                if [ "$(jq -r '.targetCommitish' recovered-release.json)" = "$GITHUB_SHA" ] &&
-                   jq -e '([.assets[].name] | index("trackforge-debug.apk") != null and index("TrackForge.exe") != null and index("trackforge-preview.apk") != null)' recovered-release.json > /dev/null; then
-                  echo "GitHub release exists with all three verified artifacts after a retryable API error."
-                  break
+              # GitHub can return 502 after creation. Check the SHA here and all assets below.
+              if gh release view "$tag" --repo "$GH_REPO" --json targetCommitish > recovered-release.json 2>/dev/null; then
+                if [ "$(jq -r '.targetCommitish' recovered-release.json)" != "$GITHUB_SHA" ]; then
+                  echo 'Recovered release targets a different source commit.' >&2
+                  exit 1
                 fi
-                echo 'GitHub created an incomplete or mismatched release; rerun signing/publication to recover.' >&2
-                exit 1
+                break
               fi
               if (( attempt == 3 )); then
                 echo 'GitHub release creation failed after three attempts.' >&2
@@ -839,26 +790,8 @@ jobs:
           else
             echo "Published $tag without changing latest: a newer build exists." >> "$GITHUB_STEP_SUMMARY"
           fi
-          printf '## Android + Windows release\n\nVersion %s (Android code %s).\n\n[Download Android APK](%s/%s/releases/download/%s/trackforge-debug.apk)\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
-          printf '[Download Android cloud account preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
-          printf '[Download Windows EXE](%s/%s/releases/download/%s/TrackForge.exe)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
-
-  # The same verified source produces a distinct, Play-compatible bundle.
-  play-aab:
-    name: Play AAB
-    needs: [web-build, sign-and-release]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.sign-and-release.result == 'success'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/play-aab.yml
-    # The reusable workflow needs named mappings even for environment secrets.
-    secrets:
-      TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64 }}
-      TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD }}
-      TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD }}
-    with:
-      version_code: ${{ needs.web-build.outputs.play_version_code }}
-      version_name: ${{ needs.web-build.outputs.version_name }}
+          printf '## TrackForge %s (APK %s, Play %s)\n\n' "$VERSION_NAME" "$VERSION_CODE" "$PLAY_VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
+          cat downloads.md >> "$GITHUB_STEP_SUMMARY"
 
   promote-client-version:
     needs: [android, sign-and-release, deploy-web]

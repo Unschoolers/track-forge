@@ -185,7 +185,6 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain("if: needs.web-build.outputs.windows == 'true'")
   expect(workflow).toContain(`artifact-ids: \${{ needs.web-build.outputs.web_artifact_id }}`)
   expect(workflow).toContain('bash ../scripts/gradle-ci-retry.sh testDebugUnitTest assembleDebug --build-cache')
-  expect(workflow).toContain('bash ../scripts/gradle-ci-retry.sh assembleDebug --build-cache')
   expect(readFileSync('.github/workflows/play-aab.yml', 'utf8')).toContain('bash ../scripts/gradle-ci-retry.sh :app:bundleRelease --build-cache')
   expect(workflow).toContain('Nearby LAN multiplayer supports Windows and Android')
   expect(workflow).toContain('GitHub release-notes API failed after three attempts.')
@@ -193,16 +192,16 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('runs-on: windows-latest')
   expect(workflow).toContain('cargo build --manifest-path src-tauri/Cargo.toml --release --locked --timings')
   expect(workflow).toContain(`artifact-ids: \${{ needs.windows.outputs.exe_artifact_id }}`)
-  expect(workflow).toContain('gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk')
 
+  expect(workflow).toContain('assets=(trackforge-debug.apk windows-exe/TrackForge.exe play-bundle/trackforge-play.aab)')
+  expect(workflow).toContain(`gh release create "$tag" "\${assets[@]}" --repo`)
+  expect(workflow).toContain(`for file in "\${assets[@]}"`)
+  expect(workflow).toContain('gh release upload "$tag" "$file" --repo')
+  expect(workflow).not.toContain('--clobber')
   expect(workflow).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: production')
-  expect(workflow).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: preview')
+  expect(workflow).not.toMatch(/TRACKFORGE_UPDATE_CHANNEL: preview|dist-preview|preview_web_artifact_id|preview_apk_artifact_id|trackforge-preview/)
   expect(workflow).not.toContain('VITE_TRACKFORGE_CLOUD_PREVIEW:')
   expect(workflow).not.toContain('VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW:')
-  expect(workflow).toContain('TRACKFORGE_UPDATE_CHANNEL: preview')
-  expect(workflow).toContain(`artifact-ids: \${{ needs.android.outputs.preview_apk_artifact_id }}`)
-  expect(workflow).toContain('scripts/VerifyApkSigner.java trackforge-preview.apk')
-  expect(workflow).toContain('index("trackforge-preview.apk") != null')
   expect(workflow).not.toContain('inputs.auth_preview')
   expect(workflow).toContain('actions/upload-artifact@')
 })
@@ -235,7 +234,7 @@ it('publishes the same production artifact to itch.io only on verified manual ma
 
 it('deploys the verified web build independently of native packaging on manual main releases', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8').replace(/\r\n/g, '\n')
-  const deploy = workflow.split('\n  deploy-web:\n')[1]?.split('\n  sign-and-release:')[0] ?? ''
+  const deploy = workflow.split('\n  deploy-web:\n')[1]?.split(/\n {2}[a-z-]+:\n/)[0] ?? ''
   expect(deploy).toContain('needs: [web-build, mobile-chromium, production-smoke, lanes]')
   expect(deploy).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(deploy).toContain('environment: azure-prod')
@@ -301,17 +300,15 @@ it('resolves Windows dependencies before restoring a profile-specific cache', ()
   expect(windows).toContain('path: src-tauri/target/cargo-timings/*.html')
 })
 
-it('keeps preview APK builds and Windows artifact publication release-only', () => {
+it('keeps Windows packaging release-only and scopes Play validation to Android inputs', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const releaseOnly = "if: needs.web-build.outputs.release == 'true'"
-  for (const step of ['Assemble separate unsigned cloud account preview APK', 'Verify unsigned preview APK metadata',
-    'Upload unsigned preview for isolated signing', 'Compile portable Windows application with embedded game assets',
+  for (const step of ['Compile portable Windows application with embedded game assets',
     'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
     expect(workflow).toContain(`- name: ${step}\n        ${releaseOnly}`)
   }
   expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --timings")
   expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge --locked --timings")
-  expect(workflow).toContain("- name: Build legacy update channel web assets\n        if: steps.changes.outputs.release == 'true'")
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   expect(play).not.toContain("'src/main.ts'")
   expect(play).not.toContain("'src/ui/modals/optionsModal.ts'")
@@ -326,7 +323,7 @@ it('stamps the packaged verifier digest before producing each game bundle', () =
   const web = frontend.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   const stamp = 'run: bash scripts/stamp-physics-version.sh'
-  for (const [job, builds] of [[web, ['run: npx --no-install vite build', 'run: npx vite build --outDir dist-preview']],
+  for (const [job, builds] of [[web, ['run: npx --no-install vite build']],
     [play, ['run: npm run android:sync']]] as const) {
     expect(job).toContain(stamp)
     const position = job.indexOf(stamp)
@@ -581,9 +578,9 @@ it('promotes the tuned Cup floor only for compatible published native clients', 
 it('automatically builds a signed Play artifact only for a verified official release', () => {
   const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
-  const automatic = frontend.split('\n  play-aab:\n')[1]?.split('\n  promote-client-version:')[0] ?? ''
-  expect(automatic).toContain('needs: [web-build, sign-and-release]')
-  expect(automatic).toContain("github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.sign-and-release.result == 'success'")
+  const automatic = frontend.split('\n  play-aab:\n')[1]?.split('\n  sign-and-release:')[0] ?? ''
+  expect(automatic).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
+  expect(automatic).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(automatic).toContain('uses: ./.github/workflows/play-aab.yml')
   expect(automatic).toContain(`version_code: \${{ needs.web-build.outputs.play_version_code }}`)
   expect(automatic).toContain(`version_name: \${{ needs.web-build.outputs.version_name }}`)
@@ -607,4 +604,24 @@ it('automatically builds a signed Play artifact only for a verified official rel
   expect(sign).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'")
   expect(sign).toContain('path: trackforge-play.aab')
   expect(sign).toContain('retention-days: 7')
+})
+
+it('publishes the verified signed Play bundle by ID before advancing the latest release', () => {
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+  const publish = frontend.split('\n  sign-and-release:\n')[1]?.split('\n  promote-client-version:')[0] ?? ''
+  expect(play).toContain(`value: \${{ jobs.sign.outputs.signed_artifact_id }}`)
+  expect(play).toContain(`signed_artifact_id: \${{ steps.signed.outputs.artifact-id }}`)
+  expect(play).toMatch(/id: signed\n +uses: actions\/upload-artifact@[^\n]+\n +with:\n +name: trackforge-play-signed-.*\n +path: trackforge-play\.aab\n/)
+  expect(play).not.toMatch(/gh release|contents: write/)
+  expect(publish).toContain('needs: [web-build, android, windows, play-aab]')
+  expect(publish).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
+  expect(publish).not.toMatch(/secrets\.TRACKFORGE_PLAY|play-unsigned/)
+  expect(publish).toContain(`artifact-ids: \${{ needs.play-aab.outputs.signed_artifact_id }}\n          path: play-bundle`)
+  expect(publish).toContain('test -s play-bundle/trackforge-play.aab')
+  expect(publish).toContain(`PLAY_VERSION_CODE: \${{ needs.web-build.outputs.play_version_code }}`)
+  expect(publish).toContain('[Google Play AAB](%s/trackforge-play.aab)')
+  const check = publish.indexOf('node scripts/check-client-release.mjs')
+  expect(check).toBeGreaterThan(publish.indexOf('gh release create'))
+  expect(publish.indexOf('gh release edit')).toBeGreaterThan(check)
 })
