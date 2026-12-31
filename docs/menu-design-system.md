@@ -11,6 +11,8 @@ Inspired by [Adopting Liquid Glass](https://developer.apple.com/documentation/te
 
 Race Analysis and the Time Bomb editor share `createSectorNavigation` in `src/ui/components/sectorMap.ts`. The same arrows, interval label and highlighted path follow the driving direction from Start through the checkpoints to Finish. Analysis supplies lap deltas. Time Bomb uses the editor road as its map and supplies a whole-second control for the highlighted interval. Other Arcade objectives use the Props dock. New Track offers Circuit and Point to point. Standard race is selected by default. From Home the owner can select Drift on either route and mini-games under Point to point. Drift opens the parking lot with drawing tools and a time limit. Save As reuses the picker for regular tracks and mini-games only. Arcade tracks keep their route fixed in the editor menu, including legacy circuits. Save updates their private Studio draft.
 
+The owner’s Solo Drift button and the race picker open the course library in Solo mode. Choosing a course shows its read-only map, rules and the same car and tuning controls as the editor. The result prioritizes points or DNF, with Setup and Retry in the footer. The Workshop keeps the editable preview and Test drive.
+
 ## Mobile keyboard behavior
 
 Do not automatically focus text inputs or other form controls when opening or rebuilding a screen or dialog. Focus a safe navigation action or the dialog itself; retain explicit keyboard navigation and allow text entry only after deliberate interaction. Prefer touch-friendly selection over identifier entry.

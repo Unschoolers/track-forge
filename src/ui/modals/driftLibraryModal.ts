@@ -1,3 +1,4 @@
+import { opensDriftSolo } from '@/application/appState'
 import type { AppCommand, AppSnapshot, DriftLibraryOverlay } from '@/application/appState'
 import type { SavedDriftCourse } from '@/application/ports/driftCourseStore'
 import { circuit, road, sprint, type Layout } from '@/domain/race/driftLayouts'
@@ -7,6 +8,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { createDriftGarageModal } from './driftGarageModal'
+import { describeDrift, presetTitle } from './driftSolo'
 import { createDriftModal } from './driftModal'
 import { createModalFrame } from './modalFrame'
 
@@ -23,17 +25,12 @@ export function renderDriftOverlay(state: AppSnapshot, controller: UiControllerP
   }
 }
 
-function description(layout: Layout): string {
-  const kind = layout.routeKind === 'circuit' ? `${layout.laps} lap${layout.laps === 1 ? '' : 's'}` : 'Point to point'
-  return `${kind} · ${layout.seconds} s`
-}
-
 function courseCard(layout: Layout, title: string, action: string, open: () => void) {
   const card = createUiSurface('article', 'track-card drift-course-card')
   const select = button('', action, open, 'track-card-select')
-  select.setAttribute('aria-label', `Open ${title}, ${description(layout)}`)
+  select.setAttribute('aria-label', `Open ${title}, ${describeDrift(layout)}`)
   const summary = createTrackSummary({ path: road(layout), firstPoint: layout.points[0],
-    title, author: description(layout), environmentId: 'cityscape' })
+    title, author: describeDrift(layout), environmentId: 'cityscape' })
   select.append(summary.preview, summary.copy)
   card.append(select)
   return { card, select }
@@ -59,15 +56,17 @@ function savedCard(course: SavedDriftCourse, dispatch: Dispatch) {
 }
 
 export function createDriftLibraryModal(library: DriftLibraryOverlay, dispatch: Dispatch, close: () => void) {
-  const frame = createModalFrame('Drift courses', 'Choose a course to drive or edit.', close, 'track-library-modal drift-library')
+  const solo = opensDriftSolo(library)
+  const subtitle = solo ? 'Choose a course for a solo run.' : 'Choose a course to drive or edit.'
+  const frame = createModalFrame('Drift courses', subtitle, close, 'track-library-modal drift-library')
   const list = element('div', 'track-list')
   for (const course of library.courses) list.append(savedCard(course, dispatch))
   if (library.courses.length) frame.body.append(element('h3', 'name-label', 'On this device'), list)
   const presets = element('div', 'track-list')
-  presets.append(courseCard(sprint, 'S-bend', 'drift-new-sprint', () =>
+  presets.append(courseCard(sprint, presetTitle(sprint), 'drift-new-sprint', () =>
     dispatch({ type: 'new-drift-course', route: 'point-to-point' })).card,
-  courseCard(circuit, 'Parking loop', 'drift-new-circuit', () => dispatch({ type: 'new-drift-course', route: 'circuit' })).card)
-  frame.body.append(element('h3', 'name-label', 'Start from a layout'), presets)
+  courseCard(circuit, presetTitle(circuit), 'drift-new-circuit', () => dispatch({ type: 'new-drift-course', route: 'circuit' })).card)
+  frame.body.append(element('h3', 'name-label', solo ? 'Practice courses' : 'Start from a layout'), presets)
   frame.footer.append(
     createMenuAction('Draw sprint', 'drift-draw-sprint', () => dispatch({ type: 'draw-drift-course', route: 'point-to-point' })),
     createMenuAction('Draw circuit', 'drift-draw-circuit', () => dispatch({ type: 'draw-drift-course', route: 'circuit' })),

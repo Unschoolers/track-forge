@@ -1,16 +1,21 @@
-# Drift test drive
+# Private Drift courses and Solo runs
 
-## In-game owner test
+## Solo Drift
 
-Sign in with the configured owner account, then open **Home → Solo → Drift**. Rehearsal, guests and other players have no entry point. The app rechecks owner access when starting and while driving. Drives use temporary race instances. They never add a regular track, record a ghost, submit a result or award progression. A successful finish or a timeout returns to the course editor. **Pause → Back to editor** returns without a result.
+Sign in with the configured owner account and open **Home → Solo → Drift** or **Choose track → Drift**. Pick a saved course, S-bend or Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. **Edit course** opens the draft tools.
+
+- The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
+- The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
+- **Retry** restarts the same course and car with a fresh score and clock. **Setup** returns to car selection. Back returns to the course list. **Pause → Back to course** leaves without a result.
+- Results last only for this run. Solo and editor test drives use the same isolated race session. Neither writes race history, personal bests, ghosts, rewards or progression. Guests and other accounts have no entry point. Live owner checks cover selection, launch and driving.
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. The parking texture repeats across the camera view. Course paint is baked on launch and released when the scene closes.
 
-Drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its own Drift setup. The race garage allocation stays untouched. Returning from a drive restores the active course and car. Closing the editor clears unsaved edits.
+In the editor, drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its own Drift setup. The race garage allocation stays untouched. Returning from a drive restores the active course and car. Closing the editor clears unsaved edits.
 
 ## Private courses
 
-From Home, choose **New track → Circuit / Point to point → Drift → Create track**. You can also open **Solo → Drift → Courses** and choose **Draw sprint** or **Draw circuit**. The race picker and Creator Workshop link to the same private library. To modify a saved course, S-bend or Parking loop, select it and tap **Edit track**.
+From Home, choose **New track → Circuit / Point to point → Drift → Create track**. You can also open **Solo → Drift** and choose **Draw sprint** or **Draw circuit**. The race picker and Creator Workshop link to the same private library. Selecting a course from Creator Workshop or from inside the editor opens the editable preview. Tap **Edit track** to draw. Test drives return to that preview.
 
 - **Draw** a line with your finger or tap individual points. The editor smooths strokes and spaces out the controls. Orange marks the start and green marks the sprint finish. A circuit joins back to its start automatically.
 - **Move** a point by dragging it. Tap a segment to insert a point. Zoom for detail and drag empty space in Move to pan. **Erase** removes a point. You can undo, redo, reverse direction, clear the route and fit the lot back on screen.
@@ -45,7 +50,7 @@ Build up speed, steer into a bend and briefly tap Brake. Keep accelerating throu
 
 ## Automatic acceleration
 
-The owner test drive reads the pedal preference at launch. With auto on, `driftAutoThrottle.ts` adjusts the gas on each physics tick. All four cars launch at full throttle. As speed rises, the pedal eases off smoothly. When rear slip builds, it feeds power back in, including through steering reversals. Speed and rear slip come from the previous physics tick. The pedal has no timers, steering override, automatic braking or target speed. Power still sets acceleration in the Drift garage. Manual input, normal races and Boost Practice bypass the curve.
+Each Drift run reads the pedal preference at launch. With auto on, `driftAutoThrottle.ts` adjusts the gas on each physics tick. All four cars launch at full throttle. As speed rises, the pedal eases off smoothly. When rear slip builds, it feeds power back in, including through steering reversals. Speed and rear slip come from the previous physics tick. The pedal has no timers, steering override, automatic braking or target speed. Power still sets acceleration in the Drift garage. Manual input, normal races and Boost Practice bypass the curve.
 
 | Car | Taper range (simulation units/s) | Gas at upper end with grip | Gas at upper end with full rear slip |
 | --- | ---: | ---: | ---: |
@@ -64,7 +69,7 @@ Run the following from the repository root.
 npm run test:fast -- tests/application/driftPreview.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts tests/infrastructure/driftCourseRepository.test.ts tests/ui/driftCourses.test.ts tests/ui/playground.test.ts
 AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts qa/lanes/driftGarage.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
 npm run qa:garage
-npm run qa:menus -- --screens drift-new,drift-library,drift-blank,drift-drawing,drift
+npm run qa:menus -- --screens drift-new,drift-library,drift-blank,drift-drawing,drift,drift-solo,drift-finish,drift-timeout,drift-pause
 npm run qa:owner -- --drift
 ```
 

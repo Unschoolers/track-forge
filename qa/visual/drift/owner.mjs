@@ -9,7 +9,6 @@ const loop = { left: 0.25, right: 0.72, top: 0.24, bottom: 0.76, entry: 0.14, ex
 const powered = [base, base, base + 1, base - 1]
 
 async function drawCircuit(page, out, tap) {
-  await tap('drift-courses')
   await tap('drift-draw-circuit')
   const board = page.locator('.drift-board canvas')
   await expect(board).toBeVisible({ timeout: driveTimeout })
@@ -39,8 +38,6 @@ export async function checkDrift(page, out) {
   const tap = name => action(name).tap()
   const choice = name => page.locator('.drift-options').getByText(name, { exact: true })
   await tap('home-drift')
-  await expect(action('drift-start')).toBeEnabled({ timeout: driveTimeout })
-  await choice('Circuit').tap()
   await drawCircuit(page, out, tap)
   await choice('Green').tap()
   const map = () => page.locator('.drift-map canvas').evaluate(canvas => canvas.toDataURL())
@@ -82,8 +79,30 @@ export async function checkDrift(page, out) {
   assert.equal((await map()) === before, true, 'Reopening must preserve the drawn course')
   await choice('Green').tap()
   await page.screenshot({ path: join(out, 'editor.png') })
+  await tap('close-dialog')
+  await open.tap()
+  await expect(page.locator('.drift-solo .modal-title')).toHaveText('Harbor Loop')
+  await expect(page.locator('.drift-solo .modal-subtitle')).toHaveText('1 lap · 28 s')
+  await expect(action('drift-start')).toBeEnabled({ timeout: driveTimeout })
+  await choice('Green').tap()
+  await page.screenshot({ path: join(out, 'solo.png') })
   await tap('drift-start')
   await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
   await page.screenshot({ path: join(out, 'drive.png') })
-  console.log('Drift passed. Drew a circuit, saved Green, discarded reset, reopened one-lap course, launched test drive.')
+  await checkRetry(page, out, tap)
+  console.log('Drift passed. Drew and saved a circuit, tuned Green, launched Solo, timed out and retried.')
+}
+
+async function checkRetry(page, out, tap) {
+  // Drive straight past turn one and let the entire 28-second race clock expire.
+  const raceTimeout = 120_000
+  await expect(page.locator('.drift-points')).toHaveText('DNF', { timeout: raceTimeout })
+  await page.screenshot({ path: join(out, 'timeout.png') })
+  await tap('drift-retry')
+  await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
+  await tap('pause')
+  await expect(page.locator('.pause-modal .modal-title')).toHaveText('Drift paused')
+  await tap('abandon-race')
+  await expect(page.locator('.drift-solo .modal-title')).toHaveText('Harbor Loop')
+  await expect(page.locator('[data-action="drift-tune"]:visible')).toHaveText('Tune Green')
 }

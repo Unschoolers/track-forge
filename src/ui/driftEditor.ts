@@ -15,11 +15,10 @@ function pointAt(canvas: HTMLCanvasElement, event: PointerEvent) {
     y: Math.max(margin, Math.min(HEIGHT - margin, (event.clientY - area.top) * HEIGHT / area.height)) }
 }
 
-function preview(ctx: CanvasRenderingContext2D, surface: CanvasPattern, layout: Layout) {
+export function renderDriftLot(ctx: CanvasRenderingContext2D, surface: CanvasPattern, layout: Layout) {
   const path = road(layout)
   const course = createDriftCourse(path, layout.laps)
   lot(path, course, surface)(ctx, { x: WIDTH * HALF, y: HEIGHT * HALF }, WIDTH * HALF)
-  drawPins(ctx, layout, 1)
   return course
 }
 
@@ -35,7 +34,8 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
   function show() {
     const current = layouts[key]
     if (!current.points.length) return
-    const course = preview(ctx, surface, current)
+    const course = renderDriftLot(ctx, surface, current)
+    drawPins(ctx, current, 1)
     const format = current.routeKind === 'circuit' ? `${current.laps} lap${current.laps === 1 ? '' : 's'}` : `${course.bendCount} bends`
     hint.textContent = `${format}  ·  ${current.seconds} s`
   }
@@ -87,4 +87,4 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
   }
 }
 
-export { parking } from '@/presentation/driftLot'
+export { parking, context } from '@/presentation/driftLot'

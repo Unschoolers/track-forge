@@ -89,13 +89,24 @@ export interface DriftLibraryOverlay {
   readonly editor?: DriftOverlay
 }
 
+export function opensDriftSolo(library: DriftLibraryOverlay): boolean {
+  return library.source !== 'edit' && !library.editor
+}
+
 export interface DriftOverlay {
   readonly source?: DriftLibraryOverlay['source']
   readonly course?: SavedDriftCourse
   readonly type: 'drift'
   readonly layout?: import('@/domain/race/driftLayouts').Layout
   readonly car?: CarId
-  readonly result?: { readonly finished: boolean; readonly score: number; readonly bestSlide: number }
+  readonly solo?: true
+  readonly result?: {
+    readonly finished: boolean
+    readonly score: number
+    readonly bestSlide: number
+    readonly elapsed: number
+    readonly scoringSeconds: number
+  }
 }
 
 export type AppOverlay =
@@ -251,6 +262,8 @@ export interface EditorUiState {
 export type AppCommand =
   | { readonly type: 'open-drift' }
   | { readonly type: 'open-drift-library' }
+  | { readonly type: 'prepare-drift' }
+  | { readonly type: 'edit-drift-course'; readonly car: CarId }
   | { readonly type: 'draw-drift-course'; readonly route: RouteKind }
   | { readonly type: 'choose-drift-course'; readonly id: string }
   | { readonly type: 'new-drift-course'; readonly route: 'circuit' | 'point-to-point' }

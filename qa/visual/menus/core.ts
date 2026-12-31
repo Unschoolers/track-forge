@@ -31,6 +31,9 @@ import template from '../../../index.html?raw'
 import { activate, menuState, noop, onDispose, track } from './fixtures'
 
 const ghostSeconds = 74
+const solo = { type: 'drift', solo: true, car: 'green', layout: circuit } as const
+const finished = { finished: true, score: 1366, bestSlide: 517, elapsed: 22.258, scoringSeconds: 8.24 }
+const timeout = { ...finished, finished: false, score: 639, elapsed: circuit.seconds }
 const geometry = new TrackGeometryService()
 
 function title() {
@@ -132,6 +135,10 @@ export const coreMenus = {
   }),
   arcade: () => arcadePreview(),
   'arcade-standings': () => arcadePreview('standings'),
+  'drift-solo': () => createDriftModal({ ...solo }, { snapshot: menuState, dispatch: noop }, noop),
+  'drift-finish': () => createDriftModal({ ...solo, result: finished }, { snapshot: menuState, dispatch: noop }, noop),
+  'drift-timeout': () => createDriftModal({ ...solo, result: timeout }, { snapshot: menuState, dispatch: noop }, noop),
+  'drift-pause': () => createPauseModal({ drift: true, resume: noop, restart: noop, options: noop, abandon: noop }),
   'drift-library': () => createDriftLibraryModal({ type: 'drift-library', source: 'race',
     courses: [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }] }, noop, noop),
   'drift-garage': () => createDriftGarageModal({ type: 'drift-garage', car: 'green', editor: { type: 'drift' } },

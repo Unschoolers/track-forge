@@ -939,7 +939,8 @@ export class DomUiHost implements UiHost {
     }
     if (state.arcade) return createPauseModal({ ...this.pauseActions(), arcade: true, abandon: () => this.controller.dispatch({ type: 'abandon-race' }) })
     if (state.editorTestDrive) {
-      return createPauseModal({ ...this.pauseActions(), editorTestDrive: true, abandon: () => this.controller.dispatch({ type: 'exit-editor-test-drive' }) })
+      return createPauseModal({ ...this.pauseActions(), editorTestDrive: true, drift: !!race.setup?.driftTrial,
+        abandon: () => this.controller.dispatch({ type: 'exit-editor-test-drive' }) })
     }
     if (race.setup?.sectorPractice) {
       return createPauseModal({ ...this.pauseActions(), sectorPractice: true, abandon: () => this.controller.dispatch({ type: 'go-home' }) })

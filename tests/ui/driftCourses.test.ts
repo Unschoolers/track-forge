@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
+import { createDriftModal } from '@/ui/modals/driftModal'
 import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
 import { driftCourseSettings } from '@/ui/modals/driftCourseSettings'
 import { menus } from '../../qa/visual/menus/registry'
-import { disposeMenu } from '../../qa/visual/menus/fixtures'
+import { disposeMenu, menuState } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const course = { id: 'loop', name: 'Harbor Loop', revision: 1, layout: { ...circuit, laps: 1 } }
@@ -83,4 +84,24 @@ it('keeps one-lap circuits editable and requires a distinct name to save a copy'
   copy.click()
   expect(ui.apply).toHaveBeenCalledExactlyOnceWith(circuit.seconds, 10)
   expect(ui.save).toHaveBeenCalledExactlyOnceWith('East Lot', true)
+})
+
+it.each([
+  { finished: true, score: 0, title: '0 pts', status: 'Finished' },
+  { finished: false, score: 220, title: 'DNF', status: 'Time ran out · 220 pts banked' },
+])('distinguishes a $title result and retries with the selected car', ({ finished, score, title, status }) => {
+  const dispatch = vi.fn()
+  const result = { finished, score, bestSlide: score, elapsed: finished ? 17.125 : course.layout.seconds, scoringSeconds: finished ? 0 : 2.2 }
+  const modal = createDriftModal({ type: 'drift', solo: true, source: 'home', layout: course.layout, course, car: 'yellow', result },
+    { snapshot: menuState, dispatch }, vi.fn())
+  const click = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)).click()
+  expect(modal.querySelector('.drift-points')?.textContent).toBe(title)
+  expect(modal.querySelector('.drift-outcome')?.textContent).toBe(status)
+  expect(modal.querySelector('.drift-stats')?.textContent).toContain(finished ? '00:17.125' : '00:45.000')
+  expect(modal.querySelector('.drift-stats')?.textContent).toContain(finished ? '0.00 s' : '2.20 s')
+  expect(modal.querySelector('[data-action="drift-save"]')).toBeNull()
+  click('drift-retry')
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'start-drift', car: 'yellow', layout: course.layout })
+  click('drift-prepare')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'prepare-drift' })
 })

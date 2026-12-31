@@ -19,6 +19,9 @@
   .drift-modal .modal-header, .drift-modal .modal-footer { padding-block: .25rem; }
   .drift-options { gap: .35rem; }
 }
+.drift-total { display: grid; justify-items: center; align-content: center; gap: .4rem; text-align: center; }
+.drift-total img { width: min(65%, 13rem); height: clamp(4rem, 14dvh, 7.5rem); object-fit: contain; margin-block-end: .4rem; }
+#app .drift-solo .modal-header { grid-template-columns: 44px minmax(0, 1fr); }
 .drift-options [data-action='drift-tune'] { min-height: 44px; gap: .6rem; }
 .drift-options [data-action='drift-tune'] img { width: 3rem; height: 1.65rem; object-fit: contain; }
 .drift-tune-chevron { width: 1rem; height: 1rem; transform: rotate(180deg); }
@@ -58,7 +61,7 @@
   .drift-course-settings > .drift-course-rules:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 400px) and (max-height: 680px) {
-  .drift-modal .modal-header > div { display: contents; }
+  .drift-modal:not(.drift-solo) .modal-header > div { display: contents; }
   .drift-modal .modal-header .modal-subtitle { grid-row: 2; grid-column: 1 / -1; margin: 0; }
   .drift-modal .modal-header, .drift-modal .modal-body { gap: .35rem; padding-block: .5rem; }
   #app .drift-modal .modal-header { display: grid; align-items: center; }
@@ -74,4 +77,27 @@
 }
 @media (orientation: landscape) and (max-height: 360px), (max-width: 400px) and (max-height: 610px) {
   .drift-modal .tf-menu-legend { position: absolute; clip-path: inset(50%); }
+}
+
+.drift-solo .drift-map canvas { touch-action: auto; }
+@media (orientation: landscape) and (min-width: 540px) and (max-height: 500px) {
+  #app .drift-solo .modal-body { padding-block: .35rem; }
+  .drift-solo .drift-map canvas { width: min(100%, 51dvh); }
+}
+.drift-points {
+  font: italic 800 clamp(2.25rem, 9vw, 4rem)/1 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.035em;
+  color: var(--tf-accent);
+  font-variant-numeric: tabular-nums;
+}
+.drift-outcome { font: 650 .97rem/1.15 var(--menu-control-font); }
+.drift-stats { margin: 0; font-variant-numeric: tabular-nums; }
+.drift-stat { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-block: .55rem; }
+.drift-stat dt { color: var(--menu-muted); }
+.drift-stat dd { margin: 0; font-weight: 750; }
+@media (orientation: landscape) and (max-height: 450px) {
+  .drift-total { gap: .2rem; }
+  .drift-total img { height: 3rem; margin: 0; }
+  .drift-points { font-size: 2.25rem; }
+  .drift-stat { padding-block: .35rem; }
 }

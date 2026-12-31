@@ -1,18 +1,15 @@
 import { editorIcon } from '@/ui/editor/editorIcons'
-import { CAR_SPECS } from '@/domain/config'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
-import { createRaceIcon } from '@/ui/components/raceIcon'
 import type { DriftOverlay } from '@/application/appState'
-import { CAR_IDS, type CarId } from '@/domain/model'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
+import { driftCarPicker } from './driftCarPicker'
+import { createDriftSolo } from './driftSolo'
 import { driftCourseSettings } from './driftCourseSettings'
 import { createModalFrame, setModalTitle } from './modalFrame'
 import '@/styles/drift.css'
 
 const panels = new WeakMap<DriftOverlay, HTMLElement>()
-const cars = CAR_IDS.map(value => ({ value, label: CAR_SPECS[value].name }))
 
 function summary(result: DriftOverlay['result']): string {
   if (!result) return 'Tap the brake as you turn. Link corners to multiply your points.'
@@ -36,6 +33,11 @@ function driftPreview(draw: () => void) {
 export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>, close: () => void) {
   const previous = panels.get(overlay)
   if (previous) return previous
+  if (overlay.solo && overlay.layout) {
+    const panel = createDriftSolo(overlay, overlay.layout, controller, close)
+    panels.set(overlay, panel)
+    return panel
+  }
   const title = overlay.course?.name ?? 'Drift'
   const frame = createModalFrame(title, summary(overlay.result), () => {
     if (frame.overlay.classList.contains('editing-rules') || (frame.overlay.classList.contains('drawing-drift') && draft?.layout().points.length)) showEditor()
@@ -45,25 +47,13 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
   frame.header.append(courses)
   const { map, canvas, hint, edit } = driftPreview(draw)
   let draft: ReturnType<typeof import('@/ui/driftEditor').editor> | undefined
-  let car: CarId = overlay.car ?? controller.snapshot().preferences.car
+  const picker = driftCarPicker(overlay.car ?? controller.snapshot().preferences.car, controller)
   const route = createMenuChoices('Course', [
     { value: 'sprint', label: 'Point to point' }, { value: 'circuit', label: 'Circuit' },
   ] as const, overlay.layout?.routeKind === 'circuit' ? 'circuit' : 'sprint', value => draft?.select(value))
-  const tune = createMenuAction('', 'drift-tune', () => controller.dispatch({ type: 'tune-drift', car }))
-  const image = element('img')
-  image.alt = ''
-  const caption = element('span')
-  tune.append(image, caption, createRaceIcon('back', 'drift-tune-chevron'))
-  function selectCar(value: CarId) {
-    car = value
-    image.src = vehicleBitmapUrl(car)
-    caption.textContent = `Tune ${CAR_SPECS[car].name}`
-  }
-  selectCar(car)
-  const vehicles = createMenuChoices('Car', cars, car, selectCar)
   const options = element('div', 'drift-options')
   if (!overlay.course) options.append(route.element)
-  options.append(vehicles.element, tune)
+  options.append(picker.vehicles, picker.tune)
   const setup = createMenuAction('Save & rules', 'drift-settings', () => {
     if (!draft) return
     settings.show(draft.layout())
@@ -81,11 +71,11 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
     apply: (seconds, laps) => draft?.setRules(seconds, laps),
     reset: () => { draft?.reset(); showEditor() },
     save: (name, copy) => {
-      if (draft) controller.dispatch({ type: 'save-drift-course', layout: draft.layout(), car, name, copy })
+      if (draft) controller.dispatch({ type: 'save-drift-course', layout: draft.layout(), car: picker.car(), name, copy })
     },
   })
   const drive = createMenuAction('Test drive', 'drift-start', () => {
-    if (draft) controller.dispatch({ type: 'start-drift', layout: draft.layout(), car })
+    if (draft) controller.dispatch({ type: 'start-drift', layout: draft.layout(), car: picker.car() })
   }, 'primary')
   function draw() {
     courses.hidden = true

@@ -585,3 +585,144 @@ describe('owner Drift course drawing', () => {
     }
   })
 })
+
+describe('owner Solo Drift lifecycle', () => {
+  const soloCourse = { id: 'solo-sprint', name: 'Solo sprint', layout: sprint, revision: 0 }
+
+  async function enterSolo(app: AppController, courses: BrowserDriftCourseRepository, source: 'home' | 'race' = 'home') {
+    courses.save('driver', soloCourse)
+    if (source === 'race') app.dispatch({ type: 'open-track-library', purpose: 'race' })
+    app.dispatch({ type: 'open-drift-library' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift-library', source })
+    app.dispatch({ type: 'choose-drift-course', id: soloCourse.id })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', source, solo: true, layout: sprint })
+    app.dispatch({ type: 'start-drift', layout: circuit, car: 'blue' })
+    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+  }
+
+  it('keeps a Solo preset read-only until the driver chooses to edit it', () => {
+    const { app, courseStorage } = fixture()
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'new-drift-course', route: 'circuit' })
+    const selected = app.snapshot().overlay
+    expect(selected).toEqual({ type: 'drift', source: 'home', layout: circuit, solo: true })
+    app.dispatch({ type: 'save-drift-course', name: 'Unwanted copy', layout: sprint, car: 'green', copy: true })
+    expect(app.snapshot().overlay).toBe(selected)
+    app.dispatch({ type: 'edit-drift-course', car: 'green' })
+    expect(app.snapshot().overlay).toEqual({ type: 'drift', source: 'home', layout: circuit, car: 'green' })
+    expect(courseStorage.set).not.toHaveBeenCalled()
+  })
+
+  it('finishes a saved Solo course, retries the selected layout and car, then prepares it', async () => {
+    const { app, race, courses, writes, ghosts } = fixture(true, manualPreferences)
+    await enterSolo(app, courses, 'race')
+    expect(race.snapshot().setup).toMatchObject({ car: 'blue', editorTestDrive: true })
+    expect(race.snapshot().setup?.driftTrial?.read()).toMatchObject({ limitTicks: sprint.seconds * 60 })
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'drift', solo: true, layout: sprint,
+      car: 'blue', result: { finished: true, score: 1130, bestSlide: expect.any(Number),
+        elapsed: expect.any(Number), scoringSeconds: expect.any(Number) } } })
+    const finishedOverlay = app.snapshot().overlay
+    if (finishedOverlay.type !== 'drift') throw new Error('Expected Solo Drift result')
+    expect(finishedOverlay.result?.elapsed).toBeGreaterThan(0)
+    expect(finishedOverlay.result?.elapsed).toBeLessThan(sprint.seconds)
+    expect(finishedOverlay.result?.scoringSeconds).toBeGreaterThan(0)
+
+    app.dispatch({ type: 'start-drift', layout: circuit, car: 'green' })
+    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+    expect(race.snapshot().setup?.car).toBe('blue')
+    expect(race.snapshot().setup?.driftTrial?.read()).toMatchObject({ limitTicks: sprint.seconds * 60 })
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', result: { score: 1130 } })
+    app.dispatch({ type: 'prepare-drift' })
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'drift', solo: true, layout: sprint, car: 'blue' } })
+    const prepared = app.snapshot().overlay
+    if (prepared.type === 'drift') expect(prepared.result).toBeUndefined()
+    expect(ghosts.load).not.toHaveBeenCalled()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('returns a scored DNF with timing and keeps pause then quit in Solo preparation', async () => {
+    const { app, race, courses, writes, ghosts } = fixture(true, manualPreferences)
+    await enterSolo(app, courses)
+    const trial = requireFixture(race.snapshot().setup?.driftTrial)
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs.slice(0, 2))
+    const frameLimit = Math.ceil(sprint.seconds / 0.25)
+    for (let frame = 0; frame < frameLimit && app.snapshot().mode === 'race'; frame++)
+      race.advance(0.25, { ...input, throttle: 0 })
+
+    expect(trial.read().status).toBe('dnf')
+    expect(trial.read().score.banked).toBeGreaterThan(0)
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'drift', solo: true, layout: sprint,
+      car: 'blue', result: { finished: false, score: expect.any(Number), bestSlide: expect.any(Number),
+        elapsed: expect.any(Number), scoringSeconds: expect.any(Number) } } })
+    const dnfOverlay = app.snapshot().overlay
+    if (dnfOverlay.type !== 'drift') throw new Error('Expected a Drift timeout')
+    expect(dnfOverlay.result?.score).toBe(trial.read().score.banked)
+    expect(dnfOverlay.result?.elapsed).toBeCloseTo(sprint.seconds, 6)
+    expect(ghosts.load).not.toHaveBeenCalled()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+
+    app.dispatch({ type: 'start-drift', layout: circuit, car: 'green' })
+    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+    app.dispatch({ type: 'pause-race' })
+    const pausedTick = race.snapshot().state?.tick
+    race.advance(1, input)
+    expect(race.snapshot().state?.tick).toBe(pausedTick)
+    app.dispatch({ type: 'exit-editor-test-drive' })
+    expect(app.snapshot()).toMatchObject({ mode: 'home', paused: false,
+      overlay: { type: 'drift', solo: true, layout: sprint, car: 'blue' } })
+    const pausedExitOverlay = app.snapshot().overlay
+    if (pausedExitOverlay.type === 'drift') expect(pausedExitOverlay.result).toBeUndefined()
+    expect(race.snapshot().state).toBeNull()
+  })
+
+  it('finishes a valid two-point sprint with zero score and leaves Solo on course editing', async () => {
+    const { app, race, courses, writes } = fixture(true, manualPreferences)
+    const shortSprint = { ...sprint, seconds: 10, points: sprint.points.slice(0, 2) }
+    courses.save('driver', { ...soloCourse, layout: shortSprint })
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'choose-drift-course', id: soloCourse.id })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true, layout: shortSprint })
+    app.dispatch({ type: 'start-drift', layout: circuit, car: 'blue' })
+    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, [[300, 0, 0]])
+    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'drift', solo: true,
+      result: { finished: true, score: 0 } } })
+    app.dispatch({ type: 'edit-drift-course', car: 'blue' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', source: 'home', layout: shortSprint })
+    const edited = app.snapshot().overlay
+    if (edited.type === 'drift') {
+      expect(edited.solo).toBeUndefined()
+      expect(edited.result).toBeUndefined()
+    }
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('keeps editor library and draft previews outside Solo, and ends an owner run on owner loss', async () => {
+    const { app, courses, writes } = fixture()
+    courses.save('driver', soloCourse)
+    app.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'choose-drift-course', id: soloCourse.id })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', source: 'edit', layout: sprint })
+    expect(app.snapshot().overlay).not.toHaveProperty('solo')
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'draw-drift-course', route: 'point-to-point' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', source: 'edit', layout: { points: [] } })
+    expect(app.snapshot().overlay).not.toHaveProperty('solo')
+
+    const second = fixture()
+    await enterSolo(second.app, second.courses, 'race')
+    second.revokeOwner()
+    second.race.advance(0.05, input)
+    expect(second.app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
+    expect(second.race.snapshot().state).toBeNull()
+    for (const write of [...writes, ...second.writes]) expect(write).not.toHaveBeenCalled()
+  })
+})
