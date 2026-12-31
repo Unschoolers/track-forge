@@ -62,10 +62,11 @@ const quests: QuestSnapshot = {
   monsterTruckSkin: 'owned',
 }
 
-function garage(tab: 'performance' | 'paint' | 'racers'): HTMLElement {
+function garage(tab: 'performance' | 'paint' | 'racers' | 'drift'): HTMLElement {
   let dispose = noop
   const state = menuState()
-  const root = createGarageModal(state.preferences.playerBuilds, 'blue', {
+  const drifting = tab === 'drift'
+  const root = createGarageModal(state.preferences.playerBuilds, drifting ? 'green' : 'blue', {
     close: noop, save: () => true, paint: noop, convert: noop, outfit: noop, openStore: noop,
     reactions: { read: () => ({ equipped: DEFAULT_REACTION_LOADOUT, totalXp: 2400, canEdit: true }), save: () => false },
     equip: async () => wallet,
@@ -75,7 +76,7 @@ function garage(tab: 'performance' | 'paint' | 'racers'): HTMLElement {
       delta: paintDelta(createPaintInventory(), inventory),
     }] }),
     registerCleanup: cleanup => { dispose = cleanup },
-  }, { initialPaint: quests, showCards: true, restoreTab: tab === 'paint' ? 'paint' : undefined })
+  }, { initialPaint: quests, drift: { initial: drifting ? 'drift' : 'race' }, showCards: !drifting, restoreTab: tab === 'paint' ? 'paint' : undefined })
   if (tab === 'performance') activate(root, 'garage-performance-tab')
   return onDispose(root, dispose)
 }
@@ -109,6 +110,7 @@ export const catalogMenus = {
   'garage-rematch': () => createGarageModal(undefined, 'blue', { close: noop, save: () => false, raceAgain: noop }, { rematch: true }),
   'garage-cup': () => createGarageModal(undefined, 'red', { close: noop, save: () => false }, { rematch: 'weekly-cup-tuned', initialPaint: quests }),
   'garage-reactions': () => activate(garage('performance'), 'garage-reactions-tab'),
+  'drift-garage': () => garage('drift'),
   'garage-tune': () => garage('performance'),
   'garage-tune-draft': garageTuningDraft,
   'garage-appearance': () => garage('paint'),

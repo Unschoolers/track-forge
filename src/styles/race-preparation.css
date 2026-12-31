@@ -226,3 +226,40 @@
   #app .cup-modal .modal-footer:has(.cup-race-caption + .tf-menu-action) button { padding-inline: .35rem; }
   #app .cup-modal .modal-footer:has(.cup-race-caption + .tf-menu-action) .button-primary { font-size: clamp(1rem, 4.8vw, 1.25rem); }
 }
+
+#app .cup-review-setup {
+  display: grid;
+  gap: .35rem;
+  padding: .55rem .75rem;
+}
+#app .cup-review-setup .cup-lineup-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+}
+#app .cup-review-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  text-align: center;
+  font-size: clamp(.68rem, 3vw, .85rem);
+}
+#app .cup-review-stats strong {
+  display: block;
+  font-size: 1.1rem;
+}
+@media (max-height: 480px) {
+  #app .cup-review-setup { padding-block: .2rem; gap: .1rem; }
+}
+@media (max-width: 710px) and (orientation: landscape) {
+  #app .cup-review-stats { font-size: .68rem; }
+  #app .cup-review-setup { padding-inline: .35rem; }
+}
+@media (max-height: 370px) and (min-width: 550px) {
+  #app .cup-modal[data-cup-step="prepare"] .cup-weekly-lineup-surface { grid-row: 1 / 3; }
+  #app .cup-modal[data-cup-step="prepare"] .cup-weekly-lineup { min-height: 0; }
+  #app .cup-modal[data-cup-step="prepare"] .modal-body:has(.cup-weekly-lineup) > .prep-ghost {
+    grid-column: 1;
+    grid-row: 3;
+  }
+}

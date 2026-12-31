@@ -1,3 +1,5 @@
+import { allowsDriftTuning } from '@/application/race/garageTuning'
+import type { DriftTuningOptions } from './modals/garageTuningDraft'
 import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { garageShopTrialActions } from './garageShopTrialActions'
@@ -5,6 +7,11 @@ import { garageSkinTrialActions } from './garageSkinTrialActions'
 import type { UiControllerPort } from './uiHostPorts'
 
 type Garage = Extract<AppSnapshot['overlay'], { type: 'garage' }>
+
+export function garageDriftOptions(state: AppSnapshot, overlay: Garage): DriftTuningOptions | undefined {
+  if (!allowsDriftTuning(state, overlay)) return undefined
+  return { initial: overlay.returnTo === 'drift' ? 'drift' : 'race', saved: state.preferences.driftBuilds, draft: overlay.driftDraft }
+}
 
 export function garageRematchMode(overlay: Garage) {
   if (overlay.tunedCup) return 'weekly-cup-tuned'

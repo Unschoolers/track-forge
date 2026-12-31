@@ -113,6 +113,26 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
 }
 
 describe('weekly Cup Garage', () => {
+  it('returns to Prepare with the selected rival and saved build, then backs out without spending a start', async () => {
+    const { app, officialAttempt, start } = await fixture({ tuned: true })
+    const car = configuration.snapshot.car
+    const saved = { ...DEFAULT_PLAYER_BUILDS[car], speed: 7, acceleration: 3 }
+    app.dispatch({ type: 'cup-navigate', view: 'weekly' })
+    const weekly = app.snapshot().overlay
+    app.dispatch({ type: 'review-verified-cup', week, revision, attemptId: null, rival: { kind: 'leader' }, rivalName: 'World leader' })
+    const choice = { rival: { kind: 'personal' } as const, rivalName: 'Personal best' }
+    app.dispatch({ type: 'open-garage', returnTo: 'cup', choice })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', car, tunedCup: true })
+    app.dispatch({ type: 'save-player-builds', car, builds: { ...DEFAULT_PLAYER_BUILDS, [car]: saved } })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().preferences.playerBuilds?.[car]).toEqual(saved)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'cup', view: 'weekly', preparation: { week, revision, ...choice } })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toEqual(weekly)
+    expect(officialAttempt).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])('pins the featured car and returns without affecting the attempt (legacy=%s)', async legacy => {
     const { app, start, cupStore, preferencesStore, officialAttempt } = await fixture({ legacy })
     app.dispatch({ type: 'cup-navigate', view: 'weekly' })

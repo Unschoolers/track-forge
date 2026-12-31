@@ -594,6 +594,32 @@ it('opens season standings from the Cup hub starting with Red Fury on December 2
   } finally { vi.useRealTimers() }
 })
 
+function weeklySetupRule(scoring: string | undefined) {
+  if (scoring === TUNED_CUP_SCORING) return 'Garage tuning locked per run'
+  return scoring ? 'Stock performance' : 'Garage tuning allowed'
+}
+
+async function verifyCupPreparation({ overlay, initial, week, rounds, tuned }: {
+  overlay: HTMLElement; initial: AppSnapshot; week: number; rounds: number; tuned: boolean
+}, callbacks: Parameters<typeof createCupModal>[1]) {
+  const review = { week, revision: 'a'.repeat(64), attemptId: null, rival: { kind: 'personal' } as const, rivalName: 'Personal best' }
+  expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Prepare')
+  overlay.querySelector<HTMLButtonElement>('[data-action="change-cup-rival"]')?.click()
+  overlay.querySelector<HTMLButtonElement>('[data-action="cup-rival-personal"]')?.click()
+  overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
+  expect(callbacks.reviewWeekly).toHaveBeenCalledExactlyOnceWith(review)
+  expect(callbacks.startWeekly).not.toHaveBeenCalled()
+  const prepared = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly',
+    preparation: { ...review, owner: '123', epoch: undefined } } }, callbacks, undefined, { account: { userId: '123', progress: null } })
+  await vi.waitFor(() => expect(prepared.querySelector('[data-action="start-verified-cup"]')?.textContent).toBe('Start Cup'))
+  expect(prepared.querySelectorAll('.cup-track-row')).toHaveLength(rounds)
+  expect(prepared.querySelector('.cup-train-round')).toBeNull()
+  expect(prepared.querySelector('.cup-rival-current')?.textContent).toBe('Personal best')
+  expect(prepared.querySelector('.cup-review-setup')?.textContent).toContain(tuned ? 'Locks at start' : 'Stock performance')
+  prepared.querySelector<HTMLButtonElement>('[data-action="start-verified-cup"]')?.click()
+  expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, review.rival)
+}
+
 it.each([VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, undefined])('offers the compact rival picker only on the active verified Cup (scoring=%s)', async scoring => {
   const verified = scoring !== undefined
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -605,7 +631,7 @@ it.each([VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, undefined])('offers the compac
       weeklyCupMenu: { week, status: 'ready', courses: [], configuration: {
         schemaVersion: 1, source: 'published', revision: 'a'.repeat(64), snapshot,
       } } }
-    const callbacks = { ...actions(), readVerified: vi.fn(async () => null), garage: vi.fn(), showGhost: vi.fn() }
+    const callbacks = { ...actions(), reviewWeekly: vi.fn(), readVerified: vi.fn(async () => null), garage: vi.fn(), showGhost: vi.fn() }
     const overlay = createCupModal(initial, callbacks, undefined, { account: { userId: '123', progress: null } })
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')).not.toBeNull())
     expect(Boolean(overlay.querySelector('[data-action="change-cup-rival"]'))).toBe(verified)
@@ -616,14 +642,12 @@ it.each([VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, undefined])('offers the compac
     overlay.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
     expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
     expect(callbacks.startWeekly).not.toHaveBeenCalled()
-    expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain(scoring === TUNED_CUP_SCORING ?
-      'Garage tuning locked per run' : verified ? 'Stock performance' : 'Garage tuning allowed')
+    const facts = overlay.querySelector('.cup-weekly-facts')?.textContent
+    expect(facts).toContain(weeklySetupRule(scoring))
     expect(overlay.querySelector('.cup-race-caption')?.textContent).toBe(verified ? '10 of 10 runs remaining' : undefined)
     if (verified) {
-      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('5 retries per run')
-      expect(overlay.querySelector('[data-action="prepare-weekly-cup"]')?.textContent).toBe('Race')
-      overlay.querySelector<HTMLButtonElement>('[data-action="prepare-weekly-cup"]')?.click()
-      expect(callbacks.startWeekly).toHaveBeenCalledExactlyOnceWith(week, { kind: 'leader' })
+      expect(facts).toContain('5 retries per run')
+      await verifyCupPreparation({ overlay, initial, week, rounds: snapshot.trackIds.length, tuned: scoring === TUNED_CUP_SCORING }, callbacks)
     }
   } finally { vi.useRealTimers() }
 })

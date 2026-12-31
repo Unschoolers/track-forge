@@ -183,7 +183,7 @@ export class CupResultsPresenter {
       close,
       navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
       difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
-      garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'cup' }),
+      garage: choice => this.controller.dispatch({ type: 'open-garage', returnTo: 'cup', ...(choice ? { choice } : {}) }),
       showGhost: showGhost => this.controller.dispatch({ type: 'set-ghost-visibility', showGhost }),
       addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
       loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
@@ -214,13 +214,17 @@ export class CupResultsPresenter {
     return modal
   }
   private weeklyCupActions(state: AppSnapshot): Pick<CupMenuActions,
-    'startWeekly' | 'trainRound' | 'readVerified' | 'restartVerified' | 'abandonVerified' | 'pinnedRival' | 'listRivalFriends'> {
+    'accountEpoch' | 'reviewWeekly' | 'startWeekly' | 'trainRound' | 'readVerified' | 'restartVerified' | 'abandonVerified' | 'pinnedRival' | 'listRivalFriends'> {
     const cloud = this.runtime.cloudProgress
     const owner = cloud?.snapshot()?.userId
     const epoch = cloud?.accountEpoch?.()
     const current = () => cloud?.snapshot()?.userId === owner && cloud?.accountEpoch?.() === epoch
     const listFriends = cloud?.friends?.bind(cloud)
     return {
+      accountEpoch: epoch,
+      reviewWeekly: review => {
+        if (current()) this.controller.dispatch({ type: 'review-verified-cup', ...review })
+      },
       startWeekly: (week, rival) => {
         if (current()) this.controller.dispatch({ type: 'prepare-weekly-cup', week, ...(rival ? { rival } : {}) })
       },

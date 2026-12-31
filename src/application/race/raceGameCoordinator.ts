@@ -7,11 +7,10 @@ import { raceAgainTrackFields } from '@/application/appState'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { type DriftAttempt, driftBestTargets, returnToDrift, withDriftBests } from './driftBests'
 import { DriftCourseFlow } from './driftCourseFlow'
-import { createDriftBuild, DEFAULT_DRIFT_BUILDS, type DriftBuild } from '@/domain/race/driftBuild'
 import { isCarId, type CarId, type Track } from '@/domain/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
 import type { PlaygroundLevel } from '@/domain/playground/model'
-import type { LastRace, LastRaceStore, PreferencesStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
+import type { LastRace, LastRaceStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { RaceSessionPort, RaceSessionSnapshot, RaceSetup } from './raceSession'
 import type { CupFlow } from './cupFlow'
@@ -44,7 +43,6 @@ interface RaceGameDependencies {
   readonly driftBests: import('../ports/driftBestStore').DriftBestStore | undefined
   readonly driftCourses: import('../ports/driftCourseStore').DriftCourseStore | undefined
   readonly createDriftId: () => string
-  readonly preferencesStore: PreferencesStore
   readonly raceSession: RaceSessionPort
   readonly driftOwner?: () => string | undefined
   readonly challengeOwner?: () => string | undefined
@@ -73,7 +71,7 @@ const DRIVE_TIME_DECIMALS = 2
 
 type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
 type DriftCommand = Extract<AppCommand, { type: 'start-drift' }>
-type DriftEditorCommand = Extract<AppCommand, { type: 'open-drift' | 'start-drift' | 'tune-drift' | 'save-drift-build' }>
+type DriftEditorCommand = Extract<AppCommand, { type: 'open-drift' | 'start-drift' | 'tune-drift' }>
 type DriftReturn = DriftAttempt & Pick<AppSnapshot, 'currentTrack'> & {
   readonly epoch: number | undefined
 }
@@ -83,7 +81,7 @@ type PreparedArcadeAttempt = Exclude<ReturnType<typeof prepareArcadeAttempt>, { 
 
 function isDriftEditorCommand(command: AppCommand): command is DriftEditorCommand {
   return command.type === 'open-drift' || command.type === 'start-drift' ||
-      command.type === 'tune-drift' || command.type === 'save-drift-build'
+      command.type === 'tune-drift'
 }
 
 /** Orchestrates solo starts, race lifecycle, last-race persistence and terminal presentation. */
@@ -160,11 +158,7 @@ export class RaceGameCoordinator {
     if (this.driftReturn) return this.dispatchPreview(command)
     if (this.courses.dispatch(this.state, command)) return true
     const { overlay } = this.state
-    if (command.type === 'close-overlay' && overlay.type === 'drift-garage') {
-      const back = this.driftEditorOwner(this.state) ? overlay.editor : { type: 'none' } as const
-      this.dependencies.update({ ...this.state, overlay: back, notice: null })
-      return true
-    }
+    if (overlay.type === 'garage' && overlay.returnTo === 'drift') return this.driftGarageAction(overlay, command)
     if (isDriftEditorCommand(command)) {
       this.dispatchDrift(command)
       return true
@@ -191,11 +185,9 @@ export class RaceGameCoordinator {
     if (!owner || this.courses.expired(state.overlay)) return
     if (command.type === 'open-drift') {
       if (state.overlay.type === 'none') this.courses.openEditor(state, owner)
-    } else if (command.type === 'save-drift-build') {
-      this.saveDriftBuild(command.build, owner)
     } else if (state.overlay.type === 'drift' && isCarId(command.car)) {
       if (command.type === 'tune-drift') {
-        this.dependencies.update({ ...state, overlay: { type: 'drift-garage', car: command.car, editor: state.overlay }, notice: null })
+        this.dependencies.update({ ...state, overlay: { type: 'garage', returnTo: 'drift', car: command.car, editor: state.overlay }, notice: null })
         return
       }
       this.startDrift(state.overlay, owner, command)
@@ -211,26 +203,17 @@ export class RaceGameCoordinator {
       layout, car, currentTrack: this.state.currentTrack })
   }
 
-  private saveDriftBuild(build: DriftBuild, owner: string): void {
-    const state = this.state
-    const { overlay } = state
-    if (overlay.type !== 'drift-garage') return
-    const builds = state.preferences.driftBuilds ?? DEFAULT_DRIFT_BUILDS
-    let validated: DriftBuild
-    try {
-      validated = createDriftBuild(build)
-    } catch {
-      this.dependencies.update({ ...state, notice: 'Invalid Drift setup. Check the point limit.' })
-      return
+  private driftGarageAction(overlay: Extract<AppSnapshot['overlay'], { returnTo: 'drift' }>, command: AppCommand): boolean {
+    const owner = this.driftEditorOwner(this.state)
+    if (!owner || this.courses.expired(overlay)) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+      return true
     }
-    const preferences = { ...state.preferences, driftBuilds: { ...builds, [overlay.car]: validated } }
-    if (!this.dependencies.preferencesStore.save(preferences)) {
-      this.dependencies.update({ ...state, notice: 'Could not save this Drift setup. Try again.' })
-      return
-    }
-    const selection = overlay.editor.solo ? { ...overlay.editor, car: overlay.car } : overlay.editor
-    const editor = withDriftBests(selection, owner, preferences, this.dependencies.driftBests)
-    this.dependencies.update({ ...state, preferences, overlay: editor, notice: 'Drift setup saved.' })
+    if (command.type !== 'close-overlay') return isDriftEditorCommand(command)
+    const selection = overlay.editor.solo && overlay.car ? { ...overlay.editor, car: overlay.car } : overlay.editor
+    const editor = withDriftBests(selection, owner, this.state.preferences, this.dependencies.driftBests)
+    this.dependencies.update({ ...this.state, overlay: editor, notice: null })
+    return true
   }
 
   private sameDriftOwner(context: DriftReturn): boolean {

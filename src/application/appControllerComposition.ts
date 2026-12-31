@@ -141,7 +141,6 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     driftCourses: dependencies.driftCourses,
     driftBests: dependencies.driftBests,
     createDriftId: dependencies.createTrackId ?? (() => crypto.randomUUID()),
-    preferencesStore: dependencies.preferencesStore,
     raceSession: dependencies.raceSession,
     driftOwner: () => driftPlayerId(dependencies.cloudProgress?.snapshot()),
     challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
@@ -165,6 +164,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     librarySnapshot: () => trackFlow.librarySnapshot(),
   })
   const garage = new GarageFlow({
+    driftOwner: () => driftPlayerId(dependencies.cloudProgress?.snapshot()),
     feedback: dependencies.feedback,
     raceSession: dependencies.raceSession,
     preferencesStore: dependencies.preferencesStore,

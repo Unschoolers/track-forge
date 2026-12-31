@@ -3,7 +3,6 @@ import { createDriftRules, createDriftTools } from '@/ui/modals/driftEditorMenus
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
 import { circuit } from '@/domain/race/driftLayouts'
-import { createDriftGarageModal } from '@/ui/modals/driftGarageModal'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
 import { arcadePreview } from './arcade'
@@ -158,8 +157,6 @@ export const coreMenus = {
   'drift-pause': () => createPauseModal({ drift: true, resume: noop, restart: noop, options: noop, abandon: noop }),
   'drift-library': () => createDriftLibraryModal({ type: 'drift-library', source: 'race',
     courses: [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }] }, noop, noop),
-  'drift-garage': () => createDriftGarageModal({ type: 'drift-garage', car: 'green', editor: { type: 'drift' } },
-    { snapshot: menuState, dispatch: noop }, noop),
   'drift-drawing': () => driftPreview('drawing'),
   'drift-blank': () => driftPreview('blank'),
   'drift-new': () => createTrackKindModal(noop, noop, false, noop),

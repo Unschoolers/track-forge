@@ -21,7 +21,7 @@ type RivalReader = NonNullable<CloudProgressPort['verifiedCupLeaderRound']>
 type TrainingRound = { readonly track: Track; readonly setup: RaceSetup; readonly configuration: WeeklyCupConfiguration }
 type TrainingPreparation = { readonly saved: PlayerTuning | undefined; readonly readFrozen: boolean; readonly fetchRival: RivalReader | undefined }
 const CUP_ENTRY_COMMANDS: ReadonlySet<AppCommand['type']> = new Set([
-  'prepare-weekly-cup', 'start-weekly-cup', 'restart-verified-cup', 'abandon-verified-cup',
+  'review-verified-cup', 'prepare-weekly-cup', 'start-weekly-cup', 'restart-verified-cup', 'abandon-verified-cup',
 ])
 type Profile = { readonly owner: string | undefined; readonly epoch: number | undefined }
 interface Dependencies {

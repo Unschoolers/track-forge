@@ -34,7 +34,7 @@ Choose **New track → Circuit / Point to point → Drift → Create track** or 
 
 ## Drift garage
 
-Pick a car and tap **Tune**. Each car has its own 20 points, with 1–10 per setting. Lower a setting to free points. **Save setup** commits the selected car and returns to the same course. **Reset** changes the draft to 5/5/5/5. Back discards unsaved changes. Saving fewer than 20 points is allowed.
+Pick a car and tap **Tune** to open the shared Garage on **Drift**. Each car has 20 Drift points, with 1–10 per setting. Lower a setting to free points. You can leave points unused. **Race** has a separate 25-point budget. Switch tabs and cars without losing edits. **Reset build** restores only the current car and tab. **Save** commits all edits. Back returns to the course and prompts if anything is unsaved.
 
 The setup lives in the same device-local, atomic player preferences as the race garage, under a separate optional key. Missing or invalid data leaves the stock profiles available. A failed save keeps the draft open. Each test drive takes a validated copy at launch, including for recoveries and retries.
 
@@ -103,3 +103,11 @@ The opt-in handling benchmark also logs a powered switch, partial steering and a
 For hardware validation, compare matched normal and Drift runs on Galaxy S25 at Medium. Record cold load, p95 and p99 frame times, memory and sustained frame rate after thermal warmup. Check touch input and minimap clearance in both orientations. For isolated handling experiments, run `npm run dev` and open [/qa/visual/drift/](/qa/visual/drift/). That standalone Canvas 2D lab cannot predict Phaser performance.
 
 Shared tracks, public records, ghosts, Nearby, verified Weekly Drift Cups and any verifier revision need separate review.
+
+## Per-course reference scores
+
+Run `npm run qa:drift:reference` to sample both built-in courses. Use `npm run qa:drift:reference -- --input courses.json --out reference.json` for a normalized Drift layout or a private Drift collection. Output requires a new path. Keep private inputs and generated reports outside source control.
+
+Each course runs the same ten feedback drivers under manual and automatic acceleration for each of the four stock builds. The simulator uses the game’s fixed-step Drift solver, course gates, deadline and banking rules. A trial counts only if it finishes with points and stays attached and inside the cones throughout. The reference is the median of qualifying trials. Require three distinct successful driving profiles, even when both pedal modes finish. Inspect the range and sample counts before comparing cars. A missing reference means the drivers need more coverage.
+
+The JSON includes the source revision, course fingerprint, car setup, per-trial finish ticks, gate count, score, braking and exclusion counts. Re-run for changed geometry, direction, laps, time limits, physics, driver policies or scoring. Scenery and names do not affect the fingerprint. These offline results have no effect on live scores, personal bests or Cup rankings.

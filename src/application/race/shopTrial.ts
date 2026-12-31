@@ -54,12 +54,19 @@ export function startShopTrial({ state, command, profile, geometry, busy, config
   if (!validateTrack(SHOP_TRIAL_TRACK, path.totalLength, path).ready)
     return { kind: 'blocked', notice: 'The Garage Test Circuit is unavailable.' }
 
+  return trialSetup(state, overlay, { ...command, appearance }, profile)
+}
+
+function trialSetup(state: AppSnapshot, overlay: ShopTrialContext['garage'], command: TrialRequest['command'], profile: TrialProfile): TrialResult {
+  const { appearance } = command
+  const { car } = appearance
   const draft = command.draft ? createPlayerBuilds(command.draft) : overlay.draft
   const tuning = playerTuningForBuild(car, (draft ?? state.preferences.playerBuilds)?.[car])
   return {
     kind: 'ready',
     context: { profile, previousTrack: state.currentTrack,
-      garage: { ...overlay, ...(draft ? { draft } : {}), car, restoreShop: appearance } },
+      garage: { ...overlay, ...(draft ? { draft } : {}), ...(command.driftDraft ? { driftDraft: command.driftDraft } : {}),
+        car, restoreShop: appearance } },
     setup: { car, laps: 1, difficulty: 'normal', mode: 'time-trial', shopTrial: appearance,
       lighting: state.raceLighting ?? SHOP_TRIAL_TRACK.lighting,
       ...(tuning ? { playerTuning: tuning } : {}) },

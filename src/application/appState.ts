@@ -78,7 +78,32 @@ export type OptionsOverlay = {
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
-type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly tunedCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
+export interface CupRivalChoice {
+  readonly rival: VerifiedCupRival
+  readonly rivalName: string
+}
+
+export interface WeeklyCupReview extends CupRivalChoice {
+  readonly week: number
+  readonly revision: string
+  readonly attemptId: string | null
+}
+
+export interface WeeklyCupPreparation extends WeeklyCupReview {
+  readonly owner: string
+  readonly epoch: number | undefined
+}
+
+export interface GarageDriftDraft {
+  readonly tab: 'race' | 'drift'
+  readonly builds: import('@/domain/race/driftBuild').DriftBuilds
+}
+
+type GarageOverlay = ({ readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby' }
+  | { readonly returnTo: 'drift'; readonly editor: DriftOverlay }) & {
+  readonly driftDraft?: GarageDriftDraft
+  readonly preparation?: WeeklyCupPreparation
+  readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly tunedCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
 
 export type InboxNotificationNavigation = InboxNotificationTarget & { readonly owner: string; readonly epoch: number | undefined }
 
@@ -132,7 +157,6 @@ export type AppOverlay =
   | { readonly type: 'drift-save'; readonly copy?: boolean }
   | { readonly type: 'drift-tools' }
   | DriftLibraryOverlay
-  | { readonly type: 'drift-garage'; readonly car: CarId; readonly editor: DriftOverlay }
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'profile-topper'; readonly returnTo: OptionsOverlay }
@@ -156,7 +180,7 @@ export type AppOverlay =
     }
   | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly avatarDraft?: string | null; readonly saving?: true }
   | RaceSetupOverlay
-  | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
+  | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView; readonly preparation?: WeeklyCupPreparation }
   | TrackMarketOverlay
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
@@ -296,13 +320,12 @@ export type AppCommand =
   | { readonly type: 'reset-drift' }
   | { readonly type: 'delete-drift-course'; readonly id: string }
   | { readonly type: 'tune-drift'; readonly car: CarId }
-  | { readonly type: 'save-drift-build'; readonly build: import('@/domain/race/driftBuild').DriftBuild }
   | { readonly type: 'start-drift'; readonly layout: import('@/domain/race/driftLayouts').Layout; readonly car: CarId }
-  | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
+  | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly driftDraft?: GarageDriftDraft; readonly exchange?: boolean }
   | { readonly type: 'open-garage-appearance'; readonly car: CarId }
-  | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly accountEpoch?: number | undefined }
-  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly restoreTab?: 'paint' }
-  | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
+  | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly driftDraft?: GarageDriftDraft; readonly accountEpoch?: number | undefined }
+  | { readonly type: 'open-garage'; readonly choice?: CupRivalChoice; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly restoreTab?: 'paint' }
+  | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly driftBuilds?: GarageDriftDraft['builds']; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }
   | { readonly type: 'open-inbox'; readonly notification?: InboxNotificationNavigation }
@@ -359,6 +382,7 @@ export type AppCommand =
   | { readonly type: 'train-cup-round'; readonly week: number; readonly revision: string; readonly roundIndex: number; readonly rival?: VerifiedCupRival }
   | { readonly type: 'start-cup-practice'; readonly draftId: string; readonly certify?: true }
   | { readonly type: 'next-cup-practice' }
+  | ({ readonly type: 'review-verified-cup' } & WeeklyCupReview)
   | { readonly type: 'restart-verified-cup'; readonly week: number; readonly attemptId: string; readonly rival?: VerifiedCupRival }
   | { readonly type: 'abandon-verified-cup'; readonly week: number; readonly attemptId: string }
   | { readonly type: 'open-cup'; readonly view?: 'weekly' }

@@ -64,6 +64,8 @@ budget retain incomplete-build feedback; the bottom explanatory copy is omitted.
 
 ## Unified garage
 
+Each car has a Race build and a Drift build. Race uses five attributes and 25 points. Drift uses four attributes and 20 points. Garage validates both edited maps before a single preference write. A Drift-only change preserves the existing Race map, including an absent key. A failed write leaves the drafts editable. Stock, featured-car and rematch restrictions still apply. See [Drift](drift-prototype.md) for the offline calibration tool.
+
 Performance and Paint use one car selector and shared preview. Paint unlock/equip is an immediate atomic wallet transaction (80/50/30/15 matching cans according to rarity; owned colors equip for free). Performance edits stay in a separate draft across wallet refreshes and tab switches. Home no longer has a separate Paint Shop. Both Home and Race Setup use the unified garage.
 
 ## Garage-v2 tuning envelope

@@ -8,7 +8,7 @@ import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
-import { decodeOfficialAttempt, decodeOfficialRival, decodeOfficialSubmission, officialAttemptSessionId, officialRoundTicket, savedOfficialCupTuning, type OfficialAttempt } from './officialCupTransport'
+import { decodeOfficialAttempt, decodeOfficialRival, decodeOfficialSubmission, finishedOfficialCupRun, officialAttemptSessionId, officialRoundTicket, savedOfficialCupTuning, type OfficialAttempt } from './officialCupTransport'
 
 interface Dependencies {
   readonly cloud: CloudProgressPort | undefined
@@ -46,6 +46,7 @@ interface RivalPin {
 }
 type Presentation = NonNullable<AppSnapshot['cupPractice']>
 type Begin = 'continue' | 'restart' | 'abandon'
+type ReviewCommand = Extract<AppCommand, { type: 'review-verified-cup' }>
 type EntryCommand = Extract<AppCommand, { type: 'prepare-weekly-cup' | 'start-weekly-cup' | 'restart-verified-cup' | 'abandon-verified-cup' }>
 const microsPerMillisecond = 1000
 const pending = (attempt: OfficialAttempt) => ['pending', 'staged', 'finalizing'].includes(attempt.status)
@@ -66,6 +67,9 @@ export class OfficialCupFlow {
   }
   dispatch(command: AppCommand): boolean {
     switch (command.type) {
+      case 'review-verified-cup':
+        this.review(command)
+        return true
       case 'prepare-weekly-cup':
       case 'start-weekly-cup':
       case 'restart-verified-cup':
@@ -73,6 +77,45 @@ export class OfficialCupFlow {
         return this.dispatchEntry(command)
       default:
         return this.run ? this.dispatchRun(this.run, command) : false
+    }
+  }
+  private reviewable(command: ReviewCommand): boolean {
+    const menu = this.state.weeklyCupMenu
+    return menu?.status === 'ready' && menu.week === command.week && menu.configuration.revision === command.revision &&
+      isVerifiedCup(menu.configuration.snapshot)
+  }
+  private review(command: ReviewCommand): void {
+    const { overlay, mode, weeklyCupLoading } = this.state
+    if (this.run || weeklyCupLoading || mode !== 'home' || overlay.type !== 'cup' || overlay.view !== 'weekly') return
+    if (!this.reviewable(command)) return
+    const { cloud } = this.dependencies
+    const owner = cloud?.snapshot()?.userId
+    if (!owner) return
+    const { week, revision, attemptId, rival, rivalName } = command
+    const preparation = { week, revision, attemptId, rival, rivalName, owner, epoch: cloud?.accountEpoch?.() }
+    this.dependencies.update({ ...this.state, overlay: { ...overlay, preparation }, notice: null })
+  }
+  private checkEntry(run: Run, action: Begin, attempt: OfficialAttempt | null, expectedId?: string): void {
+    const { overlay } = this.state
+    const changed = 'Cup attempt changed. Review the current attempt before continuing.'
+    if (action === 'continue') {
+      if (!attempt) this.checkPreparation(run, null)
+      else if (overlay.type === 'cup' && overlay.preparation) throw new Error(changed)
+      return
+    }
+    if (!attempt || attempt.attemptId !== expectedId) throw new Error(changed)
+    if (action === 'restart') {
+      if (!finishedOfficialCupRun(attempt)) throw new Error('This Cup run is still active. Continue the current attempt.')
+      if (attempt.remainingStarts === 0) throw new Error('No Cup runs remaining.')
+      this.checkPreparation(run, attempt.attemptId)
+    }
+  }
+  private checkPreparation(run: Run, attemptId: string | null): void {
+    const { overlay } = this.state
+    const review = overlay.type === 'cup' && overlay.view === 'weekly' ? overlay.preparation : undefined
+    if (!review || review.owner !== run.owner || review.epoch !== run.epoch || review.attemptId !== attemptId ||
+      review.revision !== run.configuration.revision || review.week !== run.configuration.snapshot.week) {
+      throw new Error('Prepare the current Cup before starting a new run.')
     }
   }
   private dispatchEntry(command: EntryCommand): boolean {
@@ -113,29 +156,34 @@ export class OfficialCupFlow {
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
     return result
   }
+  private createRun(configuration: WeeklyCupConfiguration, owner: string): Run {
+    return { owner, epoch: this.dependencies.cloud?.accountEpoch?.(),
+      abort: new AbortController(), previousTrack: this.state.currentTrack, configuration, busy: true,
+      requestedTuning: savedOfficialCupTuning(configuration, this.state.preferences.playerBuilds) }
+  }
   private async begin(configuration: WeeklyCupConfiguration, action: Begin, expectedId?: string, rival?: VerifiedCupRival): Promise<void> {
     const account = this.dependencies.cloud?.snapshot()
     if (!account || !this.dependencies.race.startProofCapture || !this.dependencies.race.proofCaptureResult) {
       this.dependencies.update({ ...this.state, notice: 'Sign in on a compatible device to race the verified Cup.' })
       return
     }
-    const run: Run = { owner: account.userId, epoch: this.dependencies.cloud?.accountEpoch?.(),
-      abort: new AbortController(), previousTrack: this.state.currentTrack, configuration, busy: true,
-      requestedTuning: savedOfficialCupTuning(configuration, this.state.preferences.playerBuilds) }
+    const run = this.createRun(configuration, account.userId)
     this.run = run
     this.dependencies.update({ ...this.state, weeklyCupLoading: true, notice: null })
     try {
       const attempt = await this.request(run, 'read')
-      if (action !== 'continue' && attempt?.attemptId !== expectedId)
-        throw new Error('Cup attempt changed. Review the current attempt before continuing.')
-      const firstCourse = action === 'restart' && attempt ? await this.loadCourse(run, 0) : undefined
-      run.attempt = await this.prepareAttempt(run, attempt, action) ?? undefined
-      if (this.run !== run) return
-      if (!this.current(run)) throw new Error('Verified Cup account changed.')
-      const choice = action === 'restart' || !attempt ? rival : undefined
-      await this.nextRound(run, choice, firstCourse)
+      this.checkEntry(run, action, attempt, expectedId)
+      await this.enterRun(run, action, attempt, rival)
     } catch (error) { this.failed(run, error) }
     finally { run.busy = false }
+  }
+  private async enterRun(run: Run, action: Begin, attempt: OfficialAttempt | null, rival?: VerifiedCupRival): Promise<void> {
+    const firstCourse = action === 'restart' && attempt ? await this.loadCourse(run, 0) : undefined
+    run.attempt = await this.prepareAttempt(run, attempt, action) ?? undefined
+    if (this.run !== run) return
+    if (!this.current(run)) throw new Error('Verified Cup account changed.')
+    const choice = action === 'restart' || !attempt ? rival : undefined
+    await this.nextRound(run, choice, firstCourse)
   }
   private async prepareAttempt(run: Run, attempt: OfficialAttempt | null, action: Begin): Promise<OfficialAttempt | null> {
     if (action === 'abandon') {

@@ -15,9 +15,10 @@ it('blocks restricted actions for guests while retaining Cup viewing and offline
   const controller = guestNavigationController({ dispatch } as unknown as UiControllerPort, () => guest, prompt)
   for (const command of [
     { type: 'open-friends' }, { type: 'open-inbox' }, { type: 'open-profile-avatar' },
+    { type: 'review-verified-cup', week: 1, revision: 'a', attemptId: null, rival: { kind: 'leader' }, rivalName: 'World leader' },
     { type: 'prepare-weekly-cup', week: 1 }, { type: 'open-track-publication', track: {} },
   ] as const) controller.dispatch(command as Parameters<UiControllerPort['dispatch']>[0])
-  expect(prompt).toHaveBeenCalledTimes(5)
+  expect(prompt).toHaveBeenCalledTimes(6)
   expect(dispatch).not.toHaveBeenCalled()
   controller.dispatch({ type: 'open-cup' })
   controller.dispatch({ type: 'cup-navigate', view: 'weekly' })

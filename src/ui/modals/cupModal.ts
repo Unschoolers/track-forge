@@ -21,7 +21,7 @@ import type { CloudAccount } from '@/application/progression/cloudProgress'
 import { championshipSeasonForAccount } from '@/application/progression/cloudCupClient'
 import { hasPendingCupFinalization, type RewardIntegrity } from '@/domain/progression/rewards'
 import { cupAllowsTuning, isVerifiedCup, MAX_VERIFIED_CUP_RESTARTS, cupDisplayTitle, cupExtraReward, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import type { AppSnapshot } from '@/application/appState'
+import type { AppSnapshot, CupRivalChoice, WeeklyCupPreparation, WeeklyCupReview } from '@/application/appState'
 import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -31,7 +31,10 @@ import { createModalFrame, setModalTitle } from './modalFrame'
 import { createCupRacerCards } from './cupRacerCards'
 import { createTrackOutline, createTrackPreview } from '@/ui/components/trackSummary'
 import { appendVerifiedCupActions } from './verifiedCupActions'
-import type { OfficialAttempt } from '@/application/race/officialCupTransport'
+import { PLAYER_ATTRIBUTES } from '@/domain/race/playerStatAllocation'
+import { TUNING_STAT_LABELS } from '@/ui/components/tuningStatPresentation'
+import { cupRivalLabels } from './verifiedCupRivalPicker'
+import { savedOfficialCupTuning, type OfficialAttempt } from '@/application/race/officialCupTransport'
 
 export interface CupMenuActions extends PreparationActions {
   readonly close: () => void
@@ -43,6 +46,9 @@ export interface CupMenuActions extends PreparationActions {
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
+  readonly reviewWeekly?: (review: WeeklyCupReview) => void
+  readonly accountEpoch?: number | undefined
+  readonly garage?: (choice?: CupRivalChoice) => void
   readonly startWeekly?: (week: number, rival?: VerifiedCupRival) => void
   readonly trainRound?: (week: number, revision: string, roundIndex: number, rival?: VerifiedCupRival) => void
   readonly readVerified?: (configuration: WeeklyCupConfiguration) => Promise<OfficialAttempt | null>
@@ -220,6 +226,7 @@ type CupModalContext = ReturnType<typeof cupMenuContent> & {
   frame: ReturnType<typeof createModalFrame>
   state: AppSnapshot
   actions: CupMenuActions
+  preparation: WeeklyCupPreparation | undefined
   rewardContext: CupRewardContext | undefined
   customLineup: readonly string[]
   checkpoint: CircuitCup | null | undefined
@@ -235,16 +242,27 @@ type CupDetailContext = CupModalContext & {
   editable: boolean
   lineup: readonly string[]
   connected: boolean
-  selectedRival: VerifiedCupRival
+  choice: CupRivalChoice
+}
+
+function currentPreparation(state: AppSnapshot, content: ReturnType<typeof cupMenuContent>, owner?: string, epoch?: number) {
+  const pending = state.overlay.type === 'cup' ? state.overlay.preparation : undefined
+  if (!pending || content.view !== 'weekly' || content.menu?.status !== 'ready') return
+  if (pending.owner !== owner || pending.epoch !== epoch || pending.week !== content.weekId ||
+      pending.revision !== content.menu.configuration.revision) return
+  return pending
 }
 
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: CupRewardContext): HTMLElement {
   const content = cupMenuContent(state, rewardContext)
-  const { view, weekly, tracks, title } = content
+  const { view, weekly, tracks } = content
+  const preparation = currentPreparation(state, content, rewardContext?.account?.userId, actions.accountEpoch)
+  const title = preparation ? 'Cup setup' : content.title
   const frame = createModalFrame(title, '', () => navigation.back(), 'cup-modal')
   const navigation = createCupPreviewNavigation(frame, title, actions.close)
   frame.overlay.dataset.modal = 'cup'
   frame.overlay.dataset.cupView = view ?? 'hub'
+  if (preparation) frame.overlay.dataset.cupStep = 'prepare'
   if (view === 'weekly' && weekly) frame.overlay.dataset.featuredCar = weekly.car
   frame.header.querySelector('.modal-subtitle')?.remove()
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
@@ -260,7 +278,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     return icon
   }
   const destination = createCupDestination(actions, preview)
-  const context: CupModalContext = { ...content, frame, state, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination, racerPreview: navigation.open }
+  const context: CupModalContext = { ...content, frame, state, preparation, actions, rewardContext, customLineup, checkpoint, findTrack, preview, destination, racerPreview: navigation.open }
   return renderCupMenu(context)
 }
 
@@ -271,6 +289,11 @@ function renderCupMenu(context: CupModalContext): HTMLElement {
   return renderCupPreparation(context, view)
 }
 
+function initialRival(preparation: WeeklyCupPreparation | undefined): CupRivalChoice {
+  if (preparation) return { rival: preparation.rival, rivalName: preparation.rivalName }
+  return { rival: DEFAULT_VERIFIED_CUP_RIVAL, rivalName: cupRivalLabels[DEFAULT_VERIFIED_CUP_RIVAL.kind] }
+}
+
 function renderCupPreparation(context: CupModalContext, view: CupDetailContext['view']): HTMLElement {
   const { frame, weekly, customLineup, rewardContext } = context
   const hosting = view === 'nearby'
@@ -278,7 +301,7 @@ function renderCupPreparation(context: CupModalContext, view: CupDetailContext['
     ...context, view, hosting, editable: view === 'custom' || hosting,
     lineup: view === 'weekly' ? weekly?.trackIds ?? [] : cupLineupForView(view, customLineup),
     connected: Boolean(rewardContext?.account && !rewardContext.reconnectRequired),
-    selectedRival: DEFAULT_VERIFIED_CUP_RIVAL,
+    choice: initialRival(context.preparation),
   }
   appendWeeklyStatus(detail)
   if (view === 'weekly' && weekly) appendWeeklyPreparation(detail, weekly)
@@ -484,8 +507,36 @@ function createWeeklyRank(): HTMLElement {
   return rank
 }
 
+const statNames = { ...TUNING_STAT_LABELS, speed: 'Speed', acceleration: 'Accel.' }
+
+function appendCupReview(context: CupDetailContext, configuration: WeeklyCupConfiguration): void {
+  const { frame, actions, state } = context
+  const garage = actions.garage && !state.weeklyCupLoading ? () => actions.garage?.(context.choice) : undefined
+  const setup = createUiSurface('section', 'cup-review-setup')
+  const tuning = savedOfficialCupTuning(configuration, state.preferences.playerBuilds)
+  const heading = element('h3', 'cup-lineup-heading', tuning ? 'Race setup' : 'Stock performance')
+  heading.append(element('span', 'cup-lineup-count', tuning ? 'Locks at start' : 'Fixed for all rounds'))
+  setup.append(heading)
+  if (tuning) {
+    const stats = element('div', 'cup-review-stats')
+    for (const key of PLAYER_ATTRIBUTES) {
+      const stat = element('span', '', statNames[key])
+      stat.append(element('strong', '', String(tuning.allocation[key])))
+      stats.append(stat)
+    }
+    setup.append(stats)
+  }
+  appendTrackLineup(context)
+  frame.body.append(preparationCar(state, configuration.snapshot.car, garage).element, setup)
+  if (actions.showGhost) frame.body.append(preparationGhost(state, actions.showGhost))
+}
+
 function appendWeeklyPreparation(context: CupDetailContext, weekly: NonNullable<CupDetailContext['weekly']>): void {
   const { frame, actions, menu, state, destination } = context
+  if (context.preparation && menu?.status === 'ready') {
+    appendCupReview(context, menu.configuration)
+    return
+  }
   const rules = createUiSurface('section', 'cup-prep-rules', 'dense')
   rules.id = 'cup-prep-rules'
   rules.hidden = true
@@ -506,7 +557,7 @@ function appendWeeklyPreparation(context: CupDetailContext, weekly: NonNullable<
   rules.append(destination('leaderboard', 'Global standings'))
   frame.body.append(rules)
   appendTrackLineup(context)
-  const garage = menu?.status === 'ready' && !state.weeklyCupLoading ? actions.garage : undefined
+  const garage = menu?.status === 'ready' && !state.weeklyCupLoading && actions.garage ? () => actions.garage?.() : undefined
   frame.body.append(preparationCar(state, weekly.car, garage).element)
   if (!isVerifiedCup(weekly)) {
     const leader = createUiSurface('div', 'cup-ghost-choice', 'dense')
@@ -632,7 +683,7 @@ function appendTrainingAction(row: HTMLElement, context: CupDetailContext, menu:
   const course = menu.courses.find(track => track.id === id) ?? OFFICIAL_COURSES.find(({ track }) => track.id === id)?.track
   const { snapshot: { week }, revision } = menu.configuration
   const control = createMenuAction('Train', `train-cup-round-${index}`,
-    () => train(week, revision, index, context.selectedRival))
+    () => train(week, revision, index, context.choice.rival))
   control.classList.add('cup-train-round')
   control.setAttribute('aria-label', `Train round ${index + 1}${course ? `: ${course.name}` : ''}`)
   control.disabled = !course || Boolean(context.state.weeklyCupLoading)
@@ -655,7 +706,7 @@ function createCupTrackRow(context: CupDetailContext, id: string, index: number,
     row.append(copy)
   } else row.append(name)
   if (editable) row.append(cupTrackActions(actions, track?.name ?? 'track', index, lineup.length))
-  if (readyMenu) appendTrainingAction(row, context, readyMenu, index, id)
+  if (readyMenu && !context.preparation) appendTrainingAction(row, context, readyMenu, index, id)
   return row
 }
 
@@ -734,7 +785,9 @@ function appendVerifiedControls(context: CupDetailContext, configuration: Weekly
     continue: rival => actions.startWeekly?.(week, rival),
     restart: (attemptId, rival) => actions.restartVerified?.(week, attemptId, rival),
     listFriends: actions.listRivalFriends,
-    rivalSelected: rival => { context.selectedRival = rival },
+    preparation: context.preparation,
+    prepare: (attemptId, choice) => actions.reviewWeekly?.({ week, revision: configuration.revision, attemptId, ...choice }),
+    rivalSelected: choice => { context.choice = choice },
     pinnedRival: actions.pinnedRival,
     abandon: attemptId => actions.abandonVerified?.(week, attemptId),
   })
