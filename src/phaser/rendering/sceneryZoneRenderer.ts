@@ -455,6 +455,7 @@ export class SceneryZoneRenderer {
       const sheet = yield* meadowAtlas(items, this.night)
       this.meadow = new ProjectedScenery(this.scene, `${this.prefix}:meadow`, sheet.canvas,
         item => new MeadowGeometry(item, sheet.plan(item)), meadowDepth)
+      yield* this.meadow.prepare(items)
       return
     }
     const raised = this.motion.projectLandmarks ? items.filter(isRaised) : []
@@ -462,6 +463,7 @@ export class SceneryZoneRenderer {
       const sheet = yield* reliefAtlas(raised, this.night)
       this.relief = new ProjectedScenery(this.scene, `${this.prefix}:landmarks`, sheet.canvas,
         item => isRaised(item) ? new ReliefGeometry(item, sheet, this.animations.get(item)) : undefined, () => RELIEF_ELEVATION)
+      yield* this.relief.prepare(raised.filter(item => !poseItem(item, this.night)))
     }
     const hasCranes = items.some(item => item.crane)
     const towers = items.filter(item => item.feature === 'downtown-block')
@@ -477,6 +479,7 @@ export class SceneryZoneRenderer {
     if (towers.length) {
       const sheet = yield* towerAtlas(towers, this.night)
       this.towers = new DowntownTowers(this.scene, `${this.prefix}:towers`, sheet, this.night)
+      yield* this.towers.prepare(towers)
     }
   }
 

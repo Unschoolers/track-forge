@@ -143,3 +143,44 @@ it('bounds archived samples without changing the full live report', () => {
   recorder.beginUpdate(2)
   expect(archived?.frames).toHaveLength(3)
 })
+
+it('retains rare stalls and their CPU context even when the export is sampled', () => {
+  let now = 100
+  const recorder = new RaceFrameDiagnostics(() => now)
+  const frame = (time: number, tick: number) => {
+    recorder.beginUpdate(1)
+    recorder.beginSimulation()
+    now += 1
+    recorder.endSimulation()
+    recorder.beginGround()
+    now += 2
+    recorder.endGround()
+    now += 3
+    recorder.endVehicles()
+    now += 4
+    recorder.endLighting()
+    now += 5
+    recorder.endSceneryMotion()
+    now += 6
+    recorder.endUpdate()
+    recorder.recordPresentation(Array.from({ length: 23 }, () => 0))
+    recorder.beginRender()
+    now += 1
+    recorder.afterRender(time, tick, true)
+  }
+  frame(100, 0)
+  frame(108, 1)
+  recorder.recordBitmapWork({ operation: 'upload', layer: 1, tile: '2:3', priority: 0, durationMs: 30 })
+  recorder.recordLongTask(now - 1, 60)
+  now += 40
+  frame(160, 2)
+  frame(168, 3)
+  const report = recorder.report(1, 1)
+  expect(report?.frames).toHaveLength(1)
+  expect(report?.stutter).toMatchObject({ recordedFrames: 3, slowFrames: 1, max: 52, p99: 52, aboveBudget: 1,
+    worstIntervals: [{ frame: 2, values: [2, 52, 21, 1, 1], previous: [1, 8, 21, 1, 1],
+      motion: [4, 5, 6], precedingBitmapWorkMs: 30, overlappingLongTasks: [[143, 60]] }] })
+  recorder.beginUpdate(2)
+  expect(recorder.report(2)?.stutter).toMatchObject({ recordedFrames: 0, worstIntervals: [] })
+  expect(report?.stutter.worstIntervals[0]?.values).toEqual([2, 52, 21, 1, 1])
+})

@@ -236,8 +236,16 @@ export class RaceScene extends Phaser.Scene {
       this.createWeather(geometry, night, track)
       this.createCheckpointLayers(geometry, initialRace, initialPlayer)
     }
+    this.reserveVehicleEffects(initialRace.vehicles.length, night)
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
+  }
+
+  private reserveVehicleEffects(count: number, night: boolean): void {
+    this.vehicleShadows?.reserveVehicles(count, night)
+    this.vehicleLights?.reserveVehicles(count)
+    this.nightBeamRenderer?.reserveVehicles(count,
+      this.snapshot?.preferences.graphicsQuality !== 'low' && this.game.renderer.type === Phaser.WEBGL)
   }
 
   private initializeView(initialPlayer: RaceVehicle | undefined, snapshot: AppSnapshot) {
@@ -515,7 +523,9 @@ export class RaceScene extends Phaser.Scene {
     const cameraRotation = this.renderCameraAndGround(race, layers.player, presentationSeconds)
     this.renderRaceEffects(race, layers, cameraRotation, presentationSeconds, sessionAfterAdvance.playerRecoveryRevision)
     this.renderVehicleLayers(race, layers, boostPractice, _time, cameraRotation)
+    this.frameDiagnostics?.endVehicles()
     const lights = this.renderNightVehicleLights(race, layers)
+    this.frameDiagnostics?.endLighting()
     this.updateWeather(race, cameraRotation, presentationSeconds, lights)
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
@@ -543,6 +553,7 @@ export class RaceScene extends Phaser.Scene {
   private updateWeather(race: RaceState, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
     this.zoneRenderer?.update(race.elapsed * MILLISECONDS_PER_SECOND)
     this.terrainEffects?.render(race.elapsed, rotation)
+    this.frameDiagnostics?.endSceneryMotion()
     this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), { rotation, deltaSeconds: race.paused ? 0 : deltaSeconds, lights, vehicles: race.vehicles, running: race.phase === 'running' })
   }
 
@@ -670,7 +681,6 @@ export class RaceScene extends Phaser.Scene {
     if (player && !playerRaised && (this.isCoveredByBridgeDeck?.(player) || this.zoneRenderer?.covers(player) || this.propCover?.(player))) {
       renderCoveredPlayerOutline(upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
     }
-    this.frameDiagnostics?.endVehicles()
   }
 
   private renderBoostPracticeFlames(

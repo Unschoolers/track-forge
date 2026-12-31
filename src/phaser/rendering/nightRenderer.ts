@@ -20,6 +20,12 @@ const MIDPOINT = 0.5
 
 const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v5'
 
+type NightTextures = Pick<Phaser.Textures.TextureManager, 'exists' | 'addCanvas' | 'remove'>
+
+export function prepareNightBeamTexture(textures: Pick<NightTextures, 'exists' | 'addCanvas'>): void {
+  if (!textures.exists(NIGHT_BEAM_KEY)) textures.addCanvas(NIGHT_BEAM_KEY, getNightHeadlightBeam())
+}
+
 /**
  * One cached, soft beam texture per visible vehicle. The texture is shared with
  * the pre-race flyover; moving an image is cheaper than submitting translucent
@@ -27,6 +33,8 @@ const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v5'
  */
 export class NightBeamRenderer {
   private readonly beams: Phaser.GameObjects.Image[] = []
+  private readonly reservedBeams: Phaser.GameObjects.Image[] = []
+  private reservedShadowBeam: Phaser.GameObjects.Mesh2D | undefined
   private shadowBeam: Phaser.GameObjects.Mesh2D | undefined
   private readonly mesh: HeadlightMesh = { vertices: [], indices: [] }
   private readonly beamAlpha: number
@@ -35,21 +43,40 @@ export class NightBeamRenderer {
     this.beamAlpha = RACE_BEAM_ALPHA[stormNight ?? 'clear']
   }
 
-  render(vehicles: readonly VehicleLightTransform[], playerIndex = -1, blockers: readonly HeadlightBlocker[] = []): void {
-    if (vehicles.length > 0 && !this.scene.textures.exists(NIGHT_BEAM_KEY)) {
-      this.scene.textures.addCanvas(NIGHT_BEAM_KEY, getNightHeadlightBeam())
+  /** Detached objects join the display list at their original first-use
+   * position, including when the player beam first becomes clipped. */
+  reserveVehicles(count: number, clips: boolean): void {
+    if (count === 0) return
+    prepareNightBeamTexture(this.scene.textures)
+    for (let i = this.beams.length + this.reservedBeams.length; i < count; i++) {
+      const config = { key: NIGHT_BEAM_KEY, add: false }
+      this.reservedBeams.push(this.scene.make.image(config))
     }
+    if (clips && !this.shadowBeam && !this.reservedShadowBeam) {
+      const config = { key: NIGHT_BEAM_KEY, add: false }
+      this.reservedShadowBeam = this.scene.make.mesh2d(config)
+    }
+  }
+
+  private addBeam(): Phaser.GameObjects.Image {
+    const reserved = this.reservedBeams.pop()
+    const beam = reserved ?? this.scene.add.image(0, 0, NIGHT_BEAM_KEY)
+    if (reserved) this.scene.add.existing(reserved)
+    return beam.setOrigin(0, MIDPOINT)
+      .setDepth(WORLD_RENDER_DEPTH.nightBeam)
+      .setBlendMode(this.beamBlendMode)
+      .setAlpha(this.beamAlpha)
+      .setScale(RACE_BEAM_SCALE)
+  }
+
+  render(vehicles: readonly VehicleLightTransform[], playerIndex = -1, blockers: readonly HeadlightBlocker[] = []): void {
+    if (vehicles.length > 0) prepareNightBeamTexture(this.scene.textures)
 
     this.shadowBeam?.setVisible(false)
     vehicles.forEach((vehicle, index) => {
       let beam = this.beams[index]
       if (!beam) {
-        beam = this.scene.add.image(0, 0, NIGHT_BEAM_KEY)
-          .setOrigin(0, MIDPOINT)
-          .setDepth(WORLD_RENDER_DEPTH.nightBeam)
-          .setBlendMode(this.beamBlendMode)
-          .setAlpha(this.beamAlpha)
-          .setScale(RACE_BEAM_SCALE)
+        beam = this.addBeam()
         this.beams.push(beam)
       }
       const frontX = (vehicle.headlights[0].x + vehicle.headlights[1].x) * MIDPOINT
@@ -73,7 +100,10 @@ export class NightBeamRenderer {
 
   private renderShadowBeam(x: number, y: number, angle: number): void {
     if (!this.shadowBeam) {
-      this.shadowBeam = this.scene.add.mesh2d(x, y, NIGHT_BEAM_KEY, this.mesh.vertices, this.mesh.indices)
+      const reserved = this.reservedShadowBeam
+      this.reservedShadowBeam = undefined
+      if (reserved) this.scene.add.existing(reserved)
+      this.shadowBeam = (reserved ?? this.scene.add.mesh2d(x, y, NIGHT_BEAM_KEY, this.mesh.vertices, this.mesh.indices))
         .setDepth(WORLD_RENDER_DEPTH.nightBeam)
         .setBlendMode(this.beamBlendMode)
         .setAlpha(this.beamAlpha)
@@ -86,8 +116,12 @@ export class NightBeamRenderer {
   destroy(): void {
     this.shadowBeam?.destroy()
     this.shadowBeam = undefined
+    this.reservedShadowBeam?.destroy()
+    this.reservedShadowBeam = undefined
     for (const beam of this.beams) beam.destroy()
+    for (const beam of this.reservedBeams) beam.destroy()
     this.beams.length = 0
+    this.reservedBeams.length = 0
   }
 }
 
@@ -177,8 +211,8 @@ function bakeLampFrame(context: CanvasRenderingContext2D, frame: (typeof HALO_FR
 
 /** WebGL tints the neutral atlas. Canvas bakes the colors into a half-density
  * atlas of the same soft shapes, avoiding hard-edged vector rings. */
-function registerLampAtlas(scene: Phaser.Scene, key: string, colors?: LampAtlasColors): string {
-  if (scene.textures.exists(key)) return key
+function registerLampAtlas(textures: NightTextures, key: string, colors?: LampAtlasColors): string {
+  if (textures.exists(key)) return key
   const density = colors ? 1 : WEBGL_HALO_DENSITY
   const canvas = document.createElement('canvas')
   canvas.width = (FRAME_SIZE.road + FRAME_SIZE.bridge) * density
@@ -189,12 +223,12 @@ function registerLampAtlas(scene: Phaser.Scene, key: string, colors?: LampAtlasC
   const poolColor = colors?.lampPool ?? WHITE_LIGHT
   const fixtureColor = colors?.lampFixture ?? WHITE_LIGHT
   for (const frame of HALO_FRAMES) bakeLampFrame(context, frame, frame.pool ? poolColor : fixtureColor)
-  registerLampFrames(scene, key, canvas, density)
+  registerLampFrames(textures, key, canvas, density)
   return key
 }
 
-function registerLampFrames(scene: Phaser.Scene, key: string, canvas: HTMLCanvasElement, density: number): void {
-  const texture = scene.textures.addCanvas(key, canvas)
+function registerLampFrames(textures: NightTextures, key: string, canvas: HTMLCanvasElement, density: number): void {
+  const texture = textures.addCanvas(key, canvas)
   if (!texture) throw new Error('Could not register night lamp atlas')
   try {
     for (const frame of HALO_FRAMES) {
@@ -203,7 +237,7 @@ function registerLampFrames(scene: Phaser.Scene, key: string, canvas: HTMLCanvas
       }
     }
   } catch (error) {
-    scene.textures.remove(key)
+    textures.remove(key)
     throw error
   }
 }
@@ -238,6 +272,25 @@ function lampAtmosphere(environment: TrackEnvironmentId, { stormDay, stormNight 
   return { colors, exposure: colors.lampExposure, atlas: environment, bloom: CLEAR_BLOOM }
 }
 
+/** Renderer-owned, bounded atlas variants warmed once under the title. */
+export function* prepareNightLampTextures(textures: NightTextures, webgl: boolean): Generator<void> {
+  if (webgl) {
+    registerLampAtlas(textures, LAMP_ATLAS_KEY)
+    yield
+    return
+  }
+  registerLampAtlas(textures, `${LAMP_ATLAS_KEY}-storm-day`, DAY_STORM_LAMP)
+  yield
+  registerLampAtlas(textures, `${LAMP_ATLAS_KEY}-storm-snow`, NIGHT_SNOW_LAMP)
+  yield
+  for (const environment of Object.keys(NIGHT_LIGHTING) as TrackEnvironmentId[]) {
+    registerLampAtlas(textures, `${LAMP_ATLAS_KEY}-${environment}`, NIGHT_LIGHTING[environment])
+    yield
+    registerLampAtlas(textures, `${LAMP_ATLAS_KEY}-storm-wet-${environment}`, NIGHT_RAIN_LAMPS[environment])
+    yield
+  }
+}
+
 /** Light the ground and deck beneath their respective cars. A separate small
  * fixture bloom stays at the lamp so the light originates at the visible bulb. */
 export function createNightLampSprites(
@@ -252,7 +305,7 @@ export function createNightLampSprites(
   const profile = NIGHT_LIGHTING[environment]
   const { colors, exposure, atlas, bloom } = lampAtmosphere(environment, options)
   const textureKey = webgl ? LAMP_ATLAS_KEY : `${LAMP_ATLAS_KEY}-${atlas}`
-  const texture = registerLampAtlas(scene, textureKey, webgl ? undefined : colors)
+  const texture = registerLampAtlas(scene.textures, textureKey, webgl ? undefined : colors)
   const fixtureSize = FIXTURE_SIZE * bloom.fixture
   return buildLampLights(lamps).map(lamp => {
     const prefix = lamp.bridge ? 'bridge-' : ''

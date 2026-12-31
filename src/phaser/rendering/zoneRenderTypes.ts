@@ -24,6 +24,11 @@ interface ZoneTexture {
 
 export interface ZoneMesh {
   readonly visible: boolean
+  vertices?: number[]
+  indices?: number[]
+  setPosition?(x: number, y: number): unknown
+  addToDisplayList?(): unknown
+  removeFromDisplayList?(): unknown
   indicesOrdered: number[] | null
   useOrderedIndices: boolean
   setScale(scale: number): unknown
@@ -32,6 +37,8 @@ export interface ZoneMesh {
   setVisible(visible: boolean): unknown
   destroy(): void
 }
+
+export type PoolableZoneMesh = ZoneMesh & Required<Pick<ZoneMesh, 'vertices' | 'indices' | 'setPosition' | 'addToDisplayList' | 'removeFromDisplayList'>>
 
 export interface ZoneScene {
   readonly renderer: { readonly type: number }

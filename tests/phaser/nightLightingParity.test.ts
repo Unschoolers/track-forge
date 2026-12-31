@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
-import { NightBeamRenderer, renderNightLights } from '@/phaser/rendering/nightRenderer'
+import { NightBeamRenderer, prepareNightBeamTexture, prepareNightLampTextures, renderNightLights } from '@/phaser/rendering/nightRenderer'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
 import type { VehicleLightTransform } from '@/phaser/rendering/vehicleRenderer'
 
@@ -134,5 +134,64 @@ describe('night preview / gameplay lighting parity', () => {
     expect(image.setBlendMode).toHaveBeenCalledWith(blendMode)
     expect(mesh.setBlendMode).toHaveBeenCalledWith(blendMode)
     expect(image.setVisible).toHaveBeenLastCalledWith(false)
+  })
+
+  it('reserves beams and clipping mesh without changing first-use display order', () => {
+    const images = [graphicsImage(), graphicsImage()]
+    const mesh = graphicsImage()
+    const inserted: ReturnType<typeof graphicsImage>[] = []
+    const scene = {
+      textures: { exists: () => true },
+      make: {
+        image: vi.fn(() => images.pop()),
+        mesh2d: vi.fn(() => mesh),
+      },
+      add: {
+        existing: vi.fn((image: ReturnType<typeof graphicsImage>) => inserted.push(image)),
+        image: vi.fn(),
+        mesh2d: vi.fn(),
+      },
+    } as unknown as Phaser.Scene
+    const renderer = new NightBeamRenderer(scene, 1)
+    renderer.reserveVehicles(2, true)
+    expect(inserted).toHaveLength(0)
+    expect(scene.make.image).toHaveBeenCalledTimes(2)
+    expect(scene.make.mesh2d).toHaveBeenCalledOnce()
+    renderer.render([vehicle(20), vehicle(40)], 0, [{ x: 40, y: 0, angle: 0, halfLength: 9, halfWidth: 5 }])
+    expect(inserted).toHaveLength(3)
+    expect(inserted[1]).toBe(mesh)
+    expect(scene.add.image).not.toHaveBeenCalled()
+    expect(scene.add.mesh2d).not.toHaveBeenCalled()
+    expect(inserted[0]?.setVisible).toHaveBeenLastCalledWith(false)
+    expect(inserted[2]?.setVisible).toHaveBeenLastCalledWith(true)
+    renderer.destroy()
+    for (const item of inserted) expect(item.destroy).toHaveBeenCalledOnce()
+  })
+
+  it.each([[true, 1], [false, 10]] as const)('prepares the bounded lamp atlas variants once (webgl=%s)', (webgl, variants) => {
+    const keys = new Set<string>()
+    const addCanvas = vi.fn((key: string) => {
+      keys.add(key)
+      return { add: vi.fn(() => ({})) }
+    })
+    const textures = {
+      exists: (key: string) => keys.has(key),
+      addCanvas,
+    } as unknown as Phaser.Textures.TextureManager
+    const context = {
+      scale: vi.fn(),
+      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: vi.fn(),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fillRect: vi.fn(),
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(context as unknown as CanvasRenderingContext2D)
+    prepareNightBeamTexture(textures)
+    expect([...prepareNightLampTextures(textures, webgl)]).toHaveLength(variants)
+    expect(addCanvas).toHaveBeenCalledTimes(variants + 1)
+    prepareNightBeamTexture(textures)
+    Array.from(prepareNightLampTextures(textures, webgl))
+    expect(addCanvas).toHaveBeenCalledTimes(variants + 1)
   })
 })

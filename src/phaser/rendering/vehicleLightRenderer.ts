@@ -21,10 +21,12 @@ export function drawVehicleFixtures(lights: readonly VehicleLightTransform[], dr
   }
 }
 
-function stageGlow(scene: Phaser.Scene, { key, color }: Fixture): void {
-  if (scene.textures.exists(key)) return
+type GlowTextures = Pick<Phaser.Textures.TextureManager, 'exists' | 'createCanvas'>
+
+function stageGlow(textures: GlowTextures, { key, color }: Fixture): void {
+  if (textures.exists(key)) return
   const { size, coreStop, haloStop } = GLOW
-  const texture = scene.textures.createCanvas(key, size, size)
+  const texture = textures.createCanvas(key, size, size)
   if (!texture) throw new Error('Could not create vehicle light texture')
   const ctx = texture.context
   const center = size / RADIUS_TO_DIAMETER
@@ -39,11 +41,21 @@ function stageGlow(scene: Phaser.Scene, { key, color }: Fixture): void {
   texture.refresh()
 }
 
+export function prepareVehicleLightTextures(textures: GlowTextures): void {
+  stageGlow(textures, FRONT)
+  stageGlow(textures, REAR)
+}
+
+const FIXTURES_PER_VEHICLE = 4
+
 export class VehicleLightRenderer extends VehicleEffectSprites {
   constructor(scene: Phaser.Scene, blend: number) {
     super(scene, blend)
-    stageGlow(scene, FRONT)
-    stageGlow(scene, REAR)
+    prepareVehicleLightTextures(scene.textures)
+  }
+
+  reserveVehicles(count: number): void {
+    this.reserve(count * FIXTURES_PER_VEHICLE, FRONT.key)
   }
 
   private readonly drawFixture: DrawFixture = (x, y, style) => {

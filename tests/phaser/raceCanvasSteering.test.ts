@@ -30,8 +30,10 @@ vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation:
 vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
 vi.mock('@/phaser/rendering/zoneSceneLayer', () => ({ raceZones: vi.fn() }))
+const { reserveShadows } = vi.hoisted(() => ({ reserveShadows: vi.fn() }))
 vi.mock('@/phaser/rendering/vehicleShadowRenderer', () => ({
   VehicleShadowRenderer: class {
+    reserveVehicles = reserveShadows
     draw() {}
     endFrame() {}
     destroy() {}
@@ -163,8 +165,10 @@ function recoverySession() {
 it('sleeps the editor before preparing the test drive zone layer', () => {
   const { session } = recoverySession()
   vi.mocked(raceZones).mockClear()
+  reserveShadows.mockClear()
   const { editorSleep, shutdown } = createScene(new RaceInputController(), session, undefined, 1, true)
   try {
+    expect(reserveShadows).toHaveBeenCalledExactlyOnceWith(session.snapshot().state?.vehicles.length, false)
     expect(editorSleep).toHaveBeenCalledExactlyOnceWith('EditorScene')
     expect(raceZones).toHaveBeenCalledOnce()
     expect(editorSleep).toHaveBeenCalledBefore(vi.mocked(raceZones))
