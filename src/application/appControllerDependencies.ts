@@ -11,6 +11,7 @@ import type { CupStore, KeyValueStore, LastRaceStore, PreferencesStore, ScoreSto
 import type { TrackId } from '@/domain/model'
 
 export interface AppControllerDependencies {
+  readonly driftCourses?: import('./ports/driftCourseStore').DriftCourseStore
   readonly arcadeStore?: () => Promise<import('./ports/playgroundStore').PlaygroundStore>
   readonly feedback?: Pick<FeedbackPort, 'handle'> | undefined
   readonly nearby?: NearbyRace | undefined

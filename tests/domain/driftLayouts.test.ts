@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { CarId } from '@/domain/model'
 import { startDriftRun, stepDriftRun } from '@/domain/race/driftRun'
 import { driveClock } from '../../qa/visual/drift/clock'
-import { circuit, overlaps, road, sprint, type Layout } from '@/domain/race/driftLayouts'
+import {
+  circuit, driftTrack, MAX_DRIFT_SECONDS, MIN_DRIFT_SECONDS, normalizeDriftLayout, overlaps, road, sprint, type Layout,
+} from '@/domain/race/driftLayouts'
 import { driftCircuitInputs, driftSprintInputs, type DriftSegment } from '../fixtures/driftInputs'
 
 function replay(layout: Layout, segments: readonly DriftSegment[], fps: number, car: CarId = 'blue') {
@@ -45,9 +47,13 @@ describe('drift test drive', () => {
       progress: { gate: 8, lap: 2 }, score: { banked: 1366, pending: 0 } })
   })
 
-  it('rejects an edited route through a nonadjacent lane', () => {
-    const points = sprint.points.map((p, i) => i === 10 ? { ...p, x: 842, y: 630 } : p)
-    expect(overlaps(road({ ...sprint, points }))).toBe(true)
+  it('replays a saved one-lap circuit and uses its custom deadline', () => {
+    const points = circuit.points.map(({ x, y }) => ({ x, y }))
+    const saved: unknown = JSON.parse(JSON.stringify({ routeKind: 'circuit', laps: 1, seconds: 20, points }))
+    const layout = normalizeDriftLayout(saved)
+    const run = replay(layout, driftCircuitInputs, 60)
+    expect(run).toMatchObject({ status: 'finished', limitTicks: 1200, course: { closed: true, laps: 1 },
+      progress: { gate: 4, lap: 1 } })
   })
 
   it('discards wall time during pause', () => {
@@ -59,5 +65,53 @@ describe('drift test drive', () => {
     clock.pause()
     clock.frame(20000, tick)
     expect(ticks).toBe(3)
+  })
+})
+
+describe('saved Drift layouts', () => {
+  it.each([sprint, circuit])('rehydrates moved controls as flat street and preserves $routeKind topology', preset => {
+    const points = preset.points.map(({ x, y }, index) => ({
+      x: index === 0 ? x + 0.25 : x, y, surface: 'grass', curve: 'corner', structure: 'bridge', id: 'forged',
+    }))
+    const layout = normalizeDriftLayout({ ...preset, points, terrain: 'forged', name: 'forged' })
+    expect(layout).toEqual({ ...preset, points: preset.points.map((point, index) =>
+      index === 0 ? { ...point, x: point.x + 0.25 } : point) })
+    expect(road(layout).closed).toBe(preset.routeKind === 'circuit')
+    const track = driftTrack(layout)
+    expect(track).toMatchObject({ name: 'Drift', routeKind: preset.routeKind, terrain: { cells: [] } })
+    expect(track.points).toHaveLength(preset.points.length + Number(preset.routeKind === 'circuit'))
+    if (preset.routeKind === 'circuit') expect(track.points.at(-1)).toMatchObject({ x: points[0]?.x, y: points[0]?.y })
+  })
+
+  it.each([MIN_DRIFT_SECONDS, MAX_DRIFT_SECONDS])('accepts the %i-second deadline with ten circuit laps', seconds => {
+    expect(normalizeDriftLayout({ ...circuit, laps: 10, seconds })).toMatchObject({ laps: 10, seconds })
+  })
+
+  it.each([
+    { routeKind: 'sprint' }, { routeKind: undefined }, { routeKind: 'circuit' }, { laps: 2 },
+    { seconds: MIN_DRIFT_SECONDS - 1 }, { seconds: MAX_DRIFT_SECONDS + 1 }, { seconds: 20.5 }, { seconds: '20' },
+  ])('rejects invalid sprint settings %j', overrides => {
+    expect(() => normalizeDriftLayout({ ...sprint, ...overrides })).toThrow()
+  })
+
+  it.each([0, 1.5, 11])('rejects %s circuit laps', laps => {
+    expect(() => normalizeDriftLayout({ ...circuit, laps })).toThrow('Invalid drift lap count')
+  })
+
+  it.each([undefined, { x: NaN, y: 960 }, { x: 89, y: 960 }, { x: 295, y: 960 }])(
+    'rejects missing, non-finite, out-of-bounds or overly close controls %j', point => {
+      const points = [point, ...sprint.points.slice(1)]
+      expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Invalid drift')
+    },
+  )
+
+  it('checks spacing between the last and first controls on a one-lap circuit', () => {
+    const points = [...circuit.points.slice(0, -1), { x: 575, y: 860 }]
+    expect(() => normalizeDriftLayout({ ...circuit, laps: 1, points })).toThrow('Invalid drift point placement')
+  })
+
+  it('rejects an edited route through a nonadjacent lane', () => {
+    const points = sprint.points.map((point, index) => index === 10 ? { ...point, x: 842, y: 630 } : point)
+    expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Drift sections overlap')
   })
 })

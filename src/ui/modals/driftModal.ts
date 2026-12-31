@@ -6,7 +6,8 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
-import { createModalFrame } from './modalFrame'
+import { driftCourseSettings } from './driftCourseSettings'
+import { createModalFrame, setModalTitle } from './modalFrame'
 import '@/styles/drift.css'
 
 const panels = new WeakMap<DriftOverlay, HTMLElement>()
@@ -21,7 +22,13 @@ function summary(result: DriftOverlay['result']): string {
 export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>, close: () => void) {
   const previous = panels.get(overlay)
   if (previous) return previous
-  const frame = createModalFrame('Drift', summary(overlay.result), close, 'drift-modal')
+  const title = overlay.course?.name ?? 'Drift'
+  const frame = createModalFrame(title, summary(overlay.result), () => {
+    if (frame.overlay.classList.contains('editing-rules')) showEditor()
+    else close()
+  }, 'drift-modal')
+  const courses = createMenuAction('Courses', 'drift-courses', () => controller.dispatch({ type: 'open-drift-library' }))
+  frame.header.append(courses)
   const map = createUiSurface('div', 'drift-map', 'artwork')
   const canvas = element('canvas')
   canvas.setAttribute('aria-label', 'Drift course. Drag the dots to move turns.')
@@ -30,8 +37,8 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
   let draft: ReturnType<typeof import('@/ui/driftEditor').editor> | undefined
   let car: CarId = overlay.car ?? controller.snapshot().preferences.car
   const route = createMenuChoices('Course', [
-    { value: 'sprint', label: 'Point to point' }, { value: 'circuit', label: 'Circuit · 2 laps' },
-  ] as const, (overlay.layout?.laps ?? 1) > 1 ? 'circuit' : 'sprint', value => draft?.select(value))
+    { value: 'sprint', label: 'Point to point' }, { value: 'circuit', label: 'Circuit' },
+  ] as const, overlay.layout?.routeKind === 'circuit' ? 'circuit' : 'sprint', value => draft?.select(value))
   const tune = createMenuAction('', 'drift-tune', () => controller.dispatch({ type: 'tune-drift', car }))
   const image = element('img')
   image.alt = ''
@@ -45,18 +52,45 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
   selectCar(car)
   const vehicles = createMenuChoices('Car', cars, car, selectCar)
   const options = element('div', 'drift-options')
-  options.append(route.element, vehicles.element, tune)
-  const reset = createMenuAction('Reset course', 'drift-reset', () => draft?.reset())
+  if (!overlay.course) options.append(route.element)
+  options.append(vehicles.element, tune)
+  const setup = createMenuAction('Course setup', 'drift-settings', () => {
+    if (!draft) return
+    settings.show(draft.layout())
+    frame.overlay.classList.add('editing-rules')
+    courses.hidden = true
+    setModalTitle(frame, 'Course setup')
+    subtitle.textContent = 'Apply for this drive or save on this device.'
+    frame.body.replaceChildren(settings.form)
+    frame.footer.replaceChildren(settings.done, settings.store)
+  })
+  const subtitle = element('p', 'modal-subtitle', summary(overlay.result))
+  frame.header.querySelector('.modal-subtitle')?.replaceWith(subtitle)
+  const settings = driftCourseSettings(overlay.course, {
+    close: showEditor,
+    apply: (seconds, laps) => draft?.setRules(seconds, laps),
+    reset: () => { draft?.reset(); showEditor() },
+    save: (name, copy) => {
+      if (draft) controller.dispatch({ type: 'save-drift-course', layout: draft.layout(), car, name, copy })
+    },
+  })
   const drive = createMenuAction('Test drive', 'drift-start', () => {
     if (draft) controller.dispatch({ type: 'start-drift', layout: draft.layout(), car })
   }, 'primary')
-  route.element.disabled = reset.disabled = drive.disabled = true
-  frame.body.append(map, options)
-  frame.footer.append(reset, drive)
+  function showEditor() {
+    frame.overlay.classList.remove('editing-rules')
+    courses.hidden = false
+    setModalTitle(frame, title)
+    subtitle.textContent = summary(overlay.result)
+    frame.body.replaceChildren(map, options)
+    frame.footer.replaceChildren(setup, drive)
+  }
+  route.element.disabled = setup.disabled = drive.disabled = true
+  showEditor()
   panels.set(overlay, frame.overlay)
   void import('@/ui/driftEditor').then(async ({ editor, parking }) => {
     draft = editor(canvas, await parking(), hint, overlay.layout)
-    route.element.disabled = reset.disabled = drive.disabled = false
+    route.element.disabled = setup.disabled = drive.disabled = false
   }).catch(() => { hint.textContent = 'Could not load Drift. Close and reopen to retry.' })
   return frame.overlay
 }

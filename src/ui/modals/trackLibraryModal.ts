@@ -20,6 +20,7 @@ import { TRACK_TAGS, classifyGhostDuration, type TrackTagId } from '@/domain/tra
 import { formatRaceTime } from '@/ui/format'
 
 export interface TrackLibraryActions {
+  readonly openDrift?: () => void
   readonly arcade?: ArcadeLibrary
   readonly share: (track: Track) => void
   readonly publish?: (track: Track) => void
@@ -583,6 +584,13 @@ function appendLibraryDiscoveryFilters(state: AppSnapshot, view: MutableLibraryV
   discovery.append(environment, duration, tagControls)
 }
 
+function appendDriftEntry(header: HTMLElement, state: AppSnapshot, actions: TrackLibraryActions) {
+  const { overlay } = state
+  if (!state.playgroundAuthor || !actions.openDrift || overlay.type !== 'track-library') return
+  if (overlay.purpose !== 'race' && overlay.purpose !== 'edit') return
+  header.append(button('Drift', 'library-drift', actions.openDrift, 'tf-menu-action tf-menu-action--secondary'))
+}
+
 export function createTrackLibraryModal(
   state: AppSnapshot,
   actions: TrackLibraryActions,
@@ -597,6 +605,7 @@ export function createTrackLibraryModal(
   const frame = createModalFrame(libraryTitle(mode), libraryDescription(mode, state.playgroundAuthor),
     () => closeTrackLibrary(frame, mode, actions),
     race ? 'track-library-modal' : 'track-library-modal track-workshop-modal', race ? 'back' : 'screen')
+  appendDriftEntry(frame.header, state, actions)
   frame.overlay.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
   const favorites = new Set(state.preferences.favoriteTrackIds ?? [])
   const libraryContent = element('div', 'track-library-content')
