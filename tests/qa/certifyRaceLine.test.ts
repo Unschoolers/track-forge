@@ -40,18 +40,14 @@ function clock() {
 
 afterEach(() => vi.useRealTimers())
 
-it('waits the full fixed-tick duration after issuance, then submits canonical session-bound controls only', async () => {
+it('submits canonical session-bound controls immediately and returns the server result', async () => {
   clock()
   const request = vi.fn<RaceLineCertificationOptions['request']>()
     .mockResolvedValueOnce(issued()).mockResolvedValueOnce(verified)
-  const progress = vi.fn()
-  const proof = certifyRaceLine(options(request, { progress }))
+  const proof = certifyRaceLine(options(request))
   await vi.advanceTimersByTimeAsync(0)
-  expect(request.mock.calls).toEqual([[{ action: 'line-start', id: DRAFT, round: 1 }]])
-  expect(progress).toHaveBeenCalledWith(0, 'waiting')
-  await vi.advanceTimersByTimeAsync(1999)
-  expect(request).toHaveBeenCalledTimes(1)
-  await vi.advanceTimersByTimeAsync(1)
+  expect(request.mock.calls[0]).toEqual([{ action: 'line-start', id: DRAFT, round: 1 }])
+  expect(request).toHaveBeenCalledTimes(2)
   expect(await proof).toEqual({ timeMicros: verified.timeMicros })
   const body = request.mock.calls[1]?.[0]
   expect(body).toMatchObject({ action: 'line-submit', id: DRAFT, sessionId: ID })
@@ -60,23 +56,17 @@ it('waits the full fixed-tick duration after issuance, then submits canonical se
   const envelope = JSON.parse(body.raw)
   expect(envelope).toEqual({ version: REPLAY_VERSION, sessionId: ID, controls: [[90, -0.3, 1, 0, 0], [30, 0.4, 0, 1, 0]] })
   expect(decodeControls(envelope.controls).ticks).toBe(inputs.length)
-  expect(progress).toHaveBeenLastCalledWith(1, 'verifying')
 })
 
-it('does not use time already spent waiting for an issued response or a clock adjustment to shorten a race', async () => {
+it('submits a maximum-length line while the issued session is still valid', async () => {
   clock()
-  let issue: ((value: unknown) => void) | undefined
+  const base = issued()
   const request = vi.fn<RaceLineCertificationOptions['request']>()
-    .mockImplementationOnce(() => new Promise(resolve => { issue = resolve }))
+    .mockResolvedValueOnce({ ...base, session: { ...base.session, issuedAt: NOW - 899_000, expiresAt: NOW + 1000 } })
     .mockResolvedValueOnce(verified)
-  const proof = certifyRaceLine(options(request))
-  await vi.advanceTimersByTimeAsync(3000)
-  issue?.(issued())
+  const proof = certifyRaceLine(options(request, { inputs: Array.from({ length: MAX_REPLAY_TICKS }, () => input) }))
   await vi.advanceTimersByTimeAsync(0)
-  vi.setSystemTime(NOW + 30_000)
-  await vi.advanceTimersByTimeAsync(1999)
-  expect(request).toHaveBeenCalledTimes(1)
-  await vi.advanceTimersByTimeAsync(1)
+  expect(request.mock.calls[1]?.[0].action).toBe('line-submit')
   expect(await proof).toEqual({ timeMicros: verified.timeMicros })
 })
 
@@ -106,7 +96,7 @@ it('polls a pending submission rather than submitting the witness twice', async 
   const request = vi.fn<RaceLineCertificationOptions['request']>()
     .mockResolvedValueOnce(issued()).mockResolvedValueOnce(pending).mockResolvedValueOnce(verified)
   const proof = certifyRaceLine(options(request))
-  await vi.advanceTimersByTimeAsync(5000)
+  await vi.advanceTimersByTimeAsync(3000)
   expect(await proof).toEqual({ timeMicros: verified.timeMicros })
   expect(request.mock.calls.map(([body]) => body.action)).toEqual(['line-start', 'line-submit', 'line-resume'])
 })
@@ -127,13 +117,11 @@ it('does not retry a rejected submitted witness', async () => {
   clock()
   const request = vi.fn<RaceLineCertificationOptions['request']>()
     .mockResolvedValueOnce(issued()).mockResolvedValueOnce(rejected)
-  const proof = expect(certifyRaceLine(options(request))).rejects.toThrow('rejected')
-  await vi.advanceTimersByTimeAsync(2000)
-  await proof
+  await expect(certifyRaceLine(options(request))).rejects.toThrow('rejected')
   expect(request.mock.calls.map(([body]) => body.action)).toEqual(['line-start', 'line-submit'])
 })
 
-it('retains the encoded tick budget when caller-owned inputs change during issuance', async () => {
+it('retains the original controls when caller-owned inputs change during issuance', async () => {
   clock()
   const mutableInputs = [...inputs]
   let issue: ((value: unknown) => void) | undefined
@@ -143,11 +131,10 @@ it('retains the encoded tick budget when caller-owned inputs change during issua
   const proof = certifyRaceLine(options(request, { inputs: mutableInputs }))
   mutableInputs.length = 1
   issue?.(issued())
-  await vi.advanceTimersByTimeAsync(1999)
-  expect(request).toHaveBeenCalledTimes(1)
-  await vi.advanceTimersByTimeAsync(1)
   await proof
-  expect(request).toHaveBeenCalledTimes(2)
+  const raw = request.mock.calls[1]?.[0].raw
+  if (typeof raw !== 'string') throw new Error('Missing replay')
+  expect(decodeControls(JSON.parse(raw).controls).ticks).toBe(inputs.length)
 })
 
 it('bounds the number of pending polls and never issues or submits another proof after the timeout', async () => {
@@ -160,7 +147,7 @@ it('bounds the number of pending polls and never issues or submits another proof
   expect(request.mock.calls.slice(1).every(([body]) => body.action === 'line-resume')).toBe(true)
 })
 
-it('rejects stale round bindings and invalid or expiring sessions before sending controls', async () => {
+it('rejects stale round bindings and invalid or expired sessions before sending controls', async () => {
   clock()
   const base = issued()
   const setup = base.session.setup
@@ -176,7 +163,7 @@ it('rejects stale round bindings and invalid or expiring sessions before sending
     expect(request).toHaveBeenCalledTimes(1)
   }
   const expired = vi.fn<RaceLineCertificationOptions['request']>()
-    .mockResolvedValue({ ...base, session: { ...base.session, expiresAt: NOW + 1999 } })
+    .mockResolvedValue({ ...base, session: { ...base.session, issuedAt: NOW - 900_000, expiresAt: NOW } })
   await expect(certifyRaceLine(options(expired))).rejects.toThrow('expire')
   expect(expired).toHaveBeenCalledTimes(1)
   const bogus = vi.fn<RaceLineCertificationOptions['request']>()
@@ -185,18 +172,19 @@ it('rejects stale round bindings and invalid or expiring sessions before sending
   expect(bogus).toHaveBeenCalledTimes(1)
 })
 
-it('aborts before a request, during the real-time wait and during pending polling', async () => {
+it('cancels pending polling without resubmitting the proof', async () => {
   clock()
-  for (const [response, time, calls] of [[issued(), 1200, 1], [pending, 1500, 1]] as const) {
-    const controller = new AbortController()
-    const request = vi.fn<RaceLineCertificationOptions['request']>().mockResolvedValue(response)
-    const proof = expect(certifyRaceLine(options(request, { signal: controller.signal }))).rejects.toThrow('cancelled')
-    await vi.advanceTimersByTimeAsync(time)
-    controller.abort(new Error('cancelled'))
-    await proof
-    await vi.runAllTimersAsync()
-    expect(request).toHaveBeenCalledTimes(calls)
-  }
+  const controller = new AbortController()
+  const request = vi.fn<RaceLineCertificationOptions['request']>().mockResolvedValueOnce(issued()).mockResolvedValue(pending)
+  const proof = expect(certifyRaceLine(options(request, { signal: controller.signal }))).rejects.toThrow('cancelled')
+  await vi.advanceTimersByTimeAsync(1500)
+  controller.abort(new Error('cancelled'))
+  await proof
+  await vi.runAllTimersAsync()
+  expect(request.mock.calls.map(([body]) => body.action)).toEqual(['line-start', 'line-submit'])
+})
+
+it('aborts before the initial request', async () => {
   const controller = new AbortController()
   controller.abort(new Error('cancelled'))
   const request = vi.fn<RaceLineCertificationOptions['request']>()

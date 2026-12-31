@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../../src/auth/auth.js'
 import { isCupPracticeOwner } from '../../src/admin/adminIdentity.js'
-import { listCupDrafts, readCupDraft } from '../../src/admin/cups/adminCupDrafts.js'
+import { listCupDrafts, readCupDraft, type CupDraft } from '../../src/admin/cups/adminCupDrafts.js'
 import { cupPracticeHandler } from '../../src/cups/cupPracticeRoutes.js'
-import { resumePracticeCertification } from '../../src/cups/cupPracticeProof.js'
+import { resumePracticeCertification, startPracticeCertification, submitPracticeCertification } from '../../src/cups/cupPracticeProof.js'
 import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -56,6 +56,27 @@ it('lists only draft metadata for the authenticated owner', async () => {
   expect(result.status).toBe(200)
   expect(result.jsonBody).toEqual({ items: [{ id, title: 'Winter', date: '2027-01-04', car: 'blue', rounds: 1 }] })
   expect(readCupDraft).not.toHaveBeenCalled()
+})
+
+it('ignores a claimed Studio source on the game practice route', async () => {
+  vi.mocked(isCupPracticeOwner).mockReturnValue(true)
+  const id = 'a'.repeat(64)
+  const draft: CupDraft = { id, state: 'draft', definition: { id: 'winter', title: 'Winter', date: '2027-01-04',
+    kind: 'special', car: 'blue', trackIds: ['circuit'] }, createdAt: 0,
+    tracks: [{ name: 'Circuit', content: 'course', revision: id }], userId: 'admin-cup-drafts-v1',
+    kind: 'admin-cup-draft', ttl: -1 }
+  vi.mocked(readCupDraft).mockResolvedValue(draft)
+  const body = { id, round: 0, source: 'studio', sessionId: 'test-session', raw: 'proof' }
+  const send = (action: string) => cupPracticeHandler(Object.assign(request(), {
+    text: async () => JSON.stringify({ ...body, action }),
+  }), context)
+  vi.mocked(startPracticeCertification).mockResolvedValue({ status: 'pending' })
+  vi.mocked(submitPracticeCertification).mockResolvedValue({ status: 'pending' })
+  await send('certification-start')
+  expect(startPracticeCertification).toHaveBeenCalledWith(expect.anything(), draft, '111', expect.any(Number), 0)
+  await send('certification-submit')
+  expect(submitPracticeCertification).toHaveBeenCalledWith(expect.anything(),
+    { userId: '111', draftId: id, sessionId: body.sessionId }, body.raw, expect.any(Number))
 })
 
 it('never lists private drafts for a non-owner', async () => {

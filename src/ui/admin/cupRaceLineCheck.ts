@@ -39,9 +39,7 @@ function proofPanel(options: LineCheck, progress: ReturnType<typeof createCupLin
   meter.set(0, `0 of ${rows.length} verified`)
   options.certified.forEach((micros, index) => { if (micros !== null) accepted(index, micros) })
   const enqueue = createCupLineQueue(options, {
-    waiting(index, fraction, phase) {
-      label(index, phase === 'waiting' ? `Waiting for replay time · ${Math.floor(100 * fraction)}%` : 'Verifying on server…')
-    },
+    verifying: index => label(index, 'Verifying on server…'),
     accepted, failed: (index, error) => label(index, `Verification stopped · ${error}`),
   })
   return (index: number, message: RaceLineMessage) => {

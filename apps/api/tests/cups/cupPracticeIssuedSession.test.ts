@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { CupPracticeProofService } from '../../src/cups/cupPracticeProof.js'
 import type { PracticeProofJob, PracticeProofStore } from '../../src/cups/cupPracticeProofStore.js'
 import { digest } from '../../src/tracks/trackBackup.js'
-import type { RaceProofSession } from '../../src/verification/replayVerification.js'
+import { studioLineTrackId, type RaceProofSession } from '../../src/verification/replayVerification.js'
 
 vi.mock('../../src/admin/cups/adminCupPublicationPreview.js', () => ({ privatePracticeCourse: vi.fn(), snapshotFromDraft: vi.fn() }))
 vi.mock('../../src/cups/historicalCupManifest.js', () => ({ cupSnapshotRevision: vi.fn() }))
@@ -114,4 +114,18 @@ it('does not take over an issued manual session for the same round', async () =>
   await f.service.start(draft, session, content)
   await expect(f.service.start(draft, retry(120, { trackId: digest('studio') }), content, true)).rejects.toMatchObject({ status: 409 })
   expect(f.job()?.session).toEqual(session)
+})
+
+it('requires Studio credentials to submit a Studio-issued line, including a retry of the same job', async () => {
+  const f = fixture()
+  const cup = session.setup.cup
+  if (!cup) throw new Error('Missing test round')
+  const trackId = studioLineTrackId(cup.revision, cup.roundIndex, session.revision)
+  await f.service.start(draft, { ...session, trackId }, content, true)
+  await expect(f.service.submit(ref, raw, now)).rejects.toMatchObject({ status: 409 })
+  expect(f.job()?.submission).toBeUndefined()
+  expect(f.dispatch).not.toHaveBeenCalled()
+  expect(await f.service.submit(ref, raw, now, 'studio')).toEqual({ status: 'pending' })
+  expect(f.job()?.submission?.receivedAt).toBe(now)
+  await expect(f.service.submit(ref, raw, now + 2000)).rejects.toMatchObject({ status: 409 })
 })
