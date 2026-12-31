@@ -2,6 +2,7 @@ import { rolldown } from 'rolldown'
 import { fileURLToPath } from 'node:url'
 const root = new URL('../../../', import.meta.url)
 const entries = {
+  'cup-optimizer': ['optimizeCupRound'],
   'track-validator': ['validateTrack'],
   'race-verifier': ['simulateReplay', 'simulateCupDriftReplay'],
   'arcade-verifier': ['validateArcadeLevel', 'verifyArcadeProof'],

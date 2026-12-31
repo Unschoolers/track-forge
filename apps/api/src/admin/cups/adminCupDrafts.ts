@@ -192,7 +192,8 @@ export async function saveCupDraft(config: ApiConfig, draft: CupDraft, confirmed
 }
 export async function deleteCupDraft(config: ApiConfig, id: unknown, confirmed: unknown) {
   if (!validRevision(id) || confirmed !== id) throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact draft revision before deletion.')
-  await readCupDraft(config, id)
+  const draft = await readCupDraft(config, id)
   try { await container(config).item(id, partition).delete() }
   catch (error) { if (!isNotFoundError(error)) throw error }
+  return draft
 }
