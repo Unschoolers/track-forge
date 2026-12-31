@@ -138,9 +138,11 @@ async function openSavedCourse(page, out, tap) {
 }
 
 async function tuneGreen(page, out, tap) {
-  const choice = name => page.locator('.drift-options').getByText(name, { exact: true })
   const values = () => page.locator('.drift-garage .garage-stat-slider').evaluateAll(nodes => nodes.map(node => node.valueAsNumber))
-  await choice('Green').tap()
+  const lens = controls(page).action('drift-tune').locator('lg-panel')
+  await expect(lens).toHaveCount(1)
+  await tap('car-green')
+  await expect(lens).toHaveCount(1)
   const map = () => page.locator('.drift-map canvas').evaluate(canvas => canvas.toDataURL())
   await expect(controls(page).action('drift-start')).toBeEnabled({ timeout: driveTimeout })
   const before = await map()
@@ -169,6 +171,51 @@ async function tuneGreen(page, out, tap) {
   return map
 }
 
+async function advanceRun(page, steps) {
+  const maxStep = 20
+  await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
+  for (let step = 0; step < steps; step++) {
+    await page.evaluate(seconds => {
+      if (window.__trackForgeQa.snapshot().mode === 'race') window.__trackForgeQa.advanceRace(seconds)
+    }, maxStep)
+  }
+}
+
+async function checkPersonalBest(page, out, tap) {
+  await tap('close-dialog')
+  await tap('drift-draw-sprint')
+  await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible({ timeout: driveTimeout })
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().camera)).toMatchObject({ zoom: expect.any(Number) })
+  await tapCoursePoint(page, { x: 400, y: 550 })
+  await tapCoursePoint(page, { x: 1152, y: 550 })
+  await saveCourse(page, tap, 'Straight shot')
+  await tap('load-track')
+  const open = page.getByRole('button', { name: /^Open Straight shot,/ })
+  await open.tap()
+  const hint = page.locator('.drift-hint')
+  await tap('car-blue')
+  await expect(hint).toHaveText('Finish to set a personal best.')
+  await expect(controls(page).action('drift-start')).toBeEnabled({ timeout: driveTimeout })
+  await tap('drift-start')
+  await advanceRun(page, 1)
+  await expect(page.locator('.drift-outcome')).toHaveText('New personal best', { timeout: driveTimeout })
+  await expect(page.locator('.drift-points')).toHaveText('0 pts')
+  const time = await page.locator('.drift-stat dd').first().textContent()
+  await screenshot(page, out, 'personal-best')
+  await tap('drift-prepare')
+  await expect(hint.locator('strong')).toHaveText('0 pts')
+  await expect(hint.locator('time')).toHaveText(time)
+  await tap('car-green')
+  await expect(hint).toHaveText('Finish to set a personal best.')
+  await tap('close-dialog')
+  await open.tap()
+  await tap('car-blue')
+  await expect(hint.locator('strong')).toHaveText('0 pts')
+  await expect(hint.locator('time')).toHaveText(time)
+  await expect(controls(page).action('drift-start')).toBeEnabled({ timeout: driveTimeout })
+  await screenshot(page, out, 'personal-best-reopened')
+}
+
 export async function checkDrift(page, out) {
   try {
     await exerciseDrift(page, out)
@@ -192,16 +239,11 @@ async function exerciseDrift(page, out) {
   await expect(editor).toBeVisible()
   await openSavedCourse(page, out, tap)
   await expect(page.locator('.drift-solo .modal-subtitle')).toContainText('3 laps · 38 s')
-  await page.locator('.drift-options').getByText('Green', { exact: true }).tap()
+  await tap('car-green')
   await screenshot(page, out, 'solo')
   await action('drift-start').tap()
-  await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
-  const maxStep = 20
-  for (const interval of [maxStep, maxStep, maxStep]) {
-    await page.evaluate(seconds => {
-      if (window.__trackForgeQa.snapshot().mode === 'race') window.__trackForgeQa.advanceRace(seconds)
-    }, interval)
-  }
+  const stepsPastDeadline = 3
+  await advanceRun(page, stepsPastDeadline)
   await expect(page.locator('.drift-points')).toHaveText('DNF', { timeout: driveTimeout })
   await screenshot(page, out, 'timeout')
   await tap('drift-retry')
@@ -212,5 +254,6 @@ async function exerciseDrift(page, out) {
   await expect(page.locator('.drift-solo .modal-title')).toHaveText('Harbor Loop')
   await expect(action('drift-tune')).toHaveText('Tune Green')
   assert.ok(await map(), 'Solo course map should still render after retry and quit')
-  console.log('Drift passed. Drew a course in the full editor, saved and reopened it, tuned Green, then timed out, retried and quit.')
+  await checkPersonalBest(page, out, tap)
+  console.log('Drift passed. Checked editor, garage, timeout, retry, quit and a Solo best across car changes and reopening.')
 }

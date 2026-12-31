@@ -1,6 +1,7 @@
 import {
   beginDriftDraft, changeDriftDraft, driftDirty, driftLayout, exitDriftDraft,
 } from '../editor/driftDraft'
+import { withDriftBests } from './driftBests'
 import { opensDriftSolo } from '../appState'
 import type { AppCommand, AppOverlay, AppSnapshot, DriftDraft, DriftExit, DriftLibraryOverlay, DriftOverlay } from '../appState'
 import type { DriftCourseStore, SavedDriftCourse } from '../ports/driftCourseStore'
@@ -9,6 +10,7 @@ import { circuit, sprint, type Layout } from '@/domain/race/driftLayouts'
 
 interface Dependencies {
   readonly play: (state: AppSnapshot, draft: DriftDraft) => void
+  readonly bests: import('../ports/driftBestStore').DriftBestStore | undefined
   readonly store: DriftCourseStore | undefined
   readonly createId: () => string
   readonly available: () => boolean
@@ -149,13 +151,13 @@ export class DriftCourseFlow {
     command: Extract<CourseCommand, { type: 'new-drift-course' | 'choose-drift-course' | 'delete-drift-course' }>): void {
     const { source, courses } = library
     if (command.type === 'new-drift-course') {
-      this.select(state, library, command.route === 'circuit' ? circuit : sprint)
+      this.select(state, owner, library, command.route === 'circuit' ? circuit : sprint)
       return
     }
     const course = courses.find(item => item.id === command.id)
     if (!course) return
     if (command.type === 'choose-drift-course') {
-      this.select(state, library, course.layout, course)
+      this.select(state, owner, library, course.layout, course)
       return
     }
     this.store.remove(owner, course.id, course.revision)
@@ -164,10 +166,14 @@ export class DriftCourseFlow {
       ...(editor ? { editor } : {}) }, 'Drift course deleted.')
   }
 
-  private select(state: AppSnapshot, library: DriftLibraryOverlay, layout: Layout, course?: SavedDriftCourse) {
+  private select(state: AppSnapshot, owner: string, library: DriftLibraryOverlay, layout: Layout, course?: SavedDriftCourse) {
     const { source } = library
-    if (opensDriftSolo(library)) this.show(state, { type: 'drift', source, layout, solo: true, ...(course ? { course } : {}) })
-    else this.deps.update(beginDriftDraft(state, source, layout, course))
+    if (!opensDriftSolo(library)) {
+      this.deps.update(beginDriftDraft(state, source, layout, course))
+      return
+    }
+    const solo: DriftOverlay = { type: 'drift', source, layout, solo: true, ...(course ? { course } : {}) }
+    this.show(state, withDriftBests(solo, owner, state.preferences, this.deps.bests))
   }
 
   private draftCommand(state: AppSnapshot, owner: string, draft: DriftDraft, command: AppCommand): void {

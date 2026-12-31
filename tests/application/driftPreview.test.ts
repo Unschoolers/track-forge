@@ -3,6 +3,7 @@ import { AppController } from '@/application/appController'
 import type { AppCommand, TrackLibraryPurpose } from '@/application/appState'
 import { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { Preferences, TrackStore } from '@/application/ports/storage'
+import type { DriftBestStore } from '@/application/ports/driftBestStore'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
 import { RaceSession } from '@/application/race/raceSession'
@@ -17,6 +18,7 @@ import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { BrowserDriftBestRepository } from '@/infrastructure/storage/driftBestRepository'
 import { BrowserDriftCourseRepository } from '@/infrastructure/storage/driftCourseRepository'
 import { driftSprintInputs, type DriftSegment } from '../fixtures/driftInputs'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
@@ -29,7 +31,8 @@ const input = { steering: 0, throttle: 1, braking: false }
 const openDrift = { type: 'open-drift' } satisfies AppCommand
 const startDrift = { type: 'start-drift', layout: sprint, car: 'blue' } satisfies AppCommand
 
-function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferences, nearby?: NearbyRace) {
+function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferences, nearby?: NearbyRace,
+  driftBests?: DriftBestStore) {
   const ordinary: CloudAccount = {
     userId: 'driver', accountKind: owner === 'guest' ? 'guest' : 'registered', progress: {
       driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
@@ -69,7 +72,7 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
     random: { next: () => 0.5 } })
   let courseId = 0
   const app = new AppController({ geometry, trackStore, scoreStore: scores, raceSession: race, cloudProgress: cloud, nearby,
-    driftCourses: courses,
+    driftCourses: courses, ...(driftBests ? { driftBests } : {}),
     cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage, isOnline: () => true,
     preferencesStore, lastRaceStore, createTrackId: () => asTrackId(`drift-course-${++courseId}`), now: () => 1000 })
   app.setCloudForeground(false)
@@ -81,11 +84,30 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
     revokeOwner: () => { account = ordinary }, nextEpoch: () => { epoch++ } }
 }
 
+function driftBestStore() {
+  const values = new Map<string, string>()
+  const repository = new BrowserDriftBestRepository({
+    get: key => values.get(key) ?? null,
+    set: (key, value) => { values.set(key, value); return true },
+    remove: key => values.delete(key),
+  })
+  return { load: vi.fn(repository.load.bind(repository)), record: vi.fn(repository.record.bind(repository)) }
+}
+
 async function launch(app: AppController): Promise<void> {
   app.dispatch(openDrift)
   expect(app.snapshot().overlay).toEqual({ type: 'drift' })
   app.dispatch(startDrift)
   await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } }))
+}
+
+async function startPreset(app: AppController): Promise<void> {
+  app.dispatch({ type: 'open-drift-library' })
+  app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
+  expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true, layout: sprint })
+  app.dispatch(startDrift)
+  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true,
+    overlay: { type: 'none' } }))
 }
 
 function replay(race: RaceSession, segments: readonly DriftSegment[]): void {
@@ -134,7 +156,8 @@ describe('owner Drift preview', () => {
   })
 
   it('launches from Home, pauses, restarts and restores the previous course without writes', async () => {
-    const { app, race, writes, ghosts } = fixture()
+    const driftBests = driftBestStore()
+    const { app, race, writes, ghosts } = fixture(true, preferences, undefined, driftBests)
     await launch(app)
     const first = race.snapshot()
     expect(first.setup).toMatchObject({ car: 'blue', editorTestDrive: true, laps: 1 })
@@ -159,6 +182,7 @@ describe('owner Drift preview', () => {
     expect(app.snapshot().currentTrack).toBe(originalTrack)
     expect(race.snapshot().state).toBeNull()
     expect(ghosts.load).not.toHaveBeenCalled()
+    expect(driftBests.record).not.toHaveBeenCalled()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
@@ -227,6 +251,64 @@ describe('owner Drift preview', () => {
     expect(app.snapshot().currentTrack).toBe(originalTrack)
     expect(race.snapshot().state).toBeNull()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+})
+
+describe('owner Solo Drift personal bests', () => {
+  it('records the 1130 finish as a local best and loads it again on retry', async () => {
+    const driftBests = driftBestStore()
+    const { app, race, writes, ghosts } = fixture(true, manualPreferences, undefined, driftBests)
+    await startPreset(app)
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true,
+      result: { finished: true, score: 1130, newBest: true }, bests: { blue: { score: 1130 } } })
+    const target = requireFixture(driftBests.record.mock.calls[0]?.[1])
+    expect(driftBests.record).toHaveBeenCalledExactlyOnceWith('driver', target,
+      expect.objectContaining({ score: 1130 }))
+
+    app.dispatch(startDrift)
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true,
+      result: { finished: true, score: 1130 }, bests: { blue: { score: 1130 } } })
+    expect(app.snapshot().overlay).not.toMatchObject({ result: { newBest: true } })
+    expect(driftBests.load).toHaveBeenCalledWith('driver', target)
+    expect(driftBests.record).toHaveBeenCalledTimes(2)
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+    app.dispatch({ type: 'prepare-drift' })
+    app.dispatch({ type: 'tune-drift', car: 'blue' })
+    app.dispatch({ type: 'save-drift-build', build: { ...DEFAULT_DRIFT_BUILD, power: 4 } })
+    expect(app.snapshot().overlay).toEqual(expect.objectContaining({ type: 'drift', car: 'blue', bests: {} }))
+    app.dispatch({ type: 'tune-drift', car: 'blue' })
+    app.dispatch({ type: 'save-drift-build', build: DEFAULT_DRIFT_BUILD })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', car: 'blue', bests: { blue: { score: 1130 } } })
+    expect(ghosts.load).not.toHaveBeenCalled()
+  })
+
+  it('keeps a completed result visible when local best storage fails', async () => {
+    const driftBests = driftBestStore()
+    driftBests.record.mockImplementation(() => { throw new Error('storage unavailable') })
+    const { app, race, writes } = fixture(true, manualPreferences, undefined, driftBests)
+    await startPreset(app)
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true, layout: sprint, car: 'blue',
+      result: { finished: true, score: 1130, bestUnavailable: true } })
+    expect(driftBests.record).toHaveBeenCalledOnce()
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('does not save abandoned or restarted runs', async () => {
+    const driftBests = driftBestStore()
+    const { app, race } = fixture(true, manualPreferences, undefined, driftBests)
+    await startPreset(app)
+    app.dispatch({ type: 'restart-race' })
+    expect(race.snapshot().setup?.driftTrial?.read().score.banked).toBe(0)
+    app.dispatch({ type: 'exit-editor-test-drive' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true })
+    expect(driftBests.record).not.toHaveBeenCalled()
   })
 })
 
@@ -404,7 +486,8 @@ describe('owner Drift course library', () => {
   })
 
   it('edits and saves only the private course, then reloads it without normal race history', async () => {
-    const { app, race, courses, courseStorage, writes, ghosts } = fixture()
+    const driftBests = driftBestStore()
+    const { app, race, courses, courseStorage, writes, ghosts } = fixture(true, preferences, undefined, driftBests)
     const original = courses.save('driver', seed)
     courseStorage.set.mockClear()
     openFrom(app, 'edit')
@@ -445,6 +528,7 @@ describe('owner Drift course library', () => {
     expect(courseStorage.set).toHaveBeenCalledTimes(2)
     expect(race.snapshot().state).toBeNull()
     expect(ghosts.load).not.toHaveBeenCalled()
+    expect(driftBests.record).not.toHaveBeenCalled()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
@@ -546,7 +630,8 @@ describe('owner Drift course library', () => {
   })
 
   it.each(['revoked', 'new epoch'] as const)('blocks a stale editor and picker after the session is %s', async change => {
-    const { app, race, courses, courseStorage, revokeOwner, nextEpoch } = fixture()
+    const driftBests = driftBestStore()
+    const { app, race, courses, courseStorage, revokeOwner, nextEpoch } = fixture(true, preferences, undefined, driftBests)
     const persisted = courses.save('driver', seed)
     courseStorage.set.mockClear()
     openFrom(app, 'race')
@@ -561,6 +646,7 @@ describe('owner Drift course library', () => {
     expect(race.snapshot().state).toBeNull()
     expect(courses.list('driver')).toEqual([persisted])
     expect(courseStorage.set).not.toHaveBeenCalled()
+    expect(driftBests.record).not.toHaveBeenCalled()
   })
 })
 
@@ -758,7 +844,8 @@ describe('owner Solo Drift lifecycle', () => {
   })
 
   it('returns a scored DNF with timing and keeps pause then quit in Solo preparation', async () => {
-    const { app, race, courses, writes, ghosts } = fixture(true, manualPreferences)
+    const driftBests = driftBestStore()
+    const { app, race, courses, writes, ghosts } = fixture(true, manualPreferences, undefined, driftBests)
     await enterSolo(app, courses)
     const trial = requireFixture(race.snapshot().setup?.driftTrial)
     race.advance(requireFixture(race.snapshot().state).countdown, input)
@@ -774,6 +861,7 @@ describe('owner Solo Drift lifecycle', () => {
         elapsed: expect.any(Number), scoringSeconds: expect.any(Number) } } })
     const dnfOverlay = app.snapshot().overlay
     if (dnfOverlay.type !== 'drift') throw new Error('Expected a Drift timeout')
+    expect(driftBests.record).not.toHaveBeenCalled()
     expect(dnfOverlay.result?.score).toBe(trial.read().score.banked)
     expect(dnfOverlay.result?.elapsed).toBeCloseTo(sprint.seconds, 6)
     expect(ghosts.load).not.toHaveBeenCalled()
@@ -794,7 +882,8 @@ describe('owner Solo Drift lifecycle', () => {
   })
 
   it('finishes a valid two-point sprint and opens private editor mode from Solo', async () => {
-    const { app, race, courses, writes } = fixture(true, manualPreferences)
+    const driftBests = driftBestStore()
+    const { app, race, courses, writes } = fixture(true, manualPreferences, undefined, driftBests)
     const shortSprint = { ...sprint, seconds: 10, points: sprint.points.slice(0, 2) }
     courses.save('driver', { ...soloCourse, layout: shortSprint })
     app.dispatch({ type: 'open-drift-library' })
@@ -805,7 +894,8 @@ describe('owner Solo Drift lifecycle', () => {
     race.advance(requireFixture(race.snapshot().state).countdown, input)
     replay(race, [[300, 0, 0]])
     expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'drift', solo: true,
-      result: { finished: true, score: 0 } } })
+      result: { finished: true, score: 0, newBest: true } } })
+    expect(driftBests.record).toHaveBeenCalledOnce()
     app.dispatch({ type: 'edit-drift-course', car: 'blue' })
     expect(app.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' },
       editor: { points: street(shortSprint.points), routeKind: 'point-to-point' },
@@ -834,12 +924,14 @@ describe('owner Solo Drift lifecycle', () => {
     expect(app.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, editor: { points: [], routeKind: 'point-to-point' },
       driftEditor: { source: 'edit' } })
 
-    const second = fixture()
+    const driftBests = driftBestStore()
+    const second = fixture(true, preferences, undefined, driftBests)
     await enterSolo(second.app, second.courses, 'race')
     second.revokeOwner()
     second.race.advance(0.05, input)
     expect(second.app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
     expect(second.race.snapshot().state).toBeNull()
+    expect(driftBests.record).not.toHaveBeenCalled()
     for (const write of [...writes, ...second.writes]) expect(write).not.toHaveBeenCalled()
   })
 })

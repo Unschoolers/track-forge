@@ -91,7 +91,7 @@ it('keeps one-lap circuits editable and requires a distinct name to save a copy'
 
 it.each([
   { finished: true, score: 0, title: '0 pts', status: 'Finished' },
-  { finished: false, score: 220, title: 'DNF', status: 'Time ran out · 220 pts banked' },
+  { finished: false, score: 220, title: 'DNF', status: 'Time ran out' },
 ])('distinguishes a $title result and retries with the selected car', ({ finished, score, title, status }) => {
   const dispatch = vi.fn()
   const result = { finished, score, bestSlide: score, elapsed: finished ? 17.125 : course.layout.seconds, scoringSeconds: finished ? 0 : 2.2 }
@@ -100,6 +100,7 @@ it.each([
   const click = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)).click()
   expect(modal.querySelector('.drift-points')?.textContent).toBe(title)
   expect(modal.querySelector('.drift-outcome')?.textContent).toBe(status)
+  if (!finished) expect(modal.querySelector('.drift-comparison')?.textContent).toBe('220 pts banked')
   expect(modal.querySelector('.drift-stats')?.textContent).toContain(finished ? '00:17.125' : '00:45.000')
   expect(modal.querySelector('.drift-stats')?.textContent).toContain(finished ? '0.00 s' : '2.20 s')
   expect(modal.querySelector('[data-action="drift-save"]')).toBeNull()
@@ -142,4 +143,61 @@ it('keeps Play disabled until the draft is valid', () => {
     expect(play.disabled).toBe(key === 'drift-blank')
     disposeMenu(editor)
   }
+})
+
+it('shows the personal best for the selected car and distinguishes an unavailable record', () => {
+  const bests = { blue: { score: 1130, elapsed: 10.073 }, red: null }
+  const modal = createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint, bests },
+    { snapshot: menuState, dispatch: vi.fn() }, vi.fn())
+  const hint = requireFixture(modal.querySelector('.drift-hint'))
+  const select = (car: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`button[data-car="${car}"]`)).click()
+  expect(hint.querySelector('strong')?.textContent).toBe('1,130 pts')
+  select('green')
+  expect(hint.textContent).toBe('Finish to set a personal best.')
+  select('red')
+  expect(hint.textContent).toBe('Personal best unavailable on this device.')
+  select('blue')
+  expect(hint.querySelector('strong')?.textContent).toBe('1,130 pts')
+})
+
+it('distinguishes a new personal best from a retained best on timeout and a failed save', () => {
+  const finish = requireFixture(menus.get('drift-finish'))()
+  const timeout = requireFixture(menus.get('drift-timeout'))()
+  expect(finish.querySelector('.drift-outcome')?.textContent).toBe('New personal best')
+  expect(finish.querySelector('.drift-comparison')?.textContent).toBe('+236 pts over your best')
+  expect(timeout.querySelector('.drift-points')?.textContent).toBe('DNF')
+  expect(timeout.querySelector('.drift-retained')?.textContent).toContain('1,366 pts · 00:22.258')
+  disposeMenu(finish)
+  disposeMenu(timeout)
+  const result = { finished: true, score: 12, bestSlide: 12, elapsed: 19, scoringSeconds: 1, bestUnavailable: true } as const
+  const modal = createDriftModal({ type: 'drift', solo: true, layout: sprint, result },
+    { snapshot: menuState, dispatch: vi.fn() }, vi.fn())
+  expect(modal.querySelector('.drift-comparison')?.textContent).toBe('Personal best not saved.')
+  expect(modal.querySelector('.drift-points')?.textContent).toBe('12 pts')
+})
+
+it('shows a time gain for matching points and keeps sub-millisecond gains visible', () => {
+  for (const [previous, delta] of [[20.25, '0.250'], [20.0001, '<0.001']] as const) {
+    const result = { finished: true, score: 120, bestSlide: 120, elapsed: 20, scoringSeconds: 1.2,
+      newBest: true, previousBest: { score: 120, elapsed: previous } } as const
+    const modal = createDriftModal({ type: 'drift', solo: true, layout: sprint, result },
+      { snapshot: menuState, dispatch: vi.fn() }, vi.fn())
+    expect(modal.querySelector('.drift-comparison')?.textContent).toBe(`${delta} s faster · Same score`)
+  }
+})
+
+it('uses the four Drift settings on each race picker tile, including after selection changes', () => {
+  const state = menuState()
+  const modal = createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint },
+    { snapshot: () => state, dispatch: vi.fn() }, vi.fn())
+  const green = requireFixture(modal.querySelector<HTMLButtonElement>('[data-car="green"]'))
+  const tune = requireFixture(modal.querySelector('[data-action="drift-tune"]'))
+  const icon = requireFixture(tune.querySelector('svg'))
+  green.click()
+  expect(tune.querySelector('svg')).toBe(icon)
+  expect(green.getAttribute('aria-pressed')).toBe('true')
+  expect(modal.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
+  expect([...green.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => stat.dataset.attribute))
+    .toEqual(['steering', 'rearGrip', 'power', 'braking'])
+  expect(modal.querySelector('[data-action="drift-tune"]')?.textContent).toBe('Tune Green')
 })

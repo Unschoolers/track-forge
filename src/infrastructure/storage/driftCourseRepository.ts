@@ -2,12 +2,11 @@ import { normalizeTrackName } from '@/application/library/trackName'
 import type { DriftCourseStore, SavedDriftCourse } from '@/application/ports/driftCourseStore'
 import { type KeyValueStore, readStorageValue } from '@/application/ports/storage'
 import { type Layout, normalizeDriftLayout } from '@/domain/race/driftLayouts'
-import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
+import { driftOwnerKey } from '@/infrastructure/storage/storageKeys'
 
 const FORMAT_VERSION = 1
 const MAX_COURSES = 64
 const MAX_STORAGE_LENGTH = 128_000
-const MAX_OWNER_LENGTH = 256
 const MAX_ID_LENGTH = 64
 
 interface StoredLayout {
@@ -31,17 +30,6 @@ interface StoredEnvelope {
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function validOwner(owner: string): string {
-  if (typeof owner !== 'string' || owner.length === 0 || owner.length > MAX_OWNER_LENGTH || owner.trim() !== owner) {
-    throw new TypeError('Invalid Drift course owner.')
-  }
-  try {
-    return `${STORAGE_KEYS.adminDriftCourses}:${encodeURIComponent(owner)}`
-  } catch {
-    throw new TypeError('Invalid Drift course owner.')
-  }
 }
 
 function validId(id: unknown): id is string {
@@ -189,11 +177,11 @@ export class BrowserDriftCourseRepository implements DriftCourseStore {
   constructor(private readonly storage: KeyValueStore) {}
 
   list(owner: string): readonly SavedDriftCourse[] {
-    return Object.freeze([...readCourses(this.storage, validOwner(owner))])
+    return Object.freeze([...readCourses(this.storage, driftOwnerKey('adminDriftCourses', owner))])
   }
 
   save(owner: string, input: SavedDriftCourse): SavedDriftCourse {
-    const key = validOwner(owner)
+    const key = driftOwnerKey('adminDriftCourses', owner)
     const course = validateInput(input)
     const current = [...readCourses(this.storage, key)]
     const index = current.findIndex((item) => item.id === course.id)
@@ -214,7 +202,7 @@ export class BrowserDriftCourseRepository implements DriftCourseStore {
   }
 
   remove(owner: string, id: string, revision: number): void {
-    const key = validOwner(owner)
+    const key = driftOwnerKey('adminDriftCourses', owner)
     if (!validId(id) || !Number.isSafeInteger(revision) || revision < 1)
       throw new TypeError('Invalid Drift course revision.')
     const current = [...readCourses(this.storage, key)]

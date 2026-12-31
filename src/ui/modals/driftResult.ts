@@ -1,0 +1,85 @@
+import type { DriftOverlay } from '@/application/appState'
+import type { DriftBest } from '@/application/ports/driftBestStore'
+import { CAR_SPECS } from '@/domain/config'
+import type { CarId } from '@/domain/model'
+import { titleArtworkByCar } from '@/presentation/titleArtwork'
+import { createRaceIcon } from '@/ui/components/raceIcon'
+import { button, element } from '@/ui/dom'
+import { formatRaceTime } from '@/ui/format'
+import { createModalFrame } from './modalFrame'
+
+const PRECISION = 2
+const TIME_DIGITS = 3
+type Result = NonNullable<DriftOverlay['result']>
+type Summary = { title: string; car: CarId; result: Result; best: DriftBest | null | undefined }
+type Actions = { prepare: () => void; retry: () => void; close: () => void }
+
+function points(score: number) {
+  return `${score.toLocaleString('en-US')} pts`
+}
+
+export function showDriftTarget(hint: HTMLElement, overlay: DriftOverlay, car: CarId) {
+  const best = overlay.bests?.[car]
+  if (best) {
+    hint.replaceChildren(element('span', 'drift-best-label', 'Personal best'), element('strong', '', points(best.score)),
+      element('time', '', formatRaceTime(best.elapsed)))
+  } else if (best === null) {
+    hint.textContent = 'Personal best unavailable on this device.'
+  } else {
+    hint.textContent = overlay.bests ? 'Finish to set a personal best.' : 'Link drifts and finish before time runs out.'
+  }
+}
+
+function statistic(name: string, value: string) {
+  const row = element('div', 'drift-stat')
+  row.append(element('dt', '', name), element('dd', '', value))
+  return row
+}
+
+function outcome(result: Result) {
+  if (!result.finished) return 'Time ran out'
+  return result.newBest ? 'New personal best' : 'Finished'
+}
+
+function comparison({ result, best }: Summary) {
+  if (!result.finished) return `${points(result.score)} banked`
+  if (result.bestUnavailable) return 'Personal best not saved.'
+  const previous = result.previousBest
+  if (previous) {
+    if (result.score > previous.score) return `+${points(result.score - previous.score)} over your best`
+    const delta = (previous.elapsed - result.elapsed).toFixed(TIME_DIGITS)
+    return `${Number(delta) ? delta : '<0.001'} s faster · Same score`
+  }
+  if (!best || result.newBest) return ''
+  return `Best ${points(best.score)} · ${formatRaceTime(best.elapsed)}`
+}
+
+export function driftFinish(summary: Summary, actions: Actions) {
+  const { title, car, result } = summary
+  const frame = createModalFrame(outcome(result), title, actions.close, 'results-modal race-summary drift-result')
+  frame.overlay.style.setProperty('--session-artwork-image', `url("${titleArtworkByCar[car]}")`)
+  frame.header.querySelector('.modal-title')?.classList.add('drift-outcome')
+  const hero = element('p', 'results-finish-time')
+  hero.append(element('strong', 'race-finish-time drift-points', result.finished ? points(result.score) : 'DNF'))
+  const stats = element('dl', 'drift-stats')
+  stats.setAttribute('aria-label', `${CAR_SPECS[car].name} · Drift`)
+  stats.append(
+    statistic(result.finished ? 'Finish time' : 'Time limit', formatRaceTime(result.elapsed)),
+    statistic('Scoring time', `${result.scoringSeconds.toFixed(PRECISION)} s`),
+    statistic('Best slide', points(result.bestSlide)),
+  )
+  frame.body.append(hero)
+  const message = comparison(summary)
+  if (message) frame.body.append(element('p', 'drift-comparison', message))
+  if (!result.finished && summary.best) {
+    frame.body.append(element('p', 'drift-retained', `Best ${points(summary.best.score)} · ${formatRaceTime(summary.best.elapsed)}`))
+  }
+  frame.body.append(stats)
+  const primary = element('div', 'results-primary-actions')
+  const retry = button('Retry', 'drift-retry', actions.retry, 'button button-primary')
+  retry.prepend(createRaceIcon('restart', 'result-icon'))
+  primary.append(retry, button('Setup', 'drift-prepare', actions.prepare))
+  frame.footer.classList.add('results-footer')
+  frame.footer.append(primary)
+  return frame.overlay
+}

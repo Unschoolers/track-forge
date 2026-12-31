@@ -1,10 +1,7 @@
 .home-mode-panel:has(.home-drift) { grid-template-columns: minmax(0, 1fr) 25%; }
 .home-mode-panel .home-drift { padding-inline: .3rem; }
 .drift-modal .modal-card { width: min(100%, 32rem); }
-.drift-modal .modal-body, .drift-options, .drift-map { display: grid; gap: .75rem; align-content: safe center; }
-.drift-map { justify-items: center; gap: .35rem; }
-.drift-map canvas { width: min(100%, 48dvh); aspect-ratio: 16 / 11; border-radius: .75rem; }
-.drift-hint { font-size: .82rem; text-align: center; }
+.drift-modal .modal-body, .drift-modal .drift-options { display: grid; gap: .75rem; align-content: safe center; }
 .drift-modal .tf-menu-choice-label { font-size: .88rem; padding-inline: .18rem; }
 .drift-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.3fr; gap: .5rem; }
 .drift-modal .tf-menu-action { padding-inline: .45rem; font-size: .96rem; }
@@ -12,19 +9,11 @@
 @media (orientation: landscape) and (min-width: 540px) {
   .drift-modal .modal-card { width: min(100%, 54rem); }
   .drift-modal .modal-body { grid-template-columns: 1fr 1fr; align-items: center; }
-  .drift-map canvas { width: min(100%, 64dvh); }
 }
 @media (max-height: 450px) {
   .drift-modal .modal-card { gap: .4rem; padding-block: .5rem; }
   .drift-modal .modal-header, .drift-modal .modal-footer { padding-block: .25rem; }
-  .drift-options { gap: .35rem; }
 }
-.drift-total { display: grid; justify-items: center; align-content: center; gap: .4rem; text-align: center; }
-.drift-total img { width: min(65%, 13rem); height: clamp(4rem, 14dvh, 7.5rem); object-fit: contain; margin-block-end: .4rem; }
-#app .drift-solo .modal-header { grid-template-columns: 44px minmax(0, 1fr); }
-.drift-options [data-action='drift-tune'] { min-height: 44px; gap: .6rem; }
-.drift-options [data-action='drift-tune'] img { width: 3rem; height: 1.65rem; object-fit: contain; }
-.drift-tune-chevron { width: 1rem; height: 1rem; transform: rotate(180deg); }
 #app :is(.drift-modal, .track-library-modal):has([data-action='library-drift'], [data-action='drift-courses']) .modal-header {
   grid-template-columns: 44px minmax(0, 1fr) auto;
 }
@@ -61,44 +50,79 @@
   .drift-course-settings > .drift-course-rules:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 400px) and (max-height: 680px) {
-  .drift-modal:not(.drift-solo) .modal-header > div { display: contents; }
+  .drift-modal .modal-header > div { display: contents; }
   .drift-modal .modal-header .modal-subtitle { grid-row: 2; grid-column: 1 / -1; margin: 0; }
   .drift-modal .modal-header, .drift-modal .modal-body { gap: .35rem; padding-block: .5rem; }
   #app .drift-modal .modal-header { display: grid; align-items: center; }
-  .drift-map canvas { width: min(100%, 35dvh); }
-  .drift-options { gap: .35rem; }
 }
 @media (orientation: landscape) and (max-height: 360px) {
   .drift-modal .modal-body { padding-block: .25rem; align-items: safe center; }
   .drift-modal .modal-header .modal-subtitle { font-size: .76rem; line-height: 1.2; }
-  .drift-map canvas { width: min(100%, 51dvh); }
   .drift-modal .modal-card { gap: .2rem; padding-block: 0; }
-  .drift-options, .drift-course-settings { gap: .2rem; }
+  .drift-modal .drift-options, .drift-course-settings { gap: .2rem; }
 }
 @media (orientation: landscape) and (max-height: 360px), (max-width: 400px) and (max-height: 610px) {
   .drift-modal .tf-menu-legend { position: absolute; clip-path: inset(50%); }
 }
 
-@media (orientation: landscape) and (min-width: 540px) and (max-height: 500px) {
-  #app .drift-solo .modal-body { padding-block: .35rem; }
-  .drift-solo .drift-map canvas { width: min(100%, 51dvh); }
+/* Solo uses the race preparation car picker and the race summary artwork. */
+#app .drift-solo .modal-body, .drift-solo .drift-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+  gap: clamp(.65rem, 2.5dvh, 1.5rem);
 }
-.drift-points {
-  font: italic 800 clamp(2.25rem, 9vw, 4rem)/1 'Track Forge Title', system-ui, sans-serif;
-  letter-spacing: -.035em;
-  color: var(--tf-accent);
+.drift-map { display: grid; place-items: center; min-width: 0; }
+.drift-map canvas { width: min(100%, 61dvh); aspect-ratio: 16 / 11; border-radius: .9rem; }
+#app .drift-solo .race-preparation-picker { padding: 0; }
+.drift-solo .car-choice-tuning { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.drift-solo .race-preparation-picker .car-choice { white-space: nowrap; }
+.drift-options .button { display: flex; gap: .6rem; align-items: center; justify-content: center; min-height: 44px; }
+.drift-options .home-navigation-icon { width: 1.35rem; height: 1.35rem; }
+.drift-hint {
+  display: grid;
+  min-height: 3.5rem;
+  align-content: center;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: .15rem .4rem;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.drift-outcome { font: 650 .97rem/1.15 var(--menu-control-font); }
-.drift-stats { margin: 0; font-variant-numeric: tabular-nums; }
-.drift-stat { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-block: .55rem; }
-.drift-stat dt { color: var(--menu-muted); }
-.drift-stat dd { margin: 0; font-weight: 750; }
-@media (orientation: landscape) and (max-height: 450px) {
-  .drift-total { gap: .2rem; }
-  .drift-total img { height: 3rem; margin: 0; }
-  .drift-points { font-size: 2.25rem; }
-  .drift-stat { padding-block: .35rem; }
+.drift-hint:not(:has(strong)) { display: block; color: var(--menu-muted); }
+.drift-best-label { grid-column: 1 / -1; font-size: .9rem; color: var(--menu-muted); }
+.drift-hint strong { font: italic 800 clamp(1.6rem, 7vw, 2.4rem)/1 'Track Forge Title', system-ui, sans-serif; color: var(--menu-accent); }
+.drift-hint time { font-size: clamp(1rem, 4.6vw, 1.5rem); }
+.drift-retained { margin: 0; font-weight: 650; }
+.drift-comparison { margin: 0; font: 750 clamp(1rem, 4.25vw, 1.25rem)/1.15 var(--menu-control-font); color: var(--menu-accent); }
+.drift-stats {
+  margin: auto 0 0;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: space-between;
+  gap: .3rem;
+  font-variant-numeric: tabular-nums;
+}
+.drift-stat dt { color: var(--menu-muted); font-size: clamp(.76rem, 3.6vw, .98rem); }
+.drift-stat dd { margin: .2em 0 0; font: 750 clamp(.92rem, 4vw, 1.2rem)/1.1 var(--menu-control-font); }
+@media (orientation: landscape) and (min-width: 540px), (min-width: 850px) {
+  #app .drift-solo .modal-body { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; }
+  .drift-map canvas { width: min(100%, 76dvh); }
+}
+@media (max-height: 680px) {
+  #app .drift-solo .modal-body, .drift-solo .drift-options { gap: .5rem; }
+  .drift-solo .drift-hint { min-height: 2.7rem; }
+  .drift-best-label { font-size: .8rem; }
+  .drift-hint strong { font-size: 1.45rem; }
+  .drift-hint time, .drift-comparison { font-size: .98rem; }
+}
+@media (max-height: 380px) {
+  .drift-map canvas { width: min(100%, 74dvh); }
+  #app .drift-solo .drift-options { gap: .35rem; }
+  #app .drift-solo .race-preparation-picker .car-choice { font-size: .62rem; }
+  .drift-solo .drift-hint { min-height: 2.45rem; }
+  .drift-stat dt { font-size: .78rem; }
+  .drift-stat dd { font-size: .9rem; }
 }
 
 .editor-screen[data-editor-game] .arcade-dock.drift-dock {

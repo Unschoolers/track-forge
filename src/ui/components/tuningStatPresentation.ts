@@ -5,26 +5,33 @@ export const TUNING_STAT_LABELS: Readonly<Record<PlayerAttribute, string>> = {
   speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
 }
 
+export const DRIFT_LABELS = { steering: 'Steering lock', rearGrip: 'Rear grip', power: 'Power', braking: 'Brake bite' }
+
 const PERCENT = 100
 
 /** Display the saved Garage allocation, not derived vehicle performance. */
 export function createCompactTuningMeter(allocation: PlayerStatAllocation) {
+  return createAllocationMeter(PLAYER_ATTRIBUTES, allocation, TUNING_STAT_LABELS, PLAYER_STAT_MAX)
+}
+
+export function createAllocationMeter<Key extends string>(attributes: readonly Key[], allocation: Readonly<Record<Key, number>>,
+  names: Readonly<Record<Key, string>>, maximum: number) {
   const meter = element('span', 'car-choice-tuning')
   meter.setAttribute('aria-hidden', 'true')
   const labels: string[] = []
-  for (const attribute of PLAYER_ATTRIBUTES) {
+  for (const attribute of attributes) {
     const points = allocation[attribute]
-    const label = TUNING_STAT_LABELS[attribute]
+    const label = names[attribute]
     const stat = element('span', 'car-tuning-stat')
     stat.dataset.attribute = attribute
     stat.dataset.points = String(points)
     const bar = element('span', 'car-tuning-meter')
     const fill = element('span', 'car-tuning-fill')
-    fill.style.setProperty('--tuning-fill', `${points * PERCENT / PLAYER_STAT_MAX}%`)
+    fill.style.setProperty('--tuning-fill', `${points * PERCENT / maximum}%`)
     bar.append(fill)
     stat.append(bar, element('span', 'car-tuning-letter', label.charAt(0)))
     meter.append(stat)
-    labels.push(`${label}: ${points} of ${PLAYER_STAT_MAX} points`)
+    labels.push(`${label}: ${points} of ${maximum} points`)
   }
   return { meter, description: labels.join('. ') }
 }

@@ -138,6 +138,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
   })
   const race = new RaceGameCoordinator({
     driftCourses: dependencies.driftCourses,
+    driftBests: dependencies.driftBests,
     createDriftId: dependencies.createTrackId ?? (() => crypto.randomUUID()),
     preferencesStore: dependencies.preferencesStore,
     raceSession: dependencies.raceSession,
