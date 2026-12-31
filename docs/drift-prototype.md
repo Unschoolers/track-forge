@@ -122,3 +122,23 @@ Run `npm run qa:drift:reference -- --tune --workers 8 --out tuning.json` for the
 4. Freeze choices and compare them with stock on 48 held-out variations of the same driver styles, each under both pedal modes. Read `validation` for points per attempt, qualifying counts, clean medians and the raw score vectors in driver order. Identical picks share one retest. Read `peaks` and `stockPeaks` for the best clean discovery runs. No validation scores feed back into selection.
 
 The sweep stops invalid runs early. The stock reference command continues to record full diagnostics. Peaks describe the tested inputs. Other lines may score higher. Driver variation measures sensitivity to controls. It does not estimate the player population. Recalibrate per course and check held-out scores before proposing Cup targets.
+
+### Discover clean scoring lines and prepare a Drift Cup
+
+Run a bounded offline search for one featured car and one legal Garage build:
+
+```sh
+npm run qa:drift:calibrate -- --car blue --build 1/10/3/6 --budget 512 --out /path/to/calibration.json
+```
+
+The default inputs are the two built-in courses. `--input` accepts exactly the same private layout/collection JSON as the reference study. A budget is **per course and pedal mode** (1–2,000 attempts), including seeds and failed candidates; use 256 or more for discovery, not the 1-attempt smoke test. The selected build is frozen across the collection. The output file must not exist.
+
+The optimizer maximizes actual banked points; fractional finish time breaks ties. It searches requested steering, binary accelerator and brake sequences independently for manual and automatic acceleration, using existing feedback drivers and exact-match preset traces only as seeds. Deterministic coarse/fine edits reuse immutable solver checkpoints. Periodic exploration retains a further-progressing clean prefix and switches feedback policies when no scoring finish has been found. No track-specific optimization logic is required for custom courses. The best witness is always replayed from GO against the actual solver and must remain inside the cones, attached, score positive points and finish before the deadline. This policy is stricter than the private game's recovery rules and does not change gameplay.
+
+The report records the best known clean line, its exact inputs, points, fractional finish tick, accepted gates, seed baseline, budget and convergence. It binds the ordered geometry and rules to the chosen car, build, pedal modes, rules schema and source revision (including local solver/optimizer edits). A peak is an **attained lower bound on the best possible score**, not a theoretical maximum or necessarily a repeatable player target.
+
+After selection, twelve fixed, previously unused perturbations independently shift steering gain, steering bias or brake timing. Failed or non-scoring attempts count as zero; the original input stream is not extended. The all-attempt mean and clean-finish count measure sensitivity of this open-loop witness, not player ability or population success rate. Neither perturbations nor player results change the selected peak.
+
+Cup Studio → Drift Studio imports a calibration report or a previously exported private Drift draft. A worker verifies the exact winning inputs and all twelve perturbations, rejects stale geometry/rules or incorrect replay evidence, and derives the visual trajectory from the replay itself (never from submitted poses). Choose and reorder rounds, name the Cup and export the private draft with the featured car, fixed allocation, round layouts and evidence intact. The readiness text describes only reproducible clean lines per pedal mode; it does not imply publication eligibility.
+
+Single-car Drift Cups do not need cross-car handicaps. Keep raw points and use calibration to design the course and select the featured car/build. Search results and sensitivity evidence do not authorize competitive ranking, normalization, rewards, or publication. Verified Drift Cup protocol, draft persistence on the server, and certification/publication require a separately reviewed immutable rules and replay contract. Existing race Cups are unchanged.

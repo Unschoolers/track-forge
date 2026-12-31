@@ -189,3 +189,7 @@ Before a scheduled dedicated-storage Cup starts (and outside the five-minute sta
 Train uses the round’s car, lap count, weather and lighting. A point-to-point course finishes after one run. Online verified rounds use the Cup rival picker and default to the world leader. If the selected replay is missing, training tries the leader, then runs solo. Restart reuses the loaded opponent and resets the race clock.
 
 The HUD and results show the best completed race, best lap, last lap and the last lap’s difference from the previous best. These figures stay in memory across restarts and clear on exit. Training never consumes Cup starts or retries, saves a replay, submits a time or grants rewards.
+
+### Private Drift Cup authoring
+
+The Drift Studio view imports deterministic calibration artifacts produced by `npm run qa:drift:calibrate`. It independently replays the clean scoring witnesses and holdout perturbations in a worker, displays each observed trajectory and its sensitivity separately for manual/automatic pedals, and exports locally reopenable ordered drafts with a single featured car and frozen build. No public schedule, existing Cup revision, scores, records, rewards or verification routes are changed. A private Drift export is not accepted as an ordinary verified race Cup; official Drift proof admission and scoring need an independently reviewed versioned contract. See [Discover clean scoring lines](drift-prototype.md#discover-clean-scoring-lines-and-prepare-a-drift-cup) for the calibration command and interpretation.

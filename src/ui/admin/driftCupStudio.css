@@ -1,0 +1,12 @@
+.admin-drift-studio { min-width: 0; }
+.admin-drift-studio input[type="file"] { max-width: 100%; min-width: 0; }
+.admin-drift-setup { overflow-wrap: anywhere; text-transform: none; }
+.admin-drift-round { padding: .8rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+.admin-drift-round-heading .admin-announcement-field { display: flex; align-items: center; justify-content: space-between; gap: .65rem; margin: 0; min-height: 44px; }
+.admin-drift-round-heading input { flex: none; width: 1.2rem; height: 1.2rem; }
+.admin-drift-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; }
+.admin-drift-mode { display: grid; align-content: start; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-drift-mode small { line-height: 1.4; }
+.admin-drift-score { font-size: 1.45rem; font-variant-numeric: tabular-nums; color: var(--tf-accent); }
+.admin-drift-route { display: grid; gap: .2rem; }
+.admin-drift-map { display: block; width: 100%; height: 9rem; }
