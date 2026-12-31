@@ -227,7 +227,7 @@ export class RaceGameCoordinator {
     try {
       const { prepareDriftPreview } = await import('./driftPreview')
       if (!this.canLaunchDrift(overlay, context)) return
-      const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences.driftBuilds?.[context.car])
+      const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences)
       if (!this.startEditorTestDriveSession(track, setup)) throw new Error('Drift preview unavailable')
       this.driftReturn = context
       this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, editorTestDrive: true,

@@ -1,3 +1,4 @@
+import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
 import { createDriftBuild, DEFAULT_DRIFT_BUILD, type DriftBuild } from '@/domain/race/driftBuild'
 import {
 	type DriftRun,
@@ -32,7 +33,11 @@ export class DriftTrial {
 	readonly step: RaceStep = (state, input, _deltaSeconds, random) =>
 		this.advance(state, input, random)
 
-	constructor(private readonly seconds: number, build = DEFAULT_DRIFT_BUILD) {
+	constructor(
+		private readonly seconds: number,
+		build = DEFAULT_DRIFT_BUILD,
+		private readonly autoAccelerate = false,
+	) {
 		this.build = build === DEFAULT_DRIFT_BUILD ? build : createDriftBuild(build)
 	}
 
@@ -71,7 +76,9 @@ export class DriftTrial {
 	): RaceStepResult {
 		if (state.phase !== 'running') return { state, events: [] }
 		const previous = this.read()
-		const run = stepDriftRun(previous, input)
+		// Sample speed and tire slip on each physics tick, including frame catch-up.
+		const controls = this.autoAccelerate ? applyDriftAutoThrottle(previous, input) : input
+		const run = stepDriftRun(previous, controls)
 		this.run = run
 		const elapsed =
 			state.elapsed +

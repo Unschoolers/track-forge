@@ -1,3 +1,4 @@
+import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { startDriftRun, recoverDriftRun, stepDriftRun, type DriftRun } from '@/domain/race/driftRun'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
@@ -90,7 +91,8 @@ function tick() {
   if (ready > 0) { ready--; return }
   if (current?.status !== 'driving') return
   const previous = current
-  current = stepDriftRun(previous, inputForPedals(controls.snapshot(), pedals))
+  const input = inputForPedals(controls.snapshot(), pedals)
+  current = stepDriftRun(previous, pedals === 'auto' ? applyDriftAutoThrottle(previous, input) : input)
   scene?.tick(previous, current)
 }
 

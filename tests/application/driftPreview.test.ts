@@ -8,9 +8,11 @@ import type { CloudAccount, CloudProgressPort } from '@/application/progression/
 import { RaceSession } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
 import { DEFAULT_DRIFT_BUILD, DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
 import { resolveDriftCalibration } from '@/domain/race/driftCalibration'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
+import { stepDriftRun } from '@/domain/race/driftRun'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -22,6 +24,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 
 const originalTrack = createStarterTrack(asTrackId('before-drift'), 1)
 const preferences: Preferences = { car: 'red', difficulty: 'hard', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
+const manualPreferences: Preferences = { ...preferences, pedalMode: 'manual' }
 const input = { steering: 0, throttle: 1, braking: false }
 const openDrift = { type: 'open-drift' } satisfies AppCommand
 const startDrift = { type: 'start-drift', layout: sprint, car: 'blue' } satisfies AppCommand
@@ -156,7 +159,7 @@ describe('owner Drift preview', () => {
   })
 
   it('isolates the Drift profile from race garage builds in both directions', async () => {
-    const saved = { ...preferences, playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: {
+    const saved = { ...manualPreferences, playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: {
       speed: 3, acceleration: 10, handling: 10, braking: 1, offroad: 1,
     } } }
     const before = structuredClone(saved)
@@ -172,7 +175,7 @@ describe('owner Drift preview', () => {
   })
 
   it('returns the banked points from a valid finish and starts a fresh run on retry', async () => {
-    const { app, race, writes } = fixture()
+    const { app, race, writes } = fixture(true, manualPreferences)
     await launch(app)
     race.advance(requireFixture(race.snapshot().state).countdown, input)
     replay(race, driftSprintInputs)
@@ -184,7 +187,7 @@ describe('owner Drift preview', () => {
   })
 
   it('returns a DNF score to the Drift editor without recording the attempt', async () => {
-    const { app, race, writes, ghosts } = fixture()
+    const { app, race, writes, ghosts } = fixture(true, manualPreferences)
     await launch(app)
     const started = race.snapshot()
     const trial = requireFixture(started.setup?.driftTrial)
@@ -220,6 +223,53 @@ describe('owner Drift preview', () => {
     expect(app.snapshot().currentTrack).toBe(originalTrack)
     expect(race.snapshot().state).toBeNull()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+})
+
+describe('owner Drift pedals', () => {
+  const red = { steering: 6, rearGrip: 4, power: 7, braking: 3 }
+  const entry = [
+    [100, input],
+    [6, { ...input, steering: -1, braking: true }],
+    [30, { ...input, steering: -1 }],
+  ] as const
+
+  // Auto and a held manual pedal both arrive at RaceSession as full throttle.
+  // Two ticks per frame catch a taper that samples speed only once per frame.
+  function driveEntry(race: RaceSession, auto: boolean) {
+    const trial = requireFixture(race.snapshot().setup?.driftTrial)
+    let expected = trial.read()
+    let tapered = false
+    for (const [ticks, pedals] of entry) {
+      for (let tick = 0; tick < ticks; tick++) {
+        const mapped = auto ? applyDriftAutoThrottle(expected, pedals) : pedals
+        if (!pedals.braking && mapped.throttle < 1) tapered = true
+        expected = stepDriftRun(expected, mapped)
+        if (tick % 2 === 1) race.advance(2 * RACE_TICK_SECONDS, pedals)
+      }
+    }
+    expect(tapered).toBe(auto)
+    expect(trial.read().driver).toEqual(expected.driver)
+    expect(trial.read().score).toEqual(expected.score)
+  }
+
+  it.each(['auto', 'manual', 'unset'] as const)('uses %s pedals through recovery and restart', async mode => {
+    const { app, race } = fixture(true, {
+      ...preferences, driftBuilds: { ...DEFAULT_DRIFT_BUILDS, red },
+      ...(mode === 'unset' ? {} : { pedalMode: mode }),
+    })
+    app.dispatch(openDrift)
+    app.dispatch({ type: 'start-drift', layout: circuit, car: 'red' })
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    driveEntry(race, mode !== 'manual')
+    race.resetPlayer()
+    expect(race.snapshot().setup?.driftTrial?.read().driver.speed).toBe(0)
+    driveEntry(race, mode !== 'manual')
+    app.dispatch({ type: 'pause-race' })
+    app.dispatch({ type: 'restart-race' })
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    driveEntry(race, mode !== 'manual')
   })
 })
 

@@ -46,8 +46,13 @@ const PILOT_ENTRY_SPEED = 120
 const PILOT_ENTRY_STEERING = 0.36
 
 function segmentAhead(run: DriftRun, samples: number) {
-  const { segments } = run.course
-  return requireFixture(segments[(run.progress.cursor + samples) % segments.length])
+  const { segments, closed } = run.course
+  const index = run.progress.cursor + samples
+  if (closed || index < segments.length) return requireFixture(segments[index % segments.length])
+  // On a sprint the driver aims past the finish, never back at the start.
+  const last = requireFixture(segments.at(-1))
+  const extra = index - last.index
+  return { bend: 0, start: { x: last.start.x + extra * last.delta.x, y: last.start.y + extra * last.delta.y } }
 }
 
 function canTap(run: DriftRun, policy: CircuitPolicy, heading: number, bendTicks: number) {
@@ -110,7 +115,22 @@ const circuitPolicies: readonly CircuitPolicy[] = [
   { name: 'medium-look-ahead', gain: 2, lookAhead: 12, targetSpeed: 235, driftHeading: 0.42, tapTicks: 5 },
 ]
 
-export const adaptiveCircuitControls: DriftControls[] = circuitPolicies.map(policy => ({
-  name: policy.name,
-  begin: () => beginCircuitPolicy(policy),
-}))
+function adaptiveControls(policy: CircuitPolicy): DriftControls {
+  return { name: policy.name, begin: () => beginCircuitPolicy(policy) }
+}
+
+export const adaptiveCircuitControls = circuitPolicies.map(adaptiveControls)
+const tappingControls = adaptiveCircuitControls.filter(policy => policy.name !== 'grip')
+
+// Longer sight lines cover the open S-bend in either direction, without
+// changing the archived circuit drivers or giving any car a bespoke line.
+const sprintPolicies: readonly CircuitPolicy[] = [
+  { name: 'sprint-medium', gain: 3.5, lookAhead: 14, targetSpeed: 235, driftHeading: 0.4, tapTicks: 6 },
+  { name: 'sprint-gentle', gain: 1.5, lookAhead: 18, targetSpeed: 235, driftHeading: 0.4, tapTicks: 6 },
+  { name: 'sprint-sharp', gain: 5, lookAhead: 18, targetSpeed: 235, driftHeading: 0.4, tapTicks: 6 },
+]
+
+export const automaticControls = {
+  circuit: tappingControls,
+  'point-to-point': [...tappingControls, ...sprintPolicies.map(adaptiveControls)],
+}
