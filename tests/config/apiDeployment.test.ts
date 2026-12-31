@@ -44,9 +44,9 @@ it('verifies the same backend dependencies on PRs and main, but deploys only on 
   }
   const push = pathList('push')
   expect(push).toEqual(pathList('pull_request'))
-  for (const path of ['apps/api/**', 'src/domain/**', 'src/application/library/trackImport.ts',
+  for (const path of ['apps/api/**', 'src/domain/**', 'src/application/calibration/**', 'src/application/library/trackImport.ts',
     'src/application/library/trackSignature.ts', 'src/application/race/ghostRecording.ts',
-    'src/application/race/ghostReplay.ts', 'tests/fixtures/desertSandAi.trackforge.json', '.github/workflows/deploy-api.yml',
+    'src/application/race/ghostReplay.ts', 'src/application/race/lapTiming.ts', 'tests/fixtures/desertSandAi.trackforge.json', '.github/workflows/deploy-api.yml',
     'config/browser-game.json']) {
     expect(push).toContain(`      - '${path}'`)
   }
@@ -143,6 +143,7 @@ it('packages the local worker and production verifier in the single API artifact
   expect(packaging).toContain('test -f dist/apps/api/src/index.js')
   expect(packaging).toContain('test -f dist/apps/api/src/replayWorkerEntry.js')
   expect(packaging).toContain('test -f dist/apps/api/src/race-verifier.mjs')
+  expect(packaging).toContain('test -f dist/apps/api/src/cup-optimizer.mjs')
   expect(packaging).toContain('test -f dist/apps/api/src/verification/raceVerifier.js')
   expect(packaging).toContain('commit=$(git rev-parse HEAD)')
   expect(packaging).toContain('"$commit" == "$GITHUB_SHA"')

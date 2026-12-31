@@ -1,3 +1,5 @@
+import { lineExport } from '@/application/calibration/cupOptimizationClient'
+import type { CupLineWitness } from '@/application/calibration/mixedLineSearch'
 import { racerIdentity, racerVersion } from './contentStudio/racerIdentity'
 import { populateRacerChoices } from './contentStudio/racerChoices'
 import { createBundledRacerPreview, createRacerEditorPreview, loadRacerPortrait } from './contentStudio/racerEditorArtwork'
@@ -7,7 +9,8 @@ import { applyCupScene } from '@/ui/components/cardScene'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
 import { decodeMixedCupCalibration, MIXED_CUP_SCORING, MIXED_ROUNDS, type MixedCupCalibration } from '@/domain/race/mixedCup'
-import { createCupCalibration, lineMetric } from './cupMixedCalibration'
+import { createCupCalibration } from './cupMixedCalibration'
+import { lineMetric } from './cupLineInsights'
 import { validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
@@ -15,7 +18,7 @@ import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupEventIdSuffix, cupEventId } from './cupEventId'
 import { createStudioNavigation } from './studioNavigation'
-import { createCupLineStudio } from './cupLineStudio'
+import { createCupLineStudio, frozenExports } from './cupLineStudio'
 import { createDriftCupStudio } from './driftCupStudio'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
@@ -107,7 +110,7 @@ function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftCo
 }
 interface CupDraftState {
   busy: boolean
-  prepared: { row: Summary; draft: Record<string, unknown> } | undefined
+  prepared: { row: Summary; draft: Record<string, unknown>; witnesses: readonly CupLineWitness[] } | undefined
 }
 
 type CupDraftContext = {
@@ -120,7 +123,7 @@ type CupDraftContext = {
   run: (work: () => Promise<void>) => Promise<void>
   load: () => Promise<void>
   showCreate: () => void
-  startLines: (row: Summary) => void
+  startLines: (row: Summary, witnesses?: readonly CupLineWitness[]) => void
   closeLines: (id: string) => void
   published: (id: string) => void
   refreshCalendar: () => Promise<void> | undefined
@@ -141,7 +144,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   }, { request, schedule: createDraftSchedule(panel), ...(racerClient ? { racerClient } : {}) })
   const { form, title, car, date, lineup, resetReview, wizard, skins } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
-  const lines = createCupLineStudio({ request, current: options.sessionCurrent ?? current, download, publish: body => applyCupPublication(context, body) })
+  const lines = createCupLineStudio({ request, current: options.sessionCurrent ?? current, download, publish: body => applyCupPublication(context, body),
+    improve: (id, targets) => { void improveDraft(context, id, targets) } })
   historySection.append(lines.root, element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
     if (state.busy || !current()) return
@@ -186,7 +190,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
   const context: CupDraftContext = { state, request, current, status, review, composer, run, load,
-    startLines: row => { showView('drafts'); lines.start(row) }, closeLines: lines.close, published: lines.published,
+    startLines: (row, witnesses) => { showView('drafts'); lines.start(row, witnesses) }, closeLines: lines.close, published: lines.published,
     showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh(), recoveryRequest }
   function showView(view: 'schedule' | 'create' | 'drafts') {
     navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.indexOf(historySection) : calendar ? 1 : 0)
@@ -468,6 +472,67 @@ async function renamePublishedCup(context: CupDraftContext, body: Record<string,
   })
 }
 
+function sameLineup(source: Summary, preview: Summary) {
+  const fields = ({ id, date, title, scoring, roundSettings, racerReward, extraReward }: Summary['definition']) =>
+    [id, date, title, scoring, roundSettings, racerReward, extraReward]
+  return source.id !== preview.id && JSON.stringify(fields(source.definition)) === JSON.stringify(fields(preview.definition)) &&
+    source.tracks.length === preview.tracks.length && source.tracks.every((track, i) => track.revision === preview.tracks[i]?.revision)
+}
+
+function strongerWitnesses(request: Request, original: Summary) {
+  const { id } = original
+  return Promise.all(original.tracks.map(async (_, round) => {
+    const response = await request({ action: 'line-export', id, round })
+    const tape = lineExport(response, id, round)
+    if (!tape) throw new Error('Missing best line. Refresh this draft.')
+    return tape
+  }))
+}
+
+async function improveDraft(context: CupDraftContext, sourceId: string, calibration: MixedCupCalibration) {
+  const { state, request, current, run, load } = context
+  if (state.busy || !current()) return
+  await run(async () => {
+    const source = await request({ action: 'open', id: sourceId })
+    if (!current()) return
+    const original = decodeCupSummary(source)
+    const { id, definition } = original
+    const old = definition.calibration
+    if (id !== sourceId || !old || old.driftSeconds !== calibration.driftSeconds)
+      throw new Error('Refresh the draft to review its targets.')
+    const { title, date, car, roundSettings, scoring, racerReward, extraReward } = definition
+    const draft = { title, date, car, eventId: definition.id, tracks: frozenExports(source, original.tracks.length), roundSettings, scoring, racerReward, extraReward, calibration }
+    const preview = decodeCupSummary(await request({ action: 'preview', draft }))
+    if (!current()) return
+    if (!sameCalibration(preview, calibration, car) || !sameLineup(original, preview))
+      throw new Error('The Cup changed during review. Refresh the draft list.')
+    const race = `Race  ${lineMetric(old.raceMicros, false)} → ${lineMetric(calibration.raceMicros, false)}`
+    const drift = `Drift  ${old.driftPoints} → ${calibration.driftPoints} pts`
+    if (!window.confirm(`Save a new private draft of ${title}?\n\n${race}\n${drift}\n\nBoth targets need fresh verification. The original Cup stays unchanged.`)) return
+    const witnesses = await strongerWitnesses(request, original)
+    if (!current()) return
+    const copy = decodeCupSummary(await request({ action: 'save', draft, confirmed: preview.id, sourceId }))
+    if (!current()) return
+    if (copy.id !== preview.id) throw new Error('Saved draft revision changed. Refresh the draft list.')
+    context.startLines(copy, witnesses)
+    await load()
+  })
+}
+
+function loadDraftRewards(composer: CupDraftContext['composer'], source: Summary) {
+  const { skin, rank } = composer
+  composer.racer.value = source.definition.racerReward ? `${source.definition.racerReward.id}:${source.definition.racerReward.revision}` : ''
+  if (source.definition.racerReward && (!composer.selectedRacer() || composer.selectedRacer()?.revision !== source.definition.racerReward.revision))
+    throw new Error('The draft racer revision is unavailable. Select another racer.')
+  composer.racer.dispatchEvent(new Event('change'))
+  const extra = source.definition.extraReward
+  if (extra && ![...skin.options].some(item => item.value === extra.skinId)) throw new Error('The draft skin revision is unavailable. Refresh Cup Studio.')
+  if (extra) {
+    skin.value = extra.skinId
+    rank.value = String(extra.topRank)
+  }
+}
+
 async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<void> {
   const { request, current, status, run, composer } = context
   const { title, eventId, date, car, skin, rank, lineup, resetReview, form } = composer
@@ -477,10 +542,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     const source = decodeCupSummary(value)
     if (source.id !== row.id || !isCarId(source.definition.car) || source.tracks.some((track, index) => track.revision !== row.tracks[index]?.revision))
       throw new Error('The source draft changed. Refresh the draft list.')
-    const exports = (value as { files?: unknown }).files
-    if (!Array.isArray(exports) || exports.length !== source.tracks.length || exports.some(content => typeof content !== 'string' || !content))
-      throw new Error('Missing frozen track exports.')
-    lineup.loadFrozen(exports as string[], source.tracks.map(track => track.name), source.definition.roundSettings, source.definition.calibration)
+    lineup.loadFrozen(frozenExports(value, source.tracks.length), source.tracks.map(track => track.name), source.definition.roundSettings, source.definition.calibration)
     title.value = source.definition.title
     eventId.dataset.reused = 'true'
     eventId.value = source.definition.id
@@ -491,16 +553,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
     car.value = source.definition.car
     car.dispatchEvent(new Event('change'))
     title.dispatchEvent(new Event('input'))
-    composer.racer.value = source.definition.racerReward ? `${source.definition.racerReward.id}:${source.definition.racerReward.revision}` : ''
-    if (source.definition.racerReward && (!composer.selectedRacer() || composer.selectedRacer()?.revision !== source.definition.racerReward.revision))
-      throw new Error('The draft racer revision is unavailable. Select another racer.')
-    composer.racer.dispatchEvent(new Event('change'))
-    const extra = source.definition.extraReward
-    if (extra && ![...skin.options].some(item => item.value === extra.skinId)) throw new Error('The draft skin revision is unavailable. Refresh Cup Studio.')
-    if (extra) {
-      skin.value = extra.skinId
-      rank.value = String(extra.topRank)
-    }
+    loadDraftRewards(composer, source)
     resetReview()
     status.textContent = 'Review the lineup and race conditions before validating. Changed rules require new practice.'
     context.showCreate()
@@ -532,12 +585,14 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
       ...(skin.value ? { extraReward: { skinId: skin.value, topRank: Number(rank.value) } } : {}) }
     const row = decodeCupSummary(await request({ action: 'preview', draft }))
     if (!current()) return
-    if (JSON.stringify(row.definition.racerReward ?? null) !== JSON.stringify(selectedRacer ? racerRef(selectedRacer) : null)) throw new Error('The racer reward could not be verified.')
+    if (JSON.stringify(row.definition.racerReward ?? undefined) !== JSON.stringify(draft.racerReward)) throw new Error('The racer reward could not be verified.')
     if (!sameRewardResponse(row.definition.extraReward ?? null, draft.extraReward ?? null)) throw new Error('The vehicle reward could not be verified.')
     if (!sameCalibration(row, rounds.calibration, car.value))
       throw new Error('Calibration targets changed. Review the lineup again.')
-    state.prepared = { row, draft }
+    const { evidence, witnesses } = composer.calibrator.take()
+    state.prepared = { row, draft, witnesses }
     review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted', reviewHint(row)))
+    if (evidence) review.append(evidence)
     save.hidden = false
     status.textContent = 'Review the exact schedule, track order and rewards before saving.'
   })
@@ -553,7 +608,7 @@ async function saveCupDraft(context: CupDraftContext): Promise<void> {
     if (!current()) return
     resetReview()
     confirmStatus(status, 'Private draft saved.')
-    context.startLines(saved)
+    context.startLines(saved, next.witnesses)
     await load()
   })
 }

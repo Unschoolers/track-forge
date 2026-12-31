@@ -9,7 +9,7 @@ import {
 import { evaluateDriftLineHoldout } from '@/domain/race/driftLineHoldout'
 import { type Layout, normalizeDriftLayout } from '@/domain/race/driftLayouts'
 import { adaptiveDriftControls, circuitTraces, sprintTraces, type DriftControls } from '../lanes/driftGarageInputs'
-import { discoverDriftLine } from '../lanes/driftLineSearch'
+import { discoverDriftLine, type DriftLineSearchOptions } from '../lanes/driftLineSearch'
 import { searchProfiles } from '../lanes/driftSearchProfiles'
 import { driftReferencePresets, type ReferenceCourse } from './driftReferenceReport'
 
@@ -21,7 +21,8 @@ export interface DriftLineCalibrationOptions {
   readonly budget: number
 }
 
-type Search = typeof discoverDriftLine
+type Search = (layout: Layout, car: CarId, build: DriftBuild, pedals: DriftLinePedals, options: DriftLineSearchOptions) =>
+  Omit<DriftCupCalibrationMode, 'holdout'>
 type Replay = typeof replayDriftLine
 type Scope = Pick<DriftLineCalibrationOptions, 'car' | 'build'> & { readonly layout: Layout }
 
@@ -49,12 +50,11 @@ interface CalibrationDependencies {
 function calibrateMode(scope: Scope, pedals: DriftLinePedals, budget: number, seeds: readonly DriftControls[],
   { search, replay }: CalibrationDependencies): DriftCupCalibrationMode {
   const { layout, car, build } = scope
-  const result = search(layout, car, build, pedals, { budget, seeds })
-  if (result.attempts !== budget || result.convergence.length !== budget) throw new Error('Incomplete Drift line search')
-  const best = result.best
+  const { attempts, best, bestSeedPoints, convergence } = search(layout, car, build, pedals, { budget, seeds })
+  if (attempts !== budget || convergence.length !== budget) throw new Error('Incomplete Drift line search')
   if (best) verifyWitness(scope, pedals, best, replay)
   // Independent of selection: retain the winner even if a perturbed run scores more.
-  return { ...result, holdout: best ? evaluateDriftLineHoldout(scope, pedals, best.inputs, replay) : null }
+  return { attempts, best, bestSeedPoints, convergence, holdout: best ? evaluateDriftLineHoldout(scope, pedals, best.inputs, replay) : null }
 }
 
 function calibrateCourse(course: ReferenceCourse, options: DriftLineCalibrationOptions,

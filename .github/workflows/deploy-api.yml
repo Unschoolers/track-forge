@@ -6,10 +6,12 @@ on:
     paths:
       - 'apps/api/**'
       - 'src/domain/**'
+      - 'src/application/calibration/**'
       - 'src/application/library/trackImport.ts'
       - 'src/application/library/trackSignature.ts'
       - 'src/application/race/ghostRecording.ts'
       - 'src/application/race/ghostReplay.ts'
+      - 'src/application/race/lapTiming.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
       - 'config/browser-game.json'
       - '.github/workflows/deploy-api.yml'
@@ -20,10 +22,12 @@ on:
     paths:
       - 'apps/api/**'
       - 'src/domain/**'
+      - 'src/application/calibration/**'
       - 'src/application/library/trackImport.ts'
       - 'src/application/library/trackSignature.ts'
       - 'src/application/race/ghostRecording.ts'
       - 'src/application/race/ghostReplay.ts'
+      - 'src/application/race/lapTiming.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
       - 'config/browser-game.json'
       - '.github/workflows/deploy-api.yml'
@@ -99,6 +103,7 @@ jobs:
           test -f dist/apps/api/src/index.js
           test -f dist/apps/api/src/track-validator.mjs
           test -f dist/apps/api/src/race-verifier.mjs
+          test -f dist/apps/api/src/cup-optimizer.mjs
           test -f dist/apps/api/src/replayWorkerEntry.js
           test -f dist/apps/api/src/verification/raceVerifier.js
           zip -qr "$RUNNER_TEMP/trackforge-api.zip" .

@@ -5,7 +5,6 @@ import { DRIFT_LINE_HOLDOUT_COUNT, DRIFT_LINE_RULES, driftLineCourseKey, type re
 import { evaluateDriftLineHoldout } from '@/domain/race/driftLineHoldout'
 import { sprint } from '@/domain/race/driftLayouts'
 import { adaptiveDriftControls, sprintTraces } from '../../qa/lanes/driftGarageInputs'
-import type { discoverDriftLine } from '../../qa/lanes/driftLineSearch'
 import { searchProfiles } from '../../qa/lanes/driftSearchProfiles'
 import { buildDriftLineCalibrationReport, calibrationSeeds } from '../../qa/optimization/driftLineCalibrationReport'
 import { driftReferencePresets } from '../../qa/optimization/driftReferenceReport'
@@ -16,11 +15,13 @@ const witness: DriftLineWitness = {
   inputs: [[0.2, 1, false], [0.5, 1, true], [-1, 1, false]],
 }
 
-const emptySearch: typeof discoverDriftLine = (_layout, _car, _build, _pedals, { budget }) => ({
+type Search = NonNullable<Parameters<typeof buildDriftLineCalibrationReport>[2]>
+
+const emptySearch: Search = (_layout, _car, _build, _pedals, { budget }) => ({
   attempts: budget, bestSeedPoints: null, convergence: Array.from({ length: budget }, () => 0), best: null,
 })
 
-const winningSearch: typeof discoverDriftLine = (_layout, _car, _build, _pedals, { budget }) => ({
+const winningSearch: Search = (_layout, _car, _build, _pedals, { budget }) => ({
   attempts: budget, bestSeedPoints: 100, convergence: Array.from({ length: budget }, () => 100), best: witness,
 })
 

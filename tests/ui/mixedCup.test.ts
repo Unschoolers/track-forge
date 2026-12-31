@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { emptyLineQuality } from '@/domain/race/lineQuality'
 import { sprint } from '@/domain/race/driftLayouts'
 import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { createCupRoundEditor } from '@/ui/admin/cupRoundEditor'
@@ -60,10 +61,12 @@ it('launches both workers with the Studio car and takes targets only from comple
   const pending = createCupCalibration(root).prepare('yellow', { tracks: ['one', 'two'], roundSettings, driftSeconds: 38 })
   expect(workers).toHaveLength(2)
   expect(post.mock.calls.map(([job]) => job.car)).toEqual(['yellow', 'yellow'])
-  workers[1]?.dispatchEvent(new MessageEvent('message', { data: { kind: 'done', best: { driftPoints: 600, timeMicros: 17_000_000 } } }))
+  const report = (best: number) => ({ completed: 192, budget: 192, best,
+    quality: { ...emptyLineQuality(), attempts: 192, finishes: 192 }, convergence: { lastGainAttempt: 94, recentGain: 0, recentAttempts: 32 } })
+  workers[1]?.dispatchEvent(new MessageEvent('message', { data: { kind: 'done', best: { driftPoints: 600, timeMicros: 17_000_000 }, report: report(600) } }))
   expect(root.textContent).toContain('600 drift pts')
   expect(root.querySelector('progress')?.value).toBe(50)
-  workers[0]?.dispatchEvent(new MessageEvent('message', { data: { kind: 'done', best: { timeMicros: 42_000_000 } } }))
+  workers[0]?.dispatchEvent(new MessageEvent('message', { data: { kind: 'done', best: { timeMicros: 42_000_000 }, report: report(42_000_000) } }))
   await expect(pending).resolves.toEqual({ tracks: ['one', 'two'], roundSettings, scoring: MIXED_CUP_SCORING, calibration })
   expect(root.querySelector('progress')?.value).toBe(100)
 })

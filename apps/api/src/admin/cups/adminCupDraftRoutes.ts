@@ -18,6 +18,7 @@ import { editScheduledCupReward } from '../../cups/cupPartitionSchedule.js'
 import { editCupRacerReward, replaceCupLegendaryArtwork } from '../../cups/cupRacerRewardEdit.js'
 import { cupExtraReward } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupTrackCatalog } from './adminCupTrackCatalog.js'
+import { adminOptimization, enqueueOptimization, isOptimizationAction, removeOptimization } from './cupOptimization.js'
 import { adminCupLineCertification, isLineCertificationAction } from './adminCupLineCertification.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
 
@@ -44,11 +45,12 @@ async function editScheduledReward(config: ApiConfig, body: Record<string, unkno
 
 async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string, context: InvocationContext) {
   const body = await readBody(request, MAX_CUP_DRAFT_BYTES + 4096)
+  if (isOptimizationAction(body.action)) return response(HTTP_STATUS.ok, await adminOptimization(config, body, context), origin)
   if (isLineCertificationAction(body.action)) {
     const result = await adminCupLineCertification(config, body, Date.now())
     return response(result?.status === 'pending' ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
   }
-  if (body.action === 'edit-racer-reward' || body.action === 'edit-podium-reward' || body.action === 'replace-legendary-artwork')
+  if (['edit-racer-reward', 'edit-podium-reward', 'replace-legendary-artwork'].some(action => action === body.action))
     return editScheduledReward(config, body, origin)
   if (body.action === 'course-previews')
     return response(HTTP_STATUS.ok, await adminCupCoursePreviews(config, body, Date.now()), origin)
@@ -61,10 +63,10 @@ async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin
   if (['publish', 'cancel-scheduled', 'rename-published'].some(action => action === body.action)) {
     return response(HTTP_STATUS.ok, await mutateCupPublication(config, body), origin)
   }
-  return handleDraftRecordAction(config, body, origin)
+  return handleDraftRecordAction(config, body, origin, context)
 }
 
-async function handleDraftRecordAction(config: ApiConfig, body: Record<string, unknown>, origin: string) {
+async function handleDraftRecordAction(config: ApiConfig, body: Record<string, unknown>, origin: string, context: InvocationContext) {
   if (body.action === 'publication-preview' || body.action === 'practice-course') {
     const draft = await readCupDraft(config, body.id)
     const result = body.action === 'publication-preview' ? await adminPublicationReadiness(config, draft, Date.now()) :
@@ -81,14 +83,25 @@ async function handleDraftRecordAction(config: ApiConfig, body: Record<string, u
     return response(HTTP_STATUS.ok, { ...draftSummary(draft), files: draft.tracks.map(track => track.content) }, origin)
   }
   if (body.action === 'delete') {
-    await deleteCupDraft(config, body.id, body.confirmed)
+    const draft = await deleteCupDraft(config, body.id, body.confirmed)
+    try { await removeOptimization(config, draft) }
+    catch (error) { logBackendException(context, 'Cup optimization cleanup failed', error) }
     return response(HTTP_STATUS.noContent, undefined, origin)
   }
+  return prepareDraftAction(config, body, origin, context)
+}
+
+async function prepareDraftAction(config: ApiConfig, body: Record<string, unknown>, origin: string, context: InvocationContext) {
   if (body.action !== 'preview' && body.action !== 'save') throw new HttpError(HTTP_STATUS.badRequest, 'Only private draft actions are supported.')
   const now = Date.now()
   const active = await canPrepareActiveReplacement(config, body.draft, now)
   const draft = await prepareCupDraft(body.draft, now, undefined, active)
-  return response(HTTP_STATUS.ok, body.action === 'preview' ? draftSummary(draft) : await saveCupDraft(config, draft, body.confirmed), origin)
+  if (body.action === 'preview') return response(HTTP_STATUS.ok, draftSummary(draft), origin)
+  const saved = await saveCupDraft(config, draft, body.confirmed)
+  // The draft is already durable. The next Studio visit can re-enqueue missing rounds.
+  try { await enqueueOptimization(config, draft, body.sourceId) }
+  catch (error) { logBackendException(context, 'Cup optimization enqueue failed', error) }
+  return response(HTTP_STATUS.ok, saved, origin)
 }
 
 export async function adminCupDraftHandler(request: HttpRequest, context: InvocationContext) {
