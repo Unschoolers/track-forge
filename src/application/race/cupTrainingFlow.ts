@@ -4,7 +4,7 @@ import type { RaceSessionPort, RaceSessionSnapshot, RaceSetup } from './raceSess
 import { normalizeRouteKind, type Track } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
-import { MIXED_DRIFT_INDEX } from '@/domain/race/mixedCup'
+import { cupDriftSeconds } from '@/domain/race/mixedCup'
 import { DriftTrial } from '@/domain/race/driftTrial'
 import { SOLO_CUP_DIFFICULTY } from '@/domain/race/cupLeaderboard'
 import { cupCourseRaceRevision, isRemoteCupCourseId } from '@/domain/race/remoteCupCourse'
@@ -75,7 +75,7 @@ function resolveRound(state: AppSnapshot, command: TrainCommand, now: number): T
   const settings = cupRoundRaceSettings(roundSettings, command.roundIndex, track.lighting)
   if (normalizeRouteKind(track.routeKind) === 'point-to-point' && settings.laps !== 1) return undefined
   const setup: RaceSetup = { car, difficulty: SOLO_CUP_DIFFICULTY, mode: 'time-trial', cupTraining: true, ...settings }
-  const seconds = command.roundIndex === MIXED_DRIFT_INDEX ? calibration?.driftSeconds : undefined
+  const seconds = cupDriftSeconds(calibration, command.roundIndex)
   if (seconds === undefined) return { track, configuration: menu.configuration, setup }
   return { track: prepareFrozenDriftCourse(track, settings.laps, seconds), configuration: menu.configuration,
     setup: { ...setup, mixedCup: true, driftTrial: new DriftTrial(seconds, undefined, state.preferences.pedalMode !== 'manual') } }

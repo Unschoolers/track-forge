@@ -1,7 +1,7 @@
 import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { cupAllowsTuning, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
-import { requireCupMixedRelease, requireCupTunedRelease, requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
+import { LINEUP_CUP_SCORING, isScoredCup } from '../../../../../src/domain/race/mixedCup.js'
+import { requireCupLineupRelease, requireCupMixedRelease, requireCupTunedRelease, requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
@@ -60,8 +60,9 @@ async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: read
 export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
-  const mixed = snapshot.scoring === MIXED_CUP_SCORING
-  if (mixed) requireCupMixedRelease(body)
+  const mixed = isScoredCup(snapshot.scoring)
+  const requireScoredRelease = snapshot.scoring === LINEUP_CUP_SCORING ? requireCupLineupRelease : requireCupMixedRelease
+  if (mixed) requireScoredRelease(body)
   else if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
   else requireCupVerifiedRelease(body)
   const revision = cupSnapshotRevision(snapshot)
@@ -75,7 +76,7 @@ export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft:
         (guard.tail && window.startsAt !== guard.tail.endsAt))
       throw new HttpError(HTTP_STATUS.conflict, 'The committed calendar boundary changed. Refresh publication readiness.')
     if (mixed) {
-      requireCupMixedRelease(body)
+      requireScoredRelease(body)
       await requireDraftCertification(config, draft, { revision, rounds })
     } else if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
     beforeWrite()

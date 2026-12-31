@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import { readFile } from 'node:fs/promises'
+import { cupDriftSeconds } from '../../../../../src/domain/race/mixedCup.js'
 import type { CupLineReport } from '../../../../../src/domain/race/cupLineReport.js'
 import type { CupDraft } from './adminCupDrafts.js'
 import { digest } from '../../tracks/trackBackup.js'
@@ -35,7 +36,7 @@ export function lineWork(draft: CupDraft, round: number, checkpoint?: string, ex
   const { car, roundSettings, calibration } = draft.definition
   const track = draft.tracks[round]
   if (!track || digest(track.content) !== track.revision) throw new Error('Cup optimization course changed.')
-  return { content: track.content, car, round, roundSettings, driftSeconds: calibration?.driftSeconds, checkpoint, exportBest }
+  return { content: track.content, car, round, roundSettings, driftSeconds: cupDriftSeconds(calibration, round), checkpoint, exportBest }
 }
 
 function receive(worker: Worker) {

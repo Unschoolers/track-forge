@@ -1,4 +1,4 @@
-import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { isScoredCup } from '@/domain/race/mixedCup'
 import type { AppSnapshot } from '@/application/appState'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import { isCupRanking, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
@@ -232,8 +232,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined,
     currentAccount, currentBoard, controls, request: () => request(), clearStandings: standings.clearStandings,
   })
   const request = createLeaderboardRequester(state, cloud, connected, { currentAccount, controls, status: standings.status, render: result => {
-    subtitle.textContent = result.ranking === MIXED_CUP_SCORING
-      ? 'Race 50% · Drift 50% · Highest Cup points win.'
+    subtitle.textContent = isScoredCup(result.ranking)
+      ? 'Every round counts equally. Highest Cup points win.'
       : 'Fastest total time wins · Higher Cup Score is better.'
     standings.render(result)
   } })

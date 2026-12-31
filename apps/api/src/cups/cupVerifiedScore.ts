@@ -1,6 +1,6 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cupScore, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
-import { MIXED_CUP_SCORING, MIXED_DRIFT_INDEX, mixedCupScore, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
+import { cupScoring, decodeMixedCupCalibration, scoredCupResult, type MixedCupCalibration, type ScoredCup } from '../../../../src/domain/race/mixedCup.js'
 import { isVerifiedCup, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { sameCupPlayerTuning, type CupReplayContext, type PlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -11,7 +11,7 @@ import { readCupProofAdmission, type CupProofAdmissionJob, type CupProofJobRef }
 import { mayPruneVerifiedGhosts } from './cupVerifiedGhostRetention.js'
 import { readVerifiedCupRoundGhost } from './cupVerifiedRoundStore.js'
 import { cupRoundProjectionId, finalCupProjectionId } from './cupRoundProjectionIdentity.js'
-import type { CupRoundReceipt } from './cupProofVerification.js'
+import { type CupRoundReceipt, mixedRoundResult } from './cupProofVerification.js'
 
 const MICROS_PER_MS = 1000
 
@@ -30,7 +30,7 @@ export interface VerifiedCupScore {
   readonly points: number
   readonly timeMs: number
   readonly rankKey: number
-  readonly scoring?: typeof MIXED_CUP_SCORING
+  readonly scoring?: ScoredCup
 }
 
 export function sameCupRoundReceipt(left: CupRoundReceipt, right: CupRoundReceipt): boolean {
@@ -92,7 +92,8 @@ export function assertCupScoringManifest(row: OrderedCupAttempt, snapshot: CupSn
 
 function sameCalibration(left: MixedCupCalibration | undefined, right: MixedCupCalibration | undefined): boolean {
   if (!left || !right) return left === right
-  return left.raceMicros === right.raceMicros && left.driftPoints === right.driftPoints && left.driftSeconds === right.driftSeconds
+  const decoded = decodeMixedCupCalibration(left)
+  return !!decoded && JSON.stringify(decoded) === JSON.stringify(decodeMixedCupCalibration(right))
 }
 
 function completedAttempt(row: OrderedCupAttempt | undefined): row is OrderedCupAttempt {
@@ -128,11 +129,8 @@ export function scoreVerifiedAttempt(row: OrderedCupAttempt): VerifiedCupScore {
 }
 
 function scoreMixedAttempt(row: OrderedCupAttempt, calibration: MixedCupCalibration) {
-  const race = row.receipts[0]?.receipt
-  const drift = row.receipts[MIXED_DRIFT_INDEX]?.receipt
-  if (!race || race.driftPoints !== undefined || drift?.driftPoints === undefined)
-    throw new Error('Verified mixed Cup receipts are missing or out of order.')
-  return { ...mixedCupScore(calibration, race.timeMicros, drift.driftPoints), scoring: MIXED_CUP_SCORING }
+  const results = row.receipts.map(({ receipt }) => mixedRoundResult(receipt))
+  return { ...scoredCupResult(calibration, results), scoring: cupScoring(calibration) }
 }
 
 export function finalCupProofRef(row: OrderedCupAttempt): CupProofJobRef | undefined {

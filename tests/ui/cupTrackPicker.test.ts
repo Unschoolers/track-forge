@@ -22,7 +22,7 @@ it('loads only on opening, toggles community, shows a preview and freezes the se
   click(picker.root, 'admin-cup-track-community')
   await vi.waitFor(() => expect(picker.root.textContent).toContain('Rally'))
   expect(picker.root.querySelector('svg')).not.toBeNull()
-  expect(request).toHaveBeenCalledWith({ action: 'track-list', source: 'community', q: '', sort: 'new' })
+  expect(request).toHaveBeenCalledWith({ action: 'track-list', kind: 'all', source: 'community', q: '', sort: 'new' })
   click(picker.root, 'admin-cup-track-select')
   await vi.waitFor(() => expect(picker.content()).toBe('frozen-community'))
   expect(request).toHaveBeenCalledWith({ action: 'track-select', source: 'community', id: community.id, key: community.key })
@@ -97,5 +97,32 @@ it('keeps an empty search page and its pagination when reopened', async () => {
   picker.root.dispatchEvent(new Event('toggle'))
   expect(request).toHaveBeenCalledTimes(1)
   click(picker.root, 'admin-cup-track-next')
-  expect(request).toHaveBeenLastCalledWith({ action: 'track-list', source: 'mine', q: '', cursor: 'next-page' })
+  expect(request).toHaveBeenLastCalledWith({ action: 'track-list', kind: 'all', source: 'mine', q: '', cursor: 'next-page' })
+})
+
+it.each(['mine', 'community'])('selects Drift from %s with the saved clock, then switches back to Race', async source => {
+  const item = source === 'mine' ? own : community
+  const drift = { ...item, drift: { seconds: 51, laps: 2 } }
+  const request = vi.fn(async (body?: Record<string, unknown>) => {
+    if (body?.action === 'track-list') return { items: [drift, own] }
+    return body?.kind === 'drift' ? { ...drift, content: 'slide' } : { ...own, content: 'race' }
+  })
+  const editor = createCupRoundEditor(vi.fn(), request)
+  click(editor.root, 'admin-cup-round-remove-2')
+  click(editor.root, 'admin-cup-round-remove-1')
+  const picker = editor.root.querySelector<HTMLDetailsElement>('.admin-cup-track-picker')
+  if (!picker) throw new Error('Missing browser')
+  picker.open = true
+  picker.dispatchEvent(new Event('toggle'))
+  if (source === 'community') click(picker, 'admin-cup-track-community')
+  await vi.waitFor(() => expect(picker.textContent).toContain('Drift'))
+  await vi.waitFor(() => expect(picker.querySelectorAll('.admin-cup-track-option')).toHaveLength(2))
+  click(picker, 'admin-cup-track-select')
+  await vi.waitFor(() => expect(editor.root.textContent).toContain('51s limit'))
+  expect(request).toHaveBeenCalledWith({ action: 'track-select', id: item.id, key: item.key, source, kind: 'drift' })
+  expect(await editor.read()).toEqual({ tracks: ['slide'], roundTimers: [51], roundSettings: [{ lighting: 'day', weather: 'clear', laps: 2 }] })
+  picker.open = true
+  picker.querySelectorAll<HTMLButtonElement>('.admin-cup-track-option')[1]?.click()
+  await vi.waitFor(() => expect(editor.root.textContent).toContain('ROUND 1 · RACE'))
+  expect((await editor.read()).roundTimers).toEqual([null])
 })

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cupMixedReleasePolicy, requireCupMixedRelease, cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
+import { cupLineupReleasePolicy, requireCupLineupRelease, cupMixedReleasePolicy, requireCupMixedRelease, cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
 
 const policy = { github: '4031.1', play: '1250600' }
 beforeEach(() => {
@@ -118,4 +118,18 @@ it('keeps mixed publication closed until all released clients can score both rou
   expect(() => requireCupMixedRelease(body)).not.toThrow()
   vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '1250601')
   expect(cupMixedReleasePolicy()).toBeNull()
+})
+
+it('requires promotion of lineup-aware clients separately from the fixed mixed pair', () => {
+  for (const prefix of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED', 'SHIFTED', 'TUNED', 'MIXED']) {
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_GITHUB_BUILD`, policy.github)
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_PLAY_BUILD`, policy.play)
+  }
+  expect(cupMixedReleasePolicy()).toEqual(policy)
+  expect(cupLineupReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_CUP_LINEUP_GITHUB_BUILD', policy.github)
+  const body = { releasePolicy: policy, releaseVerified: true }
+  expect(() => requireCupLineupRelease(body)).toThrow(expect.objectContaining({ status: 409 }))
+  vi.stubEnv('TRACKFORGE_CUP_LINEUP_PLAY_BUILD', policy.play)
+  expect(() => requireCupLineupRelease(body)).not.toThrow()
 })

@@ -1,4 +1,4 @@
-import { matchesPracticeCalibration } from '@/domain/race/mixedCup'
+import { cupTarget, type CupRoundTarget, matchesPracticeCalibration } from '@/domain/race/mixedCup'
 import type { CupLineWitness } from '@/application/calibration/mixedLineSearch'
 import type { RaceLineMessage } from '@/application/calibration/checkRaceLines'
 import { createCupLineQueue } from '@/application/calibration/cupLineQueue'
@@ -6,7 +6,8 @@ import { watchOptimization, type OptimizationView } from './cupBackgroundSearch'
 import { lineMetric } from './cupLineInsights'
 import { element } from '@/ui/dom'
 import { createCupLineProgress, createLineMeter } from './cupLineProgress'
-import { startRoundSearch } from './cupRoundSearch'
+import { createRoundSearchQueue } from './cupRoundSearch'
+
 
 interface LineCheck extends OptimizationView {
   readonly witnesses: readonly CupLineWitness[]
@@ -31,7 +32,8 @@ function proofPanel(options: LineCheck, progress: ReturnType<typeof createCupLin
   function accepted(index: number, micros: number) {
     if (certified.has(index)) return
     certified.add(index)
-    const points = index === 1 ? options.configuration.snapshot.calibration?.driftPoints : undefined
+    const target = cupTarget(options.configuration.snapshot.calibration, index)
+    const points = target?.kind === 'drift' ? target.driftPoints : undefined
     label(index, `Server verified · ${lineMetric(points ?? micros, !!points)}`)
     meter.set(certified.size / rows.length, `${certified.size} of ${rows.length} verified`)
     if (certified.size === rows.length) options.ready()
@@ -54,18 +56,28 @@ function proofPanel(options: LineCheck, progress: ReturnType<typeof createCupLin
   }
 }
 
+function searchTarget(target: CupRoundTarget) {
+  return target.kind === 'drift' ? { driftSeconds: target.driftSeconds, target: target.driftPoints } :
+    { driftSeconds: null, target: target.raceMicros }
+}
+
 export function createCupRaceLineCheck(options: LineCheck) {
   const { configuration, signal, tracks, names } = options
   const { car, roundSettings, calibration } = configuration.snapshot
-  const progress = createCupLineProgress('Line optimization', names, 'searches finished')
+  const labels = names.map((name, index) => {
+    const kind = cupTarget(calibration, index)?.kind
+    return kind ? `${kind === 'drift' ? 'Drift' : 'Race'} · ${name}` : name
+  })
+  const search = createRoundSearchQueue(signal)
+  const progress = createCupLineProgress('Line optimization', labels, 'searches finished')
   const proof = proofPanel(options, progress)
   tracks.forEach((content, index) => {
     if (options.certified[index] != null) return
     const line = options.witnesses[index]
     const settings = roundSettings?.[index]
     if (line && settings && calibration && matchesPracticeCalibration(calibration, index, line)) { proof(index, { kind: 'first', line, settings }); return }
-    const mixed = calibration && { driftSeconds: calibration.driftSeconds, target: index === 0 ? calibration.raceMicros : calibration.driftPoints }
-    startRoundSearch({ car, content, index, roundSettings, ...(mixed ? { mixed } : {}) }, signal, message => {
+    const target = cupTarget(calibration, index)
+    search({ car, content, index, roundSettings, ...(target ? { mixed: searchTarget(target) } : {}) }, message => {
       if (!signal.aborted) proof(index, message)
     })
   })

@@ -10,7 +10,7 @@ import { cosmosPublicContentSafety } from '../../moderation/publicContentSafety.
 import { readMarketplaceCursor } from '../../marketplace/marketplaceCursor.js'
 import { createSyncStore, type SyncStore } from '../../tracks/personalSyncStore.js'
 import { listPersonalSyncItems, readPersonalSyncItem } from '../../tracks/personalSync.js'
-import { prepareOwnedCupTrack, validatePublication } from '../../tracks/publicationValidation.js'
+import { preparePublishedDrift, prepareOwnedCupTrack, validatePublication } from '../../tracks/publicationValidation.js'
 import { isDigest } from '../../tracks/trackBackup.js'
 import { MAX_CUP_DRAFT_BYTES } from './adminCupDrafts.js'
 
@@ -22,7 +22,7 @@ type CatalogBody = Record<string, unknown>
 async function ownedTrack(store: SyncStore, id: string, key: string) {
   const row = await readPersonalSyncItem(store, id, key)
   const track = await prepareOwnedCupTrack(row.content, key)
-  return track && { id: row.id, key, name: track.name, author: 'You', preview: track.preview, content: track.content }
+  return track && { id: row.id, key, author: 'You', ...track }
 }
 
 // A track can be replaced or retired between the metadata page and its read.
@@ -34,6 +34,16 @@ async function listedOwnedTrack(store: SyncStore, id: string, key: string) {
   }
 }
 
+function filterKind(body: CatalogBody) {
+  if (body.kind === 'all' || body.kind === 'drift') return body.kind
+  return 'race'
+}
+
+function matchesKind(body: CatalogBody, drift: unknown) {
+  const kind = filterKind(body)
+  return kind === 'all' || (kind === 'drift') === Boolean(drift)
+}
+
 async function listOwned(store: SyncStore, body: CatalogBody, context: InvocationContext) {
   const page = await listPersonalSyncItems(store, readMarketplaceCursor(body.cursor) ?? null, OWNED_PAGE_SIZE, context)
   const query = typeof body.q === 'string' ? body.q.trim().toLowerCase().slice(0, 128) : ''
@@ -41,7 +51,7 @@ async function listOwned(store: SyncStore, body: CatalogBody, context: Invocatio
   for (const row of page.items) {
     const track = await listedOwnedTrack(store, row.id, row.key)
     if (!track?.name.toLowerCase().includes(query)) continue
-    if (!fitsDraftSize(track.content)) continue
+    if (!matchesKind(body, track.drift) || !fitsDraftSize(track.content)) continue
     const { content: _content, ...metadata } = track
     items.push(metadata)
   }
@@ -61,7 +71,7 @@ async function selectOwned(store: SyncStore, body: CatalogBody) {
   if (!isDigest(body.id) || typeof body.key !== 'string' || !body.key || body.key.length > 512)
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid private track selection.')
   const track = await ownedTrack(store, body.id, body.key)
-  if (!track) throw new HttpError(HTTP_STATUS.notFound, 'This track is not an owned, race-ready course.')
+  if (!track || !matchesKind(body, track.drift)) throw new HttpError(HTTP_STATUS.notFound, 'This course is unavailable in My Tracks.')
   requireDraftSize(track.content)
   return track
 }
@@ -70,12 +80,19 @@ async function communityTracks(config: ApiConfig, owner: string, body: CatalogBo
   const market = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, cosmosPublicContentSafety(config))
   if (body.action === 'track-list') {
     const query = typeof body.q === 'string' ? body.q.trim().slice(0, 128) : ''
-    const page = await market.list(owner, readMarketplaceCursor(body.cursor), body.sort === 'top' ? 'top' : 'new', query)
+    const page = await market.list(owner, readMarketplaceCursor(body.cursor), body.sort === 'top' ? 'top' : 'new', query, { kind: filterKind(body) })
     return { items: page.items.map(row => ({ id: row.trackId, key: row.revision, name: row.name,
-      author: row.author, preview: row.preview })), ...(page.cursor ? { cursor: page.cursor } : {}) }
+      author: row.author, preview: row.preview, ...(row.drift ? { drift: row.drift } : {}) })), ...(page.cursor ? { cursor: page.cursor } : {}) }
   }
   if (!isDigest(body.id) || !isDigest(body.key)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid community track selection.')
   // This service rechecks visibility, suspension, revision and content hash.
+  if (body.kind === 'drift') {
+    const row = await market.cupRevision(owner, body.id, body.key, 'drift')
+    const track = await preparePublishedDrift(row.content)
+    if (!track) throw new HttpError(HTTP_STATUS.badRequest, 'Choose a valid Drift track with at most five laps.')
+    requireDraftSize(track.content)
+    return { id: body.id, key: body.key, author: 'Published', ...track }
+  }
   const row = await market.rankedRevision(owner, body.id, body.key)
   requireDraftSize(row.content)
   const validation = await validatePublication(row.content)
@@ -90,6 +107,6 @@ export async function cupTrackCatalog(config: ApiConfig, body: CatalogBody, cont
   await requireAccountNotDeleting(config, owner)
   if (body.source === 'community') return communityTracks(config, owner, body)
   if (body.source !== 'mine') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track source.')
-  const store = createSyncStore(cosmosContainer(config, 'tracks'), owner, 'track')
+  const store = createSyncStore(cosmosContainer(config, 'tracks'), owner, 'track', filterKind(body) !== 'race')
   return body.action === 'track-list' ? listOwned(store, body, context) : selectOwned(store, body)
 }

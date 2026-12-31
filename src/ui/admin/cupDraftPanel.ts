@@ -8,7 +8,7 @@ import { resolveRacerScene } from '@/domain/contentStudio/cardScenes'
 import { applyCupScene } from '@/ui/components/cardScene'
 import type { RacerClient } from './contentStudio/racerClient'
 import { confirmStatus } from './adminFeedback'
-import { decodeMixedCupCalibration, MIXED_CUP_SCORING, MIXED_ROUNDS, type MixedCupCalibration } from '@/domain/race/mixedCup'
+import { decodeMixedCupCalibration, isScoredCup, validCupCalibration, cupTargets, cupTarget, type CupRoundTarget, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { createCupCalibration } from './cupMixedCalibration'
 import { lineMetric } from './cupLineInsights'
 import { validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
@@ -58,8 +58,8 @@ function validSummaryTracks(tracks: Summary['tracks'] | undefined, definition: S
   if (!Array.isArray(tracks) || !tracks.length || tracks.length > MAX_CUP_ROUNDS ||
       tracks.some(track => typeof track?.name !== 'string' || typeof track?.revision !== 'string')) return false
   const { scoring, calibration, roundSettings } = definition
-  if (scoring === MIXED_CUP_SCORING ? tracks.length !== MIXED_ROUNDS || !decodeMixedCupCalibration(calibration) : calibration !== undefined)
-    return false
+  if (isScoredCup(scoring)) return validCupCalibration(scoring, calibration, decodeCupRoundSettings(roundSettings, tracks.length))
+  if (calibration !== undefined) return false
   return roundSettings === undefined ? tracks.length === LEGACY_ROUNDS : !!decodeCupRoundSettings(roundSettings, tracks.length)
 }
 
@@ -98,10 +98,10 @@ function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftCo
     item.append(element('span', 'admin-muted', `ROUND ${index + 1}`), element('strong', '', track.name))
     const settings = row.definition.roundSettings?.[index]
     if (settings) item.append(element('small', 'admin-muted', `${settings.laps} ${settings.laps === 1 ? 'lap' : 'laps'} · ${settings.lighting} · ${WEATHER_DEFINITIONS[settings.weather].label}`))
-    if (calibration) {
-      const metric = index === 0 ? lineMetric(calibration.raceMicros, false) : lineMetric(calibration.driftPoints, true)
-      const label = index === 0 ? 'Race' : `Drift · ${calibration.driftSeconds}s limit`
-      item.append(element('small', '', `${label} · 50% · Target ${metric}`))
+    const target = cupTarget(calibration, index)
+    if (target) {
+      const label = target.kind === 'race' ? 'Race' : `Drift · ${target.driftSeconds}s limit`
+      item.append(element('small', '', `${label} · Target ${targetMetric(target)}`))
     }
     list.append(item)
   })
@@ -350,7 +350,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
         field('Cup ID date (Monday UTC)', date), schedule.hint(date), field('Featured vehicle', car)],
       validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
-    { title: 'Build the lineup', description: 'Choose the format and courses for your featured car.',
+    { title: 'Build the lineup', description: 'Choose Race and Drift tracks in any order.',
       content: [lineup.root], validate: lineup.validate },
     { title: 'Choose rewards', description: 'Pick a racer to award their card and avatar together.',
       content: [field('Racer reward', racer), racerStatus, racerPreview, includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
@@ -489,6 +489,22 @@ function strongerWitnesses(request: Request, original: Summary) {
   }))
 }
 
+function targetMetric(target: CupRoundTarget) {
+  return target.kind === 'race' ? lineMetric(target.raceMicros, false) : lineMetric(target.driftPoints, true)
+}
+
+function targetChanges(old: MixedCupCalibration, calibration: MixedCupCalibration) {
+  const before = cupTargets(old)
+  const after = cupTargets(calibration)
+  if (before.length !== after.length) throw new Error('Round count changed.')
+  return before.map((target, index) => {
+    const next = after[index]
+    if (!next || next.kind !== target.kind || (target.kind === 'drift' && next.kind === 'drift' && target.driftSeconds !== next.driftSeconds))
+      throw new Error('Round rules changed.')
+    return `${index + 1}. ${target.kind === 'race' ? 'Race' : 'Drift'}  ${targetMetric(target)} → ${targetMetric(next)}`
+  }).join('\n')
+}
+
 async function improveDraft(context: CupDraftContext, sourceId: string, calibration: MixedCupCalibration) {
   const { state, request, current, run, load } = context
   if (state.busy || !current()) return
@@ -498,7 +514,7 @@ async function improveDraft(context: CupDraftContext, sourceId: string, calibrat
     const original = decodeCupSummary(source)
     const { id, definition } = original
     const old = definition.calibration
-    if (id !== sourceId || !old || old.driftSeconds !== calibration.driftSeconds)
+    if (id !== sourceId || !old)
       throw new Error('Refresh the draft to review its targets.')
     const { title, date, car, roundSettings, scoring, racerReward, extraReward } = definition
     const draft = { title, date, car, eventId: definition.id, tracks: frozenExports(source, original.tracks.length), roundSettings, scoring, racerReward, extraReward, calibration }
@@ -506,9 +522,8 @@ async function improveDraft(context: CupDraftContext, sourceId: string, calibrat
     if (!current()) return
     if (!sameCalibration(preview, calibration, car) || !sameLineup(original, preview))
       throw new Error('The Cup changed during review. Refresh the draft list.')
-    const race = `Race  ${lineMetric(old.raceMicros, false)} → ${lineMetric(calibration.raceMicros, false)}`
-    const drift = `Drift  ${old.driftPoints} → ${calibration.driftPoints} pts`
-    if (!window.confirm(`Save a new private draft of ${title}?\n\n${race}\n${drift}\n\nBoth targets need fresh verification. The original Cup stays unchanged.`)) return
+    const changes = targetChanges(old, calibration)
+    if (!window.confirm(`Save a new private draft of ${title}?\n\n${changes}\n\nAll targets need fresh verification. The original Cup stays unchanged.`)) return
     const witnesses = await strongerWitnesses(request, original)
     if (!current()) return
     const copy = decodeCupSummary(await request({ action: 'save', draft, confirmed: preview.id, sourceId }))
@@ -568,7 +583,7 @@ function sameCalibration(row: Summary, expected: MixedCupCalibration | undefined
 }
 
 function reviewHint(row: Summary) {
-  return row.definition.calibration ? 'Save to verify both targets on the server. Further optimization will leave these targets fixed.' :
+  return row.definition.calibration ? 'Save to verify all targets on the server. Further optimization will leave these targets fixed.' :
     'Track readiness validated. Actual test races have not been completed. Save to start parallel line searches and server verification.'
 }
 
@@ -670,7 +685,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   const legacyPractice = element('p', 'admin-muted', 'Legacy practice: not checked (optional).')
   legacyPractice.hidden = !!row.definition.calibration
   detail.append(readiness, legacyPractice, element('p', 'admin-muted', row.definition.calibration ?
-    'Verify both targets to unlock publication. You can publish while optimization continues.' : 'Verify and optimize reuses certified rounds. You can also drive any missing round in Championship → Cup testing. No track downloads or imports are needed.'))
+    'Verify all targets to unlock publication. You can publish while optimization continues.' : 'Verify and optimize reuses certified rounds. You can also drive any missing round in Championship → Cup testing. No track downloads or imports are needed.'))
   const actions = element('div', 'admin-actions')
   actions.append(button('Verify and optimize', 'admin-cup-verify-lines', () => {
     if (!state.busy && current()) context.startLines(row)

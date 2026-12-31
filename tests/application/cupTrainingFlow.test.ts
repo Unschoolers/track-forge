@@ -10,7 +10,7 @@ import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { circuit, driftTrack } from '@/domain/race/driftLayouts'
-import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { LINEUP_CUP_SCORING, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import type { RaceState } from '@/domain/race/raceState'
@@ -52,7 +52,7 @@ function finishSecondTick(state: RaceState, time: () => number) {
     vehicle.player ? { ...vehicle, finishedAt } : vehicle) }, events: [] }
 }
 
-async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; mixed?: boolean; finishTimes?: readonly number[] } = {}) {
+async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; mixed?: boolean; lineup?: WeeklyCupConfiguration; finishTimes?: readonly number[] } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now)
   onTestFinished(() => { vi.useRealTimers() })
@@ -74,9 +74,9 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     startCareerRace: vi.fn(), finishCareerRace: vi.fn(), recordActivity: vi.fn(),
     officialCupAttempt: officialAttempt, cupPractice: vi.fn(), verifiedCupLeaderRound: rivalRound, weeklyLeaderGhost: vi.fn(),
     issueRankedRace: vi.fn(), submitRankedRace: vi.fn(), publishCupResult: vi.fn(), claimWeeklyCupReward: vi.fn(),
-    weeklyCupConfiguration: vi.fn(async () => options.mixed ? mixedConfiguration : options.legacy
+    weeklyCupConfiguration: vi.fn(async () => options.lineup ?? (options.mixed ? mixedConfiguration : options.legacy
       ? { ...configuration, snapshot: { ...weeklyCup(week), trackIds: [id], roundSettings } }
-      : options.tuned ? { ...configuration, snapshot: { ...configuration.snapshot, scoring: TUNED_CUP_SCORING } } : configuration),
+      : options.tuned ? { ...configuration, snapshot: { ...configuration.snapshot, scoring: TUNED_CUP_SCORING } } : configuration)),
     weeklyCupCourse: vi.fn(async (_week, _revision, trackId) => {
       await options.coursesReady
       const selected = trackId === drift.id ? drift : stage
@@ -120,6 +120,18 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
   return { app, race, start, restart, rivalRound, progress, writes, cupStore, preferencesStore, officialAttempt,
     changeEpoch: () => { epoch += 1 } }
 }
+
+it('trains a single Drift in the first slot using its own timer and no rival', async () => {
+  const lineup: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot,
+    scoring: LINEUP_CUP_SCORING, trackIds: [drift.id], roundSettings: [{ laps: 2, lighting: 'day', weather: 'clear' }],
+    calibration: { rounds: [{ kind: 'drift', driftPoints: 750, driftSeconds: 25 }] },
+  } }
+  const { app, race, rivalRound, officialAttempt } = await fixture({ lineup })
+  app.dispatch(train)
+  expect(race.snapshot().setup?.driftTrial?.read()).toMatchObject({ status: 'driving', limitTicks: 1500 })
+  expect(rivalRound).not.toHaveBeenCalled()
+  expect(officialAttempt).not.toHaveBeenCalled()
+})
 
 it('trains the exact stock Drift round with a fresh timer on retry and never opens an official attempt', async () => {
   const { app, race, writes, rivalRound } = await fixture({ mixed: true })

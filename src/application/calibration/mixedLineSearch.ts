@@ -6,7 +6,6 @@ import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
 import type { DriftLinePedals, DriftLineWitness } from '@/domain/race/driftLineEvidence'
 import { startDriftRun, stepDriftRun } from '@/domain/race/driftRun'
 import { mixedDriftLayout } from '@/domain/race/mixedDriftLayout'
-import { MIXED_DRIFT_INDEX } from '@/domain/race/mixedCup'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { emptyLineQuality, isLineQuality, type LineQuality, mergeLineQuality } from '@/domain/race/lineQuality'
 import type { CupRoundSettings } from '@/domain/race/cupRoundSettings'
@@ -38,7 +37,7 @@ export interface CupLineSearchScope {
   readonly track: Track
   readonly settings: CupRoundSettings
   readonly index: number
-  readonly driftSeconds: number
+  readonly driftSeconds: number | null
 }
 
 /** Emit the exact applied pedal fractions, so the verified input tape never
@@ -75,9 +74,8 @@ function bestDriftWitness(layout: Layout, car: CarId, manual: DriftLineWitness |
 }
 
 export function mixedLine(scope: CupLineSearchScope, budget: number, report: Report): CupLineWitness | null {
-  const { track, settings, car, driftSeconds, index } = scope
-  if (index === 0) return discoverRaceLine(track, car, settings.laps, budget, { goal: 'best', onAttempt: report }).best
-  if (index !== MIXED_DRIFT_INDEX) throw new Error('Unexpected mixed Cup round.')
+  const { track, settings, car, driftSeconds } = scope
+  if (driftSeconds === null) return discoverRaceLine(track, car, settings.laps, budget, { goal: 'best', onAttempt: report }).best
   return bestDrift(mixedDriftLayout(track, settings.laps, driftSeconds), car, budget, report)
 }
 
@@ -166,6 +164,7 @@ interface BatchRange {
 function driftBatch(scope: CupLineSearchScope, range: BatchRange, report: Report, checkpoint: DriftCheckpoint | undefined): ModeOutcome {
   const { track, car, settings, driftSeconds } = scope
   const { start, budget, incumbent } = range
+  if (driftSeconds === null) throw new Error('Missing Drift clock.')
   const layout = mixedDriftLayout(track, settings.laps, driftSeconds)
   const manualBudget = manualAttempts(start + budget) - manualAttempts(start)
   const manual = discoverDriftLine(layout, car, DEFAULT_DRIFT_BUILD, 'manual', {
@@ -187,8 +186,8 @@ function driftBatch(scope: CupLineSearchScope, range: BatchRange, report: Report
 }
 
 function batchByMode(scope: CupLineSearchScope, range: BatchRange, report: Report, checkpoint: CupLineCheckpoint | undefined): ModeOutcome {
-  if (scope.index === 0 && (!checkpoint || checkpoint.kind === 'race')) return raceBatch(scope, range.budget, report, checkpoint)
-  if (scope.index === MIXED_DRIFT_INDEX && (!checkpoint || checkpoint.kind === 'drift')) return driftBatch(scope, range, report, checkpoint)
+  if (scope.driftSeconds === null && (!checkpoint || checkpoint.kind === 'race')) return raceBatch(scope, range.budget, report, checkpoint)
+  if (scope.driftSeconds !== null && (!checkpoint || checkpoint.kind === 'drift')) return driftBatch(scope, range, report, checkpoint)
   throw new Error('Unexpected Cup round or line search checkpoint')
 }
 

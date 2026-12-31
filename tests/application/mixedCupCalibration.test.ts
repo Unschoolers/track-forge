@@ -31,7 +31,7 @@ async function optimize(job: RaceLineJob) {
 }
 
 async function reference(content: string, index: number) {
-  const job: RaceLineJob = { car: 'blue', content, index, roundSettings, mixed }
+  const job: RaceLineJob = { car: 'blue', content, index, roundSettings, mixed: content === drift ? mixed : { driftSeconds: null } }
   const line = await optimize(job)
   expect(await optimize(job)).toEqual(line)
 
@@ -39,7 +39,7 @@ async function reference(content: string, index: number) {
   const frozen = await prepareCupCourse(content, trackId)
   if (!frozen.valid) throw new Error(frozen.reason)
   const setup: ReplaySetup = { car: job.car, laps: 1, seed: 42, cup: { attemptId, revision, roundIndex: index,
-    lighting: 'day', weather: 'clear', ...(index === 1 ? mixed : {}) } }
+    lighting: 'day', weather: 'clear', ...(content === drift ? mixed : {}) } }
   const controls = new ReplayControls()
   for (const { steering, throttle, braking } of line.inputs) controls.append(steering, throttle, braking)
   return { line, setup, content: frozen.content, tape: controls.snapshot() }
@@ -63,4 +63,13 @@ it('replays both optimizer references against the exact frozen mixed Cup courses
   expect(simulateCupDriftReplay(driftRef.content, { ...driftRef.setup, seed: 83 }, driftRef.tape)).toEqual(driftResult)
   expect(simulateCupDriftReplay(driftRef.content, driftRef.setup, [...driftRef.tape, [1, 0, 0, 0, 0]]))
     .toEqual({ finished: false, reason: 'Drift replay contains controls after finish.' })
+}, 15_000)
+
+it('replays Drift first and Race second without changing either reference', async () => {
+  const driftRef = await reference(drift, 0)
+  const raceRef = await reference(race, 1)
+  expect(simulateCupDriftReplay(driftRef.content, driftRef.setup, driftRef.tape))
+    .toMatchObject({ finished: true, driftPoints: driftRef.line.driftPoints, timeMicros: driftRef.line.timeMicros })
+  expect(await simulateReplay(raceRef.content, raceRef.setup, raceRef.tape))
+    .toMatchObject({ finished: true, timeMicros: raceRef.line.timeMicros })
 }, 15_000)

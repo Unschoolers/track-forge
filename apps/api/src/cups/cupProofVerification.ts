@@ -1,5 +1,5 @@
 import { isDigest } from '../tracks/trackBackup.js'
-import { decodeMixedCupRoundResult, MIXED_DRIFT_INDEX } from '../../../../src/domain/race/mixedCup.js'
+import { driftScore, type MixedCupRoundResult } from '../../../../src/domain/race/mixedCup.js'
 
 export const CUP_PROOF_LEASE_MS = 60_000
 export const CUP_PROOF_RETRY_MS = 15_000
@@ -14,6 +14,11 @@ export interface CupRoundReceipt {
   readonly verificationMs: number
 }
 
+export function mixedRoundResult(receipt: CupRoundReceipt): MixedCupRoundResult {
+  return receipt.driftPoints === undefined ? { kind: 'race', timeMicros: receipt.timeMicros }
+    : { kind: 'drift', score: receipt.driftPoints }
+}
+
 export type CupProofVerification =
   | { readonly kind: 'leased'; readonly leaseId: string; readonly until: number }
   | { readonly kind: 'retry'; readonly retryAt: number }
@@ -23,7 +28,7 @@ export function validCupRoundReceipt(value: CupRoundReceipt): boolean {
   return !!value && Number.isSafeInteger(value.timeMicros) && value.timeMicros > 0 &&
     value.timeMicros <= MAX_ROUND_TIME_MICROS && isDigest(value.proofHash) &&
     isDigest(value.ghostId) && isDigest(value.ghostDigest) &&
-    (value.driftPoints === undefined || decodeMixedCupRoundResult({ kind: 'drift', score: value.driftPoints }, MIXED_DRIFT_INDEX) !== undefined) &&
+    (value.driftPoints === undefined || driftScore(value.driftPoints)) &&
     Number.isSafeInteger(value.verificationMs) && value.verificationMs >= 0
 }
 

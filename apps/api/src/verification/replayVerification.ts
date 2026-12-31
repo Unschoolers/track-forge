@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
 import { PLAYER_ATTRIBUTES } from '../../../../src/domain/race/playerStatAllocation.js'
-import { decodeMixedCupRoundResult, MIXED_DRIFT_INDEX } from '../../../../src/domain/race/mixedCup.js'
+import { driftScore } from '../../../../src/domain/race/mixedCup.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
@@ -126,7 +126,7 @@ async function simulateProof(build: VerifierBuild, content: string, setup: Repla
 
 export function validReplayDriftPoints(points: unknown, driftSeconds?: number): boolean {
   return driftSeconds === undefined ? points === undefined :
-    decodeMixedCupRoundResult({ kind: 'drift', score: points }, MIXED_DRIFT_INDEX) !== undefined
+    driftScore(points)
 }
 
 /** Canonical proof identity binds the exact normalized inputs to the server session. */

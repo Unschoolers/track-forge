@@ -8,7 +8,7 @@ import { searchCupLineBatch, searchCupLineReference, MAX_REFERENCE_ATTEMPTS, typ
 import { discoverRaceLine } from './raceLineSearch'
 
 export interface RaceLineJob {
-  readonly mixed?: { readonly driftSeconds: number; readonly target?: number }
+  readonly mixed?: { readonly driftSeconds: number | null; readonly target?: number }
   readonly car: CarId
   readonly content: string
   readonly index: number

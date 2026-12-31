@@ -2,7 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { CUP_SEARCH_BUDGET } from '@/application/calibration/lineSearch'
 import { createCupDraftPanel } from '@/ui/admin/cupDraftPanel'
-import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { createCupCalibration } from '@/ui/admin/cupMixedCalibration'
+import { LINEUP_CUP_SCORING, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { strongerTargets } from '@/ui/admin/cupLineInsights'
 import { optimizationRounds } from '@/application/calibration/cupOptimizationClient'
 import { createCupLineProgress } from '@/ui/admin/cupLineProgress'
@@ -35,7 +36,7 @@ it('shows real per-round and overall percentages and reserves the final replay s
 })
 
 const draftId = 'a'.repeat(64)
-const settings = { laps: 1, lighting: 'day', weather: 'clear' }
+const settings = { laps: 1, lighting: 'day', weather: 'clear' } as const
 const snapshot = { ...weeklyCup(WEEKLY_CUP_START), trackIds: ['official-one', 'official-two'], roundSettings: [settings, settings] }
 const configuration = { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64), snapshot }
 const certificate = { timeMicros: 12_000_000, ticks: 720, verificationMs: 5, proofBytes: 128 }
@@ -249,4 +250,100 @@ it('promotes only a confirmed new private revision and carries over its ordered 
         car: snapshot.car, eventId: 'dual', roundSettings: snapshot.roundSettings }) })))
     expect(request.mock.calls.some(([body]) => body?.action === 'publish')).toBe(false)
   } finally { panel.dispose(); confirm.mockRestore() }
+})
+
+function lineupCalibration() {
+  const workers: EventTarget[] = []
+  const stopped = vi.fn()
+  const started = vi.fn()
+  vi.stubGlobal('Worker', class extends EventTarget {
+    constructor() { super(); workers.push(this) }
+    terminate = stopped
+    postMessage = started
+  })
+  const root = document.createElement('div')
+  const calibration = createCupCalibration(root)
+  const tracks = ['slide', 'sprint', 'skid', 'skate']
+  const pending = calibration.prepare('red', { tracks, roundSettings: tracks.map(() => settings), roundTimers: [50, null, 30, 60] })
+  function finish(index: number, driftPoints?: number) {
+    const best = { ...first.line, driftPoints }
+    const report = serverRound(CUP_SEARCH_BUDGET, driftPoints ?? best.timeMicros).progress
+    workers[index]?.dispatchEvent(new MessageEvent('message', { data: { kind: 'done', best, report } }))
+  }
+  return { workers, stopped, started, root, calibration, pending, finish }
+}
+
+it('limits concurrent simulations and freezes all targets and tapes in lineup order', async () => {
+  const { workers, started, finish, root, pending, calibration } = lineupCalibration()
+  expect(workers).toHaveLength(2)
+  finish(1)
+  expect(workers).toHaveLength(3)
+  finish(2, 610)
+  finish(3, 530)
+  finish(0, 410)
+  expect(started.mock.calls.map(([job]) => job.mixed.driftSeconds)).toEqual([50, null, 30, 60])
+  const rounds = [
+    { kind: 'drift', driftSeconds: 50, driftPoints: 410 },
+    { kind: 'race', raceMicros: first.line.timeMicros },
+    { kind: 'drift', driftSeconds: 30, driftPoints: 610 },
+    { kind: 'drift', driftSeconds: 60, driftPoints: 530 },
+  ] as const
+  await expect(pending).resolves.toMatchObject({ scoring: LINEUP_CUP_SCORING, calibration: { rounds } })
+  expect(calibration.take().witnesses.map(line => line.driftPoints)).toEqual([410, undefined, 610, 530])
+  expect(values(root)).toEqual([100, 100, 100, 100, 100])
+  const reports = [400, 9_000_000, 610, 640].map(score => serverRound(CUP_SEARCH_BUDGET, score).progress)
+  expect(strongerTargets({ rounds }, ...reports)).toEqual({ rounds: [
+    rounds[0], { ...rounds[1], raceMicros: 9_000_000 }, rounds[2], { ...rounds[3], driftPoints: 640 },
+  ] })
+  expect(strongerTargets({ rounds }, ...reports.slice(0, 3))).toBeUndefined()
+})
+
+it('cancels queued courses along with the two active simulations', async () => {
+  const { calibration, pending, finish, started, stopped } = lineupCalibration()
+  calibration.dispose()
+  finish(0, 410)
+  await expect(pending).rejects.toThrow('Calibration stopped')
+  expect(stopped).toHaveBeenCalledTimes(2)
+  expect(started).toHaveBeenCalledTimes(2)
+  expect(calibration.take().witnesses).toEqual([])
+})
+
+it('recovers missing proofs for an all-Drift lineup using each frozen clock and score', async () => {
+  const rounds = [
+    { kind: 'drift', driftSeconds: 55, driftPoints: 840 },
+    { kind: 'drift', driftSeconds: 25, driftPoints: 310 },
+  ]
+  const frozenCup = { ...snapshot, scoring: LINEUP_CUP_SCORING, calibration: { rounds } }
+  const workers: EventTarget[] = []
+  const started = vi.fn()
+  vi.stubGlobal('Worker', class extends EventTarget {
+    constructor() { super(); workers.push(this) }
+    terminate = vi.fn()
+    postMessage = started
+  })
+  const proofs = rounds.map(({ driftPoints }) => ({ ...certificate, driftPoints }))
+  const verified = [false, false]
+  const request = vi.fn(async (body: Record<string, unknown>) => {
+    if (body.action === 'open') return { id: draftId, files: ['slide', 'hairpin'] }
+    if (body.action === 'publication-preview') {
+      const summary = preview(verified, true)
+      return { ...summary, configuration: { ...configuration, snapshot: frozenCup },
+        certification: { ...summary.certification, rounds: proofs.map((proof, index) => verified[index] ? proof : null) } }
+    }
+    if (body.action === 'line-optimize') return { draftId, rounds: rounds.map(round => serverRound(CUP_SEARCH_BUDGET, round.driftPoints)) }
+    if (body.action !== 'line-start' || typeof body.round !== 'number') throw new Error('Unexpected request')
+    verified[body.round] = true
+    return { status: 'verified', ...proofs[body.round] }
+  })
+  const studio = createCupLineStudio({ request, publish: vi.fn(), improve: vi.fn(), current: () => true, download: vi.fn() })
+  studio.start(cup)
+  await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(2))
+  expect(started.mock.calls.map(([job]) => job.mixed)).toEqual([{ driftSeconds: 55, target: 840 }, { driftSeconds: 25, target: 310 }])
+  workers.forEach((worker, index) => {
+    const line = { ...first.line, driftPoints: rounds[index]?.driftPoints }
+    worker.dispatchEvent(new MessageEvent('message', { data: { ...first, line } }))
+  })
+  await vi.waitFor(() => expect(studio.root.textContent).toContain('Ready to publish'))
+  for (const { driftPoints } of rounds) expect(studio.root.textContent).toContain(`Server verified · ${driftPoints} drift pts`)
+  studio.dispose()
 })

@@ -1,5 +1,5 @@
 import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
+import { LINEUP_CUP_SCORING, MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
 import { studioSkinId } from '../../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioRecord } from '../../../../../src/domain/contentStudio/catalog.js'
 import { readStudio } from '../../../src/admin/contentStudioStore.js'
@@ -142,4 +142,19 @@ it('rejects a creator Drift track during draft validation before freezing a Cup 
     ...(content === 'two' ? { driftLayout: { routeKind: 'circuit', laps: 1, seconds: 35, points: [] } } : {}),
   }))
   await expect(prepareCupDraft(input, now, validateDrift)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Round 2') })
+})
+
+it('pins each target and clock to its own round and rejects cross-version drafts', async () => {
+  const day = { laps: 1, lighting: 'day', weather: 'clear' }
+  const drift = { kind: 'drift', driftPoints: 120, driftSeconds: 35 }
+  const race = { kind: 'race', raceMicros: 20_000_000 }
+  const rounds = [drift, { ...drift, driftSeconds: 60 }, race]
+  const lineup = { ...input, scoring: LINEUP_CUP_SCORING, calibration: { rounds }, roundSettings: [day, day, day] }
+  const draft = await prepareCupDraft(lineup, now, validate)
+  expect(snapshotFromDraft(draft)).toMatchObject({ scoring: LINEUP_CUP_SCORING, calibration: { rounds } })
+  const swapped = await prepareCupDraft({ ...lineup, calibration: { rounds: [rounds[1], drift, race] } }, now, validate)
+  expect(cupSnapshotRevision(snapshotFromDraft(swapped))).not.toBe(cupSnapshotRevision(snapshotFromDraft(draft)))
+  for (const change of [{ scoring: MIXED_CUP_SCORING }, { calibration: { rounds: [race] } },
+    { roundSettings: [{ ...day, lighting: 'night' }, day, day] }])
+    await expect(prepareCupDraft({ ...lineup, ...change }, now, validate)).rejects.toMatchObject({ status: 400 })
 })

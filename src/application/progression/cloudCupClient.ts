@@ -1,7 +1,7 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
-import { CUP_MIXED_CLIENT_CONTRACT, CUP_VERIFIED_CLIENT_CONTRACT, decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { CUP_LINEUP_CLIENT_CONTRACT, CUP_VERIFIED_CLIENT_CONTRACT, decodeWeeklyCupConfiguration, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { isScoredCup } from '@/domain/race/mixedCup'
 import { decodeRemoteCupCourse, type RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import { decodeFixedLeaderGhost, decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeChampionshipStandings, SEASON_CHAMPIONSHIP, type ChampionshipRoster, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
@@ -59,7 +59,7 @@ export class CloudCupClient {
   }
 
   officialCupAttempt(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return this.request(`weekly-cup/attempt?contract=${CUP_VERIFIED_CLIENT_CONTRACT}&mixedContract=${CUP_MIXED_CLIENT_CONTRACT}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    return this.request(`weekly-cup/attempt?contract=${CUP_VERIFIED_CLIENT_CONTRACT}&mixedContract=${CUP_LINEUP_CLIENT_CONTRACT}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body) }, response => response.json(), signal)
   }
 
@@ -83,7 +83,7 @@ export class CloudCupClient {
     }, signal)
   }
   weeklyLeaderGhost(week: number, signal?: AbortSignal, configuration?: WeeklyCupConfiguration): Promise<WeeklyLeaderGhost | null> {
-    if (configuration?.snapshot.scoring === MIXED_CUP_SCORING) return Promise.resolve(null)
+    if (isScoredCup(configuration?.snapshot.scoring)) return Promise.resolve(null)
     return this.readLeaderGhost(SOLO_WEEKLY_BOARD, week,
       value => decodeWeeklyLeaderGhost(value, week, configuration ? () => configuration.snapshot : undefined), signal)
   }

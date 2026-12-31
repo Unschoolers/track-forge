@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { MIXED_DRIFT_INDEX } from '../../../../src/domain/race/mixedCup.js'
+import { cupDriftSeconds } from '../../../../src/domain/race/mixedCup.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
 import { raceVerifier } from '../verification/raceVerifier.js'
@@ -70,7 +70,7 @@ async function frozenContent(context: ParticipantContext, job: CupProofAdmission
   if (!round || job.session.physicsVersion !== await physicsVersion(job.session.physicsVersion)) throw new Error('Pending Cup proof requires its original verifier build.')
   const selection = await partitionSelection(context.repository, context.gate)
   const courseId = selection.snapshot.trackIds[round.roundIndex]
-  const driftSeconds = round.roundIndex === MIXED_DRIFT_INDEX ? selection.snapshot.calibration?.driftSeconds : undefined
+  const driftSeconds = cupDriftSeconds(selection.snapshot.calibration, round.roundIndex)
   if (!courseId || selection.revision !== round.revision || driftSeconds !== round.driftSeconds ||
       digest(JSON.stringify(['weekly-cup-course', courseId])) !== job.session.trackId)
     throw new Error('Admitted Cup round identity changed.')

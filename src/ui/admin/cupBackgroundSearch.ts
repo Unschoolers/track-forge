@@ -1,7 +1,7 @@
 import type { CupLineTask } from '@/application/calibration/cupLineQueue'
 import { lineExport, optimizationRounds } from '@/application/calibration/cupOptimizationClient'
 import type { CupLineStatus } from '@/domain/race/cupLineReport'
-import type { MixedCupCalibration } from '@/domain/race/mixedCup'
+import { cupTarget, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { button, element } from '@/ui/dom'
 import { lineMetric, showLineInsights, strongerTargets, targetComparison } from './cupLineInsights'
 import type { createCupLineProgress } from './cupLineProgress'
@@ -48,7 +48,7 @@ async function downloadLines(task: OptimizationView) {
 function complete(task: OptimizationView, rows: readonly CupLineStatus[], panel: HTMLElement) {
   task.searched()
   const frozen = task.configuration.snapshot.calibration
-  const next = frozen && strongerTargets(frozen, rows[0]?.progress, rows[1]?.progress)
+  const next = frozen && strongerTargets(frozen, ...rows.map(row => row.progress))
   if (!frozen || !next || task.published()) return
   const action = button('Review stronger targets', 'review-line-targets', () => task.improve(next), 'tf-menu-action')
   panel.append(element('small', 'admin-muted', targetComparison(frozen, next)), action)
@@ -76,8 +76,8 @@ export function watchOptimization(task: OptimizationView, progress: Progress) {
     panel.replaceChildren()
   }, { once: true })
   function update(rows: readonly CupLineStatus[]) {
-    const mixed = !!task.configuration.snapshot.calibration
-    rows.forEach((row, index) => { paintRound(progress, row, index, mixed && index === 1) })
+    const { calibration } = task.configuration.snapshot
+    rows.forEach((row, index) => { paintRound(progress, row, index, cupTarget(calibration, index)?.kind === 'drift') })
     if (rows.every(row => row.status === 'complete')) {
       info.textContent = 'Search complete. These results leave the saved Cup unchanged.'
       save.disabled = !rows.some(row => row.progress?.best)

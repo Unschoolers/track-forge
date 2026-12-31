@@ -1,6 +1,6 @@
 import type { OperationInput } from '@azure/cosmos'
 import { MAX_CUP_COURSE_BYTES } from '../../../../src/domain/race/remoteCupCourse.js'
-import { decodeMixedCupCalibration, MIXED_DRIFT_INDEX, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
+import { decodeMixedCupCalibration, cupTarget, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -47,9 +47,9 @@ function assertSession(job: PracticeProofJob, owner: string): void {
 function assertCalibration(job: PracticeProofJob): void {
   const cup = job.session.setup.cup
   const { calibration } = job
-  if (!cup || (calibration !== undefined && (!decodeMixedCupCalibration(calibration) ||
-      (cup.roundIndex !== 0 && cup.roundIndex !== MIXED_DRIFT_INDEX))) ||
-      cup.driftSeconds !== (cup.roundIndex === MIXED_DRIFT_INDEX ? calibration?.driftSeconds : undefined))
+  const target = cup && cupTarget(decodeMixedCupCalibration(calibration), cup.roundIndex)
+  if (!cup || (calibration !== undefined && !target) ||
+      cup.driftSeconds !== (target?.kind === 'drift' ? target.driftSeconds : undefined))
     throw new Error('Invalid stored practice calibration.')
   const receipt = job.submission?.receipt
   if (receipt && !matchesPracticeCalibration(calibration, cup.roundIndex, receipt))

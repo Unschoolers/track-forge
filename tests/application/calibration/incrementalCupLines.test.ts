@@ -9,9 +9,9 @@ import {
 import { driftTrack, MIN_DRIFT_SECONDS, sprint } from '@/domain/race/driftLayouts'
 import { splitStage } from '../../fixtures/splitStage'
 
-const common = { car: 'blue', settings: { laps: 1, lighting: 'day', weather: 'clear' }, driftSeconds: sprint.seconds } as const
-const raceScope: CupLineSearchScope = { ...common, index: 0, track: splitStage() }
-const driftScope: CupLineSearchScope = { ...common, index: 1, track: driftTrack(sprint) }
+const common = { car: 'blue', settings: { laps: 1, lighting: 'day', weather: 'clear' } } as const
+const raceScope: CupLineSearchScope = { ...common, driftSeconds: null, index: 0, track: splitStage() }
+const driftScope: CupLineSearchScope = { ...common, driftSeconds: sprint.seconds, index: 1, track: driftTrack(sprint) }
 
 function deserialize(batch: CupLineBatch) {
   const decoded: unknown = JSON.parse(JSON.stringify(batch.checkpoint))

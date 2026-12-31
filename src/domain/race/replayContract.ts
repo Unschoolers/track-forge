@@ -1,4 +1,4 @@
-import { isMixedDriftSeconds, MIXED_DRIFT_INDEX } from './mixedCup.js'
+import { isMixedDriftSeconds } from './mixedCup.js'
 import { isCarId, type CarId } from '../carId.js'
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { MAX_CUP_ROUND_LAPS } from './cupRoundSettings.js'
@@ -55,7 +55,7 @@ function object(value: unknown): value is Record<string, unknown> {
 function validCupContextFields(row: Record<string, unknown>): boolean {
   const count = Object.keys(row).length
   if (!Object.hasOwn(row, 'driftSeconds')) return count === CUP_CONTEXT_FIELDS.race
-  return count === CUP_CONTEXT_FIELDS.drift && row.roundIndex === MIXED_DRIFT_INDEX && isMixedDriftSeconds(row.driftSeconds)
+  return count === CUP_CONTEXT_FIELDS.drift && isMixedDriftSeconds(row.driftSeconds)
 }
 
 function validCupRoundIndex(value: unknown): value is number {

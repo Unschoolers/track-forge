@@ -7,7 +7,7 @@ import type { Track } from '@/domain/model'
 import { sameCupPlayerTuning } from '@/domain/race/replayContract'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
-import { MIXED_DRIFT_INDEX, mixedCupBreakdown } from '@/domain/race/mixedCup'
+import { cupDriftSeconds, cupTarget, mixedCupBreakdown, scoreCupRound, type CupRoundTarget, type MixedCupRoundResult } from '@/domain/race/mixedCup'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
@@ -57,11 +57,31 @@ type EntryCommand = Extract<AppCommand, { type: 'prepare-weekly-cup' | 'start-we
 const microsPerMillisecond = 1000
 const pending = (attempt: OfficialAttempt) => ['pending', 'staged', 'finalizing'].includes(attempt.status)
 
+function lineupScore(targets: readonly CupRoundTarget[], results: readonly MixedCupRoundResult[]) {
+  const rounds = results.map((result, index) => {
+    const target = targets[index]
+    if (!target) throw new Error('Missing Cup round target.')
+    return { kind: result.kind, points: scoreCupRound(target, result) }
+  })
+  return { rounds, points: rounds.reduce((total, round) => total + round.points, 0) }
+}
+
+function verifiedMetric(result: MixedCupRoundResult | undefined, timeMs: number) {
+  return result?.kind === 'drift' ? { driftPoints: result.score }
+    : { verifiedTimeMicros: result?.timeMicros ?? timeMs * microsPerMillisecond }
+}
+
 function submissionMetrics(run: Run, submission: VerifiedSubmission): Partial<Presentation> {
   const { result, timeMs } = submission
-  if (result?.kind !== 'drift') return { verifiedTimeMicros: result?.timeMicros ?? timeMs * microsPerMillisecond }
+  const metric = verifiedMetric(result, timeMs)
   const { calibration } = run.configuration.snapshot
-  const race = submission.attempt.mixedRoundResults?.[0]
+  const results = submission.attempt.mixedRoundResults
+  if (calibration && 'rounds' in calibration) {
+    if (!results) throw new Error('Missing verified Cup results.')
+    return { ...metric, lineupScore: lineupScore(calibration.rounds, results) }
+  }
+  if (result?.kind !== 'drift') return metric
+  const race = results?.[0]
   if (!calibration || race?.kind !== 'race') throw new Error('Mixed Cup scoring is unavailable.')
   const score = mixedCupBreakdown(calibration, race.timeMicros, result.score)
   return { driftPoints: result.score, mixedScore: { ...score, raceMicros: race.timeMicros } }
@@ -69,9 +89,10 @@ function submissionMetrics(run: Run, submission: VerifiedSubmission): Partial<Pr
 
 function playableCourse(track: Track, configuration: WeeklyCupConfiguration, index: number): Track {
   const { calibration, roundSettings } = configuration.snapshot
-  if (!calibration || index !== MIXED_DRIFT_INDEX) return track
+  const seconds = cupDriftSeconds(calibration, index)
+  if (seconds === undefined) return track
   const { laps } = cupRoundRaceSettings(roundSettings, index, track.lighting)
-  return prepareFrozenDriftCourse(track, laps, calibration.driftSeconds)
+  return prepareFrozenDriftCourse(track, laps, seconds)
 }
 
 export class OfficialCupFlow {
@@ -235,8 +256,9 @@ export class OfficialCupFlow {
 
   private presentation(run: Run, status: Presentation['status'], round = (run.attempt?.roundTimesMs.length ?? 0) + 1): Presentation {
     const { snapshot } = run.configuration
+    const target = cupTarget(snapshot.calibration, round - 1)
     return { title: snapshot.title, round, totalRounds: snapshot.trackIds.length,
-      ...(snapshot.calibration ? { roundKind: round - 1 === MIXED_DRIFT_INDEX ? 'drift' : 'race' } : {}),
+      ...(target ? { roundKind: target.kind } : {}),
       ...(run.driftPoints === undefined ? {} : { driftPoints: run.driftPoints }),
       certifying: true, competitive: true, remainingRestarts: run.attempt?.remainingRestarts ?? 0, status }
   }

@@ -6,8 +6,13 @@ export function cupRoundProjectionId(row: OrderedCupAttempt, jobId: string): str
 }
 
 
+function projectionVersion({ calibration }: OrderedCupAttempt['attempt']) {
+  if (!calibration) return 'official-cup-score-v1'
+  return 'rounds' in calibration ? 'official-cup-lineup-score-v2' : 'official-cup-mixed-score-v1'
+}
+
 export function finalCupProjectionId(row: OrderedCupAttempt): string {
-  const version = row.attempt.calibration ? 'official-cup-mixed-score-v1' : 'official-cup-score-v1'
+  const version = projectionVersion(row.attempt)
   return digest(JSON.stringify([version, row.userId, row.attempt.week, row.attempt.revision,
     row.attempt.id, row.receipts.map(({ jobId, receipt }) => [jobId, receipt.proofHash, receipt.timeMicros, receipt.ghostDigest,
       ...(receipt.driftPoints === undefined ? [] : [receipt.driftPoints])])]))

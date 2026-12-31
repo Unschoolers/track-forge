@@ -7,7 +7,7 @@ import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
 import { admitGoogleCupParticipation } from '../auth/guestLink.js'
 import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
-import { CUP_MIXED_CLIENT_CONTRACT, cupAllowsTuning, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { CUP_LINEUP_CLIENT_CONTRACT, CUP_MIXED_CLIENT_CONTRACT, cupAllowsTuning, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupAttemptResponse } from './cupAttemptLimits.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -24,18 +24,20 @@ import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 
 const MAX_BODY_CHARS = MAX_REPLAY_BYTES + 16_384
 
-function requireMixedClient(week: number, mixedContract: string | null): void {
+function requireMixedClient(week: number, mixedContract: string | null, lineup: boolean): void {
   if (!usesCupPartition(week)) throw new HttpError(HTTP_STATUS.conflict, 'Mixed Cup partition unavailable.')
-  if (mixedContract !== String(CUP_MIXED_CLIENT_CONTRACT))
-    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to enter this Race and Drift Cup.')
+  if (mixedContract === String(CUP_LINEUP_CLIENT_CONTRACT)) return
+  if (lineup || mixedContract !== String(CUP_MIXED_CLIENT_CONTRACT))
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to enter this Cup.')
 }
 
 async function requireVerifiedSelection(config: ApiConfig, command: CupAttemptCommand, mixedContract: string | null) {
   const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== command.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup revision unavailable. Refresh the Cup.')
-  const mixed = manifest.snapshot.calibration !== undefined
-  if (mixed) requireMixedClient(command.week, mixedContract)
+  const { calibration } = manifest.snapshot
+  const mixed = calibration !== undefined
+  if (mixed) requireMixedClient(command.week, mixedContract, 'rounds' in calibration)
   if ('playerTuning' in command && command.playerTuning && !cupAllowsTuning(manifest.snapshot))
     throw new HttpError(HTTP_STATUS.badRequest, 'This Cup uses stock performance.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',

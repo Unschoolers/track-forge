@@ -1,3 +1,4 @@
+import { MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { encodeTrackFile } from '@/domain/track/trackFile'
 import { attachRoadSplits } from '@/domain/track/roadSplits'
@@ -14,8 +15,8 @@ import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack as validateRaceReadyTrack } from '@/domain/track/trackValidation'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength, totalRoadPathLength, roadPointsForPreview } from '@/domain/track/roadLength'
-import { road } from '@/domain/race/driftLayouts'
-import { mixedDriftGeometry } from '@/domain/race/mixedDriftLayout'
+import { driftTrack, road } from '@/domain/race/driftLayouts'
+import { mixedDriftGeometry, mixedDriftLayout } from '@/domain/race/mixedDriftLayout'
 import type { Track } from '@/domain/model'
 
 /** Same import codec and signature verifier as the game. No author claims. */
@@ -55,12 +56,31 @@ function validateDriftTrack(track: Track, rules: NonNullable<Track['drift']>, si
   }
 }
 
+function driftCupExport(track: Track) {
+  if (!track.drift || track.drift.laps > MAX_CUP_ROUND_LAPS) return
+  try {
+    const layout = mixedDriftLayout(track, track.drift.laps, track.drift.seconds)
+    const course = { ...driftTrack(layout), name: track.name }
+    return { name: track.name, content: encodeTrackFile(course), drift: track.drift,
+      preview: createCatalogPreview(road(layout), course.environmentId) }
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return undefined
+  }
+}
+
+export async function preparePublishedDrift(content: string) {
+  const parsed = await parseSharedTrackImport(content)
+  return parsed.ok && parsed.signedSource ? driftCupExport(parsed.track) : undefined
+}
+
 /** Convert a current, authored cloud track to the ordinary export contract.
  * Imported/inbox courses are not the account's own creations. */
 export async function prepareOwnedCupTrack(content: string, key: string) {
   const track = decodeTrack(JSON.parse(content) as unknown, 0)
-  if (!track || track.drift || track.id !== key || isSeededTrack(track) || track.origin === 'imported' ||
+  if (!track || track.id !== key || isSeededTrack(track) || track.origin === 'imported' ||
       track.inboxCourse || track.inboxChallengeOrigin || track.signedSource || track.signedChallengeSource) return undefined
+  if (track.drift) return driftCupExport(track)
   const payload = { ...track }
   delete payload.creatorChallenge
   const exported = encodeTrackFile(payload)

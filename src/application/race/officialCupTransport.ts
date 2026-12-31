@@ -4,8 +4,8 @@ import { decodeCupPlayerTuning, decodeReplaySetup, sameCupPlayerTuning, type Cup
 import { createPlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
-import { decodeMixedCupRoundResult, MIXED_CUP_SCORING, MIXED_DRIFT_INDEX, type MixedCupRoundResult } from '@/domain/race/mixedCup'
-import { cupAllowsTuning, LEGACY_CUP_SESSION_LIMIT, MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS, TUNED_CUP_TUNING_REVISION, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { cupDriftSeconds, decodeMixedCupRoundResult, type MixedCupCalibration, type MixedCupRoundResult } from '@/domain/race/mixedCup'
+import { cupAllowsTuning, LEGACY_CUP_SESSION_LIMIT, MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS, TUNED_CUP_TUNING_REVISION, type CupSnapshot, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { validCupName } from '@/domain/race/cupLeaderboard'
@@ -77,13 +77,13 @@ function validAttemptProgress(row: Record<string, unknown>, count: number): row 
     validAllowance(row.remainingSessions, LEGACY_CUP_SESSION_LIMIT) && validRestartAllowance(row)
 }
 
-function decodeMixedProgress(row: Record<string, unknown>, times: readonly number[]): readonly MixedCupRoundResult[] {
+function decodeMixedProgress(row: Record<string, unknown>, times: readonly number[], cup: CupSnapshot): readonly MixedCupRoundResult[] {
   const { mixedRoundResults } = row
-  if (row.scoring !== MIXED_CUP_SCORING || !Array.isArray(mixedRoundResults) || mixedRoundResults.length !== times.length)
+  if (row.scoring !== cup.scoring || !Array.isArray(mixedRoundResults) || mixedRoundResults.length !== times.length)
     throw new Error('Invalid mixed Cup progress.')
   const rows: readonly unknown[] = mixedRoundResults
   return Array.from(rows, (value, index) => {
-    const result = decodeMixedCupRoundResult(value, index)
+    const result = decodeMixedCupRoundResult(value, index, cup.calibration)
     if (!result) throw new Error('Invalid mixed Cup round result.')
     if (result.kind === 'race' && Math.max(1, Math.round(result.timeMicros / MICROS_PER_MILLISECOND)) !== times[index])
       throw new Error('Mixed Cup round time differs from the attempt.')
@@ -101,7 +101,7 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
   const playerTuning = decodeCupPlayerTuning(row.playerTuning)
   if (cupAllowsTuning(cup) ? playerTuning?.revision !== TUNED_CUP_TUNING_REVISION : Object.hasOwn(row, 'playerTuning'))
     throw new Error('Invalid verified Cup build.')
-  const mixedRoundResults = cup.calibration ? decodeMixedProgress(row, row.roundTimesMs) : undefined
+  const mixedRoundResults = cup.calibration ? decodeMixedProgress(row, row.roundTimesMs, cup) : undefined
   return { ...(playerTuning ? { playerTuning } : {}), ...(mixedRoundResults ? { mixedRoundResults } : {}),
     attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
     roundTimesMs: row.roundTimesMs, remainingStarts: row.remainingStarts, remainingRestarts: row.remainingRestarts,
@@ -113,20 +113,20 @@ type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
   { readonly status: 'verified'; readonly timeMs: number; readonly result?: MixedCupRoundResult }
 )
 
-function matchingMixedResult(value: unknown, expected: MixedCupRoundResult | undefined, index: number): MixedCupRoundResult {
-  const result = decodeMixedCupRoundResult(value, index)
+function matchingMixedResult(value: unknown, expected: MixedCupRoundResult | undefined, index: number, calibration: MixedCupCalibration | undefined): MixedCupRoundResult {
+  const result = decodeMixedCupRoundResult(value, index, calibration)
   if (result?.kind === 'race' && expected?.kind === 'race' && result.timeMicros === expected.timeMicros) return result
   if (result?.kind === 'drift' && expected?.kind === 'drift' && result.score === expected.score) return result
   throw new Error('Verified Cup result differs from the attempt.')
 }
 
-function verifiedSubmission(attempt: OfficialAttempt, submission: Record<string, unknown>, roundIndex: number): OfficialSubmission {
+function verifiedSubmission(attempt: OfficialAttempt, submission: Record<string, unknown>, roundIndex: number, calibration: MixedCupCalibration | undefined): OfficialSubmission {
   const timeMs = attempt.roundTimesMs[roundIndex]
   if (timeMs === undefined || submission.timeMs !== timeMs)
     throw new Error('Verified Cup submission time differs from the attempt.')
   const rounds = attempt.mixedRoundResults
   return { attempt, status: 'verified', timeMs,
-    ...(rounds ? { result: matchingMixedResult(submission.result, rounds[roundIndex], roundIndex) } : {}) }
+    ...(rounds ? { result: matchingMixedResult(submission.result, rounds[roundIndex], roundIndex, calibration) } : {}) }
 }
 
 export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession): OfficialSubmission {
@@ -140,7 +140,7 @@ export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCu
   switch (submission.status) {
     case 'pending': case 'cancelled': case 'rejected':
       return { attempt, status: submission.status }
-    case 'verified': return verifiedSubmission(attempt, submission, cup.roundIndex)
+    case 'verified': return verifiedSubmission(attempt, submission, cup.roundIndex, configuration.snapshot.calibration)
     default: throw new Error('Invalid verified Cup submission status.')
   }
 }
@@ -161,7 +161,7 @@ function decodeRoundSetup(value: unknown, attempt: OfficialAttempt, configuratio
   const round = attempt.roundTimesMs.length
   const cup = configuration.snapshot
   const settings = cupRoundRaceSettings(cup.roundSettings, round, track.lighting)
-  const driftSeconds = round === MIXED_DRIFT_INDEX ? cup.calibration?.driftSeconds : undefined
+  const driftSeconds = cupDriftSeconds(cup.calibration, round)
   if (!setup?.cup || setup.car !== cup.car || setup.laps !== settings.laps ||
       !sameRoundIdentity(setup.cup, attempt.attemptId, configuration.revision, round) ||
       setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather || setup.cup.driftSeconds !== driftSeconds ||
