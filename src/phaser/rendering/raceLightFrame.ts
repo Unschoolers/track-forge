@@ -34,8 +34,8 @@ export class RaceLightFrame {
       const bounds = vehicleBitmapBounds(vehicle.car)
       const scale = vehicleScaleOnPath(vehicle, path)
       const offset = (bounds.x + bounds.width / 2) * scale.x
-      this.blockers[count] ??= { x: 0, y: 0, angle: 0, halfLength: 0, halfWidth: 0 }
-      const blocker = this.blockers[count]
+      const blocker = this.blockers[count] ?? { x: 0, y: 0, angle: 0, halfLength: 0, halfWidth: 0 }
+      this.blockers[count] = blocker
       blocker.x = vehicle.x + Math.cos(vehicle.angle) * offset
       blocker.y = vehicle.y + Math.sin(vehicle.angle) * offset
       blocker.angle = vehicle.angle
