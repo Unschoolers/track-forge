@@ -6,9 +6,10 @@ import { Worker } from 'node:worker_threads'
  * simulation exception. Individual jobs never mutate shared production state.
  */
 export class SimulationPool {
-  constructor({ workers, scenarios, physicsRevision, playerProbes = false }) {
+  constructor({ workers, scenarios, physicsRevision, playerProbes = false, workerUrl = new URL('./worker.mjs', import.meta.url) }) {
     if (!Number.isInteger(workers) || workers < 1 || workers > 8)
       throw new Error('Workers must be between 1 and 8')
+    this.workerUrl = workerUrl
     this.size = workers
     this.data = { scenarios, physicsRevision }
     this.measurePlayer = playerProbes
@@ -27,7 +28,7 @@ export class SimulationPool {
   async start() {
     const ready = []
     for (let i = 0; i < this.size; i++) {
-      const worker = new Worker(new URL('./worker.mjs', import.meta.url), {
+      const worker = new Worker(this.workerUrl, {
         workerData: { ...this.data, playerProbes: this.measurePlayer && i === 0 },
       })
       const entry = { worker, busy: false }

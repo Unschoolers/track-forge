@@ -32,7 +32,7 @@ function traces(portfolio: Record<string, readonly Segment[]>): DriftControls[] 
 export const sprintTraces = traces(sprintLines)
 export const circuitTraces = traces(circuitLines)
 
-interface CircuitPolicy {
+export interface CircuitPolicy {
   readonly name: string
   readonly gain: number
   readonly lookAhead: number
@@ -115,7 +115,7 @@ const circuitPolicies: readonly CircuitPolicy[] = [
   { name: 'medium-look-ahead', gain: 2, lookAhead: 12, targetSpeed: 235, driftHeading: 0.42, tapTicks: 5 },
 ]
 
-function adaptiveControls(policy: CircuitPolicy): DriftControls {
+export function adaptiveControls(policy: CircuitPolicy): DriftControls {
   return { name: policy.name, begin: () => beginCircuitPolicy(policy) }
 }
 
