@@ -29,6 +29,7 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly bindings?: import('./modals/optionsContracts').BindingSettings
   readonly homeDialogue?: ReturnType<typeof import('@/application/homeDialogue').createHomeDialogue>
   readonly readPoster?: ReadPoster
   readonly readCardFraming?: ReadFraming

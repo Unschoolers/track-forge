@@ -10,6 +10,14 @@
 - **Updates:** The Windows Options → Updates tab checks the same verified GitHub releases and shows the aggregated changelog. A trusted native command opens the exact release EXE in the default browser; no auto-replacement, sidecar, updater service or extra permissions are added. Windows locks the running EXE, so the player closes the game and replaces the portable file manually. Failed checks and browser-launch errors must be shown.
 - **Windows runtime:** requires the Microsoft Edge WebView2 Runtime and a supported x64 Windows 10/11 system. The EXE is not code-signed yet; Windows SmartScreen may warn. Do not circumvent security checks.
 
+## Keyboard and controller checks
+
+Use the same browser Gamepad API in the EXE and web build. The game polls a standard controller only while the window is focused and visible. Bindings stay local to the WebView2 or browser profile. No native gamepad permissions or drivers are bundled.
+
+1. With a controller connected, focus the game and press a button. Check D-pad focus, left-stick pointing, right-stick scrolling, confirm and back in Options. Check Tab, Enter and Esc with the controller disconnected.
+2. Under Controls, change a keyboard key and a gamepad button. Save, restart the EXE and check both bindings in a race with manual pedals. Check that Back discards an edit and Reset affects only the selected device.
+3. Test steering, throttle, brake, recover and pause. Switch away from the window or unplug the pad mid-turn. Check that input clears and that reconnecting lets you continue without repeated menu clicks.
+
 ## Local build (Windows)
 
 Install Node 22+, Rust stable (MSVC target and Visual Studio C++ build tools) and WebView2. From repository root:

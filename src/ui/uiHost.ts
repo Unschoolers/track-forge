@@ -898,6 +898,7 @@ export class DomUiHost implements UiHost {
   }
   private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void, requiredUpdate = false): HTMLElement | undefined {
     return createOptionsModal(state, {
+      bindings: this.runtime.bindings,
       close,
       previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
       editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),

@@ -14,11 +14,10 @@ import { usesEditorApproach } from '@/application/race/raceSessionTypes'
 import { createDriftRaceGround, createRaceGround, queueDriftRaceLoad, raceSceneryRenderer, renderRaceTrees } from '@/phaser/rendering/raceScenery'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
-import { inputForPedals } from '@/phaser/input/raceInput'
+import { bindRaceDriverInput, inputForPedals } from '@/phaser/input/raceInput'
 import type { Track, Vector2 } from '@/domain/model'
 import type { DriftCourse } from '@/domain/race/driftCourse'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
-import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
 import { manualRecoverySignal } from '@/application/race/racePresentation'
 import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
@@ -132,6 +131,7 @@ export class RaceScene extends Phaser.Scene {
   private snapshot: AppSnapshot | undefined
   private raceCamera: RaceCameraState | undefined
   private pointerBinding: RacePointerBinding | undefined
+  private unbindDriverInput: (() => void) | undefined
   private boostRequestPending = false
   private reducedMotion = false
   private localCountdownFrame: 'waiting' | 'submitted' | 'presented' = 'waiting'
@@ -363,8 +363,9 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private bindRaceSceneLifecycle(): void {
-    window.addEventListener('keydown', this.onKeyDown)
-    window.addEventListener('keyup', this.onKeyUp)
+    this.unbindDriverInput = bindRaceDriverInput(this.controls, this.controller, this.raceSession, () => {
+      this.boostRequestPending = false
+    })
     this.pointerBinding = bindRacePointer(
       this.game.canvas, 'steering', this.controls, { onChange: undefined,
       getSensitivity: () => this.controller.snapshot().preferences.steeringSensitivity,
@@ -897,29 +898,8 @@ export class RaceScene extends Phaser.Scene {
     } else road.refresh?.(view, this.roadVisibilityBounds, inView)
   }
 
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat) return
-    if (event.key === 'Escape') {
-      this.controller.dispatch({ type: this.controller.snapshot().editorTestDrive ? 'exit-editor-test-drive' : 'pause-race' })
-      return
-    }
-    if (event.key.toLowerCase() === 'r') {
-      if (this.controller.snapshot().paused || !canRequestManualRecovery(this.raceSession.snapshot())) return
-      this.controls.reset()
-      this.boostRequestPending = false
-      this.raceSession.resetPlayer()
-      return
-    }
-    const race = this.raceSession.snapshot().state
-    if (race?.paused || race?.phase === 'finished' || this.controller.snapshot().paused) return
-    this.controls.setKeyboard(event.key, true)
-  }
-  private readonly onKeyUp = (event: KeyboardEvent): void => {
-    this.controls.setKeyboard(event.key, false)
-  }
   private readonly onBlur = (): void => {
     this.controls.reset()
-    this.boostRequestPending = false
     this.nearbyTires?.breakContinuity()
     this.lightTrails?.breakContinuity()
   }
@@ -941,11 +921,10 @@ export class RaceScene extends Phaser.Scene {
     delete this.upperRaceEffects
     this.frameDiagnostics?.endRace()
     this.controls.reset()
-    this.boostRequestPending = false
     this.pointerBinding?.destroy()
     this.pointerBinding = undefined
-    window.removeEventListener('keydown', this.onKeyDown)
-    window.removeEventListener('keyup', this.onKeyUp)
+    this.unbindDriverInput?.()
+    this.unbindDriverInput = undefined
     window.removeEventListener('blur', this.onBlur)
     document.removeEventListener('visibilitychange', this.onVisibility)
     this.disposeRendering()

@@ -4,7 +4,8 @@ import type { OptionsTab, OptionsNavigation } from './optionsContracts'
 
 let selectedOptionsTab: OptionsTab = 'race'
 
-const optionsTabPaths: Record<OptionsTab, string> = {
+const optionsTabPaths: Record<OptionsTab | 'keyboard', string> = {
+  keyboard: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
   profile: 'M20 21a8 8 0 0 0-16 0 M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
   race: 'M5 21V4 M5 5c6-3 9 3 15 0v10c-6 3-9-3-15 0',
   audio: 'M11 5 6 9H3v6h3l5 4V5z M15 9a4 4 0 0 1 0 6 M18 6a8 8 0 0 1 0 12',
@@ -13,7 +14,7 @@ const optionsTabPaths: Record<OptionsTab, string> = {
   updates: 'M12 3v12 m-5-5 5 5 5-5 M4 19h16',
 }
 
-export function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
+export function optionsTabIcon(tab: OptionsTab | 'keyboard'): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.classList.add('options-tab-icon')
   svg.setAttribute('viewBox', '0 0 24 24')
@@ -58,7 +59,6 @@ export function mountOptionsTabs(frame: ModalFrame, tabSections: Map<OptionsTab,
       panel.style.display = active ? '' : 'none'
       buttons.get(key)?.setAttribute('aria-selected', String(active))
       buttons.get(key)?.classList.toggle('active', active)
-      buttons.get(key)?.setAttribute('tabindex', active ? '0' : '-1')
     }
     frame.body.scrollTop = tabScroll.get(tab) ?? 0
   }
@@ -79,7 +79,8 @@ export function mountOptionsTabs(frame: ModalFrame, tabSections: Map<OptionsTab,
   }
   tabs.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
-    const index = available.indexOf(selectedOptionsTab)
+    const focused = available.find(key => buttons.get(key) === event.target)
+    const index = available.indexOf(focused ?? selectedOptionsTab)
     const next = available[(index + (event.key === 'ArrowRight' ? 1 : -1) + available.length) % available.length]
     if (!next) return
     selectTab(next)

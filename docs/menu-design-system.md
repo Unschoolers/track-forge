@@ -15,6 +15,14 @@ Choose a Track and Creator Workshop share one grid and a single **All / Races / 
 
 Solo reuses the race car picker with the four Drift tuning meters and a read-only map fitted to the cones. The selected setup’s local best sits next to the tuning action. The race summary uses the chosen car’s artwork, the score or DNF, the comparison with the previous best and the shared Retry and Setup actions. New Drift tracks, Workshop selections and Edit course enter the full Phaser `EditorScene`. Reuse the editor toolbar, camera, gesture history and mini-game timer. The Drift dock adds laps for circuits. Play returns to the current draft. Drift uses the shared environment selector and context docks for props, textures and zones. Road tools restore the Drift clock. The cone corridor supplies its own surface and timing gates.
 
+## Controls and button mapping
+
+Keep Pedals and Button mapping above Touch controls. Keep drag sensitivity beside the steering layout and hide it when using steering buttons. Hand and control size follow. On wide screens pair the first two groups and put the touch settings in two columns. Each group uses one shared Liquid Glass surface.
+
+Keyboard and Gamepad use the existing Options card. Keep Save and Reset visible while the action rows scroll. Back discards the draft and restores the initiating button and scroll position. Menu navigation stays independent of driving bindings. While listening for an assignment, capture the next gamepad button before processing menu commands. Esc cancels capture.
+
+Use the `options-controls`, `options-keyboard` and `options-gamepad` menu previews to check these layouts.
+
 ## Mobile keyboard behavior
 
 Do not automatically focus text inputs or other form controls when opening or rebuilding a screen or dialog. Focus a safe navigation action or the dialog itself; retain explicit keyboard navigation and allow text entry only after deliberate interaction. Prefer touch-friendly selection over identifier entry.

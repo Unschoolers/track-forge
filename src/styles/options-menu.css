@@ -277,7 +277,7 @@
 
 @media (min-width: 740px) {
   .options-modal .modal-card:has(.options-tab-list) { width: min(58rem, 100%); }
-  .options-modal .options-tab-panel:is([data-options-tab='display'], [data-options-tab='controls']) {
+  .options-modal .options-tab-panel[data-options-tab='display'] {
     grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem;
   }
   .options-modal .options-tab-panel > :only-child { grid-column: 1 / -1; }
@@ -298,4 +298,76 @@
 @media (max-width: 520px) and (orientation: portrait) {
   .options-modal .setting-row { padding-block: .55rem; }
   .options-modal .options-tab-panel { row-gap: .55rem; }
+}
+
+/* One shared material surface per group, with painted choices inside. */
+.options-modal .modal-card:has(.options-tab-list) .modal-header .modal-subtitle { display: none; }
+.options-modal .modal-card:has([data-options-tab='controls']:not([hidden])) .modal-body { padding-block: .4rem; }
+.options-modal [data-options-tab='controls'], .options-modal .mapping-body { --menu-neutral-group-tint: var(--menu-live-glass-group-fill); }
+.options-modal [data-options-tab='controls'] { align-items: start; }
+.options-modal .driving-options { display: grid; align-content: start; min-width: 0; gap: .7rem; }
+.options-modal [data-options-tab='controls'] .setup-section { margin: 0; min-width: 0; padding: .5rem .8rem; }
+.options-modal [data-options-tab='controls'] h3, .options-modal .mapping-guide h3 {
+  color: var(--menu-ink);
+  font-size: .95rem;
+  line-height: 1.2;
+}
+.options-modal [data-options-tab='controls'] .choice-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: .35rem;
+}
+.options-modal [data-options-tab='controls'] .choice-row button {
+  min-width: 0;
+  padding-inline: .2rem;
+  font-size: clamp(.7rem, 3.4vw, .84rem);
+  text-transform: none;
+}
+.options-modal .mapping-devices .device-button { display: flex; align-items: center; justify-content: center; gap: .4rem; }
+.options-modal .touch-options .touch-setting { display: grid; gap: .38rem; min-width: 0; }
+.options-modal .touch-setting .setup-label { font-size: .82rem; color: var(--menu-ink); font-weight: 600; }
+.options-modal .touch-setting + .touch-setting { padding-top: .55rem; border-top: 1px solid var(--menu-control-border); }
+.options-modal .modal-card.binding-editor { grid-template-rows: auto minmax(0, 1fr) auto; }
+.options-modal .mapping-body { display: grid; align-content: start; gap: .85rem; }
+.options-modal .mapping-body .setup-section { min-width: 0; margin: 0; }
+.options-modal .mapping-list { gap: 0; padding-block: .3rem; }
+.options-modal .mapping-row { display: flex; gap: .4rem; align-items: center; min-width: 0; padding-block: .46rem; }
+.options-modal .mapping-row + .mapping-row { border-top: 1px solid var(--menu-control-border); }
+.options-modal .mapping-row strong { flex: 1; font-size: .88rem; overflow-wrap: anywhere; }
+.options-modal .mapping-row .binding-key { flex: none; min-width: 44px; padding-inline: .65rem; font-size: .83rem; }
+.options-modal .mapping-guide p { margin: 0; line-height: 1.4; font-size: .84rem; }
+.options-modal .binding-editor .modal-footer .button { flex: 1; }
+@media (max-width: 380px) {
+  .options-modal .mapping-row { gap: .25rem; }
+  .options-modal .mapping-row strong { font-size: .8rem; }
+  .options-modal .mapping-row .binding-key { padding-inline: .35rem; }
+  .options-modal [data-options-tab='controls'] .setup-section, .options-modal .mapping-body .setup-section { padding-inline: .55rem; }
+  .options-modal .modal-card:has([data-options-tab='controls']:not([hidden])) .modal-body,
+  .options-modal .mapping-body { padding-inline: .65rem; }
+}
+@media (orientation: portrait) and (max-height: 840px) {
+  .options-modal .modal-card:has(.options-tab-list) :is(.modal-header, .modal-footer),
+  .options-modal .binding-editor :is(.modal-header, .modal-footer) { padding-block: .45rem; }
+  .options-modal .driving-options { gap: .5rem; }
+  .options-modal [data-options-tab='controls'] .setup-section { row-gap: .36rem; }
+  .options-modal .touch-options .touch-setting { gap: .28rem; }
+  .options-modal .touch-setting + .touch-setting { padding-top: .3rem; }
+  .options-modal .mapping-row { padding-block: .4rem; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .options-modal .binding-editor .modal-header, .options-modal .binding-editor .modal-footer { padding-block: .35rem; }
+  .options-modal .mapping-body { padding-block: .4rem; }
+}
+
+@media (min-width: 740px) {
+  .options-modal .driving-options, .options-modal .touch-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.25rem;
+  }
+  .options-modal .touch-options h3 { grid-column: 1 / -1; }
+  .options-modal .touch-setting:nth-child(2 of .touch-setting) { padding-top: 0; border-top: 0; }
+  .options-modal .mapping-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.25rem; }
+  .options-modal .mapping-row:nth-child(2 of .mapping-row) { border-top: 0; }
+  .options-modal .modal-card.binding-editor { width: min(58rem, 100%); }
 }

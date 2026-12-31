@@ -62,7 +62,19 @@ See [Paired road splitters](docs/road-splitters.md) for drawing, joining and edi
   **Gas**, `W`, or `ArrowUp` to accelerate and release it to coast. Gas and Brake
   can be held independently while steering.
   When a pedal has keyboard focus, hold `Space` or `Enter` to use it.
-- **Options → Controls → Control size → Custom** opens the touch HUD editor.
+- **Options → Controls → Button mapping** opens **Keyboard** or **Gamepad**.
+  Choose a binding and press the new key or button. Assigning a control that's
+  already in use swaps the two bindings when possible. **Reset** restores that
+  device's defaults. **Save** applies changes locally. Back discards the draft.
+- **Gamepad** uses the first connected standard controller. Press a button with
+  the game in focus to activate it. Steer with the left stick or D-pad. Use
+  RT/R2 for manual throttle, LT/L2 for brake or drift, Y/△ to recover where
+  available, A/✕ for boost where enabled and Menu/Options to pause.
+- **Menus** use Tab and Shift+Tab to move, Enter to select and Esc to go back
+  in dialogs. On a controller use the D-pad to move focus, A/✕ to select and
+  B/○ to go back. The left stick moves the cursor and the right stick scrolls.
+  These shortcuts stay available when you remap driving controls.
+- **Options → Controls → Touch controls → Control size → Custom** opens the touch HUD editor.
   Drag a control to move it. Pinch it or select it and move the size slider.
   Choose **Manual pedals** to place Gas or **Buttons** to place the two arrows.
   The Minimap area stays clear as you move and resize controls.

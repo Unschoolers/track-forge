@@ -1,8 +1,12 @@
 import type { DriverInput } from '@/domain/race/raceState'
 
+export type RaceDriverAction = 'recover' | 'pause'
+
 export interface RaceControlsPort {
   snapshot(): DriverInput
-  setKeyboard(key: string, pressed: boolean): void
+  /** True when the key has a driving binding. */
+  setKeyboard(key: string, pressed: boolean, repeat?: boolean, code?: string): boolean
+  onDriverAction(listener: (action: RaceDriverAction) => void): () => void
   setPedalKeyboard(pedal: 'brake' | 'throttle', key: string, pressed: boolean): void
   /** Queue one activation edge for the next simulation input sample. */
   consumeBoostRequest(): boolean

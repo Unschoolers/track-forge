@@ -64,6 +64,8 @@ import { selectSoundtrack } from '@/application/soundtrack'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { mathRandom } from '@/infrastructure/random/mathRandom'
 import { startupArtworkReady } from './startupArtworkGate'
+import { readBindings, saveBindings, type DriverBindings } from '@/application/controls/driverBindings'
+import { connectGamepad } from '@/ui/gamepad'
 import { inputForPedals, RaceInputController } from '@/phaser/input/raceInput'
 import { FeedbackRouter } from '@/application/feedback/feedbackRouter'
 import {
@@ -189,7 +191,16 @@ const raceSession = new RaceSession({
   feedback,
   geometry,
 })
-const raceControls = new RaceInputController()
+let driverBindings = readBindings(storage)
+const bindings = {
+  read: () => driverBindings,
+  save: (next: DriverBindings) => {
+    if (!saveBindings(storage, next)) return false
+    driverBindings = next
+    return true
+  },
+}
+const raceControls = new RaceInputController(bindings.read)
 await initializeAndroidRelease()
 const cloudProgress = createNativeCloudProgress(storage) ?? createBrowserCloudProgress(storage)
 const updateProvider = createInstalledUpdateProvider(TRACKFORGE_API_BASE)
@@ -252,6 +263,7 @@ nearby?.setPerformanceCapture(() => captureRacePerformance(2400))
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const homeDialogue = browserHomeDialogue(cloudProgress, storage, () => controller.snapshot(), () => controller.cloudSyncInfo())
 const uiHost = new DomUiHost(uiRoot, controller, {
+  bindings,
   homeDialogue,
   ...(playOnline ? { playOnline } : {}),
   readCardFraming: createFramingReader(),
@@ -324,26 +336,35 @@ application.start()
 
 // Android sends system Back through this cancelable event. When game navigation
 // handles it, preventDefault suppresses the native exit confirmation.
-const onAndroidBack = (event: Event): void => {
+function navigateBack(allowExit = false): boolean {
   const back = rewardBackControl(uiRoot)
   if (back) {
-    event.preventDefault()
     back.click()
-    return
+    return true
   }
   const state = controller.snapshot()
   if (state.mode === 'home' && state.overlay.type === 'none') {
     const close = uiRoot.querySelector<HTMLButtonElement>('.home-conversation:not([data-step="greet"]) .driver-close, .home-destinations:not([hidden]) [data-action="home-back"]')
     if (close) {
-      event.preventDefault()
       close.click()
-      return
+      return true
     }
+    if (!allowExit) return false
   }
-  if (handleAndroidBack(state, (command) => controller.dispatch(command))) {
-    event.preventDefault()
-  }
+  return handleAndroidBack(state, (command) => controller.dispatch(command))
 }
+const onAndroidBack = (event: Event): void => {
+  if (navigateBack(true)) event.preventDefault()
+}
+const stopGamepad = connectGamepad({
+  root: uiRoot,
+  driving: () => {
+    const state = controller.snapshot()
+    return state.mode === 'race' && !state.paused && state.overlay.type === 'none'
+  },
+  drive: (pad, pressed) => raceControls.setGamepad(pad, pressed),
+  back: navigateBack,
+})
 if (Capacitor.isNativePlatform()) {
   window.addEventListener('trackforge:android-back', onAndroidBack)
 }
@@ -688,6 +709,7 @@ window.addEventListener(
     window.removeEventListener('trackforge:android-back', onAndroidBack)
     window.removeEventListener('online', onConnectivityChanged)
     window.removeEventListener('offline', onConnectivityChanged)
+    stopGamepad()
     stopSceneSync()
     stopBrowserPushTap()
     window.removeEventListener('trackforge:notification-tap', wakeNativePushTap)
