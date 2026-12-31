@@ -85,6 +85,9 @@ export class ReliefGeometry extends ProjectedGeometry {
     return zoneStampBounds(this.item)
   }
 
+  // The fixture sprite is destroyed when its pose leaves the window.
+  override get reusable(): boolean { return !this.light }
+
   private fronds(x: number, y: number, time: number): void {
     const tick = Math.floor(Math.max(0, time) / BREEZE.frameMs)
     if (tick !== this.tick) {

@@ -63,6 +63,6 @@ it('keeps continuous grain across slices and transparent rows, reusing only a co
   const desert = terrainTerraceArt('desert', true)
   expect(desert).not.toBe(sheets[1])
   expect(terrainTerraceArt('desert', false)).not.toBe(desert)
-  expect(terrainTerraceArt('cityscape', true)).not.toBe(canvas)
-  expect(finished).toHaveLength(4)
+  expect(terrainTerraceArt('cityscape', true)).toBe(canvas)
+  expect(finished).toHaveLength(3)
 })

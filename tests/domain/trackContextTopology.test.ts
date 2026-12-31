@@ -5,6 +5,7 @@ import { createRace } from '@/domain/race/raceFactory'
 import { stepRace } from '@/domain/race/raceEngine'
 import {
   getVehicleStepContext,
+  prepareRoadContacts,
   resetVehicleToTrack,
 } from '@/domain/race/trackContext'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
@@ -691,4 +692,24 @@ it('retains the nearest off-road circuit sample across distant groups and repeat
     expect(context.nearest.index).toBe(distances.indexOf(distance))
     expect(context.nearest.distance).toBe(distance)
   }
+})
+
+it.each(['circuit', 'point-to-point'] as const)('can cancel and retry %s road preparation without losing the far end', route => {
+  const points = [
+    { x: 0, y: 0, surface: 'street' as const },
+    { x: 2000, y: 0, surface: 'street' as const },
+    { x: 2000, y: 1800, surface: 'street' as const },
+    { x: 0, y: 1800, surface: 'street' as const },
+  ]
+  if (route === 'circuit') points.push(requireFixture(points[0]))
+  const road = buildRoadPath(points, EMPTY_TERRAIN, Infinity, route)
+  const work = prepareRoadContacts(road)
+  expect(work.next().done).toBe(false)
+  work.return()
+  expect([...prepareRoadContacts(road)].length).toBeGreaterThan(0)
+  expect(prepareRoadContacts(road).next().done).toBe(true)
+  const index = Math.floor(road.points.length * .75)
+  const target = requireFixture(road.points[index])
+  const contact = getVehicleStepContext(road, { ...target, pathIndex: 0, z: 0 })
+  expect(contact.nearest.index).toBe(index)
 })

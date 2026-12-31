@@ -17,7 +17,11 @@ const SIGNAL = { start: -.31, arc: 1.1, center: 9, threshold: .52, flash: .7, in
 const RIGHT_TOP = 2
 const RIGHT_BOTTOM = 3
 type Layer = RoomPlan['panels'][number]
-interface Part extends Omit<Layer, 'frames'> { slot: number[]; hw: number; hh: number; beat: number }
+interface Part {
+  x: number; y: number; rise: number
+  motion: Layer['motion']; angle: Layer['angle']; scale: Layer['scale']
+  slot: number[]; hw: number; hh: number; beat: number
+}
 interface Carriage { scale: number; shift: number; travel: number; y: number; period: number; signal: number }
 
 function rollingStock(site: Subject): Carriage | undefined {
@@ -81,8 +85,10 @@ export class RoomGeometry extends ProjectedGeometry {
     this.train = rollingStock(site)
     this.rise = plan.rise
     for (const wall of plan.walls) this.build(wall)
-    this.parts = plan.panels.map(({ frames, ...part }) => ({
-      ...part, beat: part.phase ?? 0, hw: part.w * HALF, hh: part.h * HALF, slot: frames.map(frame => this.quad(frame)),
+    // Construct a single object shape across all panel types during window changes.
+    this.parts = plan.panels.map(part => ({
+      x: part.x, y: part.y, rise: part.rise, motion: part.motion, angle: part.angle, scale: part.scale,
+      beat: part.phase ?? 0, hw: part.w * HALF, hh: part.h * HALF, slot: part.frames.map(frame => this.quad(frame)),
     }))
   }
 

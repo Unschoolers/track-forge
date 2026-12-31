@@ -11,7 +11,7 @@ import { TERRACE_SHEET, type TerraceBrush as Brush } from './terraceBrush'
 const HALF = .5
 const SEED = { season: 97541, salt: 1241 }
 interface Painter {
-  edge(brush: Brush, upper: boolean): void
+  edge(brush: Brush, upper: boolean): void | Generator<void>
   detail(brush: Brush, frame: number, last: boolean): void
 }
 const PAINTERS: Record<TrackEnvironmentId, Painter> = {
@@ -22,6 +22,7 @@ const PAINTERS: Record<TrackEnvironmentId, Painter> = {
 }
 
 const ROWS_PER_SLICE = 24
+const DETAIL_BATCH = 2
 const GRAIN = { channels: 4, blue: 2, alpha: 3, soft: .815, contrast: .37, patch: 7, mottling: .3 }
 
 // Pigment flecks break up the large painted planes.
@@ -79,7 +80,13 @@ function joinSummit(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(0, 0, period, strip)
 }
 
-function paintStrip(brush: Brush, painter: Painter, upper: boolean): void {
+// Canvas2D can queue every path until the first gutter copy or grain read.
+// Resolve each batch on this private CPU canvas without changing any pixel.
+function flushPaint(ctx: CanvasRenderingContext2D): void {
+  ctx.getImageData(0, 0, 1, 1)
+}
+
+function* paintStrip(brush: Brush, painter: Painter, upper: boolean): Generator<void> {
   const { ctx } = brush
   const { inset, period, strip, bank, outcrop } = TERRACE_SHEET
   const top = upper ? outcrop : bank
@@ -88,7 +95,13 @@ function paintStrip(brush: Brush, painter: Painter, upper: boolean): void {
   ctx.beginPath()
   ctx.rect(0, 0, period, strip)
   ctx.clip()
-  painter.edge(brush, upper)
+  const edge = painter.edge(brush, upper)
+  if (edge) {
+    for (const _batch of edge) {
+      flushPaint(ctx)
+      yield
+    }
+  }
   if (upper) joinSummit(ctx)
   ctx.restore()
   // Wrapped gutters keep linear filtering from pulling a clear seam into the ribbon.
@@ -116,22 +129,35 @@ function paintShade(ctx: CanvasRenderingContext2D): void {
   ctx.globalAlpha = 1
 }
 
-// One immutable CPU sheet per document (1.66 MiB). Phaser still owns and
+// Eight immutable CPU sheets at most (13.29 MiB total). Phaser still owns and
 // releases each race's GPU texture. Publish only complete sheets so cancelling
 // preload never exposes unfinished paint to the synchronous scene path.
-const sheets = new WeakMap<Document, { environment: TrackEnvironmentId; night: boolean; canvas: HTMLCanvasElement }>()
+const sheets = new WeakMap<Document, Map<string, HTMLCanvasElement>>()
+
+export function* prepareAllTerraceArt(): Generator<void> {
+  for (const environment of Object.keys(PAINTERS) as TrackEnvironmentId[]) {
+    yield* prepareTerrainTerraceArt(environment, false)
+    yield* prepareTerrainTerraceArt(environment, true)
+  }
+}
 
 export function* prepareTerrainTerraceArt(environment: TrackEnvironmentId, night: boolean): Generator<void, HTMLCanvasElement> {
-  const cached = sheets.get(document)
-  if (cached?.environment === environment && cached.night === night) return cached.canvas
+  let cache = sheets.get(document)
+  if (!cache) {
+    cache = new Map()
+    sheets.set(document, cache)
+  }
+  const key = environment + (night ? '-night' : '-day')
+  const cached = cache.get(key)
+  if (cached) return cached
   const { width, height, density, inset, details, step, size, last } = TERRACE_SHEET
   const { context: ctx, canvas } = createArtCanvas(width * density, height * density, { willReadFrequently: true })
   ctx.scale(density, density)
   const brush = { ctx, random: createGroundTileRandom(SEED.season, SEED.salt), night }
   const painter = PAINTERS[environment]
-  paintStrip(brush, painter, false)
+  yield* paintStrip(brush, painter, false)
   yield
-  paintStrip(brush, painter, true)
+  yield* paintStrip(brush, painter, true)
   yield
   for (let i = 0; i <= last; i++) {
     ctx.save()
@@ -141,11 +167,12 @@ export function* prepareTerrainTerraceArt(environment: TrackEnvironmentId, night
     ctx.clip()
     painter.detail(brush, i, i === last)
     ctx.restore()
+    if (environment === 'grass' && (i + 1) % DETAIL_BATCH === 0) flushPaint(ctx)
     yield
   }
   if (!night) paintShade(ctx)
   yield* weatherSheet(brush)
-  sheets.set(document, { environment, night, canvas })
+  cache.set(key, canvas)
   return canvas
 }
 

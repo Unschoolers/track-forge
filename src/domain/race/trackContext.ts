@@ -228,26 +228,30 @@ function roadAboveVehicle(
   )
 }
 
-// Open stages can be long. Build a lazy, path-owned spatial lookup only when
-// the local road is lost; query just the cells within the support radius.
+// Open stages query just the cells within the support radius.
+const CONTACT_BATCH = 256
 type IndexedRoadSample = readonly [number, RoadPath['points'][number]]
 const openRoadContactCells = new WeakMap<RoadPath, Map<string, IndexedRoadSample[]>>()
 
 function roadContactCellKey(x: number, y: number): string { return `${x}:${y}` }
 
+function* buildOpenContacts(path: RoadPath): Generator<void, Map<string, IndexedRoadSample[]>> {
+  const size = ROAD_GEOMETRY.onRoadRadius
+  const cells = new Map<string, IndexedRoadSample[]>()
+  for (const [index, point] of path.points.entries()) {
+    const key = roadContactCellKey(Math.floor(point.x / size), Math.floor(point.y / size))
+    const cell = cells.get(key)
+    if (cell) cell.push([index, point])
+    else cells.set(key, [[index, point]])
+    if ((index + 1) % CONTACT_BATCH === 0) yield
+  }
+  openRoadContactCells.set(path, cells)
+  return cells
+}
+
 function* openRoadContactCandidates(path: RoadPath, vehicle: Vector2): Iterable<IndexedRoadSample> {
   const size = ROAD_GEOMETRY.onRoadRadius
-  let cells = openRoadContactCells.get(path)
-  if (!cells) {
-    cells = new Map()
-    for (const [index, point] of path.points.entries()) {
-      const key = roadContactCellKey(Math.floor(point.x / size), Math.floor(point.y / size))
-      const cell = cells.get(key)
-      if (cell) cell.push([index, point])
-      else cells.set(key, [[index, point]])
-    }
-    openRoadContactCells.set(path, cells)
-  }
+  const cells = openRoadContactCells.get(path) ?? finishContacts(buildOpenContacts(path))
   const x = Math.floor(vehicle.x / size)
   const y = Math.floor(vehicle.y / size)
   for (let dy = -1; dy <= 1; dy++) {
@@ -270,7 +274,7 @@ interface ContactGroup {
   first: number
 }
 
-function buildContactGroups(path: RoadPath): ContactGroup[] {
+function* buildContactGroups(path: RoadPath): Generator<void, ContactGroup[]> {
   const groups: ContactGroup[] = []
   for (const [index, point] of path.points.entries()) {
     let group = groups.at(-1)
@@ -282,9 +286,26 @@ function buildContactGroups(path: RoadPath): ContactGroup[] {
     group.top = Math.min(group.top, point.y)
     group.right = Math.max(group.right, point.x)
     group.bottom = Math.max(group.bottom, point.y)
+    if ((index + 1) % CONTACT_BATCH === 0) yield
   }
   circuitGroups.set(path, groups)
   return groups
+}
+
+/** Only completed indexes are shared. Abandoning a preview cannot publish a partial route. */
+export function* prepareRoadContacts(path: RoadPath): Generator<void> {
+  if (path.closed) {
+    if (!circuitGroups.has(path)) yield* buildContactGroups(path)
+  } else if (!openRoadContactCells.has(path)) {
+    yield* buildOpenContacts(path)
+  }
+}
+
+// Verifiers and races without a presentation preload use the same builders.
+function finishContacts<T>(work: Generator<void, T>): T {
+  let step = work.next()
+  while (!step.done) step = work.next()
+  return step.value
 }
 
 function outsideContactGroup(group: ContactGroup, vehicle: Vector2, bound: number): boolean {
@@ -326,7 +347,7 @@ function reacquireRoad(
     for (const [index, point] of openRoadContactCandidates(path, vehicle)) inspect(index, point)
     return compatible
   }
-  for (const group of circuitGroups.get(path) ?? buildContactGroups(path)) {
+  for (const group of circuitGroups.get(path) ?? finishContacts(buildContactGroups(path))) {
     if (outsideContactGroup(group, vehicle, axisBound)) continue
     const end = Math.min(group.first + CONTACT_GROUP_SIZE, path.points.length)
     for (let index = group.first; index < end; index++) {

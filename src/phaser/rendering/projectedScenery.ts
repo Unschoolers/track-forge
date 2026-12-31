@@ -7,7 +7,10 @@ import { zoneLayerDepth } from './sceneryHeight'
 import type { ZoneMesh, ZoneScene } from './zoneRenderTypes'
 
 const HALF = .5
-interface Landmark {
+const RECENT_LIMIT = 32
+const MAX_VERTEX_VALUES = 1024
+interface Landmark<T> {
+  readonly item: T
   readonly mesh: ZoneMesh
   readonly geometry: ProjectedGeometry
   readonly bounds: WorldBounds
@@ -16,10 +19,12 @@ interface Landmark {
 /** One texture per loaded route, one mesh per nearby landmark. Only the
  * camera-relative vertex positions and visible faces change during play. */
 export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
-  private readonly active = new Map<T, Landmark>()
+  private readonly active = new Map<T, Landmark<T>>()
+  private recent = new Map<T, ProjectedGeometry>()
+  private departing = new Map<T, ProjectedGeometry>()
   // The padded window can hold many more meshes than the rotated viewport.
   // Keep references to residents only until the next bind.
-  private readonly residents: Landmark[] = []
+  private readonly residents: Landmark<T>[] = []
   private readonly visible: ProjectedGeometry[] = []
   private visibleCount = 0
 
@@ -36,7 +41,7 @@ export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
     }
   }
 
-  private create(item: T, geometry: ProjectedGeometry): Landmark {
+  private create(item: T, geometry: ProjectedGeometry): Landmark<T> {
     const { x, y, scale, vertices, indices } = geometry
     const camera = this.scene.cameras.main
     geometry.project(camera.scrollX + camera.width * HALF, camera.scrollY + camera.height * HALF, 0)
@@ -47,28 +52,47 @@ export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
     mesh.setRotation(item.angle)
     const base = 'action' in item ? WORLD_RENDER_DEPTH.environmentScenery : zoneLayerDepth(item)
     mesh.setDepth(base + this.elevation(item))
-    return { geometry, mesh, bounds: geometry.footprint() }
+    return { item, geometry, mesh, bounds: geometry.footprint() }
+  }
+
+  // Camera turns can repeatedly move the same row across the padded window.
+  // Keep only small local buffers. Phaser objects still leave immediately.
+  private retire(item: T, geometry: ProjectedGeometry): void {
+    if (this.departing.size >= RECENT_LIMIT || !geometry.reusable || geometry.vertices.length > MAX_VERTEX_VALUES) return
+    this.departing.set(item, geometry)
   }
 
   bind(wanted: ReadonlySet<T>): void {
-    for (const [item, landmark] of this.active) {
+    for (const { item, geometry, mesh } of this.residents) {
       if (wanted.has(item)) continue
-      landmark.mesh.destroy()
+      mesh.destroy()
+      this.retire(item, geometry)
       this.active.delete(item)
     }
+    if (this.active.size === this.residents.length && this.active.size === wanted.size) return
+    let changed = this.active.size !== this.residents.length
     for (const item of wanted) {
       if (this.active.has(item)) continue
-      const geometry = this.build(item)
-      if (geometry) this.active.set(item, this.create(item, geometry))
+      const geometry = this.recent.get(item) ?? this.build(item)
+      if (!geometry) continue
+      this.active.set(item, this.create(item, geometry))
+      changed = true
     }
-    this.residents.length = 0
-    this.visible.length = 0
+    if (!changed) return
+    const previous = this.recent
+    previous.clear()
+    this.recent = this.departing
+    this.departing = previous
+    let count = 0
+    let visible = 0
     for (const landmark of this.active.values()) {
-      this.residents.push(landmark)
+      this.residents[count++] = landmark
       // Previews can update without a race visibility pass.
-      if (landmark.mesh.visible) this.visible.push(landmark.geometry)
+      if (landmark.mesh.visible) this.visible[visible++] = landmark.geometry
     }
-    this.visibleCount = this.visible.length
+    this.residents.length = count
+    this.visible.length = visible
+    this.visibleCount = visible
   }
 
   cull(inView: (bounds: WorldBounds) => boolean): void {
@@ -90,6 +114,8 @@ export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
   destroy(): void {
     for (const { mesh } of this.active.values()) mesh.destroy()
     this.active.clear()
+    this.recent.clear()
+    this.departing.clear()
     this.residents.length = 0
     this.visible.length = 0
     this.visibleCount = 0
