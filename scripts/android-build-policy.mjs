@@ -34,7 +34,7 @@ try {
 		if (!Number.isSafeInteger(code) || code > 2_100_000_000)
 			throw new Error('Android versionCode limit exceeded')
 		console.log(
-			`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}\nTRACKFORGE_BUILD_RUN=${run}\nTRACKFORGE_BUILD_ATTEMPT=${attempt}`,
+			`TRACKFORGE_VERSION_CODE=${code}\nTRACKFORGE_PLAY_VERSION_CODE=${code + 1_000_000}\nTRACKFORGE_VERSION_NAME=2.0.${run}.${attempt}\nTRACKFORGE_BUILD_RUN=${run}\nTRACKFORGE_BUILD_ATTEMPT=${attempt}`,
 		)
 	} else if (mode === 'metadata' && args.length === 3) {
 		verifyMetadata(...args)

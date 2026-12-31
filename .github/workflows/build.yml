@@ -26,6 +26,7 @@ jobs:
       physics: ${{ steps.changes.outputs.physics }}
       admin: ${{ steps.changes.outputs.admin }}
       release: ${{ steps.changes.outputs.release }}
+      play_version_code: ${{ steps.version.outputs.TRACKFORGE_PLAY_VERSION_CODE }}
       version_name: ${{ steps.version.outputs.TRACKFORGE_VERSION_NAME }}
       build_run: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
       build_attempt: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
@@ -841,6 +842,18 @@ jobs:
           printf '## Android + Windows release\n\nVersion %s (Android code %s).\n\n[Download Android APK](%s/%s/releases/download/%s/trackforge-debug.apk)\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Android cloud account preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Windows EXE](%s/%s/releases/download/%s/TrackForge.exe)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
+
+  # The same verified source produces a distinct, Play-compatible bundle.
+  play-aab:
+    name: Play AAB
+    needs: [web-build, sign-and-release]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.sign-and-release.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/play-aab.yml
+    with:
+      version_code: ${{ needs.web-build.outputs.play_version_code }}
+      version_name: ${{ needs.web-build.outputs.version_name }}
 
   promote-client-version:
     needs: [android, sign-and-release, deploy-web]

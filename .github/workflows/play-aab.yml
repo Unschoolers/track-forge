@@ -29,6 +29,15 @@ on:
         type: string
         required: true
 
+  workflow_call:
+    inputs:
+      version_code:
+        type: string
+        required: true
+      version_name:
+        type: string
+        required: true
+
 permissions:
   contents: read
 
@@ -133,6 +142,7 @@ jobs:
           retention-days: 3
 
   sign:
+    name: Sign Play AAB ${{ inputs.version_code }}
     needs: bundle
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

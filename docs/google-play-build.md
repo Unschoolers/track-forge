@@ -21,7 +21,7 @@ APK builds and their signing flow are unchanged.
   OAuth client for `io.trackforge.app`. Don't substitute the upload key's
   fingerprint for the Play signing certificate. Test on a Play-installed build.
 
-## Build without submitting
+## Automatic release build and manual submission
 
 1. In repository Settings → Environments, create **play-signing**, restrict it
    to the exact `main` branch (no tag rules), and require approval for access
@@ -32,7 +32,7 @@ APK builds and their signing flow are unchanged.
    alias in `TRACKFORGE_PLAY_UPLOAD_KEY_ALIAS` and the registered **upload**
    certificate's SHA-256 in `TRACKFORGE_PLAY_UPLOAD_CERT_SHA256` (environment
    **variables**). Never commit keys or post passwords to chat.
-2. On **main**, run the **Google Play AAB** workflow manually. Enter a positive
+2. Every official **Frontend** release on `main` automatically runs the same Play bundle workflow after publishing the APK and Windows release. It uses the verified web build's version name and a Play version code equal to the GitHub Android code plus 1,000,000 (e.g. APK 1561801 → Play 2561801). This preserves the original release identity when retrying downstream jobs. Open the Frontend run's Artifacts and download the signed bundle; signing protections and seven-day retention are unchanged. If the signing environment requires approval, approve the signing job. No Play submission or promotion is automatic. For a standalone rebuild, run the **Google Play AAB** workflow manually on main. Enter a positive
    `version_code` greater than any TrackForge version code uploaded to Play;
    if an in-place migration from GitHub builds is intended, also exceed the
    version codes testers currently have installed. Enter the visible version
@@ -61,7 +61,7 @@ Verify package/version again before uploading to the closed track.
 
 ## Mandatory Play version
 
-After the compatible AAB is actually available to every supported Play track/user (not merely uploaded, under review, or in a staged rollout), run **Promote Play version** on main with the published version code, the successful signed Google Play AAB workflow run ID for that exact version, and the availability confirmation checked. Promotion verifies the run was successful on main, belongs to this repository and contains the compatible Cup source baseline; locally signed bundles need a corresponding successful CI signed build to use this promotion path. This advances the Play minimum independently of the GitHub release number. The Android bridge reads the installed package version and channel. The web bundle separately reports its source revision and the build-time verifier digest for diagnostics. Local builds without a release identity cannot use version-enforced online services. Existing clients with no version header are rejected once a channel minimum is active. When a GitHub minimum is active but no Play minimum is configured, Play online access is unavailable until the first actual compatible Play release is promoted. The first promotion accepts the explicit unreleased policy response, then verifies the actual enforced minimum. Before the first Play promotion, distribute a header-aware, server-driven-Cup-compatible build. Account deletion and logout remain available.
+After the compatible AAB is actually available to every supported Play track/user (not merely uploaded, under review, or in a staged rollout), run **Promote Play version** on main with the published version code, the successful signed Google Play AAB or Frontend release workflow run ID for that exact version, and the availability confirmation checked. Promotion verifies the run was successful on main, belongs to this repository and contains the compatible Cup source baseline; locally signed bundles need a corresponding successful CI signed build to use this promotion path. This advances the Play minimum independently of the GitHub release number. The Android bridge reads the installed package version and channel. The web bundle separately reports its source revision and the build-time verifier digest for diagnostics. Local builds without a release identity cannot use version-enforced online services. Existing clients with no version header are rejected once a channel minimum is active. When a GitHub minimum is active but no Play minimum is configured, Play online access is unavailable until the first actual compatible Play release is promoted. The first promotion accepts the explicit unreleased policy response, then verifies the actual enforced minimum. Before the first Play promotion, distribute a header-aware, server-driven-Cup-compatible build. Account deletion and logout remain available.
 
 ## CI dependency transport retries
 
