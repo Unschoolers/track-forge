@@ -514,3 +514,74 @@ describe('owner Drift course library', () => {
     expect(courseStorage.set).not.toHaveBeenCalled()
   })
 })
+
+describe('owner Drift course drawing', () => {
+  const draw = (route: 'circuit' | 'point-to-point') => ({ type: 'draw-drift-course', route }) satisfies AppCommand
+  const customPoints = [
+    { x: 160, y: 900 }, { x: 420, y: 900 }, { x: 720, y: 760 }, { x: 980, y: 900 },
+  ]
+
+  it.each([
+    { entry: 'home track creation', route: 'point-to-point' as const, source: 'edit' as const },
+    { entry: 'Drift library', route: 'circuit' as const, source: 'home' as const },
+  ])('opens a blank $route course from $entry without saving or disturbing the regular editor', ({ route, source }) => {
+    const { app, courses, courseStorage } = fixture()
+    const before = app.snapshot()
+    if (source === 'edit') app.dispatch({ type: 'open-track-name', purpose: 'create' })
+    else {
+      app.dispatch({ type: 'open-drift' })
+      app.dispatch({ type: 'open-drift-library' })
+    }
+    app.dispatch(draw(route))
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', source, layout: { routeKind: route, points: [] } })
+    expect(app.snapshot().editor).toEqual(before.editor)
+    expect(courses.list('driver')).toEqual([])
+    expect(courseStorage.set).not.toHaveBeenCalled()
+  })
+
+  it('rejects blank save and launch, then saves and launches a valid variable-point course', async () => {
+    const { app, race, courses, courseStorage } = fixture()
+    app.dispatch({ type: 'open-drift' })
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch(draw('point-to-point'))
+    const blank = app.snapshot().overlay
+    app.dispatch({ type: 'save-drift-course', name: 'Empty', layout: { ...sprint, points: [] }, copy: false, car: 'blue' })
+    expect(app.snapshot().overlay).toBe(blank)
+    expect(app.snapshot().notice).toBeTruthy()
+    expect(courses.list('driver')).toEqual([])
+    app.dispatch({ type: 'start-drift', layout: { ...sprint, points: [] }, car: 'blue' })
+    await vi.dynamicImportSettled()
+    expect(race.snapshot().state).toBeNull()
+
+    const layout = { ...sprint, points: customPoints.map(point => ({ ...point, surface: 'street' as const, curve: 'smooth' as const, tension: 0.5 })) }
+    app.dispatch({ type: 'start-drift', layout, car: 'blue' })
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    expect(race.snapshot().track?.points).toHaveLength(4)
+    expect(courseStorage.set).not.toHaveBeenCalled()
+    app.dispatch({ type: 'exit-editor-test-drive' })
+    app.dispatch({ type: 'save-drift-course', name: 'Short custom', layout, copy: false, car: 'blue' })
+    const saved = requireFixture(courses.list('driver')[0])
+    expect(saved.layout.points).toHaveLength(4)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', course: saved, layout })
+    app.dispatch({ type: 'start-drift', layout, car: 'blue' })
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    expect(race.snapshot().track?.points).toHaveLength(4)
+    expect(courseStorage.set).toHaveBeenCalledTimes(1)
+  })
+
+  it('blocks drawing after owner revocation, an epoch change, and for non-owners', () => {
+    for (const blocked of ['guest', 'revoked', 'epoch'] as const) {
+      const { app, courses, revokeOwner, nextEpoch } = fixture(blocked === 'guest' ? 'guest' : true)
+      if (blocked === 'guest') app.dispatch({ type: 'open-drift-library' })
+      else {
+        app.dispatch({ type: 'open-drift' })
+        app.dispatch({ type: 'open-drift-library' })
+        if (blocked === 'revoked') revokeOwner()
+        else nextEpoch()
+      }
+      app.dispatch(draw('circuit'))
+      expect(app.snapshot().overlay.type).not.toBe('drift')
+      expect(courses.list('driver')).toEqual([])
+    }
+  })
+})

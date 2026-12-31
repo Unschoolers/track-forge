@@ -1,0 +1,46 @@
+.drift-layout-actions { display: flex; gap: .65rem; align-items: center; justify-content: space-between; width: 100%; }
+.drift-layout-actions .drift-hint { text-align: start; }
+.drift-layout-actions .tf-menu-action { min-height: 44px; flex: none; }
+.drift-layout-actions .editor-icon { height: 1.1rem; width: 1.1rem; }
+.drift-library .modal-footer:not(:empty) { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+#app .drift-library .modal-footer .tf-menu-action { padding-inline: .45rem; min-height: 44px; }
+#app .drawing-drift .modal-card { width: min(100%, 66rem); max-width: none; }
+.drawing-drift .modal-subtitle, .drift-tools .tf-menu-legend { display: none; }
+#app .drawing-drift .modal-body {
+  grid-template-columns: minmax(0,1fr);
+  align-content: safe center;
+  align-items: center;
+  padding: .5rem;
+}
+.drift-board canvas {
+  display: block;
+  width: min(100%, 78dvh);
+  margin: 0 auto;
+  touch-action: none;
+  aspect-ratio: 16 / 11;
+  border-radius: .8rem;
+  cursor: crosshair;
+}
+.drift-instruments, .drift-tools { display: grid; gap: .55rem; }
+.drift-tool-hint { text-align: center; font: 600 .9rem/1.25 var(--menu-control-font); margin: 0; }
+.drift-tool-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+.drift-tools-row { display: flex; justify-content: space-evenly; max-width: 25rem; width: 100%; justify-self: center; }
+.drift-tools .icon-button { display: grid; place-items: center; min-height: 44px; width: 44px; padding: 0; }
+.drift-tools .editor-icon { width: 1.35rem; height: 1.35rem; }
+.drift-tools button:disabled { opacity: .42; }
+#app .drawing-drift .modal-footer { grid-template-columns: minmax(0,1.5fr) minmax(5rem,1fr); align-items: end; }
+.drawing-drift .drift-course-rules { gap: .45rem; align-items: end; }
+.drawing-drift .drift-course-rules > :first-child { flex: 1.5; }
+.drawing-drift .name-label { display: grid; min-width: 0; gap: .2rem; font-size: .8rem; }
+.drawing-drift .name-input { min-height: 44px; min-width: 0; width: 100%; padding: .25rem; text-align: center; }
+@media (orientation: landscape) and (min-width: 540px) {
+  #app .drawing-drift .modal-body { grid-template-columns: minmax(0, 1.7fr) minmax(16.5rem, 1fr); }
+  .drift-board canvas { width: min(100%, max(11rem, 145dvh - 17.5rem)); }
+  .drawing-drift .drift-course-rules { max-width: 22rem; }
+}
+@media (max-height: 480px), (max-width: 380px) {
+  #app .drawing-drift :is(.modal-body, .modal-header, .modal-footer) { padding-block: .25rem; padding-inline: .5rem; }
+  .drawing-drift .modal-card, .drift-tools, .drift-instruments { gap: .3rem; }
+  .drift-tool-hint { font-size: .82rem; }
+  .drawing-drift .modal-title { font-size: 1.38rem; }
+}

@@ -24,6 +24,19 @@ function field(label: string, min: number, max: number) {
   return { wrapper, input }
 }
 
+export function driftRuleFields() {
+  const time = field('Time limit (s)', MIN_DRIFT_SECONDS, MAX_DRIFT_SECONDS)
+  const laps = field('Laps', 1, MAX_RACE_LAPS)
+  const rules = element('div', 'drift-course-rules')
+  rules.append(time.wrapper, laps.wrapper)
+  function show(layout: Layout) {
+    laps.wrapper.hidden = layout.routeKind !== 'circuit'
+    laps.input.value = String(layout.laps)
+    time.input.value = String(layout.seconds)
+  }
+  return { rules, time, laps, show }
+}
+
 export function driftCourseSettings(course: SavedDriftCourse | undefined, actions: SettingsActions) {
   const form = element('form', 'drift-course-settings name-form')
   const title = element('label', 'name-label', 'Course name')
@@ -33,10 +46,7 @@ export function driftCourseSettings(course: SavedDriftCourse | undefined, action
   name.value = course?.name ?? ''
   name.addEventListener('input', () => name.setCustomValidity(''))
   title.append(name)
-  const time = field('Time limit (s)', MIN_DRIFT_SECONDS, MAX_DRIFT_SECONDS)
-  const laps = field('Laps', 1, MAX_RACE_LAPS)
-  const rules = element('div', 'drift-course-rules')
-  rules.append(time.wrapper, laps.wrapper)
+  const { rules, time, laps, show } = driftRuleFields()
   const reset = createMenuAction('Reset layout', 'drift-reset', actions.reset)
   const apply = () => actions.apply(time.input.valueAsNumber, laps.input.valueAsNumber)
   function save(copy: boolean) {
@@ -59,10 +69,5 @@ export function driftCourseSettings(course: SavedDriftCourse | undefined, action
   options.append(reset)
   if (course) options.append(createMenuAction('Save a copy', 'drift-save-copy', () => save(true)))
   form.append(title, rules, options)
-  function show(layout: Layout) {
-    laps.wrapper.hidden = layout.routeKind !== 'circuit'
-    laps.input.value = String(layout.laps)
-    time.input.value = String(layout.seconds)
-  }
   return { form, done, store, show }
 }

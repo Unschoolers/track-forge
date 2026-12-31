@@ -68,6 +68,9 @@ export function createDriftLibraryModal(library: DriftLibraryOverlay, dispatch: 
     dispatch({ type: 'new-drift-course', route: 'point-to-point' })).card,
   courseCard(circuit, 'Parking loop', 'drift-new-circuit', () => dispatch({ type: 'new-drift-course', route: 'circuit' })).card)
   frame.body.append(element('h3', 'name-label', 'Start from a layout'), presets)
-  frame.footer.hidden = true
+  frame.footer.append(
+    createMenuAction('Draw sprint', 'drift-draw-sprint', () => dispatch({ type: 'draw-drift-course', route: 'point-to-point' })),
+    createMenuAction('Draw circuit', 'drift-draw-circuit', () => dispatch({ type: 'draw-drift-course', route: 'circuit' })),
+  )
   return frame.overlay
 }
