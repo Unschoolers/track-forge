@@ -705,7 +705,7 @@ it.each(['circuit', 'point-to-point'] as const)('can cancel and retry %s road pr
   const road = buildRoadPath(points, EMPTY_TERRAIN, Infinity, route)
   const work = prepareRoadContacts(road)
   expect(work.next().done).toBe(false)
-  work.return()
+  work.return(undefined)
   expect([...prepareRoadContacts(road)].length).toBeGreaterThan(0)
   expect(prepareRoadContacts(road).next().done).toBe(true)
   const index = Math.floor(road.points.length * .75)
