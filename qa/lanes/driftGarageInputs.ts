@@ -130,7 +130,9 @@ const sprintPolicies: readonly CircuitPolicy[] = [
   { name: 'sprint-sharp', gain: 5, lookAhead: 18, targetSpeed: 235, driftHeading: 0.4, tapTicks: 6 },
 ]
 
+export const adaptiveDriftControls = [...tappingControls, ...sprintPolicies.map(adaptiveControls)]
+
 export const automaticControls = {
   circuit: tappingControls,
-  'point-to-point': [...tappingControls, ...sprintPolicies.map(adaptiveControls)],
+  'point-to-point': adaptiveDriftControls,
 }

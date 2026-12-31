@@ -303,10 +303,12 @@ describe('Solo Drift personal bests', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
     app.dispatch({ type: 'prepare-drift' })
     app.dispatch({ type: 'tune-drift', car: 'blue' })
-    app.dispatch({ type: 'save-drift-build', build: { ...DEFAULT_DRIFT_BUILD, power: 4 } })
+    app.dispatch({ type: 'save-player-builds', car: 'blue', builds: DEFAULT_PLAYER_BUILDS, driftBuilds: { ...DEFAULT_DRIFT_BUILDS, blue: { ...DEFAULT_DRIFT_BUILD, power: 4 } } })
+    app.dispatch({ type: 'close-overlay' })
     expect(app.snapshot().overlay).toEqual(expect.objectContaining({ type: 'drift', car: 'blue', bests: {} }))
     app.dispatch({ type: 'tune-drift', car: 'blue' })
-    app.dispatch({ type: 'save-drift-build', build: DEFAULT_DRIFT_BUILD })
+    app.dispatch({ type: 'save-player-builds', car: 'blue', builds: DEFAULT_PLAYER_BUILDS, driftBuilds: DEFAULT_DRIFT_BUILDS })
+    app.dispatch({ type: 'close-overlay' })
     expect(app.snapshot().overlay).toMatchObject({ type: 'drift', car: 'blue', bests: { blue: { score: 1130 } } })
     expect(ghosts.load).not.toHaveBeenCalled()
   })
@@ -386,15 +388,17 @@ describe('Drift pedals', () => {
 describe('Drift garage', () => {
   const build = { steering: 1, rearGrip: 8, power: 10, braking: 1 }
   const tune = { type: 'tune-drift', car: 'green' } satisfies AppCommand
-  const save = { type: 'save-drift-build', build } satisfies AppCommand
+  const save = { type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'green',
+    driftBuilds: { ...DEFAULT_DRIFT_BUILDS, green: build } } satisfies AppCommand
 
   it('saves only the selected car, restores the same editor and uses that setup on the next run', async () => {
     const { app, race, preferencesStore, writes } = fixture(true, { ...preferences, playerBuilds: DEFAULT_PLAYER_BUILDS })
     app.dispatch(openDrift)
     const editor = app.snapshot().overlay
     app.dispatch(tune)
-    expect(app.snapshot().overlay).toMatchObject({ type: 'drift-garage', car: 'green' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'drift', car: 'green' })
     app.dispatch(save)
+    app.dispatch({ type: 'close-overlay' })
     const expected = { ...preferences, playerBuilds: DEFAULT_PLAYER_BUILDS, driftBuilds: { ...DEFAULT_DRIFT_BUILDS, green: build } }
     expect(preferencesStore.save).toHaveBeenCalledExactlyOnceWith(expected)
     expect(app.snapshot().overlay).toBe(editor)
@@ -406,19 +410,36 @@ describe('Drift garage', () => {
     for (const write of writes) if (write !== preferencesStore.save) expect(write).not.toHaveBeenCalled()
   })
 
+  it('validates both budgets before committing the two cars together', () => {
+    const { app, preferencesStore } = fixture()
+    app.dispatch(openDrift)
+    app.dispatch(tune)
+    const builds = { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 6, acceleration: 4 } }
+    const invalid = { ...builds, blue: { ...builds.blue, speed: 7 } }
+    app.dispatch({ ...save, builds: invalid })
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    expect(app.snapshot().preferences.driftBuilds).toBeUndefined()
+    app.dispatch({ ...save, builds })
+    expect(preferencesStore.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ playerBuilds: builds, driftBuilds: save.driftBuilds }))
+    app.dispatch({ ...save, builds: DEFAULT_PLAYER_BUILDS, driftBuilds: { ...save.driftBuilds, green: { ...build, braking: 2 } } })
+    expect(preferencesStore.save).toHaveBeenCalledOnce()
+    expect(app.snapshot().preferences.playerBuilds).toEqual(builds)
+    expect(app.snapshot().preferences.driftBuilds).toEqual(save.driftBuilds)
+  })
+
   it('rejects invalid builds and keeps the draft open after a failed commit until retry or back', () => {
     const { app, preferencesStore } = fixture()
     app.dispatch(openDrift)
     const editor = app.snapshot().overlay
     app.dispatch(tune)
     const garage = app.snapshot().overlay
-    app.dispatch({ ...save, build: { ...DEFAULT_DRIFT_BUILD, power: 6 } })
-    expect(app.snapshot().notice).toContain('Invalid Drift')
+    app.dispatch({ ...save, driftBuilds: { ...DEFAULT_DRIFT_BUILDS, green: { ...DEFAULT_DRIFT_BUILD, power: 6 } } })
+    expect(app.snapshot().notice).toContain('Invalid tuning')
     expect(preferencesStore.save).not.toHaveBeenCalled()
     preferencesStore.save.mockReturnValueOnce(false)
     app.dispatch(save)
-    expect(app.snapshot().overlay).toBe(garage)
-    expect(app.snapshot().notice).toContain('Could not save')
+    expect(app.snapshot().overlay).toMatchObject({ ...garage, driftDraft: { builds: save.driftBuilds } })
+    expect(app.snapshot().notice).toContain('could not be saved')
     expect(app.snapshot().preferences.driftBuilds).toBeUndefined()
     app.dispatch({ type: 'close-overlay' })
     expect(app.snapshot().overlay).toBe(editor)
@@ -434,9 +455,10 @@ describe('Drift garage', () => {
     app.dispatch({ type: 'open-drift-library' })
     app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
     app.dispatch(tune)
-    expect(app.snapshot().overlay).toMatchObject({ type: 'drift-garage', car: 'green' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'drift', car: 'green' })
     app.dispatch(save)
     expect(preferencesStore.save).toHaveBeenCalledOnce()
+    app.dispatch({ type: 'close-overlay' })
     expect(app.snapshot().overlay).toMatchObject({ type: 'drift', car: 'green' })
   })
 

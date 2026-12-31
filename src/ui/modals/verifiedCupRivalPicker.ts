@@ -1,3 +1,4 @@
+import type { CupRivalChoice } from '@/application/appState'
 import { relationshipId, type Friend } from '@/domain/progression/friends'
 import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -59,20 +60,23 @@ function createFriendChoices(listFriends: ListFriends, select: (friend: Friend) 
 }
 
 export function createVerifiedCupRivalPicker(label: string, action: string,
-  start: (rival: VerifiedCupRival) => void, listFriends: ListFriends,
-  onSelect?: (rival: VerifiedCupRival) => void) {
+  start: (choice: CupRivalChoice) => void, options: {
+    listFriends: ListFriends
+    onSelect: ((choice: CupRivalChoice) => void) | undefined
+    initial: CupRivalChoice | undefined
+  }) {
+  let selected: CupRivalChoice = options.initial ?? { rival: DEFAULT_VERIFIED_CUP_RIVAL, rivalName: cupRivalLabels[DEFAULT_VERIFIED_CUP_RIVAL.kind] }
   const panel = createUiSurface('section', 'cup-rival-panel')
-  const current = element('strong', 'cup-rival-current', cupRivalLabels[DEFAULT_VERIFIED_CUP_RIVAL.kind])
+  const current = element('strong', 'cup-rival-current', selected.rivalName)
   const row = element('div', 'cup-rival-row')
   const choices = element('div', 'cup-rival-choices')
   choices.id = 'cup-rival-choices'
   choices.hidden = true
-  let selected = DEFAULT_VERIFIED_CUP_RIVAL
   const submit = button(label, action, () => start(selected), 'button button-primary')
   const change = button('Change', 'change-cup-rival', () => showChoices(choices.hidden === true), 'tf-menu-action')
   change.setAttribute('aria-controls', choices.id)
   change.setAttribute('aria-expanded', 'false')
-  const friends = createFriendChoices(listFriends, friend =>
+  const friends = createFriendChoices(options.listFriends, friend =>
     selectRival({ kind: 'friend', friendId: friend.id }, friend.name))
   choices.append(...(Object.keys(cupRivalLabels) as RivalMode[]).map(kind =>
     button(cupRivalLabels[kind], `cup-rival-${kind}`, () => chooseMode(kind), 'tf-menu-action')), friends.panel)
@@ -88,9 +92,9 @@ export function createVerifiedCupRivalPicker(label: string, action: string,
   }
 
   function selectRival(rival: VerifiedCupRival, name = cupRivalLabels[rival.kind]) {
-    selected = rival
+    selected = { rival, rivalName: name }
     current.textContent = name
-    onSelect?.(rival)
+    options.onSelect?.(selected)
     showChoices(false)
     change.focus()
   }

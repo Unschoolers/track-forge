@@ -1,7 +1,7 @@
 import { editorLibrary } from './editor/arcadeLibrary'
 import { ArcadeLauncher } from './screens/arcadeLauncher'
 import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
-import { garageLaunchActions, garageRematchMode } from './garageLaunchActions'
+import { garageDriftOptions, garageLaunchActions, garageRematchMode } from './garageLaunchActions'
 import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { accountWelcomeOptions } from './guestAccountActions'
@@ -28,7 +28,7 @@ import { raceDiagnosticsFilename } from '@/infrastructure/export/raceExportName'
 import { formatRaceTime } from '@/ui/format'
 import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import type { AppSnapshot } from '@/application/appState'
+import type { AppSnapshot, GarageDriftDraft } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { UpdateGate } from './updateGate'
 import type { UiHost } from '@/app/createApplication'
@@ -396,13 +396,17 @@ export class DomUiHost implements UiHost {
     else this.showTransientNotice('Securing accounts is not available yet.')
   }
 
+  private sameGarageSession(previous: AppSnapshot, state: AppSnapshot): boolean {
+    const cloud = this.runtime.cloudProgress
+    return previous.cupPracticeAllowed === state.cupPracticeAllowed && previous.driftAvailable === state.driftAvailable &&
+      previous.preferences.graphicsQuality === state.preferences.graphicsQuality &&
+      this.garageAccount === cloud?.snapshot()?.userId && this.garageEpoch === cloud?.accountEpoch?.()
+  }
+
   private refreshExistingGarage(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (previous?.overlay.type !== 'garage' || state.overlay.type !== 'garage' ||
       previous.overlay.shop !== state.overlay.shop || previous.overlay.returnTo !== state.overlay.returnTo || previous.mode !== state.mode ||
-      previous.cupPracticeAllowed !== state.cupPracticeAllowed ||
-      previous.preferences.graphicsQuality !== state.preferences.graphicsQuality ||
-      this.garageAccount !== this.runtime.cloudProgress?.snapshot()?.userId ||
-      this.garageEpoch !== this.runtime.cloudProgress?.accountEpoch?.()) return false
+      !this.sameGarageSession(previous, state)) return false
     if (state.overlay.shop) return this.shopPresenter?.refresh() ?? false
     const existing = this.root.querySelector<HTMLElement>('.garage-modal')
     return Boolean(existing && refreshGarageModal(existing, state.quests, state.notice))
@@ -644,8 +648,8 @@ export class DomUiHost implements UiHost {
     const cloud = this.runtime.cloudProgress
     if (overlay.returnTo !== 'home' && overlay.returnTo !== 'race-setup') return {}
     if (!cloud?.shop || !cloud.snapshot()?.progress) return {}
-    return { openStore: (car: CarId, draft: PlayerBuilds, exchange: boolean) =>
-      this.controller.dispatch({ type: 'open-shop', car, draft, exchange }) }
+    return { openStore: (car: CarId, draft: PlayerBuilds, exchange: boolean, driftDraft?: GarageDriftDraft) =>
+      this.controller.dispatch({ type: 'open-shop', car, draft, exchange, ...(driftDraft ? { driftDraft } : {}) }) }
   }
 
   private garageHistoryActions() {
@@ -670,9 +674,11 @@ export class DomUiHost implements UiHost {
     }
     const trialController = new AbortController()
     return createGarageModal(state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
-      close, save: (builds, car) => {
+      close, save: (builds, car, driftBuilds) => {
+        if (trialController.signal.aborted || this.garageAccount !== cloud?.snapshot()?.userId ||
+          this.garageEpoch !== cloud?.accountEpoch?.()) return false
         const before = this.controller.snapshot()
-        this.controller.dispatch({ type: 'save-player-builds', builds, car })
+        this.controller.dispatch({ type: 'save-player-builds', builds, car, ...(driftBuilds ? { driftBuilds } : {}) })
         const after = this.controller.snapshot()
         return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
@@ -686,7 +692,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...this.garageHistoryActions(),
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
-    }, { initialDraft: overlay.draft, restoreShop: overlay.restoreShop, restoreTab: overlay.restoreTab,
+    }, { drift: garageDriftOptions(state, overlay), initialDraft: overlay.draft, restoreShop: overlay.restoreShop, restoreTab: overlay.restoreTab,
       notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, multiplayer: overlay.returnTo === 'nearby', rematch: garageRematchMode(overlay) })
   }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {

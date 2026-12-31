@@ -141,8 +141,13 @@ const cupCloud: CloudProgressPort = {
   seasonChampionship: async () => championshipStandings(),
 }
 
-function cupMenu(view: CupMenuView) {
-  return createCupModal(cupState(view), { ...cupActions, readVerified: async () => null }, geometry, { account: previewAccount })
+function cupMenu(view: CupMenuView, prepare = false) {
+  const initial = cupState(view)
+  const state: AppSnapshot = prepare ? { ...initial, overlay: { type: 'cup', view: 'weekly', preparation: {
+    week, revision: 'a'.repeat(sample.revisionLength), attemptId: null, owner: previewAccount.userId, epoch: undefined,
+    rival: { kind: 'leader' }, rivalName: 'World leader',
+  } } } : initial
+  return createCupModal(state, { ...cupActions, readVerified: async () => null }, geometry, { account: previewAccount })
 }
 
 function cupHub() {
@@ -222,6 +227,7 @@ export const progressionMenus = {
   'season-promotion': () => createPromotionModal(seasonPromotion(winterSeason), { hidden: false, eligible: true, save: noop }, now, noop, noop),
   'cup-hub': cupHub,
   'cup-weekly': () => cupMenu('weekly'),
+  'cup-prepare': () => cupMenu('weekly', true),
   'cup-weekly-rules': () => activate(cupMenu('weekly'), 'cup-rules'),
   'cup-championship': championship,
   'cup-leaderboard': leaderboard,

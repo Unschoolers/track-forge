@@ -284,6 +284,10 @@ export class AppNavigation {
       return true
     }
     if (overlay.type !== 'cup') return false
+    if (overlay.preparation) {
+      this.dependencies.update({ ...this.state, overlay: { type: 'cup', view: 'weekly' }, notice: null })
+      return true
+    }
     const next = overlay.returnTo === 'nearby' ? { type: 'nearby' as const } : overlay.view ? { type: 'cup' as const } : { type: 'none' as const }
     this.dependencies.update({ ...this.state, overlay: next, notice: null })
     return true
@@ -347,7 +351,7 @@ export class AppNavigation {
     ghostOpponent?: 'personal' | 'creator',
     raceDifficulty?: true,
   ): boolean {
-    // Only the owner-gated Drift garage can replace saved Drift setups.
+    // Only the owner-gated Garage can replace saved Drift setups.
     const { driftBuilds: ignored, ...general } = requested
     void ignored
     const { driftBuilds } = this.state.preferences
@@ -393,7 +397,7 @@ function garageReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'g
     case 'results': return { type: 'results' }
     case 'pause': return { type: 'pause' }
     case 'race-setup': return restoreRaceSetup(overlay)
-    case 'cup': return { type: 'cup', view: 'weekly' }
+    case 'cup': return { type: 'cup', view: 'weekly', ...(overlay.preparation ? { preparation: overlay.preparation } : {}) }
     case 'nearby': return { type: 'nearby' }
     default: return { type: 'none' }
   }

@@ -160,7 +160,7 @@
   --lg-tint: var(--menu-neutral-group-tint);
 }
 /* Group children are paint-only so selection doesn't create nested lenses. */
-#app [data-menu-material='static'] :is(.career-tabs, .quest-tabs, .garage-mode-tabs, .track-library-filter, .options-tab-list, .inbox-filters) button[aria-pressed='true'] {
+#app [data-menu-material='static'] :is(.career-tabs, .quest-tabs, .garage-mode-tabs, .garage-discipline, .track-library-filter, .options-tab-list, .inbox-filters) button[aria-pressed='true'] {
   background: var(--menu-static-selection-fill);
   color: var(--menu-control-selection-ink);
   border-color: var(--menu-control-selection-border);

@@ -6,8 +6,8 @@ import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
-  PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
+import type { GarageDriftDraft } from '@/application/appState'
+import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { BUNDLED_SKIN_IDS, VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, vehicleSkinDefinition, VEHICLE_SKIN_SLOTS, equippedVehicleSkin, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { isStudioSkinId } from '@/domain/progression/vehicleSkinId'
 import { bindVehicleSkin, needsStudioArt } from '@/ui/components/vehicleSkinPreview'
@@ -36,7 +36,9 @@ import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
 import { createGarageCardViewer, type GarageCardViewer } from './garageCardViewer'
 import { renderGarageRacerCollection } from './garageRacerCollection'
 import { createGaragePrompt, createGarageReset } from './garagePrompt'
-import { createGarageTuningPanel, setRematchLabel } from './garageTuningPanel'
+import { GarageTuningDraft, type DriftTuningOptions } from './garageTuningDraft'
+import { createGarageDisciplines } from './garageDisciplines'
+import { setRematchLabel } from './garageTuningPanel'
 import { garageModePresentation, type GarageMode } from './garageModePresentation'
 import { GarageShopAvailability } from './garageShopAvailability'
 import type { ReadShopTrialConfig } from '@/application/race/shopTrialConfig'
@@ -54,13 +56,13 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 type GarageSkin = { id: VehicleSkinId; label: string }
 type GarageActions = {
   equip?: EquipGarageItem
-  openStore?: (car: CarId, draft: PlayerBuilds, exchange: boolean) => void
+  openStore?: (car: CarId, draft: PlayerBuilds, exchange: boolean, driftDraft?: GarageDriftDraft) => void
   previewCatalog?: (signal: AbortSignal) => Promise<readonly GarageSkin[]>
   testDrive?: (car: CarId, skin: VehicleSkinId, signal: AbortSignal) => void | Promise<void>
-  shopTestDrive?: (appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal) => void | Promise<void>
+  shopTestDrive?: (appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal, driftDraft?: GarageDriftDraft) => void | Promise<void>
   shopTrialUnavailable?: string | undefined
   loadShopTrialConfig?: ReadShopTrialConfig
-  close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | undefined; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: ConvertPaint; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; reactions?: ReactionGarageActions }
+  close: () => void; save: Parameters<GarageTuningDraft['save']>[1]; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: ConvertPaint; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; progressionHistory?: (signal?: AbortSignal) => Promise<ProgressionHistory>; historyRevision?: () => number | undefined; registerCleanup?: (cleanup: () => void) => void; reactions?: ReactionGarageActions }
 type GarageFrame = ReturnType<typeof createModalFrame>
 type GarageModeView = ReturnType<typeof garageModePresentation>
 
@@ -71,8 +73,7 @@ interface GarageState {
   history: ReturnType<typeof createRewardHistory> | undefined
   historyRevision: number | undefined
   historyReturn: 'paint' | 'collection' | 'outfits'
-  saved: PlayerBuilds
-  draft: Record<CarId, PlayerBuilds[CarId]>
+  tuning: GarageTuningDraft
   selected: CarId
   shopAvailability: GarageShopAvailability
   shop?: { item: ShopPreviewItem; color?: PaintColor | undefined } | undefined
@@ -109,6 +110,7 @@ interface GarageOptions {
   initialPaint?: QuestSnapshot | undefined
   showCards?: boolean | undefined
   initialDraft?: PlayerBuilds | undefined
+  drift?: DriftTuningOptions | undefined
   restoreShop?: ShopAppearance | undefined
   restoreTab?: 'paint' | 'collection' | undefined
   rematch?: GarageMode | undefined
@@ -116,14 +118,13 @@ interface GarageOptions {
 }
 
 function initialGarageState(initial: PlayerBuilds | undefined, initialCar: CarId, actions: GarageActions,
-  mode: GarageModeView, { multiplayer, initialPaint, initialDraft, restoreTab, showCards }: GarageOptions): GarageState {
-  const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
+  mode: GarageModeView, { multiplayer, initialPaint, initialDraft, restoreTab, showCards, drift }: GarageOptions): GarageState {
   const appearanceFirst = multiplayer || mode.stockCup
   return {
     equipment: new GarageEquipmentPanel(),
     paintSnapshot: initialPaint, activeTab: restoreTab ?? (appearanceFirst ? 'paint' : showCards && !mode.tuneOnly && !mode.tunedCup ? 'outfits' : 'performance'),
-    history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection', saved,
-    draft: { ...(initialDraft ? createPlayerBuilds(initialDraft) : saved) }, selected: initialCar,
+    history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection',
+    tuning: new GarageTuningDraft(initial, initialDraft, mode.lockCar || multiplayer ? undefined : drift), selected: initialCar,
     lifetime: new AbortController(), shopAvailability: new GarageShopAvailability(actions.loadShopTrialConfig), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
 }
@@ -138,21 +139,14 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const state = initialGarageState(initial, initialCar, actions, mode, options)
   const clearHistory = () => { state.history?.dispose(); state.history = undefined }
   actions.registerCleanup?.(() => { disposeSkinPreview(state); clearHistory() })
-  const changed = (car: CarId) => PLAYER_ATTRIBUTES.some(attribute => state.draft[car][attribute] !== state.saved[car][attribute])
-  const remaining = (car: CarId) => PLAYER_STAT_BUDGET - PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + state.draft[car][attribute], 0)
+  const { changed, remaining } = state.tuning
   const update = () => updateGarage(context)
   const setTab = (tab: GarageTab) => setGarageTab(context, tab)
   const view = createGarageView(frame, state, actions, { initialCar, mode, notice, showRacers: showCards }, {
     openHistory: () => openGarageHistory(context, 'paint'),
     selectCar: car => selectGarageCar(context, car),
     openShop: () => openStorefront(context, false),
-    tune: (attribute, delta) => {
-      const { draft, selected } = state
-      const next = draft[selected][attribute] + delta
-      if (next < PLAYER_STAT_MIN || next > PLAYER_STAT_MAX || (delta > remaining(selected))) return
-      draft[selected] = { ...draft[selected], [attribute]: next }
-      update()
-    },
+    update,
     setTab,
   })
   const footer = createGarageFooter(frame, state, mode, actions, {
@@ -196,7 +190,7 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
     openHistory: () => void
     openShop: () => void
     selectCar: (car: CarId) => void
-    tune: Parameters<typeof createGarageTuningPanel>[0]
+    update: () => void
     setTab: (tab: GarageTab) => void
   }) {
   const { tabs, choices, choiceStates } = createGarageCarTabs(initialCar, mode.lockCar, callbacks.selectCar)
@@ -216,7 +210,7 @@ function createGarageView(frame: GarageFrame, state: GarageState, actions: Garag
   title.setAttribute('aria-live', 'polite')
   if (mode.resultRematch) hero.append(art)
   else hero.append(previous, title, next, art)
-  const tuning = createGarageTuningPanel(callbacks.tune, mode.resultRematch)
+  const tuning = createGarageDisciplines(state.tuning, () => state.selected, callbacks.update, mode.resultRematch)
   const panel = tuning.element
   const modeTabs = element('nav', 'garage-mode-tabs')
   modeTabs.setAttribute('aria-label', 'Garage customization')
@@ -276,7 +270,7 @@ function createGarageFooter(frame: GarageFrame, state: GarageState, mode: Garage
   const { update, saveDraft, changed } = callbacks
   const applyReset = () => {
     clearPreview(state)
-    state.draft[state.selected] = DEFAULT_PLAYER_BUILDS[state.selected]
+    state.tuning.reset(state.selected)
     update()
     reset.focus()
   }
@@ -304,13 +298,11 @@ function createGarageFooter(frame: GarageFrame, state: GarageState, mode: Garage
 
 function saveGarageDraft(context: GarageContext): boolean {
   const { state, actions, mode, update } = context
-  const builds = createPlayerBuilds(state.draft)
-  if (actions.save(builds, state.selected) === false) {
+  if (!state.tuning.save(state.selected, actions.save)) {
     state.retrySaveRequired = mode.saveOnStart
     return false
   }
   state.retrySaveRequired = false
-  state.saved = builds
   emitMenuSound(context.frame.overlay, 'garage-lock')
   update()
   return true
@@ -352,7 +344,7 @@ function setGarageTab(context: GarageContext, tab: GarageTab): void {
 }
 function openStorefront(context: GarageContext, exchange: boolean): void {
   const { state, actions } = context
-  if (actions.openStore) actions.openStore(state.selected, createPlayerBuilds(state.draft), exchange)
+  if (actions.openStore) actions.openStore(state.selected, state.tuning.race, exchange, ...state.tuning.snapshot())
   else openGarageShop(context)
 }
 
@@ -455,7 +447,7 @@ function startShopTestDrive(context: GarageContext, appearance: ShopAppearance |
   if (!appearance || blocked || !shopTestDrive || state.activeTab !== 'shop') return
   const current = garageShopAppearance(state).appearance
   if (shopArtworkKey(current) !== shopArtworkKey(appearance)) return
-  void runGarageTestDrive(context, signal => shopTestDrive(appearance, createPlayerBuilds(state.draft), signal))
+  void runGarageTestDrive(context, signal => shopTestDrive(appearance, state.tuning.race, signal, ...state.tuning.snapshot()))
 }
 
 function openGarageHistory(context: GarageContext, from: GarageState['historyReturn']): void {
@@ -906,7 +898,8 @@ function syncGarageTabs(context: GarageContext): void {
 
 function updateGarageVisibility(context: GarageContext): void {
   const { state, frame, mode, view: { modeTabs, workspace, collectionPanel, reactionSection, tools, shopContent }, footer: { confirmation } } = context
-  modeTabs.hidden = (mode.lockCar && !mode.tunedCup) || state.activeTab === 'shop' || !confirmation.hidden
+  const tuneOnly = context.view.paintTab.hidden && context.view.outfitTab.hidden && context.view.reactionTab.hidden
+  modeTabs.hidden = tuneOnly || (mode.lockCar && !mode.tunedCup) || state.activeTab === 'shop' || !confirmation.hidden
   tools.hidden = state.activeTab !== 'paint' || !confirmation.hidden
   if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = reactionSection.hidden = true; frame.footer.hidden = true }
   else frame.footer.hidden = state.activeTab === 'shop'
@@ -914,14 +907,13 @@ function updateGarageVisibility(context: GarageContext): void {
 }
 
 function updateGarage(context: GarageContext): void {
-  const { state, frame, mode, changed, remaining, view: { tuning, hero, layout, panel, paintPanel } } = context
+  const { state, frame, mode, changed, view: { tuning, hero, layout, panel, paintPanel } } = context
   state.equipment.dismiss()
   syncGarageTabs(context)
   const shop = state.shop ? garageShopAppearance(state) : undefined
   const equipped = shop || mode.resultRematch || state.activeTab === 'paint' ? garageEquippedAppearance(state) : undefined
   const shopArt = updateGarageShopArtwork(context, shop, equipped)
-  const car = state.selected
-  tuning.update({ car, draft: state.draft[car], saved: state.saved[car], available: remaining(car) })
+  tuning.update()
   const edits = CAR_IDS.filter(changed).length
   updateGarageCollection(context)
   updateGarageReactions(context)

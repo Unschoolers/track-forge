@@ -53,7 +53,8 @@ export class DriftCourseFlow {
   }
 
   expired(overlay: AppOverlay, draft?: DriftDraft): boolean {
-    if (!draft && overlay.type !== 'drift' && overlay.type !== 'drift-library' && overlay.type !== 'drift-garage') return false
+    const garage = overlay.type === 'garage' && overlay.returnTo === 'drift'
+    if (!draft && !garage && overlay.type !== 'drift' && overlay.type !== 'drift-library') return false
     return !this.session || this.session.owner !== this.deps.owner() || this.session.epoch !== this.deps.epoch()
   }
 

@@ -1,4 +1,4 @@
-import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { AppCommand, AppSnapshot, GarageDriftDraft } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { shopTrialAvailable } from '@/application/race/shopTrial'
 import { readShopTrialConfig } from '@/application/race/shopTrialConfig'
@@ -28,13 +28,13 @@ export function garageShopTrialActions(
   }
   return {
     loadShopTrialConfig,
-    async shopTestDrive(appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal) {
+    async shopTestDrive(appearance: ShopAppearance, draft: PlayerBuilds, signal: AbortSignal, driftDraft?: GarageDriftDraft) {
       assertActive(signal)
       if (appearance.skin) {
         await loadStudioSkin(appearance.skin)
         assertActive(signal)
       }
-      const command: Extract<AppCommand, { type: 'test-drive-shop' }> = { type: 'test-drive-shop', appearance, draft, accountEpoch }
+      const command: Extract<AppCommand, { type: 'test-drive-shop' }> = { type: 'test-drive-shop', appearance, draft, ...(driftDraft ? { driftDraft } : {}), accountEpoch }
       if (controller.testDriveShop) await controller.testDriveShop(command, signal)
       else controller.dispatch(command)
     },

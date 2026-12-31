@@ -1,8 +1,9 @@
+import type { CupRivalChoice, WeeklyCupPreparation } from '@/application/appState'
 import type { Friend } from '@/domain/progression/friends'
 import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { createVerifiedCupRivalPicker, cupRivalLabels } from './verifiedCupRivalPicker'
 import { playerTuningLabel } from '@/domain/race/playerTuning'
-import type { OfficialAttempt } from '@/application/race/officialCupTransport'
+import { finishedOfficialCupRun, type OfficialAttempt } from '@/application/race/officialCupTransport'
 import { MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS } from '@/domain/race/weeklyCupConfiguration'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, element } from '@/ui/dom'
@@ -14,7 +15,9 @@ interface Actions {
   readonly continue: (rival?: VerifiedCupRival) => void
   readonly restart: (attemptId: string, rival?: VerifiedCupRival) => void
   readonly listFriends?: (() => Promise<readonly Friend[]>) | undefined
-  readonly rivalSelected?: (rival: VerifiedCupRival) => void
+  readonly rivalSelected?: (choice: CupRivalChoice) => void
+  readonly prepare: (attemptId: string | null, choice: CupRivalChoice) => void
+  readonly preparation?: WeeklyCupPreparation | undefined
   readonly pinnedRival?: { readonly attemptId: string; readonly kind: VerifiedCupRival['kind'] } | undefined
   readonly abandon: (attemptId: string) => void
 }
@@ -52,8 +55,13 @@ function appendRaceControl(frame: Frame, status: HTMLElement, control: HTMLButto
   frame.footer.append(control, caption)
 }
 
-function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { action: string; remaining: number }, start: (rival: VerifiedCupRival) => void): void {
-  const picker = createVerifiedCupRivalPicker('Race', entry.action, start, actions.listFriends, actions.rivalSelected)
+function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { action: string; remaining: number; attemptId: string | null }, start: (rival: VerifiedCupRival) => void): void {
+  const review = actions.preparation
+  const picker = createVerifiedCupRivalPicker(review ? 'Start Cup' : 'Prepare', review ? 'start-verified-cup' : entry.action,
+    choice => {
+      if (review) start(choice.rival)
+      else actions.prepare(entry.attemptId, choice)
+    }, { initial: review, listFriends: actions.listFriends, onSelect: actions.rivalSelected })
   status.classList.add('visually-hidden')
   status.before(picker.panel)
   appendRaceControl(frame, status, picker.submit, `${entry.remaining} of ${MAX_VERIFIED_CUP_STARTS} runs remaining`)
@@ -78,20 +86,29 @@ function appendReplay(frame: Frame, status: HTMLElement, actions: Actions, attem
     return
   }
   status.textContent += ` Run ${run + 1} of ${MAX_VERIFIED_CUP_STARTS} is next. ${MAX_VERIFIED_CUP_RESTARTS} retries per run.`
-  appendRivalStart(frame, status, actions, { action: 'restart-verified-cup', remaining: attempt.remainingStarts },
+  appendRivalStart(frame, status, actions, { action: 'restart-verified-cup', attemptId: attempt.attemptId, remaining: attempt.remainingStarts },
     rival => actions.restart(attempt.attemptId, rival))
+}
+
+function matchesPreparation(preparation: WeeklyCupPreparation, attempt: OfficialAttempt | null): boolean {
+  if (!attempt) return preparation.attemptId === null
+  return preparation.attemptId === attempt.attemptId && finishedOfficialCupRun(attempt)
 }
 
 function renderActions(frame: Frame, status: HTMLElement, actions: Actions, attempt: OfficialAttempt | null): void {
   frame.footer.replaceChildren()
   delete frame.footer.dataset.exhausted
   status.classList.remove('visually-hidden')
-  if (!attempt) {
-    status.textContent = `${MAX_VERIFIED_CUP_RESTARTS} retries per run, shared across all rounds.`
-    appendRivalStart(frame, status, actions, { action: 'prepare-weekly-cup', remaining: MAX_VERIFIED_CUP_STARTS }, actions.continue)
+  if (actions.preparation && !matchesPreparation(actions.preparation, attempt)) {
+    status.textContent = 'This run changed. Go back to review the current Cup.'
     return
   }
-  if (attempt.status === 'complete' || attempt.status === 'abandoning') {
+  if (!attempt) {
+    status.textContent = `${MAX_VERIFIED_CUP_RESTARTS} retries per run, shared across all rounds.`
+    appendRivalStart(frame, status, actions, { action: 'prepare-weekly-cup', attemptId: null, remaining: MAX_VERIFIED_CUP_STARTS }, actions.continue)
+    return
+  }
+  if (finishedOfficialCupRun(attempt)) {
     appendReplay(frame, status, actions, attempt)
     return
   }

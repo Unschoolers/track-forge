@@ -54,6 +54,10 @@ export function savedOfficialCupTuning(configuration: WeeklyCupConfiguration, bu
     allocation: (builds ?? DEFAULT_PLAYER_BUILDS)[snapshot.car] }) : undefined
 }
 
+export function finishedOfficialCupRun(attempt: OfficialAttempt): boolean {
+  return attempt.status === 'complete' || attempt.status === 'abandoning'
+}
+
 export function activeOfficialCupAttempt(attempt: OfficialAttempt | null): attempt is OfficialAttempt {
   return attempt !== null && !['complete', 'abandoning', 'withdrawn', 'closed'].includes(attempt.status)
 }

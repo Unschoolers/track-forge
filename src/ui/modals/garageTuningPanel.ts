@@ -54,7 +54,7 @@ function updateTuningRow(controls: ReturnType<typeof createTuningRow<PlayerAttri
   detail.textContent = `${labels[attribute]} · ${settings} · ${STAT_EFFECTS[attribute]}`
 }
 
-export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, delta: number) => void, rematch = false) {
+export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, delta: number) => void, rematch = false, dual = false) {
   const panel = rematch ? createUiSurface('section', 'garage-rematch-stats', 'dense') : createUiSurface('section', 'garage-stat-panel')
   panel.setAttribute('aria-label', 'Player tuning points')
   const heading = element('div', 'garage-budget')
@@ -76,17 +76,18 @@ export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, d
     count.setAttribute('aria-live', 'polite')
     budgetDetails.append(tuneContext, budgetLabel, budgetHelp, comparisonHelp)
     heading.append(budgetDetails, count)
-    panel.append(heading, units)
+    panel.append(heading)
+    if (!dual) panel.append(units)
   }
   const rows = PLAYER_ATTRIBUTES.map(attribute => createTuningRow(attribute, onChange, {
-    label: labels[attribute], min: PLAYER_STAT_MIN, max: PLAYER_STAT_MAX, slider: rematch,
+    label: labels[attribute], min: PLAYER_STAT_MIN, max: PLAYER_STAT_MAX, slider: rematch || dual,
   }))
   panel.append(...rows.map(({ row }) => row))
   const tuningDetails = element('details', 'garage-tune-details')
   const summary = element('summary', undefined, 'Numeric details')
   const legend = element('p', 'garage-meter-legend', 'Factory points · added points · removed factory points')
   tuningDetails.append(summary)
-  if (rematch) {
+  if (rematch || dual) {
     summary.append(createRaceIcon('back', 'garage-numeric-chevron'))
     tuningDetails.append(units)
   }

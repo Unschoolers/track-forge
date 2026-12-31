@@ -33,7 +33,6 @@ export function createTuningRow<T extends string>(attribute: T, onChange: (attri
       slider.valueAsNumber = target
       if (target !== current) onChange(attribute, target - current)
     })
-    row.append(slider)
   }
   const segments = Array.from({ length: max }, () => element('span'))
   meter.append(...segments)
@@ -41,12 +40,13 @@ export function createTuningRow<T extends string>(attribute: T, onChange: (attri
   const plus = createMenuAction('+', `garage-plus-${attribute}`, () => onChange(attribute, 1))
   minus.setAttribute('aria-label', `Decrease ${options.label}`)
   plus.setAttribute('aria-label', `Increase ${options.label}`)
-  row.append(heading, meter)
-  if (options.slider) {
+  if (slider) {
+    const track = element('div', 'garage-stat-track')
+    track.append(slider, heading, meter)
     const stepper = createUiSurface('div', 'garage-stat-stepper')
     stepper.append(minus, value, plus)
-    row.append(stepper)
-  } else row.append(minus, value, plus)
+    row.append(track, stepper)
+  } else row.append(heading, meter, minus, value, plus)
   return { options, row, attribute, minus, plus, value, detail, delta, segments, slider }
 }
 

@@ -7,7 +7,6 @@ import { createTrackSummary } from '@/ui/components/trackSummary'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
-import { createDriftGarageModal } from './driftGarageModal'
 import { describeDrift, presetTitle } from './driftSolo'
 import { DEFAULT_DRIFT_ENVIRONMENT } from '@/domain/race/driftAppearance'
 import { createDriftRules, createDriftTools } from './driftEditorMenus'
@@ -23,7 +22,6 @@ export function renderDriftOverlay(state: AppSnapshot, controller: UiControllerP
     case 'drift-save': return state.driftEditor && createDriftRules(state, state.driftEditor, controller, close)
     case 'drift-tools': return state.driftEditor && createDriftTools(state, state.driftEditor, controller, close)
     case 'drift': return createDriftModal(overlay, controller, close)
-    case 'drift-garage': return createDriftGarageModal(overlay, controller, close)
     case 'drift-library': return createDriftLibraryModal(overlay, command => controller.dispatch(command), close)
     default: return undefined
   }

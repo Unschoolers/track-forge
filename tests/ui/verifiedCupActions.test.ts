@@ -12,7 +12,7 @@ function fixture(status: OfficialAttempt['status'] | null, remainingRestarts = 5
   const frame = { body: document.createElement('div'), footer: document.createElement('div') }
   const attempt: OfficialAttempt | null = status === null ? null : { attemptId: '11111111-1111-4111-8111-111111111111',
     physicsVersion: 'a'.repeat(64), status, roundTimesMs: [], remainingStarts, remainingRestarts, roundRestartRequired: status === 'issued', session: undefined }
-  const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn(), listFriends, pinnedRival }
+  const actions = { enabled: true, rounds: 3, read: vi.fn(async () => attempt), prepare: vi.fn(), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn(), listFriends, pinnedRival }
   appendVerifiedCupActions(frame, actions)
   const find = (action: string) => frame.footer.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   return { frame, actions, find }
@@ -181,7 +181,7 @@ it.each([
 it('defaults to the world leader and does not load friends until selected', async () => {
   const listFriends = vi.fn(async () => [])
   const { frame, find, actions } = fixture(null, 3, listFriends)
-  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.textContent).toBe('Race'))
+  await vi.waitFor(() => expect(find('prepare-weekly-cup')?.textContent).toBe('Prepare'))
   const caption = frame.footer.querySelector('.cup-race-caption')
   expect(caption?.textContent).toBe('10 of 10 runs remaining')
   expect(find('prepare-weekly-cup')?.nextElementSibling).toBe(caption)
@@ -190,7 +190,8 @@ it('defaults to the world leader and does not load friends until selected', asyn
   expect(find('prepare-weekly-cup')?.getAttribute('aria-describedby')).toBe(`${caption?.id} ${status?.id}`)
   expect(frame.footer.dataset.exhausted).toBeUndefined()
   find('prepare-weekly-cup')?.click()
-  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'leader' })
+  expect(actions.continue).not.toHaveBeenCalled()
+  expect(actions.prepare).toHaveBeenCalledExactlyOnceWith(null, { rival: { kind: 'leader' }, rivalName: 'World leader' })
   expect(listFriends).not.toHaveBeenCalled()
 })
 
@@ -210,7 +211,8 @@ it('lets players select only an accepted friend by opaque relationship ID', asyn
   control(`cup-rival-friend-${accepted}`)?.click()
   expect(control('change-cup-rival')?.getAttribute('aria-expanded')).toBe('false')
   find('prepare-weekly-cup')?.click()
-  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'friend', friendId: accepted })
+  expect(actions.continue).not.toHaveBeenCalled()
+  expect(actions.prepare).toHaveBeenCalledExactlyOnceWith(null, { rival: { kind: 'friend', friendId: accepted }, rivalName: 'Racer' })
 })
 
 it('does not offer to replace a rival while continuing an issued attempt', async () => {
@@ -246,18 +248,22 @@ it('keeps a changed rival selection when the earlier friends request fails', asy
   await vi.waitFor(() => expect(frame.body.textContent).toContain('Friends unavailable'))
   expect(control('retry-cup-rival-friends')?.closest('[hidden]')).not.toBeNull()
   find('restart-verified-cup')?.click()
-  expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'leader' })
+  expect(actions.restart).not.toHaveBeenCalled()
+  expect(actions.prepare).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111',
+    { rival: { kind: 'leader' }, rivalName: 'World leader' })
 })
 
 it.each(['complete', 'abandoning'] as const)('offers a fresh run after all retries are spent (%s)', async status => {
   const { frame, find, actions } = fixture(status, 0)
-  await vi.waitFor(() => expect(find('restart-verified-cup')?.textContent).toBe('Race'))
+  await vi.waitFor(() => expect(find('restart-verified-cup')?.textContent).toBe('Prepare'))
   expect(find('restart-verified-cup')?.nextElementSibling?.textContent).toBe('9 of 10 runs remaining')
   expect(frame.body.textContent).toContain('Run 2 of 10 is next.')
   expect(frame.body.textContent).toContain('5 retries per run')
   expect(frame.body.textContent).not.toContain('0/5 retries')
   find('restart-verified-cup')?.click()
-  expect(actions.restart).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111', { kind: 'leader' })
+  expect(actions.restart).not.toHaveBeenCalled()
+  expect(actions.prepare).toHaveBeenCalledExactlyOnceWith('11111111-1111-4111-8111-111111111111',
+    { rival: { kind: 'leader' }, rivalName: 'World leader' })
 })
 
 it.each([
@@ -305,7 +311,7 @@ it('allows the next round on the last run even when all retries are spent', asyn
 it('retries an unavailable attempt without issuing a race or duplicating the picker', async () => {
   const frame = { body: document.createElement('div'), footer: document.createElement('div') }
   const read = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(null)
-  const actions = { enabled: true, rounds: 3, read, continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
+  const actions = { enabled: true, rounds: 3, read, prepare: vi.fn(), continue: vi.fn(), restart: vi.fn(), abandon: vi.fn() }
   appendVerifiedCupActions(frame, actions)
   await vi.waitFor(() => expect(frame.body.textContent).toContain('Offline'))
   expect(frame.body.querySelector('[data-action="change-cup-rival"]')).toBeNull()
@@ -329,5 +335,25 @@ it('shows the current rival compactly and allows changing or canceling a choice'
   control('change-cup-rival')?.click()
   control('change-cup-rival')?.click()
   find('prepare-weekly-cup')?.click()
-  expect(actions.continue).toHaveBeenCalledExactlyOnceWith({ kind: 'personal' })
+  expect(actions.continue).not.toHaveBeenCalled()
+  expect(actions.prepare).toHaveBeenCalledExactlyOnceWith(null, { rival: { kind: 'personal' }, rivalName: 'Personal best' })
+})
+
+it.each(['complete', 'abandoning', 'issued'] as const)('checks the reviewed attempt before replaying (%s)', async status => {
+  const { actions } = fixture(status)
+  const frame = { body: document.createElement('div'), footer: document.createElement('div') }
+  const attemptId = '11111111-1111-4111-8111-111111111111'
+  appendVerifiedCupActions(frame, { ...actions, preparation: {
+    owner: 'owner', epoch: 1, week: 1, revision: 'a'.repeat(64), attemptId, rival: { kind: 'personal' }, rivalName: 'Personal best',
+  } })
+  await vi.waitFor(() => expect(frame.body.textContent).not.toContain('Loading'))
+  const start = frame.footer.querySelector<HTMLButtonElement>('[data-action="start-verified-cup"]')
+  if (status === 'issued') {
+    expect(start).toBeNull()
+    expect(frame.body.textContent).toContain('This run changed')
+    return
+  }
+  expect(actions.restart).not.toHaveBeenCalled()
+  start?.click()
+  expect(actions.restart).toHaveBeenCalledExactlyOnceWith(attemptId, { kind: 'personal' })
 })
