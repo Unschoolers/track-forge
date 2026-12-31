@@ -1,3 +1,5 @@
+import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
+import { circuit } from '@/domain/race/driftLayouts'
 import { createDriftGarageModal } from '@/ui/modals/driftGarageModal'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
@@ -76,9 +78,9 @@ function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapsh
   return onDispose(activate(panel, `options-tab-${tab}`), () => cleanup())
 }
 
-function library(purpose: 'edit' | 'race') {
-  return createTrackLibraryModal({ ...menuState(), overlay: { type: 'track-library', purpose } }, {
-    selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
+function library(purpose: 'edit' | 'race', admin = false) {
+  return createTrackLibraryModal({ ...menuState(), ...(admin ? { playgroundAuthor: true as const } : {}), overlay: { type: 'track-library', purpose } }, {
+    openDrift: noop, selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
     receiveNearby: noop, importFile: noop, delete: noop, close: noop, create: noop, setTags: noop, ghostTime: () => ghostSeconds,
   }, geometry)
 }
@@ -117,6 +119,7 @@ function playerName(edit: boolean) {
 export const coreMenus = {
   home, 'home-tracks': () => activate(home(), 'tracks'), 'home-cup': () => home('cup'),
   'home-multiplayer': () => home('multiplayer'), 'home-arcade': () => home('arcade'), title,
+  'drift-picker': () => library('race', true), 'drift-workshop': () => library('edit', true),
   library: () => library('race'), 'library-filters': () => activate(library('race'), 'library-discovery-toggle'),
   workshop: () => library('edit'), 'race-setup': raceSetup,
   pause: () => createPauseModal({ resume: noop, restart: noop, garage: noop, options: noop, abandon: noop, exportRace: noop }),
@@ -129,8 +132,11 @@ export const coreMenus = {
   }),
   arcade: () => arcadePreview(),
   'arcade-standings': () => arcadePreview('standings'),
+  'drift-library': () => createDriftLibraryModal({ type: 'drift-library', source: 'race',
+    courses: [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }] }, noop, noop),
   'drift-garage': () => createDriftGarageModal({ type: 'drift-garage', car: 'green', editor: { type: 'drift' } },
     { snapshot: menuState, dispatch: noop }, noop),
+  'drift-settings': () => createDriftModal({ type: 'drift', layout: circuit }, { snapshot: menuState, dispatch: noop }, noop),
   drift: () => createDriftModal({ type: 'drift' }, { snapshot: menuState, dispatch: noop }, noop),
   'arcade-loading': () => arcadePreview('loading'),
   'arcade-empty': () => arcadePreview('empty'),

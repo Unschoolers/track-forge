@@ -38,14 +38,15 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
   canvas.width = WIDTH
   canvas.height = HEIGHT
   const layouts = { sprint, circuit }
-  let key: keyof typeof layouts = initial.laps > 1 ? 'circuit' : 'sprint'
+  let key: keyof typeof layouts = initial.routeKind === 'circuit' ? 'circuit' : 'sprint'
   layouts[key] = initial
   let selected = -1
 
   function show() {
     const current = layouts[key]
     const course = preview(ctx, surface, current)
-    hint.textContent = `${course.bendCount} bends  ·  ${current.seconds} s  ·  Drag a dot to edit`
+    const format = current.routeKind === 'circuit' ? `${current.laps} lap${current.laps === 1 ? '' : 's'}` : `${course.bendCount} bends`
+    hint.textContent = `${format}  ·  ${current.seconds} s  ·  Drag a dot to edit`
   }
 
   function move(position: Vector2) {
@@ -79,6 +80,10 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
   show()
   return {
     layout: () => layouts[key],
+    setRules(seconds: number, laps: number) {
+      layouts[key] = { ...layouts[key], seconds, laps }
+      show()
+    },
     select(course: keyof typeof layouts) { key = course; show() },
     reset() { layouts[key] = key === 'sprint' ? sprint : circuit; show() },
   }

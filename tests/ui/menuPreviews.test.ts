@@ -7,7 +7,7 @@ import { disposeMenu } from '../../qa/visual/menus/fixtures'
 
 it('provides a direct preview for every player overlay', () => {
   const examples = {
-    none: 'home', arcade: 'arcade', drift: 'drift', 'drift-garage': 'drift-garage', garage: 'garage-tune', 'profile-avatar': 'avatar', 'profile-topper': 'topper',
+    none: 'home', arcade: 'arcade', drift: 'drift', 'drift-garage': 'drift-garage', 'drift-library': 'drift-library', garage: 'garage-tune', 'profile-avatar': 'avatar', 'profile-topper': 'topper',
     'racer-collection': 'racer-collection', inbox: 'inbox', friends: 'friends', promotion: 'season-promotion',
     'forge-pass': 'forge-pass', quests: 'quests-daily', career: 'career-rewards', 'racer-reward': 'cup-racer-reward',
     'account-welcome': 'account-welcome', 'app-exit': 'app-exit', 'track-library': 'library',

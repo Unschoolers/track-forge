@@ -2,11 +2,17 @@
 
 ## In-game owner test
 
-Sign in with the configured owner account, then open **Home → Solo → Drift**. Rehearsal, guests and other players have no entry point. The app rechecks owner access when starting and while driving. The course is a temporary editor test drive. It never enters the track library, records a ghost, submits a result or awards progression. A successful finish or a timeout returns to the course editor. **Pause → Back to editor** returns without a result.
+Sign in with the configured owner account, then open **Home → Solo → Drift**. Rehearsal, guests and other players have no entry point. The app rechecks owner access when starting and while driving. Drives use temporary race instances. They never add a regular track, record a ghost, submit a result or award progression. A successful finish or a timeout returns to the course editor. **Pause → Back to editor** returns without a result.
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. The parking texture repeats across the camera view. Course paint is baked on launch and released when the scene closes.
 
-Drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its own Drift setup. The race garage allocation stays untouched. Course edits are temporary. Returning from a drive restores the active course and car. Closing the editor clears the draft.
+Drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its own Drift setup. The race garage allocation stays untouched. Returning from a drive restores the active course and car. Closing the editor clears unsaved edits.
+
+## Private courses
+
+Choose **Drift** in the race picker or Creator Workshop, or **Courses** inside Drift. Select a saved course or start from S-bend or Parking loop. Move the existing points to reshape the course. Flat corridors must stay separated. **Course setup** accepts whole seconds from 10 to 300, and 1–10 laps for a circuit. A single lap still closes the loop. A point-to-point course always finishes at the last gate.
+
+**Apply** changes the current draft. **Save course** stores it under a unique name on this device. Use a different name with **Save a copy** to preserve the original. **Delete** requires a second confirmation. The local library holds up to 64 courses per owner in a dedicated versioned entry. Only the route type, coordinates, time, laps, name, ID and revision are stored. Reads validate the entire collection before permitting a write. Stale revisions, invalid data and storage errors leave the previous data intact. Courses are excluded from regular track export, cloud sync, publishing, matchmaking and verified play.
 
 ## Drift garage
 
@@ -40,6 +46,7 @@ Run the following from the repository root.
 npm run test:fast -- tests/application/driftPreview.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts
 AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts qa/lanes/driftGarage.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
 npm run qa:garage
+npm run qa:owner -- --drift
 ```
 
 Steering lock, tap recognition, drive retention, rear grip recovery and yaw damping live in `src/domain/race/driftTuning.ts`. The test drive resolves the car and Drift build once in `driftCalibration.ts`. The garage benchmark applies identical fixed inputs and separately reports adaptive steering policies. Only finishes with no boundary or attachment losses qualify. The best score per setup may use different inputs. Compare the matched deltas for a given driving policy before attributing gains to a setup. The underlying tire solver and stock chassis remain shared.
@@ -59,4 +66,4 @@ The opt-in handling benchmark also logs a powered switch, partial steering and a
 
 Before opening the mode to players, compare matched normal and Drift runs on Galaxy S25 at Medium. Record cold load, p95 and p99 frame times, memory and sustained frame rate after thermal warmup. Check touch input and minimap clearance in both orientations. For isolated handling experiments, run `npm run dev` and open [/qa/visual/drift/](/qa/visual/drift/). That standalone Canvas 2D lab cannot predict Phaser performance.
 
-Persistent track editing, records, ghosts, Nearby, verified Weekly Drift Cups and any verifier revision need separate review.
+Shared tracks, records, ghosts, Nearby, verified Weekly Drift Cups and any verifier revision need separate review.

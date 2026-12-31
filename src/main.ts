@@ -1,3 +1,4 @@
+import { BrowserDriftCourseRepository } from './infrastructure/storage/driftCourseRepository'
 import { weatherDefinition } from '@/domain/race/weather'
 import { PushTapNavigation } from '@/application/progression/pushTapNavigation'
 import { consumeNativePushTap } from '@/infrastructure/auth/nativePushDevice'
@@ -202,6 +203,7 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
   await inboxMigration.consolidate(merges, owner)
 } }) : undefined
 const controller = new AppController({
+  driftCourses: new BrowserDriftCourseRepository(storage),
   arcadeStore: async () => new (await import('./infrastructure/storage/indexedDbPlaygroundStore')).IndexedDbPlaygroundStore(),
   feedback,
   nearby,

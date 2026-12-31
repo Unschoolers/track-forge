@@ -1,3 +1,4 @@
+import type { SavedDriftCourse } from './ports/driftCourseStore'
 import type { SavedPlayground } from './ports/playgroundStore'
 import type { PlaygroundLevel, PlaygroundProgress } from '@/domain/playground/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
@@ -81,7 +82,16 @@ type GarageOverlay = { readonly type: 'garage'; readonly shop?: 'home' | 'paint'
 
 export type InboxNotificationNavigation = InboxNotificationTarget & { readonly owner: string; readonly epoch: number | undefined }
 
+export interface DriftLibraryOverlay {
+  readonly type: 'drift-library'
+  readonly source: 'race' | 'edit' | 'home'
+  readonly courses: readonly SavedDriftCourse[]
+  readonly editor?: DriftOverlay
+}
+
 export interface DriftOverlay {
+  readonly source?: DriftLibraryOverlay['source']
+  readonly course?: SavedDriftCourse
   readonly type: 'drift'
   readonly layout?: import('@/domain/race/driftLayouts').Layout
   readonly car?: CarId
@@ -90,6 +100,7 @@ export interface DriftOverlay {
 
 export type AppOverlay =
   | DriftOverlay
+  | DriftLibraryOverlay
   | { readonly type: 'drift-garage'; readonly car: CarId; readonly editor: DriftOverlay }
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
@@ -239,6 +250,12 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-drift' }
+  | { readonly type: 'open-drift-library' }
+  | { readonly type: 'choose-drift-course'; readonly id: string }
+  | { readonly type: 'new-drift-course'; readonly route: 'circuit' | 'point-to-point' }
+  | { readonly type: 'save-drift-course'; readonly name: string; readonly copy: boolean; readonly car: CarId
+      readonly layout: import('@/domain/race/driftLayouts').Layout }
+  | { readonly type: 'delete-drift-course'; readonly id: string }
   | { readonly type: 'tune-drift'; readonly car: CarId }
   | { readonly type: 'save-drift-build'; readonly build: import('@/domain/race/driftBuild').DriftBuild }
   | { readonly type: 'start-drift'; readonly layout: import('@/domain/race/driftLayouts').Layout; readonly car: CarId }

@@ -13,6 +13,22 @@ npm run qa:mobile
 npm run qa:mobile:production
 ```
 
+## Start on Home without a promotion
+
+`npm run qa:owner` boots the local game, signs in a disposable test owner through the email screens, and captures Home without a promotional dialog. It seeds today's seen state for the active campaign before startup using the same preference as the game. The season banner remains. The browser blocks external traffic and uses a local API fixture. Closing the browser discards its storage.
+
+```sh
+npm run qa:owner
+npm run qa:owner -- --promotions normal --out qa/results/promotion
+npm run qa:owner -- --drift --out qa/results/drift
+```
+
+**normal** leaves the promotion preference untouched. An eligible campaign should appear on the Home screenshot. With **--drift**, the check then closes that specific dialog if present. The default path asserts that no promotion appeared and taps Solo normally. Other dialogs remain visible and can fail the check. **--drift** exercises the garage, saving and reopening a custom one-lap circuit, canceling deletion and launching a drive. Only the title uses a direct click. Set `CHROMIUM_PATH` to select an installed Chromium. Screenshots default to `qa/results/owner`.
+
+For other journeys import `withOwnerHome` from `qa/visual/ownerSession.mjs` and pass an async Playwright page callback and `{ out }` with an existing output directory. Use `{ out, promotions: 'normal' }` for normal campaign behavior. The helper owns the visual resource lease, Vite and the browser. It never uses real credentials or changes a player's preferences.
+
+## Mobile CI
+
 The `Frontend` GitHub workflow's mobile gameplay and production smoke jobs runs these scenarios on
 gameplay-code and dependency PRs and uploads reports and failure screenshots
 for seven days. The development suite runs in two independent CI shards,

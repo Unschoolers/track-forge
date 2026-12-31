@@ -47,5 +47,6 @@ export const STORAGE_KEYS = {
   favoriteTrackIds: 'trackforge-favorite-tracks-v1',
   playerBuilds: 'trackforge-player-builds-v1',
   driftBuilds: 'trackforge-drift-builds-v1',
+  adminDriftCourses: 'trackforge-admin-drift-courses-v1',
   preferencesSnapshot: 'trackforge-preferences-snapshot-v1',
 } as const

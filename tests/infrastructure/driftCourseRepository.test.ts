@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import type { KeyValueStore } from '@/application/ports/storage'
+import { circuit, type Layout, sprint } from '@/domain/race/driftLayouts'
+import { BrowserDriftCourseRepository } from '@/infrastructure/storage/driftCourseRepository'
+import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
+
+class MemoryStore implements KeyValueStore {
+  readonly values = new Map<string, string>()
+  failRead = false
+  failWrite = false
+
+  get(key: string): string | null {
+    return this.values.get(key) ?? null
+  }
+  getChecked(key: string) {
+    return this.failRead ? { ok: false as const } : { ok: true as const, value: this.get(key) }
+  }
+  set(key: string, value: string): boolean {
+    if (this.failWrite) return false
+    this.values.set(key, value)
+    return true
+  }
+  remove(key: string): boolean {
+    return this.values.delete(key)
+  }
+}
+
+const course = (id: string, name: string, layout: Layout = sprint) => ({
+  id,
+  name,
+  revision: 0,
+  layout,
+})
+
+describe('BrowserDriftCourseRepository', () => {
+  it('stores versioned owner-local coordinate-only layouts and advances revisions', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const saved = repository.save('admin-a', course('course-1', '  First   Course ', sprint))
+
+    expect(saved).toMatchObject({
+      id: 'course-1',
+      name: 'First Course',
+      revision: 1,
+      layout: sprint,
+    })
+    expect(repository.list('admin-a')).toEqual([saved])
+    expect(repository.list('admin-b')).toEqual([])
+    const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
+    const envelope = JSON.parse(storage.get(key) ?? '') as {
+      version: number
+      courses: { layout: Record<string, unknown> }[]
+    }
+    expect(envelope.version).toBe(1)
+    expect(envelope.courses[0]?.layout).toEqual({
+      points: sprint.points.map(({ x, y }) => ({ x, y })),
+      seconds: sprint.seconds,
+      laps: sprint.laps,
+      routeKind: sprint.routeKind,
+    })
+
+    const updated = repository.save('admin-a', {
+      ...saved,
+      revision: 1,
+      name: 'Revised',
+      layout: circuit,
+    })
+    expect(updated.revision).toBe(2)
+    expect(repository.list('admin-a')).toEqual([updated])
+  })
+
+  it('rejects duplicate names and stale updates or removals without changing saved data', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const saved = repository.save('admin-a', course('course-1', 'First'))
+    repository.save('admin-a', course('course-2', 'Second'))
+
+    expect(() => repository.save('admin-a', course('course-3', ' first '))).toThrow(/already exists/u)
+    expect(() => repository.save('admin-a', { ...saved, revision: 2 })).toThrow(/changed/u)
+    expect(() => repository.remove('admin-a', saved.id, 2)).toThrow(/changed/u)
+    expect(repository.list('admin-a')).toHaveLength(2)
+    repository.remove('admin-a', saved.id, 1)
+    expect(repository.list('admin-a').map((item) => item.id)).toEqual(['course-2'])
+  })
+
+  it('validates stored envelopes and does not write on unreadable or failed storage', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    storage.failRead = true
+    expect(() => repository.list('admin-a')).toThrow(/read/u)
+    expect(() => repository.save('admin-a', course('course-1', 'First'))).toThrow(/read/u)
+    expect(storage.values.size).toBe(0)
+    storage.failRead = false
+    storage.failWrite = true
+    expect(() => repository.save('admin-a', course('course-1', 'First'))).toThrow(/save/u)
+    expect(storage.values.size).toBe(0)
+    storage.failWrite = false
+    expect(() => repository.remove('admin-a', 'course-1', 1)).toThrow(/changed/u)
+
+    storage.values.set(`${STORAGE_KEYS.adminDriftCourses}:admin-a`, JSON.stringify({ version: 2, courses: [] }))
+    expect(() => repository.list('admin-a')).toThrow(/invalid/u)
+  })
+
+  it('rejects invalid identities, layouts, and revisions', () => {
+    const repository = new BrowserDriftCourseRepository(new MemoryStore())
+    expect(() => repository.list(' ')).toThrow(/owner/u)
+    expect(() => repository.save('admin-a', course('../course', 'First'))).toThrow(/course/u)
+    expect(() =>
+      repository.save('admin-a', {
+        ...course('course-1', 'First'),
+        layout: { ...sprint, seconds: 0 },
+      }),
+    ).toThrow(/layout/u)
+    expect(() => repository.remove('admin-a', 'course-1', 0)).toThrow(/revision/u)
+  })
+})

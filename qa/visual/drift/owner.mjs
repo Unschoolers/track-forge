@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { expect } from '@playwright/test'
+
+const driveTimeout = 45_000
+const base = 5
+const stock = [base, base, base, base]
+const powered = [base, base, base + 1, base - 1]
+
+export async function checkDrift(page, out) {
+  const action = name => page.locator(`[data-action="${name}"]:visible`)
+  const tap = name => action(name).tap()
+  const choice = name => page.locator('.drift-options').getByText(name, { exact: true })
+  await tap('home-drift')
+  await expect(action('drift-start')).toBeEnabled({ timeout: driveTimeout })
+  await choice('Green').tap()
+  await choice('Circuit').tap()
+  const map = () => page.locator('.drift-map canvas').evaluate(canvas => canvas.toDataURL())
+  const before = await map()
+  await tap('drift-tune')
+  const values = () => page.locator('.drift-garage .garage-stat-slider').evaluateAll(nodes => nodes.map(n => n.valueAsNumber))
+  await expect(page.locator('.drift-garage .modal-subtitle')).toHaveText('Green · Drift only')
+  await tap('garage-minus-braking')
+  await tap('garage-plus-power')
+  await page.screenshot({ path: join(out, 'garage.png') })
+  await tap('drift-tuning-save')
+  await action('drift-tune').waitFor()
+  assert.equal(await map(), before, 'Tuning must preserve the course')
+  await tap('drift-tune')
+  assert.deepEqual(await values(), powered)
+  await tap('drift-tuning-reset')
+  assert.deepEqual(await values(), stock)
+  await tap('close-dialog')
+  await tap('drift-tune')
+  assert.deepEqual(await values(), powered)
+  await tap('close-dialog')
+  await tap('drift-settings')
+  await page.getByLabel('Course name', { exact: true }).fill('Harbor Loop')
+  await page.getByLabel('Time limit (s)', { exact: true }).fill('28')
+  await page.getByLabel('Laps', { exact: true }).fill('1')
+  await tap('drift-save')
+  const title = page.locator('.drift-modal .modal-title')
+  await expect(title).toHaveText('Harbor Loop')
+  await tap('drift-courses')
+  const open = page.getByRole('button', { name: /^Open Harbor Loop, 1 lap · 28 s/ })
+  await expect(open).toBeVisible()
+  await page.screenshot({ path: join(out, 'courses.png') })
+  await page.getByRole('button', { name: 'Delete Harbor Loop' }).tap()
+  await page.screenshot({ path: join(out, 'confirm.png') })
+  await tap('drift-cancel-delete')
+  await open.tap()
+  await expect(title).toHaveText('Harbor Loop')
+  await expect(page.locator('.drift-hint')).toContainText('1 lap · 28 s')
+  await choice('Green').tap()
+  await page.screenshot({ path: join(out, 'editor.png') })
+  await tap('drift-start')
+  await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
+  await page.screenshot({ path: join(out, 'drive.png') })
+  console.log('Drift passed. Saved Green, discarded reset, reopened one-lap course, launched test drive.')
+}
