@@ -20,6 +20,12 @@ Course percentages start at GO and span all configured laps. The strongest obser
 
 The comparison uses the actual Weekly Cup formula on both improved lines. A large difference in Cup points means the solver found more room to improve against one saved target. Consider reviewing the stronger pair. Equal points at target do not imply equal difficulty for humans.
 
+### Compare a Race and Drift pair offline
+
+Run `npm run --silent qa:cup:lines -- --race track.trackforge --drift layout.json --car blue --laps 1` with a Race export and a single Drift layout. The same stock car drives both rounds in clear daylight. The lap argument applies to Race. The Drift file supplies its own laps and clock.
+
+The tool prints progress to stderr and writes JSON to stdout. Each round uses the Studio reference as the shared start, resumes through serialized checkpoints and replays both finalists. Compare `whole` and `sectors` in microseconds for Race and banked points for Drift. When both references are valid, `cupPoints` shows how each best finish would score against the initial pair. The command runs locally and cannot certify or publish a Cup.
+
 ## How the solver anticipates turns
 
 Training and the Race search use the same lap and gate indexing and fractional crossing clock. After the shared start, the checkpoint search can use one in five trials to revisit a promising gate from a losing run. It can change inputs before the gate when that sets up a better approach. Every retry continues from the actual simulated vehicle and controller state.

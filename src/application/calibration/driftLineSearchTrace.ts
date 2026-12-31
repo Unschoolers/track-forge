@@ -142,7 +142,8 @@ export function restoreDriftLineTrace(initial: DriftRun, pedals: DriftLinePedals
   if (stoppedOn && (run.status !== 'driving' || isClean(step(run, stoppedOn, pedals)))) {
     throw new Error('Drift line seed has an inconsistent terminal input')
   }
-  return { run, splits, inputs, checkpoints, ...(stoppedOn ? { stoppedOn } : {}) }
+  const narrow = narrowFinish(run)
+  return { run, splits, inputs, checkpoints, ...(stoppedOn ? { stoppedOn } : {}), ...(narrow ? { observations: [narrow] } : {}) }
 }
 
 /** Resume at an exact tick using the nearest previous checkpoint and original inputs. */

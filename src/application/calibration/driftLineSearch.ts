@@ -12,7 +12,7 @@ import {
   driftFurthest, type DriftLineTrace, emptyTrace, finishResult, restoreDriftLineTrace, runLineCandidate,
   seedInput, selectFrontier,
 } from './driftLineSearchTrace'
-import { proposeLineEdit } from './driftLineSearchMutation'
+import { proposeLineEdit, reuseClampedDriftSteering } from './driftLineSearchMutation'
 
 export interface DriftLineDiscovery {
   readonly attempts: number
@@ -106,7 +106,10 @@ function searchTrajectories(initial: DriftLineTrace, pedals: DriftLinePedals, { 
     },
     better: betterFinish, frontier: selectFrontier,
     vary(base, edit, random) {
-      const trace = proposeLineEdit(base, pedals, edit, chooseLineOption(random, drivers))
+      const driver = chooseLineOption(random, drivers)
+      const reused = reuseClampedDriftSteering(base, edit)
+      if (reused) return recordDriftLine(quality, reused, true)
+      const trace = proposeLineEdit(base, pedals, edit, driver)
       return recordDriftLine(quality, trace, duplicateDriftLine(base, trace, edit.start))
     },
   }, budget, onAttempt ? { goal: 'best', onAttempt } : undefined, resume)
