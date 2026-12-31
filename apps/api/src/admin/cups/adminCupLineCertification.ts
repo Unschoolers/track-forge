@@ -27,11 +27,11 @@ export async function adminCupLineCertification(config: ApiConfig, body: Record<
       const roundIndex = practiceRound(body.round)
       if (roundIndex >= draft.tracks.length)
         throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice round.')
-      return startPracticeCertification(config, draft, userId, now, { roundIndex, preserveIssued: true })
+      return startPracticeCertification(config, draft, userId, now, { roundIndex, source: 'studio' })
     }
     case 'line-submit':
       if (typeof body.sessionId !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice session.')
-      return submitPracticeCertification(config, { userId, draftId: body.id, sessionId: body.sessionId }, body.raw, now)
+      return submitPracticeCertification(config, { userId, draftId: body.id, sessionId: body.sessionId }, body.raw, now, 'studio')
     case 'line-resume':
       return resumePracticeCertification(config, userId, body.id, practiceRound(body.round))
     default:

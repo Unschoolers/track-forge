@@ -8,7 +8,8 @@ import { cupSnapshotRevision } from './historicalCupManifest.js'
 import { certificateIdentity } from './cupPracticeCertificate.js'
 import { readDraftRoundCertificate } from '../admin/cups/adminCupCertification.js'
 import { frozenCupAttemptRound } from './cupAttempt.js'
-import { createRaceProofSession, decodeRaceProof, physicsVersion, type RaceProofSession } from '../verification/replayVerification.js'
+import { createRaceProofSession, decodeRaceProof, isStudioLineSession, physicsVersion,
+  studioLineTrackId, type RaceProofSession } from '../verification/replayVerification.js'
 import { REPLAY_VERSION } from '../verification/replayContract.js'
 import { digest } from '../tracks/trackBackup.js'
 import { raceVerifier } from '../verification/raceVerifier.js'
@@ -17,6 +18,9 @@ import { changePracticeProof, cosmosPracticeProofStore, MAX_PRACTICE_ISSUES_PER_
 import { CupPracticeProofProcessor, inlinePracticeProofDispatcher, type PracticeProofDispatcher } from './cupPracticeProofProcessor.js'
 import { practiceProofPending } from './cupPracticeProofTypes.js'
 import type { MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
+
+type PracticeSource = 'game' | 'studio'
+interface StudioRound { readonly roundIndex: number; readonly source: 'studio' }
 
 const DAY_MS = 86_400_000
 function matchesPracticeRound(job: PracticeProofJob, draftId: string, session: RaceProofSession): boolean {
@@ -80,7 +84,7 @@ export class CupPracticeProofService {
     return this.dispatch(current)
   }
 
-  async submit(ref: PracticeProofRef, raw: string, now: number) {
+  async submit(ref: PracticeProofRef, raw: string, now: number, source: PracticeSource = 'game') {
     let canonical: string
     try {
       const { controls } = decodeRaceProof(ref.sessionId, raw)
@@ -91,6 +95,8 @@ export class CupPracticeProofService {
     const fingerprint = digest(canonical)
     const job = await changePracticeProof(this.store, ref.userId, current => {
       const row = requirePracticeProof(current, ref)
+      if (source !== 'studio' && isStudioLineSession(row.session))
+        throw new HttpError(HTTP_STATUS.conflict, 'Submit this automated line in Cup Studio.')
       if (row.submission?.retiredAt !== undefined) throw new HttpError(HTTP_STATUS.conflict, 'Private practice proof retired. Start a new certification race.')
       if (row.submission) {
         if (row.submission.fingerprint !== fingerprint) throw new HttpError(HTTP_STATUS.conflict, 'Practice proof already submitted.')
@@ -120,8 +126,9 @@ async function sessionForDraft(draft: CupDraft, userId: string, now: number, rou
   const round = frozenCupAttemptRound(course, snapshot, roundIndex)
   // Distinguish live manual and automatic issuance, even on the same round.
   // A completed certificate still belongs to the identical frozen course.
-  const scope = studio ? 'cup-studio-line' : 'cup-private-practice'
-  const session = await createRaceProofSession(userId, digest(JSON.stringify([scope, draft.id, course.trackId])),
+  const trackId = studio ? studioLineTrackId(revision, roundIndex, round.contentDigest)
+    : digest(JSON.stringify(['cup-private-practice', draft.id, course.trackId]))
+  const session = await createRaceProofSession(userId, trackId,
     round.contentDigest, { car: snapshot.car, laps: round.settings.laps, cup: { attemptId: randomUUID(), revision,
       roundIndex, lighting: round.settings.lighting, weather: round.settings.weather,
       ...(round.driftSeconds === undefined ? {} : { driftSeconds: round.driftSeconds }) } }, now)
@@ -140,20 +147,20 @@ function service(config: ApiConfig) {
   const store = cosmosPracticeProofStore(config)
   return new CupPracticeProofService(store, inlinePracticeProofDispatcher(createPracticeProofProcessor(config, store)))
 }
-interface PreservedPracticeRound { readonly roundIndex: number; readonly preserveIssued: true }
-export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, round: number | PreservedPracticeRound = 0) {
+export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number,
+  round: number | StudioRound = 0) {
   const roundIndex = typeof round === 'number' ? round : round.roundIndex
-  const preserveIssued = typeof round !== 'number' && round.preserveIssued
-  const { session, content, calibration } = await sessionForDraft(draft, userId, now, roundIndex, preserveIssued)
+  const studio = typeof round !== 'number' && round.source === 'studio'
+  const { session, content, calibration } = await sessionForDraft(draft, userId, now, roundIndex, studio)
   const certificate = await readDraftRoundCertificate(config, draft, certificateIdentity(draft.id, session))
   if (certificate) return { status: 'verified' as const, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash,
     ...(certificate.driftPoints === undefined ? {} : { driftPoints: certificate.driftPoints }), physicsVersion: certificate.physicsVersion }
-  return service(config).start(draft.id, session, content, preserveIssued, calibration)
+  return service(config).start(draft.id, session, content, studio, calibration)
 }
 export async function resumePracticeCertification(config: ApiConfig, userId: string, draftId: string, round?: number) {
   return service(config).resume(userId, draftId, round)
 }
-export async function submitPracticeCertification(config: ApiConfig, ref: PracticeProofRef, raw: unknown, now: number) {
+export async function submitPracticeCertification(config: ApiConfig, ref: PracticeProofRef, raw: unknown, now: number, source: PracticeSource = 'game') {
   if (typeof raw !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice proof.')
-  return service(config).submit(ref, raw, now)
+  return service(config).submit(ref, raw, now, source)
 }

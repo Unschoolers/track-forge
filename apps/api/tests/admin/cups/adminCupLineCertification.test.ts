@@ -76,7 +76,7 @@ it('binds issuance to the configured owner, exact stored draft and round while p
   const result = await adminCupDraftHandler(request({ action: 'line-start', id, round: 1, userId: '999', setup: { laps: 10 } }), context)
   expect(result).toMatchObject({ status: 200, jsonBody: issued })
   expect(readCupDraft).toHaveBeenCalledWith(config, id)
-  expect(startPracticeCertification).toHaveBeenCalledWith(config, draft, owner.subject, now, { roundIndex: 1, preserveIssued: true })
+  expect(startPracticeCertification).toHaveBeenCalledWith(config, draft, owner.subject, now, { roundIndex: 1, source: 'studio' })
   expect(submitPracticeCertification).not.toHaveBeenCalled()
 })
 
@@ -93,7 +93,7 @@ it('forwards only the owner-bound session reference and raw inputs, keeping pend
   vi.mocked(submitPracticeCertification).mockResolvedValueOnce({ status: 'pending' })
   const result = await adminCupDraftHandler(request({ action: 'line-submit', id, sessionId, raw, userId: '999', timeMicros: 1 }), context)
   expect(result).toMatchObject({ status: 202, jsonBody: { status: 'pending' } })
-  expect(submitPracticeCertification).toHaveBeenCalledWith(config, { userId: owner.subject, draftId: id, sessionId }, raw, now)
+  expect(submitPracticeCertification).toHaveBeenCalledWith(config, { userId: owner.subject, draftId: id, sessionId }, raw, now, 'studio')
 
   const verified = { status: 'verified' as const, timeMicros: 42_000, proofHash: 'f'.repeat(64), physicsVersion: 'd'.repeat(64) }
   vi.mocked(resumePracticeCertification).mockResolvedValueOnce(verified)

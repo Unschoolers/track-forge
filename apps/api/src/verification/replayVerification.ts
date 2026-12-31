@@ -73,6 +73,28 @@ function requireReplaySession(session: RaceProofSession, userId: string, now: nu
       !isDigest(session.revision) || !validSetup(session.setup)) throw new Error('Invalid or expired race session.')
 }
 
+/** Only owner-authorized line issuance uses this track namespace. Reconstruct it
+ * from the persisted session so a replay cannot request a timing exception. */
+export function studioLineTrackId(cupRevision: string, roundIndex: number, courseDigest: string): string {
+  return digest(JSON.stringify(['cup-studio-line', cupRevision, roundIndex, courseDigest]))
+}
+
+export function isStudioLineSession(session: RaceProofSession): boolean {
+  const { cup, playerTuning } = session.setup
+  return !!cup && !playerTuning && session.trackId === studioLineTrackId(cup.revision, cup.roundIndex, session.revision)
+}
+
+const REPLAY_TICKS_PER_SECOND = 60
+const MS_PER_SECOND = 1000
+const ELAPSED_TOLERANCE_MS = MS_PER_SECOND
+
+function requireReplayTime(session: RaceProofSession, ticks: number, now: number): void {
+  // Live runs retain the one-second tolerance. Studio computes its inputs before issuance.
+  const durationMs = ticks * MS_PER_SECOND / REPLAY_TICKS_PER_SECOND
+  if (now - session.issuedAt + ELAPSED_TOLERANCE_MS < durationMs && !isStudioLineSession(session))
+    throw new ReplayProofRejected('Replay exceeds elapsed server time.')
+}
+
 /** Pure verification. No HTTP route, record write, or reward grant.
  * Trusted session is supplied by the server, not decoded from the proof. */
 export async function verifyRaceProof(session: RaceProofSession, userId: string, content: string, raw: string, now: number) {
@@ -82,9 +104,7 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
       digest(content) !== session.revision) throw new Error('Race track revision changed.')
   const { controls, ticks } = decodeRaceProof(session.sessionId, raw)
-  // Coarse lower bound only. Issuance precedes countdown; this does not prove
-  // live driving, and must not be used as a human/bot detector.
-  if (now - session.issuedAt + 1000 < ticks * 1000 / 60) throw new ReplayProofRejected('Replay exceeds elapsed server time.')
+  requireReplayTime(session, ticks, now)
   // The client cannot report a result, clock, seed or setup in this payload.
   const result = await simulateProof(build, content, session.setup, controls)
   if (!result.finished) throw new ReplayProofRejected(result.reason)
