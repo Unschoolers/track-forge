@@ -5,7 +5,11 @@ import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { editDriftRoad } from '../fixtures/editDriftRoad'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
 import { createDriftModal } from '@/ui/modals/driftModal'
-import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
+import { createTrackLibraryModal, captureTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { createTrackKindModal } from '@/ui/editor/trackKind'
+import { createSavedTagEditor } from '@/ui/components/trackTags'
+import type { TrackLibraryPurpose } from '@/application/appState'
 import { driftCourseSettings } from '@/ui/modals/driftCourseSettings'
 import { menus } from '../../qa/visual/menus/registry'
 import { disposeMenu, menuState } from '../../qa/visual/menus/fixtures'
@@ -20,17 +24,31 @@ function setup(saved = false) {
   return { ...settings, ...actions, name: requireFixture(name), seconds: requireFixture(seconds), laps: requireFixture(laps) }
 }
 
+function library(purpose: TrackLibraryPurpose = 'race', initial?: TrackLibraryViewState) {
+  const drift = vi.fn()
+  const ghostTime = vi.fn()
+  const state = menuState()
+  const track = { ...requireFixture(state.tracks[0]), name: 'Slalom', tags: ['technical', 'drifting'] as const }
+  const modal = createTrackLibraryModal({
+    ...state, tracks: [track], driftAvailable: true, driftLibrary: { courses: [course] }, overlay: { type: 'track-library', purpose },
+  }, { drift, ghostTime, selectForEdit: vi.fn(), selectForRace: vi.fn(), share: vi.fn(), toggleFavorite: vi.fn(),
+    importFile: vi.fn(), delete: vi.fn(), close: vi.fn(), create: vi.fn() }, new TrackGeometryService(), initial)
+  const action = (key: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${key}"]`))
+  const click = (key: string) => action(key).click()
+  return { modal, drift, ghostTime, track, action, click }
+}
+
 it('offers Drift to players in the race and workshop pickers', () => {
   for (const key of ['library', 'workshop', 'drift-picker', 'drift-workshop']) {
     const menu = requireFixture(menus.get(key))()
-    expect(!!menu.querySelector('[data-action="library-drift"]')).toBe(key.startsWith('drift-'))
+    expect(menu.querySelector('[data-action="library-drift"]')).toBeNull()
+    expect(!!menu.querySelector('[data-action="library-mode-drift"]')).toBe(key.startsWith('drift-'))
     disposeMenu(menu)
   }
 })
 
 it('requires confirmation for a named delete and restores Open on cancel', () => {
-  const dispatch = vi.fn()
-  const modal = createDriftLibraryModal({ type: 'drift-library', source: 'race', courses: [course] }, dispatch, vi.fn())
+  const { modal, drift: dispatch } = library()
   const find = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
   const click = (name: string) => requireFixture(find(name)).click()
   expect(find('drift-confirm-delete')).toBeNull()
@@ -48,13 +66,84 @@ it('requires confirmation for a named delete and restores Open on cancel', () =>
 })
 
 it('dispatches the selected route when drawing a new Drift course', () => {
-  const dispatch = vi.fn()
-  const modal = createDriftLibraryModal({ type: 'drift-library', source: 'race', courses: [] }, dispatch, vi.fn())
+  const draw = vi.fn()
+  const modal = createTrackKindModal(vi.fn(), vi.fn(), false, draw)
   const click = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)).click()
-  click('drift-draw-sprint')
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'draw-drift-course', route: 'point-to-point' })
-  click('drift-draw-circuit')
-  expect(dispatch).toHaveBeenLastCalledWith({ type: 'draw-drift-course', route: 'circuit' })
+  click('kind-drift')
+  click('create-draft')
+  expect(draw).toHaveBeenCalledExactlyOnceWith('circuit')
+  click('kind-point-to-point')
+  click('kind-drift')
+  click('create-draft')
+  expect(draw).toHaveBeenLastCalledWith('point-to-point')
+})
+
+it.each(['race', 'edit'] as const)('distinguishes Drift from ordinary tracks, including legacy tags, in %s', purpose => {
+  const { modal, action, click, drift, ghostTime } = library(purpose)
+  expect(modal.querySelector('.drift-course-card .drift-card-label svg')).not.toBeNull()
+  expect(modal.querySelector('[data-action="library-tag-drifting"]')).toBeNull()
+  expect(modal.querySelector('.track-card-tags')?.textContent).toBe('Technical')
+  expect(action('drift-open-loop').ariaLabel).toContain(purpose === 'race' ? 'Open Harbor Loop' : 'Edit Harbor Loop')
+  click('library-mode-race')
+  expect(modal.querySelector('.drift-course-card')).toBeNull()
+  expect(modal.textContent).toContain('Slalom')
+  click('library-discovery-toggle')
+  click('library-filter-downloaded')
+  click('library-tag-jumps')
+  ghostTime.mockClear()
+  click('library-mode-drift')
+  expect(modal.dataset.discipline).toBe('drift')
+  expect(ghostTime).not.toHaveBeenCalled()
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(3)
+  expect(modal.textContent).not.toContain('Slalom')
+  expect(modal.querySelector<HTMLElement>('.track-library-tags')?.hidden).toBe(true)
+  click('library-filter-practice')
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(2)
+  click('drift-new-sprint')
+  expect(drift).toHaveBeenCalledWith({ type: 'new-drift-course', route: 'point-to-point' })
+  click('library-filter-mine')
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(1)
+  click('drift-open-loop')
+  expect(drift).toHaveBeenCalledWith({ type: 'choose-drift-course', id: course.id })
+  click('library-reset-filters')
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(3)
+  click('library-filter-all')
+  expect(modal.dataset.discipline).toBe('all')
+  expect(modal.textContent).toContain('Slalom')
+})
+
+it('keeps the Drift selection, search and environment when returning to the list', () => {
+  const { modal, click } = library()
+  click('library-mode-drift')
+  click('library-search-toggle')
+  const search = requireFixture(modal.querySelector('input[type="search"]'))
+  if (!(search instanceof HTMLInputElement)) throw new Error('Missing search')
+  search.value = 'harbor'
+  search.dispatchEvent(new Event('input'))
+  const environment = requireFixture(modal.querySelector<HTMLSelectElement>('.track-library-environment'))
+  environment.value = 'cityscape'
+  environment.dispatchEvent(new Event('change'))
+  const restored = library('race', captureTrackLibraryViewState(modal))
+  expect(restored.action('library-mode-drift').getAttribute('aria-pressed')).toBe('true')
+  expect(restored.modal.querySelectorAll('.track-card')).toHaveLength(1)
+  expect(restored.modal.querySelector('.track-card-name')?.textContent).toBe('Harbor Loop')
+})
+
+it.each(['cup', 'nearby', 'nearby-host'] as const)('never offers Drift in %s selection', purpose => {
+  const { modal } = library(purpose)
+  expect(modal.querySelector('.drift-course-card, [data-action="library-mode-drift"]')).toBeNull()
+})
+
+it('frees the retired tag slot without changing a saved track when opening its editor', () => {
+  const { track } = library('edit')
+  const save = vi.fn()
+  const editor = createSavedTagEditor(track, save)
+  expect(editor.querySelector('[data-action$="-drifting"]')).toBeNull()
+  expect(editor.textContent).toContain('1/3')
+  expect(track.tags).toEqual(['technical', 'drifting'])
+  expect(save).not.toHaveBeenCalled()
+  requireFixture(editor.querySelector<HTMLButtonElement>('[data-action^="save-tags-"]')).click()
+  expect(save).toHaveBeenCalledWith(['technical'])
 })
 
 it('allows an unnamed temporary sprint but blocks invalid limits and blank saves', () => {

@@ -2,7 +2,7 @@
 
 ## Solo Drift
 
-Sign in or continue as a guest. Open **Home → Solo → Drift** or **Choose track → Drift**. Pick a saved course, S-bend or Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. The **Edit course** icon opens the full Track Editor with the selected car.
+Sign in or continue as a guest. Open **Tracks → Choose track**. The orange skidding car marks Drift courses. Tap **Drift** to see only saved courses and the two practice layouts, S-bend and Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. The **Edit course** icon opens the full Track Editor with the selected car.
 
 - The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
 - The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
@@ -21,7 +21,7 @@ Only score and elapsed time are stored with a format version. No replay or cloud
 
 ## Private courses
 
-Choose **New track → Circuit / Point to point → Drift → Create track** or **Solo → Drift → Draw sprint / Draw circuit**. The Creator Workshop opens saved courses directly in the Track Editor. In Solo, choose a course and tap **Edit course**.
+Choose **Tracks → Create → New track → Circuit / Point to point → Drift → Create track**. In Creator Workshop, tap a saved course to edit it or choose a practice layout as a starting point. **Open** in the editor returns to the Workshop. In Solo, choose a course and tap **Edit course**.
 
 - **Road** accepts a finger stroke or individual taps. Choose **Select** to move points, **Add point** to insert one on a segment, or **Erase** to remove one. The shared editor handles pan, zoom, Fit, undo and redo. Clear can be undone. Tap **Flip** to reverse direction.
 - A sprint needs two distinct points and a circuit needs three. Draw in any direction and use **View → Expand 2×** to scale the layout. The usual road length budget includes the closing edge. Controls need room for a wide, non-overlapping cone corridor. Circuits close automatically. Invalid strokes stay editable. The editor validates on release and uses the same cones and gates as the test drive.
@@ -77,7 +77,7 @@ Run the following from the repository root.
 npm run test:fast -- tests/application/driftPreview.test.ts tests/application/driftBests.test.ts tests/infrastructure/driftBestRepository.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts tests/infrastructure/driftCourseRepository.test.ts tests/ui/driftCourses.test.ts tests/ui/playground.test.ts
 AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts qa/lanes/driftGarage.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
 npm run qa:garage
-npm run qa:menus -- --screens drift-new,drift-library,drift-blank,drift-drawing,drift,drift-solo,drift-finish,drift-timeout,drift-pause
+npm run qa:menus -- --screens drift-new,drift-picker,drift-only,drift-workshop,drift-filters,drift-blank,drift-drawing,drift,drift-solo,drift-finish,drift-timeout,drift-pause
 npm run qa:owner -- --drift
 ```
 

@@ -337,7 +337,7 @@ describe('modal application flows', () => {
     expect(root.querySelector('.track-card-creator')?.textContent).toContain('Alex')
     search.value = 'not found'
     search.dispatchEvent(new Event('input'))
-    expect(root.querySelector('.track-list .empty-state')?.textContent).toBe('No circuits match this view.')
+    expect(root.querySelector('.track-list .empty-state')?.textContent).toBe('No tracks match these filters.')
     root.querySelector<HTMLButtonElement>('[data-action="library-filter-all"]')?.click()
     expect(root.querySelectorAll('.track-card')).toHaveLength(0)
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

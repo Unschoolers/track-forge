@@ -1,7 +1,6 @@
 import { beginDriftDraft } from '@/application/editor/driftDraft'
 import { createDriftRules, createDriftTools } from '@/ui/modals/driftEditorMenus'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
-import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
 import { circuit } from '@/domain/race/driftLayouts'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
@@ -74,7 +73,7 @@ function home(mode: HomeMode = 'solo') {
   }, {
     bindArcade: update => update(ARCADE_KINDS.length, () => Promise.resolve()),
     geometry, lobby: { mode }, profile: noop, inbox: noop, unreadInbox: 3, options: noop, quests: noop,
-    career: noop, race: noop, raceAgain: noop, drift: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
+    career: noop, race: noop, raceAgain: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
     shop: noop, collection: noop, forgePass: noop, discover: noop, placeRacer: () => true,
   })
 }
@@ -98,8 +97,10 @@ function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapsh
 }
 
 function library(purpose: 'edit' | 'race', player = false) {
-  return createTrackLibraryModal({ ...menuState(), driftAvailable: player ? true : undefined, overlay: { type: 'track-library', purpose } }, {
-    openDrift: noop, selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
+  const courses = [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }]
+  return createTrackLibraryModal({ ...menuState(), driftAvailable: player ? true : undefined,
+    driftLibrary: player ? { courses } : undefined, overlay: { type: 'track-library', purpose } }, {
+    drift: noop, selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
     receiveNearby: noop, importFile: noop, delete: noop, close: noop, create: noop, setTags: noop, ghostTime: () => ghostSeconds,
   }, geometry)
 }
@@ -155,8 +156,14 @@ export const coreMenus = {
   'drift-finish': () => createDriftModal({ ...solo, result: { ...finished, newBest: true, previousBest: { score: 1130, elapsed: 23.4 } } }, { snapshot: menuState, dispatch: noop }, noop),
   'drift-timeout': () => createDriftModal({ ...solo, result: timeout }, { snapshot: menuState, dispatch: noop }, noop),
   'drift-pause': () => createPauseModal({ drift: true, resume: noop, restart: noop, options: noop, abandon: noop }),
-  'drift-library': () => createDriftLibraryModal({ type: 'drift-library', source: 'race',
-    courses: [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }] }, noop, noop),
+  'drift-only': () => activate(library('race', true), 'library-mode-drift'),
+  'drift-templates': () => activate(activate(library('edit', true), 'library-mode-drift'), 'library-discovery-toggle'),
+  'drift-filters': () => activate(library('race', true), 'library-discovery-toggle'),
+  'race-filters': () => {
+    const page = activate(library('race', true), 'library-mode-race')
+    activate(page, 'library-discovery-toggle')
+    return activate(page, 'library-filter-mine')
+  },
   'drift-drawing': () => driftPreview('drawing'),
   'drift-blank': () => driftPreview('blank'),
   'drift-new': () => createTrackKindModal(noop, noop, false, noop),

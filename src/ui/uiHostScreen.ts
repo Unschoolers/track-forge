@@ -145,7 +145,6 @@ function createHostHomeScreen(
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
         nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
-        drift: () => context.controller.dispatch({ type: 'open-drift-library' }),
         raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
         cup: () => context.controller.dispatch({ type: 'open-cup' }),
         resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),

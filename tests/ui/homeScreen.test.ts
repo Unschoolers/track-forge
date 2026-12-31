@@ -28,16 +28,15 @@ const state: AppSnapshot = {
 }
 
 describe('home screen', () => {
-  it('offers Drift beside Solo without requiring publishing permission', () => {
-    const drift = vi.fn()
-    const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), drift }
-    const selector = '[data-action="home-drift"]'
-    expect(createHomeScreen(state, actions).querySelector(selector)).toBeNull()
-    expect(createHomeScreen({ ...state, playgroundAuthor: true }, actions).querySelector(selector)).toBeNull()
-    const home = createHomeScreen({ ...state, driftAvailable: true }, actions)
-    requireFixture(home.querySelector<HTMLButtonElement>(selector)).click()
-    expect(drift).toHaveBeenCalledOnce()
+  it.each([true, false])('uses the shared track picker for Solo with author access %s', admin => {
+    const race = vi.fn()
+    const actions = { race, raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
+    const home = createHomeScreen({ ...state, ...(admin ? { playgroundAuthor: true } : {}), driftAvailable: true }, actions)
+    expect(home.querySelector('[data-action="home-drift"]')).toBeNull()
     expect(home.querySelector('[data-action="race-again"]')).not.toBeNull()
+    requireFixture(home.querySelector<HTMLButtonElement>('[data-action="tracks"]')).click()
+    requireFixture(home.querySelector<HTMLButtonElement>('[data-action="my-tracks"]')).click()
+    expect(race).toHaveBeenCalledOnce()
   })
 
   it('opens Collection from the main navigation with a new-card indicator', () => {

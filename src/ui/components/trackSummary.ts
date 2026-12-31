@@ -25,7 +25,7 @@ export interface TrackSummaryOptions {
   readonly actions?: readonly HTMLElement[]
 }
 
-const ENVIRONMENT_NAMES = { grass: 'Grass', cityscape: 'City', desert: 'Desert', 'kids-room': "Kids' Room" } as const
+export const ENVIRONMENT_NAMES = { grass: 'Grass', cityscape: 'City', desert: 'Desert', 'kids-room': "Kids' Room" } as const
 
 /** Shared route, title, author and optional ghost summary; callers own their screen actions. */
 export interface TrackSummaryParts {

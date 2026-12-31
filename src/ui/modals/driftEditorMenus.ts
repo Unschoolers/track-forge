@@ -35,7 +35,7 @@ export function createDriftTools(state: AppSnapshot, draft: DriftDraft, controll
   section.append(picker.element)
   frame.body.append(environmentSettings(state.editor.environmentId, environmentId =>
     controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } })), section)
-  frame.footer.append(createMenuAction('Open', 'drift-courses', () => controller.dispatch({ type: 'open-drift-library' })),
+  frame.footer.append(createMenuAction('Open', 'drift-open-track', () => controller.dispatch({ type: 'open-track-library', purpose: 'edit' })),
     createMenuAction('Done', 'drift-done', close, 'primary'))
   return frame.overlay
 }
