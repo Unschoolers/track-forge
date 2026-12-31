@@ -38,6 +38,19 @@ Build up speed, steer into a bend and briefly tap Brake. Keep accelerating throu
 - At 60 physics ticks per second, an eligible slide needs forward speed of at least 90 and absolute slip of 12–45 degrees. Only fresh progress along the correct section counts, with four ticks of lateral tolerance. Score uses duration at 100 points per second. Twelve consecutive valid ticks qualify the slide and count retroactively. Nine ineligible ticks bank it. A new bend started within 75 ticks can add 0.5×, up to 3×. Repeated steering on one bend cannot add multipliers.
 - Crossing a boundary or recovering cancels pending points and resets the chain to 1×. Banked points and the progress high-water mark survive. The final swept crossing banks a qualified slide only if the required laps finish strictly before zero. A timeout is a DNF. A DNF has no finish time and earns no result outside the editor.
 
+## Automatic acceleration
+
+The owner test drive reads the pedal preference at launch. With auto on, `driftAutoThrottle.ts` adjusts the gas on each physics tick. All four cars launch at full throttle. As speed rises, the pedal eases off smoothly. When rear slip builds, it feeds power back in, including through steering reversals. Speed and rear slip come from the previous physics tick. The pedal has no timers, steering override, automatic braking or target speed. Power still sets acceleration in the Drift garage. Manual input, normal races and Boost Practice bypass the curve.
+
+| Car | Taper range (simulation units/s) | Gas at upper end with grip | Gas at upper end with full rear slip |
+| --- | ---: | ---: | ---: |
+| Red | 175–235 | 40% | 45% |
+| Blue | 200–260 | 50% | 65% |
+| Green | 205–265 | 65% | 90% |
+| Yellow | 275–290 | 60% | 100% |
+
+These are curve endpoints. Yellow typically runs below the upper end, so it keeps most of its drive even on approach. The slip weight reaches full strength at the existing countersteer slip threshold.
+
 ## Reproducible checks
 
 Run the following from the repository root.
@@ -50,6 +63,10 @@ npm run qa:owner -- --drift
 ```
 
 Steering lock, tap recognition, drive retention, rear grip recovery and yaw damping live in `src/domain/race/driftTuning.ts`. The test drive resolves the car and Drift build once in `driftCalibration.ts`. The garage benchmark applies identical fixed inputs and separately reports adaptive steering policies. Only finishes with no boundary or attachment losses qualify. The best score per setup may use different inputs. Compare the matched deltas for a given driving policy before attributing gains to a setup. The underlying tire solver and stock chassis remain shared.
+
+The garage benchmark also prints `DRIFT_AUTO` rows. It runs the same feedback drivers with the previous full automatic pedal and the new pedal, overriding any manual lift in both runs. Each car gets six setups, both directions and two courses, with seven circuit drivers and ten sprint drivers per setup and direction. This gives 204 paired attempts per car. A scoring finish requires positive banked points, an on-time finish and zero ticks outside the cones or detached from the course. These controlled trials measure how forgiving the pedal is across different lines. They do not predict human win rates.
+
+The first-turn regression varies the brake tap position from 230 to 330 units after the start in ten-unit steps. Each run brakes for six ticks at full steering lock, then must stay in a slide inside the cones throughout the next second. Red uses 6/4/7/3, and the other cars use the default setup.
 
 The reference turn starts at speed 200 on flat street with six ticks of braking and full steering. After release, hold steering and full throttle for two seconds. The table shows absolute body slip at that point. Wheel lock and body slip are different measurements.
 
