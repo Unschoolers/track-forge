@@ -58,13 +58,17 @@ export class TerrainPatch {
   }
 
   project(points: number[], centerX: number, centerY: number): void {
-    for (let i = 0; i < this.lifts.length; i++) {
-      const lift = this.lifts[i]
-      if (!lift) continue
-      const x = this.left + (i % SIDE) * STEP, y = this.top + Math.floor(i / SIDE) * STEP
-      const dx = x - centerX, dy = y - centerY
-      points[i * STRIDE] = x + dx * lift
-      points[i * STRIDE + 1] = y + dy * lift
+    for (let row = 0; row < SIDE; row++) {
+      const y = this.top + row * STEP
+      const dy = y - centerY
+      for (let column = 0; column < SIDE; column++) {
+        const i = row * SIDE + column
+        const lift = this.lifts[i]
+        if (!lift) continue
+        const x = this.left + column * STEP
+        points[i * STRIDE] = x + (x - centerX) * lift
+        points[i * STRIDE + 1] = y + dy * lift
+      }
     }
   }
 }

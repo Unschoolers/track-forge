@@ -57,3 +57,10 @@ it('keeps complete painted edges to avoid cracks at fractional camera rotations'
   pixels.data.fill(0)
   expect(roomTileRegions(pixels, tileX, tileY, size)).toEqual([])
 })
+
+it.each([[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]])('keeps both edges when only corner (%i, %i) has faint ink', (x, y) => {
+  const pixels = page()
+  pixels.data.fill(0)
+  pixels.data[pixel(x, y)] = 1
+  expect(roomTileRegions(pixels, tileX, tileY, size)).toEqual([{ left: 0, top: 0, right: size, bottom: size }])
+})

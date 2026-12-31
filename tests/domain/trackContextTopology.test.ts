@@ -673,3 +673,22 @@ describe('road branch continuity', () => {
     expect(context.surfaceHeight).toBe(0)
   })
 })
+
+it('retains the nearest off-road circuit sample across distant groups and repeat lookups', () => {
+  const circuit = buildRoadPath([
+    { x: -800, y: -500, surface: 'street' },
+    { x: 800, y: -500, surface: 'street' },
+    { x: 800, y: 500, surface: 'street' },
+    { x: -800, y: 500, surface: 'street' },
+    { x: -800, y: -500, surface: 'street' },
+  ], EMPTY_TERRAIN)
+  expect(circuit.closed).toBe(true)
+  for (const target of [{ x: 1200, y: 200 }, { x: -1100, y: 800 }, { x: 40, y: -950 }]) {
+    const distances = circuit.points.map(point => Math.hypot(point.x - target.x, point.y - target.y))
+    const distance = Math.min(...distances)
+    const context = getVehicleStepContext(circuit, { ...target, z: 0, pathIndex: 0 }, undefined, 0)
+    expect(context.onRoad).toBe(false)
+    expect(context.nearest.index).toBe(distances.indexOf(distance))
+    expect(context.nearest.distance).toBe(distance)
+  }
+})

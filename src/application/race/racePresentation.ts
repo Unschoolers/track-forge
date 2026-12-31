@@ -21,6 +21,16 @@ function blendAngle(from: number, to: number, fraction: number): number {
   return from + shortestTurn * fraction
 }
 
+const SNAP_DISTANCE = 30
+
+function exceedsSnapDistance(before: RaceVehicle, vehicle: RaceVehicle): boolean {
+  const dx = vehicle.x - before.x
+  const dy = vehicle.y - before.y
+  // The inner diamond always lies within the minimum teleport radius.
+  if (Math.abs(dx) + Math.abs(dy) < SNAP_DISTANCE) return false
+  return Math.hypot(dx, dy) > Math.max(SNAP_DISTANCE, Math.max(Math.abs(before.speed), Math.abs(vehicle.speed)) / 24)
+}
+
 function mustSnap(
   before: RaceVehicle,
   vehicle: RaceVehicle,
@@ -30,8 +40,7 @@ function mustSnap(
     before.finishedAt !== vehicle.finishedAt ||
     before.structureRunId !== vehicle.structureRunId ||
     // Guard non-event teleports and stale state without inventing physics.
-    Math.hypot(vehicle.x - before.x, vehicle.y - before.y) >
-      Math.max(30, Math.max(Math.abs(before.speed), Math.abs(vehicle.speed)) / 24)
+    exceedsSnapDistance(before, vehicle)
 }
 
 function blendVehicle(before: RaceVehicle, vehicle: RaceVehicle, alpha: number): RaceVehicle {
@@ -68,16 +77,16 @@ function blendPreview(
   }
   // Duplicate the shorter window's endpoint so both ends of the transition
   // describe the same bounds and the camera remains continuous.
-  const points: Vector2[] = []
   const length = Math.max(oldPreview.length, preview.length)
+  const points = new Array<Vector2>(length)
   for (let index = 0; index < length; index++) {
     if (index === 0 && playerPoint) {
-      points.push(playerPoint)
+      points[index] = playerPoint
       continue
     }
     const before = oldPreview[Math.min(index, oldPreview.length - 1)]
     const after = preview[Math.min(index, preview.length - 1)]
-    points.push(blendPreviewPoint(before, after, alpha, current.target))
+    points[index] = blendPreviewPoint(before, after, alpha, current.target)
   }
   return points
 }

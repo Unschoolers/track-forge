@@ -20,6 +20,19 @@ const frames: GhostFrame[] = [
   { t: 0, x: 0, y: 0, z: 0, angle: Math.PI - 0.1, structureRunId: null },
   { t: 1, x: 20, y: 0, z: 10, angle: -Math.PI + 0.1, structureRunId: 'bridge' },
 ]
+it('matches uncached replay samples after cuts, clock reversals and switching runs', () => {
+  const cursor = { index: 1 }
+  const sequence = Array.from({ length: 20 }, (_, index) => ({
+    t: index / 10, x: index, y: 0, z: 0, angle: index / 2, structureRunId: null, cut: index === 7,
+  }))
+  const first = { car: 'blue' as const, time: 2, frames: sequence }
+  const replacement = { car: 'red' as const, time: 1, frames }
+  for (const time of [0.2, 0.21, 0.29, 0.3, 0.31, 0.69, 0.7, 0.71, 0.1, 1.9, 2, 2.1]) {
+    expect(ghostPoseAt(first, time, cursor)).toStrictEqual(ghostPoseAt(first, time))
+  }
+  expect(ghostPoseAt(replacement, 0.5, cursor)).toStrictEqual(ghostPoseAt(replacement, 0.5))
+})
+
 function memory(): KeyValueStore {
   const data = new Map<string, string>()
   return {

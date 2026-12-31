@@ -81,6 +81,9 @@ function* paintPage({ tiles, extent, columns, rows, stride }: Page, motion: Zone
     const tile = bakeZoneChunk(chunk, divisor, night, false, motion)
     if (!tile || tile.canvas.width !== extent || tile.canvas.height !== stride) throw new Error('Invalid room tile dimensions')
     context.drawImage(tile.canvas, index % columns * extent, Math.floor(index / columns) * stride)
+    // drawImage has copied this private scratch canvas. Drop its backing
+    // store before the loader suspends, keeping the atlas itself intact.
+    tile.canvas.width = 0
     yield
   }
   return { canvas, pixels: extent <= MAX_SCAN_EXTENT ? context.getImageData(0, 0, canvas.width, canvas.height) : undefined }

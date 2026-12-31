@@ -17,6 +17,11 @@ interface Landmark {
  * camera-relative vertex positions and visible faces change during play. */
 export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
   private readonly active = new Map<T, Landmark>()
+  // The padded window can hold many more meshes than the rotated viewport.
+  // Keep references to residents only until the next bind.
+  private readonly residents: Landmark[] = []
+  private readonly visible: ProjectedGeometry[] = []
+  private visibleCount = 0
 
   constructor(
     private readonly scene: ZoneScene, private readonly key: string, canvas: HTMLCanvasElement,
@@ -56,26 +61,38 @@ export class ProjectedScenery<T extends ZoneItem | RoomAction = ZoneItem> {
       const geometry = this.build(item)
       if (geometry) this.active.set(item, this.create(item, geometry))
     }
+    this.residents.length = 0
+    this.visible.length = 0
+    for (const landmark of this.active.values()) {
+      this.residents.push(landmark)
+      // Previews can update without a race visibility pass.
+      if (landmark.mesh.visible) this.visible.push(landmark.geometry)
+    }
+    this.visibleCount = this.visible.length
   }
 
   cull(inView: (bounds: WorldBounds) => boolean): void {
-    for (const { mesh, bounds } of this.active.values()) {
+    let count = 0
+    for (const { mesh, bounds, geometry } of this.residents) {
       const visible = inView(bounds)
       if (mesh.visible !== visible) mesh.setVisible(visible)
+      if (visible) this.visible[count++] = geometry
     }
+    this.visibleCount = count
   }
 
   update(time: number): void {
     const camera = this.scene.cameras.main
     const x = camera.scrollX + camera.width * HALF, y = camera.scrollY + camera.height * HALF
-    for (const { mesh, geometry } of this.active.values()) {
-      if (mesh.visible) geometry.project(x, y, time)
-    }
+    for (let i = 0; i < this.visibleCount; i++) this.visible[i]?.project(x, y, time)
   }
 
   destroy(): void {
     for (const { mesh } of this.active.values()) mesh.destroy()
     this.active.clear()
+    this.residents.length = 0
+    this.visible.length = 0
+    this.visibleCount = 0
     this.scene.textures.remove(this.key)
   }
 }

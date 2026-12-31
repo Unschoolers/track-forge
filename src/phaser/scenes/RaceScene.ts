@@ -13,7 +13,7 @@ import type { GraphicsQuality } from '@/application/ports/storage'
 import { usesEditorApproach } from '@/application/race/raceSessionTypes'
 import { createDriftRaceGround, createRaceGround, queueDriftRaceLoad, raceSceneryRenderer, renderRaceTrees } from '@/phaser/rendering/raceScenery'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
-import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
+import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
 import { bindRaceDriverInput, inputForPedals } from '@/phaser/input/raceInput'
 import type { Track, Vector2 } from '@/domain/model'
 import type { DriftCourse } from '@/domain/race/driftCourse'
@@ -23,11 +23,12 @@ import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { allowDriveApproach, driveApproach } from '@/phaser/camera/editorDriveCamera'
 import type { EditorCamera } from '@/phaser/camera/editorCamera'
+import { RaceLightFrame } from '@/phaser/rendering/raceLightFrame'
 import { NightBeamRenderer, createLampLayers } from '@/phaser/rendering/nightRenderer'
 import { renderRaceTrackGeometryBase, type RaceTrackVisibility } from '@/phaser/rendering/trackRenderer'
 import {
   renderVehicleShadows, renderVehicles, renderGhostVehicle, renderNearbyVehicle,
-  renderBoostFlames, renderCoveredPlayerOutline, transformVehicleLights,
+  renderBoostFlames, renderCoveredPlayerOutline,
   type VehicleLightTransform, vehicleScaleOnPath, elevationVisualScale,
 } from '@/phaser/rendering/vehicleRenderer'
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
@@ -125,6 +126,7 @@ export class RaceScene extends Phaser.Scene {
   private bridgeGraphics: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; primitives: number }[] = []
   private staticGraphicsVisibilityBounds: WorldBounds | undefined
   private nightBeamRenderer: NightBeamRenderer | undefined
+  private lightFrame: RaceLightFrame | undefined
   private vehicleLights: VehicleLightRenderer | undefined
   private checkpointGraphics: RaceCheckpointBatch[] = []
   private renderedNextCheckpoint: number | undefined
@@ -727,33 +729,13 @@ export class RaceScene extends Phaser.Scene {
 
   private renderNightVehicleLights(race: RaceState, layers: RaceVehicleLayers): readonly VehicleLightTransform[] {
     if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.vehicleLights) return []
-    const visibleVehicles = layers.visible
-    const lights = visibleVehicles.map(vehicle =>
-      transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path), vehicle.player ? this.vehicleSprites?.playerSkinId : undefined))
-    const playerIndex = visibleVehicles.findIndex(vehicle => vehicle.player)
-    const player = visibleVehicles[playerIndex]
-    const blockers = player && this.snapshot?.preferences.graphicsQuality !== 'low' &&
-      this.game.renderer.type === Phaser.WEBGL
-      ? this.headlightBlockers(race, player, layers.playerLayer) : []
-    this.nightBeamRenderer?.render(lights, playerIndex, blockers)
-    // Streetlamp halos are static and already present in the culled batches.
-    this.vehicleLights.render(lights)
-    return lights
-  }
-
-  private headlightBlockers(race: RaceState, player: RaceVehicle, vehicles: readonly RaceVehicle[]) {
-    return vehicles.filter(vehicle => !vehicle.player && Math.abs(vehicle.z - player.z) < 8).map(vehicle => {
-      const bounds = vehicleBitmapBounds(vehicle.car)
-      const scale = vehicleScaleOnPath(vehicle, race.path)
-      const offset = (bounds.x + bounds.width / 2) * scale.x
-      return {
-        x: vehicle.x + Math.cos(vehicle.angle) * offset,
-        y: vehicle.y + Math.sin(vehicle.angle) * offset,
-        angle: vehicle.angle,
-        halfLength: bounds.width * scale.x / 2,
-        halfWidth: bounds.height * scale.y / 2,
-      }
-    })
+    this.lightFrame ??= new RaceLightFrame()
+    const frame = this.lightFrame
+    frame.update(race.path, layers, this.vehicleSprites?.playerSkinId,
+      this.snapshot?.preferences.graphicsQuality !== 'low' && this.game.renderer.type === Phaser.WEBGL)
+    this.nightBeamRenderer?.render(frame.lights, frame.playerIndex, frame.blockers)
+    this.vehicleLights.render(frame.lights)
+    return frame.lights
   }
 
   private countdownDelta(frameSeconds: number, sessionBeforeAdvance: ReturnType<RaceSessionPort['snapshot']>): number {

@@ -4,6 +4,7 @@ import type { Track } from '@/domain/model'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
+import { prepareTerrainTerraceArt } from '@/presentation/environments/terraceAtlas'
 import { prepareEnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import type { RaceLoadWork } from './raceLoad'
 import { schedulePreviewSlice } from './racePreparationTasks'
@@ -28,6 +29,7 @@ interface GroundPreparation {
   readonly width: number
   readonly height: number
   readonly lowQuality?: boolean
+  readonly animatedTerrain?: boolean
   readonly paint?: TexturePaint | undefined
   readonly zonePreview?: { prepare(): Generator<void>; cancel(): void } | undefined
   readonly roadZones?: SceneryZones | undefined
@@ -36,11 +38,13 @@ interface GroundPreparation {
 
 export function raceGroundPreparation(game: Phaser.Game, track: Track, geometry: TrackGeometry, night: boolean, lowQuality: boolean): GroundPreparation {
   const zones = activeSceneryZones(track)
+  const animate = !lowQuality && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   return {
     textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
     roadZones: roadsideZones(normalizeTrackEnvironmentId(track.environmentId), zones), lowQuality, atlasTextures: game.textures,
+    animatedTerrain: animate && !!game.renderer && 'gl' in game.renderer,
     zonePreview: zones.length ? raceZonePreview(game.scene.getScene('RaceScene'), {
-      track, geometry, night, animate: !lowQuality && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      track, geometry, night, animate,
     }) : undefined,
   }
 }
@@ -116,7 +120,14 @@ export function* prepareRacePresentation(
   // Give the flyover's spare time to resumable pages first. On Start
   // finish the other layers before reporting the exact atlas percentage.
   const materials = prepareSceneMaterials(geometry, environmentId, night, ground, surface)
-  if (stage === 'launch') for (const _step of materials) yield 0
+  if (stage === 'launch') {
+    for (const _step of materials) yield 0
+    // Slice the hill artwork during local preload. Nearby and editor races
+    // can still obtain the identical sheet synchronously at scene creation.
+    if (ground?.animatedTerrain && surface !== 'snow' && geometry.path.terrainSurface.contours.some(c => c.kind === 'hill')) {
+      for (const _step of prepareTerrainTerraceArt(environmentId, night)) yield 0
+    }
+  }
   if (ground?.atlasTextures) {
     yield* prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, { surface, roadZones: ground.roadZones })
   }
