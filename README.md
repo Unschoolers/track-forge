@@ -150,10 +150,16 @@ The Android workflow compiles and verifies unsigned APKs on native-relevant push
 manual dispatch, and pull requests that may change native build inputs. Web-only
 pull requests still run the full JavaScript checks and production web build.
 Unsigned artifacts are for QA, not installation.
-Only explicit Actions → Frontend → Run workflow dispatches on main sign and publish the APK
-itself as a versioned [GitHub Release](https://github.com/Unschoolers/track-forge/releases)
-asset. [Download the latest APK directly](https://github.com/Unschoolers/track-forge/releases/latest/download/trackforge-debug.apk).
-Release downloads require no Actions ZIP and have no 30-day artifact expiry.
+Run **Actions → Frontend → Run workflow** on `main` to publish a [GitHub Release](https://github.com/Unschoolers/track-forge/releases).
+Each release links directly to the [Android APK](https://github.com/Unschoolers/track-forge/releases/latest/download/trackforge-debug.apk),
+[Windows EXE](https://github.com/Unschoolers/track-forge/releases/latest/download/TrackForge.exe) and
+[signed Google Play AAB](https://github.com/Unschoolers/track-forge/releases/latest/download/trackforge-play.aab).
+Use the APK for installation and the [AAB for Play Console](docs/google-play-build.md).
+GitHub also lists its automatic source archives.
+
+**Moving from preview** — Install a newer regular APK over the existing app once.
+Keep the app installed and leave its storage intact. Future updates use the regular channel.
+
 In **Options → Updates**, Android automatically forgets and removes a saved APK download once the installed app is at that release version or newer. Merely opening the installer does not discard the download, so canceled installs remain retryable.
 Re-running compilation creates a new version. Re-running only signing/publication
 reuses the original verified build identity and is idempotent; it does not label

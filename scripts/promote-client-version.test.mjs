@@ -50,7 +50,7 @@ function publishedRelease(tag, overrides = {}) {
     tag_name: tag,
     draft: false,
     prerelease: false,
-    assets: ['trackforge-debug.apk', 'trackforge-preview.apk', 'TrackForge.exe'].map(name => ({ name, state: 'uploaded' })),
+    assets: ['trackforge-debug.apk', 'TrackForge.exe', 'trackforge-play.aab'].map(name => ({ name, state: 'uploaded' })),
     ...overrides,
   }
 }
@@ -88,10 +88,34 @@ test('publication fails closed if the requested release is absent or an asset is
   assert.throws(() => canPromoteClientRelease([[current]], tag), /Incomplete/)
 })
 
+test('only an uploaded Play bundle can complete the APK and EXE release', () => {
+  const tag = 'android-build-3673-1'
+  const current = publishedRelease(tag)
+  const [apk, exe, bundle] = current.assets
+  const preview = { name: 'trackforge-preview.apk', state: 'uploaded' }
+  for (const assets of [
+    [apk, exe],
+    [apk, exe, preview],
+    [apk, exe, { ...bundle, state: 'starter' }],
+    [apk, exe, { ...bundle, name: 'trackforge-play-unsigned.aab' }],
+    [apk, exe, bundle, preview],
+    [apk, exe, apk],
+  ]) {
+    assert.throws(() => canPromoteClientRelease([[{ ...current, assets }]], tag), /Incomplete/)
+  }
+})
+
 test('an incomplete higher published build still prevents downgrading the latest marker', () => {
   const current = publishedRelease('android-build-3673-1')
   const incomplete = publishedRelease('android-build-3674-1', { assets: [] })
   assert.equal(canPromoteClientRelease([[current, incomplete]], current.tag_name), false)
+})
+
+test('a higher published tag prevents promotion even when it retains a legacy preview asset', () => {
+  const current = publishedRelease('android-build-3673-1')
+  const newer = publishedRelease('android-build-3674-1')
+  newer.assets[2].name = 'trackforge-preview.apk'
+  assert.equal(canPromoteClientRelease([[current, newer]], current.tag_name), false)
 })
 
 test('first Play promotion accepts only the explicit unreleased state and verifies the published minimum', () => {

@@ -96,7 +96,7 @@ Open a PR to `main`. Fix blocking failures rather than hiding them. Rebase/refre
 
 ## Release boundary
 
-GitHub's `build.yml` verifies PRs and main pushes without publishing binaries. Native checks run for their affected platforms; shared dependencies and unknown product paths conservatively select both. Ordinary web changes, non-native QA, documentation and unrelated CI changes do not compile native binaries. Native tests, shared bridge changes, platform dependencies and the native build workflow still select the relevant platforms. Windows verification uses the default Rust test profile; release-mode native tests and portable executable compilation and validation run only on explicit release builds. To publish, open Actions → Frontend → Run workflow, select `main`, and run it explicitly. This re-verifies the game, compiles both native platforms and publishes all three existing artifacts under the original release identity. After publication the same run generates a signed Google Play AAB in its Actions artifacts (Play version code: Android code plus 1,000,000); Play upload and promotion remain manual. Signing stays in the protected main-only environment. Test-only and documentation-only pushes do not publish or cancel a release. The full main-push diff must be resolved; missing history fails visibly. Changes to signing, native plugin APIs, Android permissions or installed-update behavior still require explicit native validation. The PR workflow must not gain signing secrets.
+GitHub's `build.yml` verifies PRs and main pushes without publishing binaries. Native checks run for their affected platforms; shared dependencies and unknown product paths conservatively select both. Ordinary web changes, non-native QA, documentation and unrelated CI changes do not compile native binaries. Native tests, shared bridge changes, platform dependencies and the native build workflow still select the relevant platforms. Windows verification uses the default Rust test profile; release-mode native tests and portable executable compilation and validation run only on explicit release builds. To publish, open Actions → Frontend → Run workflow, select `main`, and run it explicitly. This verifies the game and both native platforms, then signs the Play bundle and the regular APK in separate main-only environments. The release job downloads the signed AAB by the artifact ID returned by the Play signing job. It publishes exactly `trackforge-debug.apk`, `TrackForge.exe` and `trackforge-play.aab` under the same tag. The Play code is the Android code plus 1,000,000. Upload to Google Play and promotion remain manual. Test-only and documentation-only pushes do not publish or cancel a release. The full main-push diff must be resolved; missing history fails visibly. Changes to signing, native plugin APIs, Android permissions or installed-update behavior still require explicit native validation. The PR workflow must not gain signing secrets.
 
 
 ## Consolidated GitHub Actions workflows
@@ -127,8 +127,8 @@ Use a concise player-facing PR title for game-only work. When a PR combines game
 
 One Frontend dispatch on main shares a tested production bundle across Android,
 Windows and the [Azure and itch.io jobs](authentication-foundation.md#publishing-the-browser-build).
-All four run independently after their required checks. The APKs and EXE
-remain on one GitHub release. The Azure game must be at least as recent as
+All four run independently after their required checks. The APK, EXE and separately built
+Play AAB share one GitHub release. The Azure game must be at least as recent as
 that release before the API can enforce its minimum. The offline itch.io
 game can be retried independently. The Azure stamp and Butler version use
 the run and attempt from the bundle, including when only a job is retried.

@@ -35,7 +35,16 @@ APK builds and their signing flow are unchanged.
    **variables**). Never commit keys or post passwords to chat.
    Frontend must pass all three secrets by name to the reusable workflow,
    even when they exist only in the environment. Only the signing job uses them.
-2. Every official **Frontend** release on `main` automatically runs the same Play bundle workflow after publishing the APK and Windows release. It uses the verified web build's version name and a Play version code equal to the GitHub Android code plus 1,000,000 (e.g. APK 1561801 → Play 2561801). This preserves the original release identity when retrying downstream jobs. Open the Frontend run's Artifacts and download the signed bundle; the signed artifact expires after seven days. No Play submission or promotion is automatic. For a standalone rebuild, run the **Google Play AAB** workflow manually on main. Enter a positive
+2. Every official **Frontend** release on `main` waits for the signed Play bundle.
+   Download [trackforge-play.aab](https://github.com/Unschoolers/track-forge/releases/latest/download/trackforge-play.aab)
+   directly from **Releases → Assets** next to the Android APK and Windows EXE.
+   Each release also links to its own three files above the changelog.
+   The AAB uses the verified web build's version name and the APK code plus
+   1,000,000 (e.g. APK 1561801 → Play 2561801). Retrying downstream jobs
+   preserves this identity. The public release copy remains available after
+   the seven-day Actions artifact expires. Play submission and promotion stay manual.
+
+   For a standalone rebuild, run the **Google Play AAB** workflow manually on main. Enter a positive
    `version_code` greater than any TrackForge version code uploaded to Play;
    if an in-place migration from GitHub builds is intended, also exceed the
    version codes testers currently have installed. Enter the visible version
@@ -44,11 +53,11 @@ APK builds and their signing flow are unchanged.
 3. PRs affecting Android, dependencies, Capacitor, build configuration or update packaging also compile and validate an unsigned bundle; ordinary frontend entry-point and Options edits no longer trigger this extra build. PRs never run signing or upload an artifact. The manual build job receives no signing credentials. It validates the bundle and
    the base manifest's package, version and lack of APK-installer permission.
    The protected signing job verifies the upload certificate and signs/verifies
-   the AAB separately. Download `trackforge-play.aab` from the signed run
-   artifact. **Nothing uploads to Play or creates a GitHub Release.** GitHub
-   Actions artifacts on a public repo can be downloaded by signed-in GitHub
-   users with repository read access. For a private artifact, download the
-   unsigned bundle and sign it locally instead of enabling the signing job.
+   the AAB separately. A standalone run only creates an Actions artifact.
+   Open the run, select **Artifacts → trackforge-play-signed-…**, then extract
+   `trackforge-play.aab`. Only the official Frontend workflow publishes it
+   to a GitHub Release. Anyone can download the signed release file.
+   Neither workflow uploads to Google Play.
 
 For local packaging, use the same SDK, Node and Java versions as CI:
 

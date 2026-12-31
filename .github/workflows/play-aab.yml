@@ -30,6 +30,10 @@ on:
         required: true
 
   workflow_call:
+    outputs:
+      signed_artifact_id:
+        description: Verified Play bundle for the calling release
+        value: ${{ jobs.sign.outputs.signed_artifact_id }}
     secrets:
       TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64:
         required: true
@@ -154,6 +158,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: play-signing
+    outputs:
+      signed_artifact_id: ${{ steps.signed.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -175,6 +181,7 @@ jobs:
           PLAY_CERT_SHA256: ${{ vars.TRACKFORGE_PLAY_UPLOAD_CERT_SHA256 }}
         run: bash scripts/sign-play-bundle.sh trackforge-play-unsigned.aab trackforge-play.aab
       - name: Upload the signed AAB without publishing a release
+        id: signed
         uses: actions/upload-artifact@v7.0.2
         with:
           name: trackforge-play-signed-${{ inputs.version_code }}-${{ github.run_attempt }}
