@@ -301,7 +301,7 @@
 }
 
 /* One shared material surface per group, with painted choices inside. */
-.options-modal .modal-card:has([data-options-tab='controls']:not([hidden])) .modal-header .modal-subtitle { display: none; }
+.options-modal .modal-card:has(.options-tab-list) .modal-header .modal-subtitle { display: none; }
 .options-modal .modal-card:has([data-options-tab='controls']:not([hidden])) .modal-body { padding-block: .4rem; }
 .options-modal [data-options-tab='controls'], .options-modal .mapping-body { --menu-neutral-group-tint: var(--menu-live-glass-group-fill); }
 .options-modal [data-options-tab='controls'] { align-items: start; }
@@ -347,7 +347,7 @@
   .options-modal .mapping-body { padding-inline: .65rem; }
 }
 @media (orientation: portrait) and (max-height: 840px) {
-  .options-modal .modal-card:has([data-options-tab='controls']:not([hidden])) :is(.modal-header, .modal-footer),
+  .options-modal .modal-card:has(.options-tab-list) :is(.modal-header, .modal-footer),
   .options-modal .binding-editor :is(.modal-header, .modal-footer) { padding-block: .45rem; }
   .options-modal .driving-options { gap: .5rem; }
   .options-modal [data-options-tab='controls'] .setup-section { row-gap: .36rem; }
