@@ -2,7 +2,6 @@ import { matchesPracticeCalibration, type MixedCupCalibration } from '@/domain/r
 import { isCarId, type CarId } from '@/domain/carId'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { MAX_CUP_ROUND_LAPS, decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
-import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import type { DriverInput } from '@/domain/race/raceState'
 import { decodeReplaySetup, MAX_REPLAY_BYTES, MAX_REPLAY_TICKS, REPLAY_VERSION, ReplayControls, type ReplayControl,
   type ReplaySetup } from '@/domain/race/replayContract'
@@ -18,7 +17,6 @@ export interface RaceLineCertificationOptions {
   readonly revision: string
   readonly inputs: readonly DriverInput[]
   readonly signal?: AbortSignal
-  readonly progress?: (elapsedFraction: number, phase: 'waiting' | 'verifying') => void
 }
 
 type PracticeStatus =
@@ -26,13 +24,9 @@ type PracticeStatus =
   | { readonly status: 'verified'; readonly timeMicros: number; readonly driftPoints?: number }
   | { readonly status: 'pending' | 'rejected' }
 
-interface IssuedSession { readonly sessionId: string; readonly expiresAt: number }
-
-const PROGRESS_INTERVAL_MS = 1000
 const POLL_INTERVAL_MS = 3000
 const MAX_PENDING_POLLS = 40
 const SESSION_ID_PLACEHOLDER = '00000000-0000-0000-0000-000000000000'
-const MILLISECONDS_PER_SECOND = 1000
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid private practice response.')
@@ -85,13 +79,14 @@ function expiresAt(value: Record<string, unknown>): number {
   return expiresAt
 }
 
-function readIssuedSession(value: unknown, options: RaceLineCertificationOptions): IssuedSession {
+function readIssuedSessionId(value: unknown, options: RaceLineCertificationOptions): string {
   const row = record(value)
   if (!sessionId(row.sessionId) || !digest(row.trackId) || !digest(row.revision) || !digest(row.physicsVersion)) {
     throw new Error('Invalid private practice session identity.')
   }
   if (!matchesSetup(decodeReplaySetup(row.setup), options)) throw new Error('Private practice session no longer matches this Cup round.')
-  return { sessionId: row.sessionId, expiresAt: expiresAt(row) }
+  if (Date.now() >= expiresAt(row)) throw new Error('Private practice session expired. Start a new session.')
+  return row.sessionId
 }
 
 function encodeProof(id: string, controls: readonly ReplayControl[]): string {
@@ -129,29 +124,6 @@ function delay(milliseconds: number, signal: AbortSignal | undefined): Promise<v
   })
 }
 
-function ensureTimeBeforeExpiry(session: IssuedSession, remainingMs = 0): void {
-  if (Date.now() + remainingMs >= session.expiresAt) throw new Error('Private practice session will expire before certification. Start a new session.')
-}
-
-/** Wait the entire requested fixed-step duration from receipt of the issued session.
- * Client wall-clock differences and the verifier's grace period never shorten it. */
-async function waitForLine(options: RaceLineCertificationOptions, session: IssuedSession, ticks: number): Promise<void> {
-  const { signal, progress } = options
-  const duration = Math.ceil(ticks * RACE_TICK_SECONDS * MILLISECONDS_PER_SECOND)
-  ensureTimeBeforeExpiry(session, duration)
-  const start = performance.now()
-  let elapsed = 0
-  while (elapsed < duration) {
-    signal?.throwIfAborted()
-    progress?.(elapsed / duration, 'waiting')
-    const remaining = duration - elapsed
-    await delay(Math.min(PROGRESS_INTERVAL_MS, Math.ceil(remaining)), signal)
-    elapsed = performance.now() - start
-  }
-  signal?.throwIfAborted()
-  ensureTimeBeforeExpiry(session)
-}
-
 async function requestStatus(options: RaceLineCertificationOptions, body: Record<string, unknown>): Promise<PracticeStatus> {
   options.signal?.throwIfAborted()
   const response = await options.request(body)
@@ -162,7 +134,6 @@ async function requestStatus(options: RaceLineCertificationOptions, body: Record
 async function verifiedResult(options: RaceLineCertificationOptions, first: PracticeStatus): Promise<{ timeMicros: number }> {
   let response = first
   for (let poll = 0; response.status === 'pending' && poll < MAX_PENDING_POLLS; poll++) {
-    options.progress?.(1, 'verifying')
     await delay(POLL_INTERVAL_MS, options.signal)
     response = await requestStatus(options, { action: 'line-resume', id: options.draftId, round: options.round })
   }
@@ -181,14 +152,10 @@ export async function certifyRaceLine(input: RaceLineCertificationOptions): Prom
   options.signal?.throwIfAborted()
   if (!validIdentity(options)) throw new Error('Invalid Race line Cup round.')
   const controls = controlRows(options.inputs)
-  const ticks = options.inputs.length
   const first = await requestStatus(options, { action: 'line-start', id: options.draftId, round: options.round })
   if (first.status !== 'issued') return verifiedResult(options, first)
-  const session = readIssuedSession(first.session, options)
-  const raw = encodeProof(session.sessionId, controls)
-  await waitForLine(options, session, ticks)
-  options.progress?.(1, 'verifying')
-  ensureTimeBeforeExpiry(session)
-  const submission = await requestStatus(options, { action: 'line-submit', id: options.draftId, sessionId: session.sessionId, raw })
+  const sessionId = readIssuedSessionId(first.session, options)
+  const raw = encodeProof(sessionId, controls)
+  const submission = await requestStatus(options, { action: 'line-submit', id: options.draftId, sessionId, raw })
   return verifiedResult(options, submission)
 }
