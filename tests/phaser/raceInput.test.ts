@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_BINDINGS, type DriverBindings } from '@/application/controls/driverBindings'
 import { RaceInputController, inputForPedals } from '@/phaser/input/raceInput'
 import { steeringFromDrag } from '@/phaser/input/racePointer'
+
+function gamepadSample(steering: number, values: Record<number, number> = {}): Pick<Gamepad, 'axes' | 'buttons'> {
+  return {
+    axes: [steering],
+    buttons: Array.from({ length: 16 }, (_, index) => {
+      const value = values[index] ?? 0
+      return { value, touched: value > 0, pressed: value >= 0.5 }
+    }),
+  }
+}
 
 describe('RaceInputController', () => {
   it('applies the selected pedal preference', () => {
@@ -189,6 +200,102 @@ describe('RaceInputController', () => {
     input.setKeyboard('Shift', false)
     input.setKeyboard('Shift', true)
     input.reset()
+    expect(input.consumeBoostRequest()).toBe(false)
+  })
+
+  it('uses the current key bindings for steering, pedals, boost, recover, and pause', () => {
+    const bindings: DriverBindings = {
+      ...DEFAULT_BINDINGS,
+      keyboard: { left: ['j', 'arrowleft'], right: ['l', 'arrowright'], throttle: ['i', 'arrowup'],
+        brake: ['k', 's', 'arrowdown'], recover: ['e'], boost: ['u'], pause: ['p'] },
+    }
+    const input = new RaceInputController(() => bindings)
+    const actions: string[] = []
+    input.onDriverAction(action => actions.push(action))
+    for (const key of ['a', 'w', ' ', 'r', 'Shift', 'Escape']) expect(input.setKeyboard(key, true)).toBe(false)
+    for (const key of ['J', 'I', 'K', 'U', 'E', 'P']) expect(input.setKeyboard(key, true)).toBe(true)
+    expect(input.snapshot()).toEqual({ steering: -1, throttle: 1, braking: true })
+    input.setKeyboard('L', true)
+    expect(input.snapshot().steering).toBe(1)
+    input.setKeyboard('p', true)
+    expect(actions).toEqual(['recover', 'pause'])
+    expect(input.consumeBoostRequest()).toBe(true)
+    expect(input.consumeBoostRequest()).toBe(false)
+  })
+
+  it('releases the original input if a modifier or binding changes before keyup', () => {
+    let bindings: DriverBindings = { ...DEFAULT_BINDINGS, keyboard: { ...DEFAULT_BINDINGS.keyboard, brake: ['?', 's', 'arrowdown'] } }
+    const input = new RaceInputController(() => bindings)
+    input.setKeyboard('?', true, false, 'Slash')
+    expect(input.snapshot().braking).toBe(true)
+    input.setKeyboard('/', false, false, 'Slash')
+    expect(input.snapshot().braking).toBe(false)
+    input.setKeyboard('w', true)
+    bindings = { ...bindings, keyboard: { ...bindings.keyboard, throttle: ['i', 'arrowup'] } }
+    input.setKeyboard('w', false)
+    expect(input.snapshot().throttle).toBe(0)
+  })
+
+  it('applies the steering deadzone, rounds analog inputs, and gives directional buttons priority', () => {
+    const input = new RaceInputController()
+    const { brake, throttle, left, right } = DEFAULT_BINDINGS.gamepad
+    input.setGamepad(gamepadSample(-0.14), undefined)
+    expect(input.snapshot().steering).toBe(0)
+    input.setGamepad(gamepadSample(0.57, { [throttle]: 0.347, [brake]: 0.5 }), undefined)
+    expect(input.snapshot()).toEqual({ steering: 0.5, throttle: 0.35, braking: true })
+    input.setGamepad(gamepadSample(-1), undefined)
+    expect(input.snapshot().steering).toBe(-1)
+    input.setGamepad(gamepadSample(-1, { [right]: 1 }), undefined)
+    expect(input.snapshot().steering).toBe(1)
+    input.setGamepad(gamepadSample(-1, { [left]: 1, [right]: 1 }), undefined)
+    expect(input.snapshot().steering).toBe(0)
+    input.setGamepad(gamepadSample(Number.NaN, { [throttle]: Number.NaN }), undefined)
+    expect(input.snapshot()).toEqual({ steering: 0, throttle: 0, braking: false })
+  })
+
+  it('uses remapped gamepad buttons and activates each action from its press edge', () => {
+    const gamepad = { left: 4, right: 5, throttle: 0, brake: 1, recover: 6, boost: 7, pause: 8 }
+    const input = new RaceInputController(() => ({ ...DEFAULT_BINDINGS, gamepad }))
+    const actions: string[] = []
+    const unbind = input.onDriverAction(action => actions.push(action))
+    const pad = gamepadSample(0, { 0: 0.71, 1: 1, 4: 1, 6: 1, 7: 1, 8: 1 })
+    input.setGamepad(pad, undefined)
+    expect(input.snapshot()).toEqual({ steering: -1, throttle: 0.71, braking: true })
+    expect(input.consumeBoostRequest()).toBe(false)
+    expect(actions).toEqual([])
+    input.setGamepad(pad, gamepad.boost)
+    expect(input.consumeBoostRequest()).toBe(true)
+    input.setGamepad(pad, gamepad.recover)
+    input.setGamepad(pad, gamepad.pause)
+    input.setGamepad(pad, undefined)
+    expect(input.consumeBoostRequest()).toBe(false)
+    expect(actions).toEqual(['recover', 'pause'])
+    unbind()
+    input.setGamepad(pad, gamepad.pause)
+    expect(actions).toHaveLength(2)
+  })
+
+  it('clears gamepad state and its boost edge independently of keyboard and touch', () => {
+    const input = new RaceInputController()
+    const { boost, throttle } = DEFAULT_BINDINGS.gamepad
+    const pad = gamepadSample(-1, { [throttle]: 1 })
+    input.setGamepad(pad, boost)
+    input.setKeyboard('d', true)
+    input.beginBrake(1)
+    expect(input.snapshot()).toEqual({ steering: 1, throttle: 1, braking: true })
+    input.beginSteering(2, 0)
+    expect(input.snapshot().steering).toBe(0)
+    input.setGamepad(undefined, undefined)
+    input.endPointer(2)
+    expect(input.snapshot()).toEqual({ steering: 1, throttle: 0, braking: true })
+    expect(input.consumeBoostRequest()).toBe(false)
+    input.beginBoost(3)
+    input.setGamepad(pad, boost)
+    input.setGamepad(undefined, undefined)
+    expect(input.consumeBoostRequest()).toBe(true)
+    input.setGamepad(pad, boost)
+    input.reset()
+    expect(input.snapshot()).toEqual({ steering: 0, throttle: 0, braking: false })
     expect(input.consumeBoostRequest()).toBe(false)
   })
 })

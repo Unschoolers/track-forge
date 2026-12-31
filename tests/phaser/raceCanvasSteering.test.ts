@@ -38,6 +38,8 @@ vi.mock('@/phaser/rendering/vehicleShadowRenderer', () => ({
   },
 }))
 
+import type { AppOverlay } from '@/application/appState'
+import { DEFAULT_BINDINGS } from '@/application/controls/driverBindings'
 import { RaceInputController } from '@/phaser/input/raceInput'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
@@ -93,7 +95,8 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
   canvas.style.width = '500px'
   document.body.append(canvas)
   const track = { ...createStarterTrack(asTrackId('steering-fixture'), 1), trees: [] }
-  const controller = { snapshot: () => ({ currentTrack: track, editorTestDrive, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
+  let overlay: AppOverlay = { type: 'none' }
+  const controller = { snapshot: () => ({ mode: 'race', overlay, currentTrack: track, editorTestDrive, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
   const trackGeometry = buildTrackGeometry(track)
   const geometry = { get: () => trackGeometry }
   // Exercise the real sign renderer and scene lifecycle without a WebGL context.
@@ -130,7 +133,9 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     scale: { width: 2000 },
   })
   scene.create()
-  return { canvas, camera, scene, signs, editorSleep, shutdown: () => { for (const close of shutdown.splice(0)) close() } }
+  return { canvas, camera, scene, signs, editorSleep, dispatch: controller.dispatch,
+    setOverlay: (next: AppOverlay) => { overlay = next },
+    shutdown: () => { for (const close of shutdown.splice(0)) close() } }
 }
 
 function recoverySession() {
@@ -610,7 +615,7 @@ describe('race canvas steering', () => {
     }
   })
 
-  it('recovers once on R and cancels a held canvas pointer', () => {
+  it.each(['keyboard', 'gamepad'] as const)('recovers via %s and cancels a held canvas pointer', (device) => {
     const controls = new RaceInputController()
     const { session } = recoverySession()
     session.advance(3.7, controls.snapshot())
@@ -629,7 +634,9 @@ describe('race canvas steering', () => {
       brake.dispatchEvent(pointer('pointerdown', 23))
       controls.setKeyboard(' ', true)
       const before = session.snapshot()
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'R' }))
+      const padSample = { axes: [0], buttons: [] }
+      if (device === 'keyboard') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'R' }))
+      else controls.setGamepad(padSample, DEFAULT_BINDINGS.gamepad.recover)
       expect(session.snapshot().state?.vehicles[0]?.x).not.toBe(before.state?.vehicles[0]?.x)
       expect(session.snapshot().state?.vehicles[0]).toMatchObject({ speed: 0, lap: 1 })
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
@@ -647,11 +654,49 @@ describe('race canvas steering', () => {
       canvas.dispatchEvent(pointer('pointermove', 21, -92))
       expect(controls.snapshot().steering).toBe(-1)
       const recovered = session.snapshot()
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', repeat: true }))
+      if (device === 'keyboard') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', repeat: true }))
+      else controls.setGamepad(padSample, undefined)
       expect(session.snapshot()).toBe(recovered)
       expect(controls.snapshot().steering).toBe(-1)
     } finally {
       hud.destroy()
+      shutdown()
+    }
+  })
+
+  it('keeps keyboard navigation available and isolates pause from open or closing overlays', () => {
+    const controls = new RaceInputController()
+    const { session } = recoverySession()
+    const { canvas, dispatch, setOverlay, shutdown } = createScene(controls, session)
+    const pad = { axes: [], buttons: [] }
+    const pauseButton = DEFAULT_BINDINGS.gamepad.pause
+    function pressKey(key: string): KeyboardEvent {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      canvas.dispatchEvent(event)
+      return event
+    }
+    try {
+      expect(pressKey('Tab').defaultPrevented).toBe(false)
+      expect(pressKey('Enter').defaultPrevented).toBe(false)
+      setOverlay({ type: 'pause' })
+      controls.setGamepad(pad, pauseButton)
+      expect(pressKey('Escape').defaultPrevented).toBe(false)
+      expect(dispatch).not.toHaveBeenCalled()
+      document.addEventListener('keydown', event => {
+        event.preventDefault()
+        setOverlay({ type: 'none' })
+      }, { once: true })
+      expect(pressKey('Escape').defaultPrevented).toBe(true)
+      expect(dispatch).not.toHaveBeenCalled()
+      expect(pressKey('Escape').defaultPrevented).toBe(true)
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'pause-race' })
+      controls.setGamepad(pad, pauseButton)
+      expect(dispatch).toHaveBeenCalledTimes(2)
+      shutdown()
+      controls.setGamepad(pad, pauseButton)
+      expect(pressKey('Escape').defaultPrevented).toBe(false)
+      expect(dispatch).toHaveBeenCalledTimes(2)
+    } finally {
       shutdown()
     }
   })

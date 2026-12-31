@@ -137,6 +137,7 @@ function raceFixture(providedControls?: RaceControlsPort, providedSession?: Race
       braking: false,
     })),
     setKeyboard: vi.fn(),
+    onDriverAction: vi.fn(() => () => undefined),
     setPedalKeyboard: vi.fn(),
     consumeBoostRequest: vi.fn(() => false),
     beginSteeringButton: vi.fn(),
