@@ -3,6 +3,7 @@ import { decodeOfficialAttempt, decodeOfficialSubmission, officialRoundTicket } 
 import { personalHash } from '@/application/progression/cloudProgressWire'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
@@ -75,4 +76,28 @@ it('requires a frozen build for the tuned Cup and rejects ticket or submission b
   await expect(officialRoundTicket({ ...attempt, playerTuning: otherTuning }, tuned, track, contentDigest)).rejects.toThrow()
   expect(() => decodeOfficialSubmission({ protocol: 1, attempt: { ...row, status: 'complete',
     roundTimesMs: [1234], playerTuning: otherTuning }, submission: { sessionId: attemptId, timeMs: 1234, status: 'verified' } }, tuned, ticket)).toThrow('attempt changed')
+})
+
+it('binds the mixed Drift deadline and verified score to the selected attempt and issued ticket', async () => {
+  const calibration = { raceMicros: 10_000_000, driftPoints: 500, driftSeconds: 35 }
+  const mixed: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot, scoring: MIXED_CUP_SCORING,
+    calibration, trackIds: [`official-event-${'d'.repeat(64)}`, track.id] } }
+  const cup = { attemptId, revision, roundIndex: 1, lighting: track.lighting, weather: 'clear', driftSeconds: 35 }
+  const session = { sessionId: attemptId, trackId: await personalHash(JSON.stringify(['weekly-cup-course', track.id])),
+    revision: version, physicsVersion: version, issuedAt: 1, expiresAt: 900001,
+    setup: { car: mixed.snapshot.car, laps: 1, seed: 1, cup } }
+  const race = { kind: 'race', timeMicros: 12_430_000 }
+  const issued = { ...row, scoring: MIXED_CUP_SCORING, status: 'issued', roundCount: 2, roundTimesMs: [12_430],
+    mixedRoundResults: [race], session }
+  const attempt = decodeOfficialAttempt({ protocol: 1, attempt: issued }, mixed)
+  if (!attempt) throw new Error('Missing fixture attempt.')
+  const ticket = await officialRoundTicket(attempt, mixed, track, version)
+  await expect(officialRoundTicket({ ...attempt, session: { ...session, setup: { ...session.setup, cup: { ...cup, driftSeconds: 36 } } } },
+    mixed, track, version)).rejects.toThrow('frozen course')
+  const result = { kind: 'drift', score: 0 }
+  const complete = { ...issued, status: 'complete', roundTimesMs: [12_430, 22_120], mixedRoundResults: [race, result] }
+  const submission = { sessionId: attemptId, status: 'verified', timeMs: 22_120, result }
+  expect(decodeOfficialSubmission({ protocol: 1, attempt: complete, submission }, mixed, ticket)).toMatchObject({ result })
+  expect(() => decodeOfficialSubmission({ protocol: 1, attempt: complete, submission: { ...submission, result: { ...result, score: 20 } } },
+    mixed, ticket)).toThrow('result differs')
 })

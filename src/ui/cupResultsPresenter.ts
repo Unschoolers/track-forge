@@ -1,3 +1,5 @@
+import { driftResult } from '@/application/race/driftResult'
+import { driftFinish } from '@/ui/modals/driftResult'
 import { titleArtworkByCar } from '@/presentation/titleArtwork'
 import type { CupBoard } from '@/domain/race/cupLeaderboard'
 import { decodeOfficialAttempt } from '@/application/race/officialCupTransport'
@@ -323,6 +325,11 @@ export class CupResultsPresenter {
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       fullRace: () => this.controller.dispatch({ type: 'return-to-full-race' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
+    })
+    const drift = setup?.cupTraining ? driftResult(snapshot) : undefined
+    if (setup && drift) return driftFinish({ title: `${result.trackName} · Cup training`, car: setup.car, result: drift, best: undefined }, {
+      retry: () => this.controller.dispatch({ type: 'restart-race' }),
+      close: () => this.controller.dispatch({ type: 'go-home' }),
     })
     if (setup?.cupTraining) return createResultsModal(result, {
       training: snapshot.telemetry,

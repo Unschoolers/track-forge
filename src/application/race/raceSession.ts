@@ -19,7 +19,6 @@ import {
   recoverRacePlayer,
   stepFinishingRivals,
   stepRace,
-  stepRaceTick,
   type RaceStep,
 } from '@/domain/race/raceEngine'
 import { hardRivalProfiles } from '@/domain/race/ai/aiCarDrivingProfiles'
@@ -47,8 +46,8 @@ import { createRaceResult, toRaceStanding } from '@/application/race/raceResultR
 import { routeRaceFeedback } from '@/application/race/raceFeedback'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
-import { validSetup, type ReplaySetup } from '@/domain/race/replayContract'
-import { ProofCapture, type ProofCaptureResult } from '@/application/race/proofCapture'
+import type { ReplaySetup } from '@/domain/race/replayContract'
+import { ProofCapture, proofRaceSetup, type ProofCapturePurpose, type ProofCaptureResult } from '@/application/race/proofCapture'
 import { finishSector, placeSectorPlayer } from './sectorPractice'
 import { placeEditorTestDrivePlayer, previewStep } from './editorTestDrive'
 
@@ -63,7 +62,7 @@ export interface RaceSessionPort {
   creatorGhostChallenge?(track: Track, setup: RaceSetup, completedRun?: boolean): CreatorGhostChallenge | null
   diagnosticsReport?(): RaceDiagnosticsReport | null
   /** Internal capture-only entry; not an authorization or a persisted race setup. */
-  startProofCapture?(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }, purpose?: 'private'): void
+  startProofCapture?(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }, purpose?: ProofCapturePurpose): void
   proofCaptureResult?(): ProofCaptureResult | null
   start(track: Track, setup: RaceSetup, startsAt?: number): void
   scheduleNearbyStart?(startsAt: number): void
@@ -218,14 +217,10 @@ export class RaceSession implements RaceSessionPort {
     this.startRun(track, cupTrainingSetup(setup), startsAt)
   }
 
-  startProofCapture(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }, purpose?: 'private'): void {
-    if (!validSetup(setup) || (!setup.cup && setup.laps !== 1) ||
-        (normalizeRouteKind(track.routeKind) === 'point-to-point' && setup.laps !== 1)) throw new Error('Invalid proof capture setup.')
-    const race: RaceSetup = { car: setup.car, laps: setup.laps, difficulty: 'normal', mode: 'time-trial',
-      ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
-      ...(setup.cup ? { cupPractice: true, lighting: setup.cup.lighting, weather: setup.cup.weather,
-        ...(ghost ? { weeklyGhost: ghost.run, weeklyGhostName: ghost.name } : {}) } : {}) }
-    this.startRun(track, race, undefined, { proofCapture: new ProofCapture(setup), privateProof: purpose === 'private' })
+  startProofCapture(track: Track, setup: ReplaySetup, ghost?: { readonly run: GhostRun; readonly name: string }, purpose?: ProofCapturePurpose): void {
+    const race = proofRaceSetup(track, setup, ghost, purpose)
+    const proofCapture = new ProofCapture(setup, typeof purpose === 'object' && purpose.driftAutoAccelerate)
+    this.startRun(track, race, undefined, { proofCapture, privateProof: purpose === 'private' })
   }
 
   proofCaptureResult(): ProofCaptureResult | null { return this.proofCapture?.snapshot() ?? null }
@@ -236,13 +231,10 @@ export class RaceSession implements RaceSessionPort {
     if (!prepared) return
     if (!isTransientPreview(prepared)) this.flushDrivingTime()
     setup = prepared
-    this.resetRunState(options.proofCapture, options.privateProof, setup.arcade)
+    this.resetRunState(setup, options)
     const routeKind = normalizeRouteKind(track.routeKind)
     setup = oneRunForOpenRoute(track, setup)
-    this.startsAt = setup.mode === 'nearby' ? startsAt : undefined
-    this.nearbyTimingOffset = 0
-    const nearby = setup.mode === 'nearby'
-    this.localCountdownCuePending = !nearby
+    const nearby = this.configureStartClock(setup, startsAt)
     const boostPractice = setup.mode === 'boost-practice'
     this.initializeOpponent(track, setup, nearby, boostPractice)
     const resolved = resolvedRaceSetup(track, setup, routeKind, this.bestGhost)
@@ -250,13 +242,21 @@ export class RaceSession implements RaceSessionPort {
     const state = this.createInitialState(track, setup, routeKind, {
       resolvedMode: resolved.mode, nearby, boostPractice, previousTiming: options.previousTraining?.timing,
     })
-    this.step = previewStep(setup, this.dependencies.step ?? stepRace)
+    this.step = setup.driftTrial?.step ?? previewStep(setup, this.dependencies.step ?? stepRace)
     this.initializeRunRecordings(state, setup, nearby, boostPractice)
     this.runId += 1
     this.publish(this.buildSnapshot(track, resolved, state, null))
-    if (nearby && this.startsAt !== undefined) {
+    if (this.startsAt !== undefined) {
       this.dependencies.feedback.handle({ type: 'countdown', cue: countdownCue(state.countdown) })
     }
+  }
+
+  private configureStartClock(setup: RaceSetup, startsAt: number | undefined): boolean {
+    const nearby = setup.mode === 'nearby'
+    this.startsAt = nearby ? startsAt : undefined
+    this.nearbyTimingOffset = 0
+    this.localCountdownCuePending = !nearby
+    return nearby
   }
 
   private initializeOpponent(track: Track, setup: RaceSetup, nearby: boolean, boostPractice: boolean): void {
@@ -267,13 +267,13 @@ export class RaceSession implements RaceSessionPort {
       ? this.dependencies.ghostStore?.load(track, setup)?.time : undefined
   }
 
-  private resetRunState(proofCapture?: ProofCapture, privateProof?: boolean, arcade?: true): void {
+  private resetRunState(setup: RaceSetup, options: RunStartOptions): void {
     this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
-    // Arcade proofs disallow manual recovery. Set the cooldown once, outside the frame loop.
-    this.recoveryCooldownUntilTick = arcade ? Number.MAX_SAFE_INTEGER : 0
+    const noRecovery = setup.arcade || (setup.mixedCup && setup.driftTrial)
+    this.recoveryCooldownUntilTick = noRecovery ? Number.MAX_SAFE_INTEGER : 0
     this.playerRecoveryRevision = 0
-    this.proofCapture = proofCapture ?? null
-    this.privateProof = privateProof === true
+    this.proofCapture = options.proofCapture ?? null
+    this.privateProof = options.privateProof === true
     this.previousPresentationTick = null
     this.completedGhost = null
     this.presentationDiscontinuities.clear()
@@ -292,7 +292,8 @@ export class RaceSession implements RaceSessionPort {
     },
   ): RaceState {
     const base = this.createBaseRace(track, setup, routeKind)
-    const created = setup.sectorPractice ? placeSectorPlayer(base, setup.sectorPractice.gate) : placeEditorTestDrivePlayer(base, setup)
+    const created = setup.sectorPractice ? placeSectorPlayer(base, setup.sectorPractice.gate)
+      : setup.driftTrial?.initialize(base) ?? placeEditorTestDrivePlayer(base, setup)
     this.timing = this.createRunLapTiming(created, setup, previousTiming)
     if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) {
       return setup.difficulty === 'hard' ? { ...created, aiProfileOverrides: HARD_RIVAL_PROFILES } : created
@@ -343,7 +344,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private initializeRunRecordings(state: RaceState, setup: RaceSetup, nearby: boolean, boostPractice: boolean): void {
-    if (isTransientPreview(setup)) {
+    if (setup.mixedCup || isTransientPreview(setup)) {
       this.recording = null
       this.diagnostics = null
       return
@@ -618,8 +619,10 @@ export class RaceSession implements RaceSessionPort {
 
   private createCurrentResult(state: RaceState, terminalReason: RaceResult['outcome'] | undefined): RaceResult | null {
     if (state.phase !== 'finished') return null
+    const { setup } = this.current
+    const driftTimeout = setup?.mixedCup && setup.driftTrial?.read().status === 'dnf'
     return this.current.result ?? createRaceResult({
-      track: this.current.track, setup: this.current.setup, state, terminalReason,
+      track: this.current.track, setup, state, terminalReason: terminalReason ?? (driftTimeout ? 'timeout' : undefined),
       scoreStore: this.dependencies.scoreStore, recordScores: this.canSaveRaceRecords(), now: this.now, splits: this.timing.accepted,
       bestGhostTime: this.bestGhost?.time,
       ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
@@ -649,13 +652,13 @@ export class RaceSession implements RaceSessionPort {
     }
     result = this.saveFinishedGhost(result, state)
     this.dependencies.feedback.silenceContinuous()
-    if (result.outcome !== 'abandoned') this.dependencies.feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
+    if (result.outcome !== 'abandoned' && result.outcome !== 'timeout') this.dependencies.feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
     this.recording = null
     return result
   }
 
   private updateTrainingBestRace(result: RaceResult): void {
-    if (!this.current.setup?.cupTraining || result.outcome !== 'finished' || result.playerTime === null) return
+    if (!this.current.setup?.cupTraining || this.current.setup.driftTrial || result.outcome !== 'finished' || result.playerTime === null) return
     this.trainingBestRace = Math.min(this.trainingBestRace ?? result.playerTime, result.playerTime)
   }
 
@@ -750,9 +753,8 @@ export class RaceSession implements RaceSessionPort {
 
   private advanceEngine(state: RaceState, input: DriverInput): ReturnType<RaceStep> {
     const next = this.proofCapture
-      ? stepRaceTick(state, { tick: state.tick + 1, controls: { player: { steering: input.steering, throttle: input.throttle, braking: input.braking } } }, this.proofCapture.random)
+      ? this.proofCapture.advance(state, input, this.current.setup?.driftTrial)
       : this.step(state, input, RACE_TICK_SECONDS, this.dependencies.random)
-    this.proofCapture?.record(input, next.state.tick)
     this.previousPresentationTick = state
     this.presentationDiscontinuities = new Set(next.events.flatMap((event) =>
       event.type === 'vehicle-recovered' ? [event.vehicleId] : [],

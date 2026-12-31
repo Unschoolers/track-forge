@@ -10,6 +10,7 @@ import { button, element } from '@/ui/dom'
 
 interface Actions {
   readonly enabled: boolean
+  readonly mixed?: boolean
   readonly rounds: number
   readonly read: (() => Promise<OfficialAttempt | null>) | undefined
   readonly continue: (rival?: VerifiedCupRival) => void
@@ -29,7 +30,7 @@ function canAbandon(attempt: OfficialAttempt): boolean {
 }
 
 function appendContinuationStatus(status: HTMLElement, actions: Actions, attempt: OfficialAttempt, racing: boolean): void {
-  if (racing) status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
+  if (racing && !actions.mixed) status.textContent += rivalResumeNote(actions.pinnedRival, attempt.attemptId)
   if (attempt.playerTuning) status.append(element('small', 'cup-format-note', ` · Locked: ${playerTuningLabel(attempt.playerTuning)}`))
 }
 
@@ -57,6 +58,14 @@ function appendRaceControl(frame: Frame, status: HTMLElement, control: HTMLButto
 
 function appendRivalStart(frame: Frame, status: HTMLElement, actions: Actions, entry: { action: string; remaining: number; attemptId: string | null }, start: (rival: VerifiedCupRival) => void): void {
   const review = actions.preparation
+  if (actions.mixed) {
+    const submit = button(review ? 'Start Cup' : 'Prepare', review ? 'start-verified-cup' : entry.action, () => {
+      if (review) start(DEFAULT_VERIFIED_CUP_RIVAL)
+      else actions.prepare(entry.attemptId, { rival: DEFAULT_VERIFIED_CUP_RIVAL, rivalName: 'Solo' })
+    }, 'tf-menu-action tf-menu-action--primary')
+    appendRaceControl(frame, status, submit, `${entry.remaining} of ${MAX_VERIFIED_CUP_STARTS} runs remaining`)
+    return
+  }
   const picker = createVerifiedCupRivalPicker(review ? 'Start Cup' : 'Prepare', review ? 'start-verified-cup' : entry.action,
     choice => {
       if (review) start(choice.rival)

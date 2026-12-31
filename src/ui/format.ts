@@ -1,3 +1,15 @@
+import { MIXED_DISPLAY_SCALE } from '@/domain/race/mixedCup'
+
+const MICROSECONDS_PER_SECOND = 1_000_000
+const SCORE_PRECISION = 3
+export function formatRaceMicros(micros: number) {
+  return formatRaceTime(micros / MICROSECONDS_PER_SECOND)
+}
+
+export function formatMixedCupScore(points: number) {
+  return (points / MIXED_DISPLAY_SCALE).toFixed(SCORE_PRECISION)
+}
+
 const millisecondsPerSecond = 1000
 const secondsPerMinute = 60
 const millisecondTolerance = 1e-6

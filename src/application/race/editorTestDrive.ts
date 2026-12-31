@@ -124,7 +124,6 @@ function prepareCheckpoints(track: Track, compiled: TrackGeometry, selectedStart
 
 /** Apply the chosen position before countdown without changing the road or physics rules. */
 export function placeEditorTestDrivePlayer(state: RaceState, setup: RaceSetup): RaceState {
-  if (setup.editorTestDrive && setup.driftTrial) return setup.driftTrial.initialize(state)
   const index = setup.editorTestDriveStartIndex
   if (!setup.editorTestDrive || index === undefined) return state
   const placed = placePracticePlayer(state, index)
@@ -149,7 +148,6 @@ export function placePracticePlayer(state: RaceState, index: number, nextSector?
 
 /** Bind a single step for the whole run. The shared frame loop never polls the game type. */
 export function previewStep(setup: RaceSetup, ordinary: RaceStep): RaceStep {
-  if (setup.editorTestDrive && setup.driftTrial) return setup.driftTrial.step
   if (!setup.editorTestDrive || !setup.playground) return ordinary
   setup.playground.reset()
   return setup.playground.step

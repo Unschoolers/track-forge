@@ -1,3 +1,4 @@
+import { matchesPracticeCalibration, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { isCarId, type CarId } from '@/domain/carId'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { MAX_CUP_ROUND_LAPS, decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
@@ -11,6 +12,7 @@ export interface RaceLineCertificationOptions {
   readonly draftId: string
   readonly round: number
   readonly car: CarId
+  readonly calibration?: MixedCupCalibration | undefined
   readonly settings: CupRoundSettings
   /** Immutable Cup snapshot revision, distinct from the private course digest. */
   readonly revision: string
@@ -21,7 +23,7 @@ export interface RaceLineCertificationOptions {
 
 type PracticeStatus =
   | { readonly status: 'issued'; readonly session: unknown }
-  | { readonly status: 'verified'; readonly timeMicros: number }
+  | { readonly status: 'verified'; readonly timeMicros: number; readonly driftPoints?: number }
   | { readonly status: 'pending' | 'rejected' }
 
 interface IssuedSession { readonly sessionId: string; readonly expiresAt: number }
@@ -50,7 +52,9 @@ function status(value: unknown): PracticeStatus {
   if (row.status === 'issued') return { status: 'issued', session: row.session }
   if (row.status === 'pending' || row.status === 'rejected') return { status: row.status }
   if (row.status === 'verified' && typeof row.timeMicros === 'number' && Number.isSafeInteger(row.timeMicros) && row.timeMicros > 0) {
-    return { status: 'verified', timeMicros: row.timeMicros }
+    if (row.driftPoints === undefined) return { status: 'verified', timeMicros: row.timeMicros }
+    if (typeof row.driftPoints === 'number' && Number.isSafeInteger(row.driftPoints))
+      return { status: 'verified', timeMicros: row.timeMicros, driftPoints: row.driftPoints }
   }
   throw new Error('Invalid private practice response.')
 }
@@ -61,10 +65,16 @@ function validIdentity(options: RaceLineCertificationOptions): boolean {
     isCarId(car) && !!decodeCupRoundSettings([settings], 1) && settings.laps <= MAX_CUP_ROUND_LAPS
 }
 
+function expectedSeconds(options: RaceLineCertificationOptions) {
+  return options.round === 1 ? options.calibration?.driftSeconds : undefined
+}
+
 function matchesSetup(setup: ReplaySetup | undefined, options: RaceLineCertificationOptions): boolean {
   const { car, settings, revision, round } = options
-  const cup = setup?.cup
-  return !!setup && !!cup && !setup.playerTuning && setup.car === car && setup.laps === settings.laps &&
+  if (!setup) return false
+  const cup = setup.cup
+  return !!cup && !setup.playerTuning && setup.car === car && setup.laps === settings.laps &&
+    cup.driftSeconds === expectedSeconds(options) &&
     cup.revision === revision && cup.roundIndex === round && cup.weather === settings.weather && cup.lighting === settings.lighting
 }
 
@@ -157,7 +167,10 @@ async function verifiedResult(options: RaceLineCertificationOptions, first: Prac
     response = await requestStatus(options, { action: 'line-resume', id: options.draftId, round: options.round })
   }
   options.signal?.throwIfAborted()
-  if (response.status === 'verified') return { timeMicros: response.timeMicros }
+  if (response.status === 'verified') {
+    if (!matchesPracticeCalibration(options.calibration, options.round, response)) throw new Error('Server result differs from the frozen target.')
+    return { timeMicros: response.timeMicros }
+  }
   if (response.status === 'rejected') throw new Error('Private practice proof was rejected.')
   if (response.status === 'pending') throw new Error('Private practice proof is still pending. Resume certification later.')
   throw new Error('Private practice session changed during certification.')

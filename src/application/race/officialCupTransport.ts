@@ -1,9 +1,10 @@
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { isDigest, object, personalHash } from '@/application/progression/cloudProgressWire'
-import { decodeCupPlayerTuning, decodeReplaySetup, sameCupPlayerTuning } from '@/domain/race/replayContract'
+import { decodeCupPlayerTuning, decodeReplaySetup, sameCupPlayerTuning, type CupReplayContext } from '@/domain/race/replayContract'
 import { createPlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
+import { decodeMixedCupRoundResult, MIXED_CUP_SCORING, MIXED_DRIFT_INDEX, type MixedCupRoundResult } from '@/domain/race/mixedCup'
 import { cupAllowsTuning, LEGACY_CUP_SESSION_LIMIT, MAX_VERIFIED_CUP_RESTARTS, MAX_VERIFIED_CUP_STARTS, TUNED_CUP_TUNING_REVISION, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import type { RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
@@ -11,6 +12,7 @@ import { validCupName } from '@/domain/race/cupLeaderboard'
 import type { Track } from '@/domain/model'
 
 const statuses = ['ready', 'issued', 'staged', 'pending', 'finalizing', 'complete', 'abandoning', 'withdrawn', 'closed'] as const
+const MICROS_PER_MILLISECOND = 1000
 type Status = typeof statuses[number]
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
 export interface OfficialAttempt {
@@ -18,6 +20,7 @@ export interface OfficialAttempt {
   readonly physicsVersion: string
   readonly status: Status
   readonly roundTimesMs: readonly number[]
+  readonly mixedRoundResults?: readonly MixedCupRoundResult[]
   readonly remainingStarts: number
   readonly remainingRestarts: number
   readonly roundRestartRequired: boolean
@@ -74,6 +77,20 @@ function validAttemptProgress(row: Record<string, unknown>, count: number): row 
     validAllowance(row.remainingSessions, LEGACY_CUP_SESSION_LIMIT) && validRestartAllowance(row)
 }
 
+function decodeMixedProgress(row: Record<string, unknown>, times: readonly number[]): readonly MixedCupRoundResult[] {
+  const { mixedRoundResults } = row
+  if (row.scoring !== MIXED_CUP_SCORING || !Array.isArray(mixedRoundResults) || mixedRoundResults.length !== times.length)
+    throw new Error('Invalid mixed Cup progress.')
+  const rows: readonly unknown[] = mixedRoundResults
+  return Array.from(rows, (value, index) => {
+    const result = decodeMixedCupRoundResult(value, index)
+    if (!result) throw new Error('Invalid mixed Cup round result.')
+    if (result.kind === 'race' && Math.max(1, Math.round(result.timeMicros / MICROS_PER_MILLISECOND)) !== times[index])
+      throw new Error('Mixed Cup round time differs from the attempt.')
+    return result
+  })
+}
+
 export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupConfiguration): OfficialAttempt | null {
   if (!object(value) || value.protocol !== 1) throw new Error('Invalid verified Cup response.')
   if (value.attempt === null) return null
@@ -84,21 +101,32 @@ export function decodeOfficialAttempt(value: unknown, configuration: WeeklyCupCo
   const playerTuning = decodeCupPlayerTuning(row.playerTuning)
   if (cupAllowsTuning(cup) ? playerTuning?.revision !== TUNED_CUP_TUNING_REVISION : Object.hasOwn(row, 'playerTuning'))
     throw new Error('Invalid verified Cup build.')
-  return { ...(playerTuning ? { playerTuning } : {}), attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
+  const mixedRoundResults = cup.calibration ? decodeMixedProgress(row, row.roundTimesMs) : undefined
+  return { ...(playerTuning ? { playerTuning } : {}), ...(mixedRoundResults ? { mixedRoundResults } : {}),
+    attemptId: row.attemptId, physicsVersion: row.physicsVersion, status: row.status,
     roundTimesMs: row.roundTimesMs, remainingStarts: row.remainingStarts, remainingRestarts: row.remainingRestarts,
     roundRestartRequired: row.roundRestartRequired, session: row.session }
 }
 
 type OfficialSubmission = { readonly attempt: OfficialAttempt } & (
   { readonly status: 'pending' | 'cancelled' | 'rejected' } |
-  { readonly status: 'verified'; readonly timeMs: number }
+  { readonly status: 'verified'; readonly timeMs: number; readonly result?: MixedCupRoundResult }
 )
+
+function matchingMixedResult(value: unknown, expected: MixedCupRoundResult | undefined, index: number): MixedCupRoundResult {
+  const result = decodeMixedCupRoundResult(value, index)
+  if (result?.kind === 'race' && expected?.kind === 'race' && result.timeMicros === expected.timeMicros) return result
+  if (result?.kind === 'drift' && expected?.kind === 'drift' && result.score === expected.score) return result
+  throw new Error('Verified Cup result differs from the attempt.')
+}
 
 function verifiedSubmission(attempt: OfficialAttempt, submission: Record<string, unknown>, roundIndex: number): OfficialSubmission {
   const timeMs = attempt.roundTimesMs[roundIndex]
   if (timeMs === undefined || submission.timeMs !== timeMs)
     throw new Error('Verified Cup submission time differs from the attempt.')
-  return { attempt, status: 'verified', timeMs }
+  const rounds = attempt.mixedRoundResults
+  return { attempt, status: 'verified', timeMs,
+    ...(rounds ? { result: matchingMixedResult(submission.result, rounds[roundIndex], roundIndex) } : {}) }
 }
 
 export function decodeOfficialSubmission(value: unknown, configuration: WeeklyCupConfiguration, ticket: RankedRaceSession): OfficialSubmission {
@@ -124,14 +152,19 @@ function validRoundSession(value: unknown, attempt: OfficialAttempt, trackId: st
     typeof value.expiresAt === 'number' && value.expiresAt === value.issuedAt + 900_000
 }
 
+function sameRoundIdentity(context: CupReplayContext, attemptId: string, revision: string, roundIndex: number): boolean {
+  return context.attemptId === attemptId && context.revision === revision && context.roundIndex === roundIndex
+}
+
 function decodeRoundSetup(value: unknown, attempt: OfficialAttempt, configuration: WeeklyCupConfiguration, track: Track): RankedRaceSession['setup'] {
   const setup = decodeReplaySetup(value)
   const round = attempt.roundTimesMs.length
   const cup = configuration.snapshot
   const settings = cupRoundRaceSettings(cup.roundSettings, round, track.lighting)
-  if (!setup?.cup || setup.car !== cup.car || setup.laps !== settings.laps || setup.cup.attemptId !== attempt.attemptId ||
-      setup.cup.revision !== configuration.revision || setup.cup.roundIndex !== round ||
-      setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather ||
+  const driftSeconds = round === MIXED_DRIFT_INDEX ? cup.calibration?.driftSeconds : undefined
+  if (!setup?.cup || setup.car !== cup.car || setup.laps !== settings.laps ||
+      !sameRoundIdentity(setup.cup, attempt.attemptId, configuration.revision, round) ||
+      setup.cup.lighting !== settings.lighting || setup.cup.weather !== settings.weather || setup.cup.driftSeconds !== driftSeconds ||
       !sameCupPlayerTuning(setup.playerTuning, attempt.playerTuning))
     throw new Error('Verified Cup ticket differs from the frozen course.')
   return setup

@@ -2,12 +2,16 @@ import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
+import type { GhostRun } from './ghostReplay'
 import type { Track } from '@/domain/model'
 import { sameCupPlayerTuning } from '@/domain/race/replayContract'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
+import { MIXED_DRIFT_INDEX, mixedCupBreakdown } from '@/domain/race/mixedCup'
+import { cupRoundRaceSettings } from '@/domain/race/cupRoundSettings'
 import { encodeRankedProof, type RankedRaceSession } from '@/application/progression/rankedRaceTransport'
 import { validatedCourse } from './remoteCupCourseCache'
+import { prepareFrozenDriftCourse } from './driftPreview'
 import { decodeOfficialAttempt, decodeOfficialRival, decodeOfficialSubmission, finishedOfficialCupRun, officialAttemptSessionId, officialRoundTicket, savedOfficialCupTuning, type OfficialAttempt } from './officialCupTransport'
 
 interface Dependencies {
@@ -28,6 +32,7 @@ interface Run {
   track?: Track
   runId?: number
   raw?: string
+  driftPoints?: number
   ghostNotice?: string
   busy: boolean
 }
@@ -45,11 +50,29 @@ interface RivalPin {
   projection?: string | null
 }
 type Presentation = NonNullable<AppSnapshot['cupPractice']>
+type VerifiedSubmission = Extract<ReturnType<typeof decodeOfficialSubmission>, { status: 'verified' }>
 type Begin = 'continue' | 'restart' | 'abandon'
 type ReviewCommand = Extract<AppCommand, { type: 'review-verified-cup' }>
 type EntryCommand = Extract<AppCommand, { type: 'prepare-weekly-cup' | 'start-weekly-cup' | 'restart-verified-cup' | 'abandon-verified-cup' }>
 const microsPerMillisecond = 1000
 const pending = (attempt: OfficialAttempt) => ['pending', 'staged', 'finalizing'].includes(attempt.status)
+
+function submissionMetrics(run: Run, submission: VerifiedSubmission): Partial<Presentation> {
+  const { result, timeMs } = submission
+  if (result?.kind !== 'drift') return { verifiedTimeMicros: result?.timeMicros ?? timeMs * microsPerMillisecond }
+  const { calibration } = run.configuration.snapshot
+  const race = submission.attempt.mixedRoundResults?.[0]
+  if (!calibration || race?.kind !== 'race') throw new Error('Mixed Cup scoring is unavailable.')
+  const score = mixedCupBreakdown(calibration, race.timeMicros, result.score)
+  return { driftPoints: result.score, mixedScore: { ...score, raceMicros: race.timeMicros } }
+}
+
+function playableCourse(track: Track, configuration: WeeklyCupConfiguration, index: number): Track {
+  const { calibration, roundSettings } = configuration.snapshot
+  if (!calibration || index !== MIXED_DRIFT_INDEX) return track
+  const { laps } = cupRoundRaceSettings(roundSettings, index, track.lighting)
+  return prepareFrozenDriftCourse(track, laps, calibration.driftSeconds)
+}
 
 export class OfficialCupFlow {
   private run: Run | undefined
@@ -211,7 +234,10 @@ export class OfficialCupFlow {
   }
 
   private presentation(run: Run, status: Presentation['status'], round = (run.attempt?.roundTimesMs.length ?? 0) + 1): Presentation {
-    return { title: run.configuration.snapshot.title, round, totalRounds: run.configuration.snapshot.trackIds.length,
+    const { snapshot } = run.configuration
+    return { title: snapshot.title, round, totalRounds: snapshot.trackIds.length,
+      ...(snapshot.calibration ? { roundKind: round - 1 === MIXED_DRIFT_INDEX ? 'drift' : 'race' } : {}),
+      ...(run.driftPoints === undefined ? {} : { driftPoints: run.driftPoints }),
       certifying: true, competitive: true, remainingRestarts: run.attempt?.remainingRestarts ?? 0, status }
   }
   private async nextRound(run: Run, choice = DEFAULT_VERIFIED_CUP_RIVAL, readyCourse?: ReadyCourse): Promise<void> {
@@ -263,27 +289,35 @@ export class OfficialCupFlow {
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
     const track = await validatedCourse(course, id)
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
-    return { track, contentDigest: course.contentDigest }
+    return { track: playableCourse(track, configuration, index), contentDigest: course.contentDigest }
   }
   private async launch(run: Run, attempt: OfficialAttempt, rival: RivalPin, course: ReadyCourse): Promise<void> {
     const { track, contentDigest } = course
     const index = attempt.roundTimesMs.length
     const ticket = await officialRoundTicket(attempt, run.configuration, track, contentDigest)
-    const ghost = await this.rivalGhost(run, ticket, rival, index)
+    const mixed = Boolean(run.configuration.snapshot.calibration)
+    const ghost = mixed ? null : await this.rivalGhost(run, ticket, rival, index)
     if (this.run !== run) return
     if (!this.current(run)) throw new Error('Verified Cup account changed.')
-    const race = this.dependencies.race
     run.track = track
     run.ticket = ticket
     delete run.raw
-    race.startProofCapture?.(track, ticket.setup, ghost ?? undefined)
+    delete run.driftPoints
+    run.runId = this.startCapture(run, ticket, track, ghost)
+    this.dependencies.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
+      weeklyCupLoading: false, cupPractice: this.presentation(run, 'racing'), notice: run.ghostNotice ?? null,
+      ...(!mixed ? { verifiedCupRival: { attemptId: attempt.attemptId, epoch: run.epoch, kind: rival.choice.kind } } : {}) })
+  }
+  private startCapture(run: Run, ticket: RankedRaceSession, track: Track,
+    ghost: { readonly run: GhostRun; readonly name: string } | null): number {
+    const race = this.dependencies.race
+    if (run.configuration.snapshot.calibration) {
+      race.startProofCapture?.(track, ticket.setup, undefined, { driftAutoAccelerate: this.state.preferences.pedalMode !== 'manual' })
+    } else race.startProofCapture?.(track, ticket.setup, ghost ?? undefined)
     const snapshot = race.snapshot()
     if (race.proofCaptureResult?.()?.status !== 'recording' || snapshot.runId === undefined || snapshot.track !== track)
       throw new Error('Verified input capture could not start.')
-    run.runId = snapshot.runId
-    this.dependencies.update({ ...this.state, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' },
-      weeklyCupLoading: false, cupPractice: this.presentation(run, 'racing'), notice: run.ghostNotice ?? null,
-      verifiedCupRival: { attemptId: attempt.attemptId, epoch: run.epoch, kind: rival.choice.kind } })
+    return snapshot.runId
   }
   private pinRival(run: Run, attemptId: string, choice: VerifiedCupRival): RivalPin {
     const { owner, epoch, configuration } = run
@@ -336,13 +370,17 @@ export class OfficialCupFlow {
     if (!snapshot.result || this.state.cupPractice?.status !== 'racing') return true
     try { this.captureFinish(run, snapshot) }
     catch (error) { this.failed(run, error); return true }
+    const notice = snapshot.result.outcome === 'timeout' ? 'Drift time expired.' : 'Track not completed.'
     this.dependencies.update({ ...this.state, paused: true, overlay: { type: 'results' },
       cupPractice: this.presentation(run, run.raw ? 'ready' : 'retry'),
-      notice: run.raw ? null : 'Track not completed.' })
+      notice: run.raw ? null : notice })
     return true
   }
   private captureFinish(run: Run, snapshot: RaceSessionSnapshot): void {
-    if (!run.ticket || snapshot.runId !== run.runId || snapshot.track !== run.track || snapshot.result?.outcome !== 'finished') return
+    if (!run.ticket || snapshot.runId !== run.runId || snapshot.track !== run.track) return
+    const drift = snapshot.setup?.driftTrial?.read()
+    if (drift) run.driftPoints = drift.score.banked
+    if (snapshot.result?.outcome !== 'finished') return
     const capture = this.dependencies.race.proofCaptureResult?.()
     if (capture?.status === 'complete') run.raw = encodeRankedProof(run.ticket, capture.controls)
   }
@@ -382,7 +420,7 @@ export class OfficialCupFlow {
       return `${message} · Could not confirm server state: ${readError instanceof Error ? readError.message : 'Unavailable'}`
     }
   }
-  private async recoverCapturedTime(run: Run, ticket: RankedRaceSession, error: unknown, restarting: boolean): Promise<void> {
+  private async recoverCapturedRound(run: Run, ticket: RankedRaceSession, error: unknown, restarting: boolean): Promise<void> {
     const round = (ticket.setup.cup?.roundIndex ?? 0) + 1
     const notice = await this.checkFailedRequest(run, ticket, error)
     if (!this.current(run)) return
@@ -420,7 +458,7 @@ export class OfficialCupFlow {
   }
   private async handleAdvanceFailure(run: Run, error: unknown, restarting: boolean): Promise<void> {
     if (this.current(run)) {
-      if (run.raw && run.ticket) await this.recoverCapturedTime(run, run.ticket, error, restarting)
+      if (run.raw && run.ticket) await this.recoverCapturedRound(run, run.ticket, error, restarting)
       else this.failed(run, error)
     }
     if (!this.current(run) && this.run === run) this.leave('Verified Cup account changed.')
@@ -431,14 +469,15 @@ export class OfficialCupFlow {
     const response = await this.requestPayload(run, 'submit', { sessionId: ticket.sessionId, raw })
     const result = decodeOfficialSubmission(response, run.configuration, ticket)
     run.attempt = result.attempt
+    const metric = ticket.setup.cup?.driftSeconds === undefined ? 'Time' : 'Drift score'
     if (result.status === 'pending') {
       this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'ready', round), proofState: 'accepted' },
-        notice: 'Time check pending. Checking again costs no restarts.' })
+        notice: `${metric} check pending. Checking again costs no restarts.` })
       return
     }
     if (result.status !== 'verified') {
       delete run.raw
-      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: 'This time couldn’t be verified.' })
+      this.dependencies.update({ ...this.state, cupPractice: this.presentation(run, 'retry', round), notice: `This ${metric.toLowerCase()} couldn’t be verified.` })
       return
     }
     delete run.raw
@@ -448,7 +487,7 @@ export class OfficialCupFlow {
       return
     }
     this.dependencies.update({ ...this.state, cupPractice: { ...this.presentation(run, 'complete', round),
-      verifiedTimeMicros: result.timeMs * microsPerMillisecond }, notice: null })
+      ...submissionMetrics(run, result) }, notice: null })
     if (moreTracks) await this.nextRound(run)
   }
   private failed(run: Run, error: unknown): void {

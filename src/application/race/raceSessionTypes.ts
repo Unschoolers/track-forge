@@ -30,6 +30,8 @@ export interface RaceSetup {
   readonly editorTestDriveStartIndex?: number
   /** Owner-only private Cup test; never contributes to records or progression. */
   readonly cupPractice?: true
+  /** Frozen mixed Cup rules for verified play and local training. */
+  readonly mixedCup?: true
   /** Public, local-only training of one published Cup round. Never a competitive run. */
   readonly cupTraining?: true
   readonly showBestGhost?: boolean
@@ -108,7 +110,7 @@ export interface RaceResult {
   readonly routeKind?: RouteKind
   readonly splits?: readonly RaceSplit[]
   readonly finishGate?: number
-  readonly outcome: RaceOutcome | 'abandoned'
+  readonly outcome: RaceOutcome | 'abandoned' | 'timeout'
   readonly trackId: TrackId
   readonly trackName: string
   readonly playerPlace: number

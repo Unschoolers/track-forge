@@ -1,10 +1,11 @@
+import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import type { AppSnapshot } from '@/application/appState'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
-import { CUP_RANKING, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
+import { isCupRanking, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { playerTuningLabel } from '@/domain/race/playerTuning'
-import { formatRaceTime } from '@/ui/format'
+import { formatRaceTime, formatMixedCupScore } from '@/ui/format'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createStandingRow, PODIUM, podiumTone } from './standingRow'
 import { renderLeaderboardPodium, showPodiumStatus } from './leaderboardPodium'
@@ -63,7 +64,7 @@ async function readHeroRank(request: HeroRankRequest, show: (value: string, deta
       showPodiumStatus(podium, 'Connect to view standings.')
       return
     }
-    if (!result || result.ranking !== CUP_RANKING) {
+    if (!result || !isCupRanking(result.ranking)) {
       showPreloadedRank('unavailable', show)
       showPodiumStatus(podium, 'Standings unavailable.')
       return
@@ -180,7 +181,8 @@ function rankBest(entry: CupBoardEntry): HTMLElement {
   const identity = element('div', 'cup-rank-identity')
   identity.append(createRacerPortrait(entry.name, entry.avatar), element('strong', 'cup-rank-player', entry.name))
   const metrics = element('div', 'cup-rank-metrics')
-  metrics.append(rankMetric('Cup score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US')),
+  if (entry.mixedPoints !== undefined) metrics.append(rankMetric('Cup points', formatMixedCupScore(entry.mixedPoints)))
+  else metrics.append(rankMetric('Cup score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US')),
     rankMetric('Best total time', formatRaceTime(entry.timeMs / MS_PER_SECOND)))
   const best = element('div', 'cup-rank-best')
   best.append(identity, metrics)
@@ -211,7 +213,8 @@ interface LeaderboardSafetyCallbacks {
 export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined,
   initialBoard: SoloFixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
   const root = createUiSurface('section', 'cup-leaderboard', 'dense')
-  root.append(element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
+  const subtitle = element('p', 'modal-subtitle')
+  root.append(subtitle)
   const currentWeek = weeklyCupId(Date.now())
   const state: LeaderboardState = {
     board: initialBoard, week: currentWeek, currentWeek,
@@ -228,13 +231,19 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined,
   const safety = createLeaderboardSafety(state, cloud, {
     currentAccount, currentBoard, controls, request: () => request(), clearStandings: standings.clearStandings,
   })
-  const request = createLeaderboardRequester(state, cloud, connected, { currentAccount, controls, status: standings.status, render: standings.render })
+  const request = createLeaderboardRequester(state, cloud, connected, { currentAccount, controls, status: standings.status, render: result => {
+    subtitle.textContent = result.ranking === MIXED_CUP_SCORING
+      ? 'Race 50% · Drift 50% · Highest Cup points win.'
+      : 'Fastest total time wins · Higher Cup Score is better.'
+    standings.render(result)
+  } })
   function controls(busy: boolean): void {
     safety.setBusy(busy)
     selection.controls(busy)
   }
   function reset(): void {
     state.current = undefined
+    subtitle.textContent = ''
     standings.clearStandings()
     safety.closeSafety()
     safety.safetyStatus.textContent = ''
@@ -310,7 +319,9 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
   remaining.setAttribute('aria-label', 'Remaining top 25')
   more.append(element('summary', 'cup-format-note', 'More standings · Top 25'), remaining)
   function rowFor(entry: CupBoardEntry, rank: number) {
-    const row = createStandingRow(entry, rank, {
+    const row = createStandingRow(entry, rank, entry.mixedPoints !== undefined ? {
+      score: `${formatMixedCupScore(entry.mixedPoints)} Cup pts`, detail: '',
+    } : {
       score: `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`,
       detail: ` · ${formatRaceTime(entry.timeMs / MS_PER_SECOND)}`,
     })
@@ -325,7 +336,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
   function render(result: CupLeaderboard) {
     state.current = result
     clearStandings()
-    if (result.ranking !== CUP_RANKING) {
+    if (!isCupRanking(result.ranking)) {
       status.textContent = 'Leaderboard scoring update pending. Your stored results are preserved.'
       return
     }

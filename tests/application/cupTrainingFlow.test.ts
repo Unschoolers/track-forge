@@ -9,6 +9,8 @@ import { RaceSession } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { circuit, driftTrack } from '@/domain/race/driftLayouts'
+import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import type { RaceState } from '@/domain/race/raceState'
@@ -29,6 +31,12 @@ const configuration: WeeklyCupConfiguration = {
   snapshot: { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING, trackIds: [id],
     roundSettings },
 }
+const drift = freezeCupCourse(driftTrack(circuit), `official-event-${'c'.repeat(64)}`)
+const mixedConfiguration: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot,
+  scoring: MIXED_CUP_SCORING, trackIds: [id, drift.id],
+  roundSettings: [...roundSettings, { laps: 2, lighting: 'day', weather: 'clear' }],
+  calibration: { raceMicros: 12_000_000, driftPoints: 500, driftSeconds: 12 },
+} }
 const train = { type: 'train-cup-round', week, revision, roundIndex: 0 } satisfies AppCommand
 const original = createStarterTrack(asTrackId('player-home'), 1)
 const prefs: Preferences = {
@@ -44,7 +52,7 @@ function finishSecondTick(state: RaceState, time: () => number) {
     vehicle.player ? { ...vehicle, finishedAt } : vehicle) }, events: [] }
 }
 
-async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; finishTimes?: readonly number[] } = {}) {
+async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; mixed?: boolean; finishTimes?: readonly number[] } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(now)
   onTestFinished(() => { vi.useRealTimers() })
@@ -66,13 +74,14 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     startCareerRace: vi.fn(), finishCareerRace: vi.fn(), recordActivity: vi.fn(),
     officialCupAttempt: officialAttempt, cupPractice: vi.fn(), verifiedCupLeaderRound: rivalRound, weeklyLeaderGhost: vi.fn(),
     issueRankedRace: vi.fn(), submitRankedRace: vi.fn(), publishCupResult: vi.fn(), claimWeeklyCupReward: vi.fn(),
-    weeklyCupConfiguration: vi.fn(async () => options.legacy
+    weeklyCupConfiguration: vi.fn(async () => options.mixed ? mixedConfiguration : options.legacy
       ? { ...configuration, snapshot: { ...weeklyCup(week), trackIds: [id], roundSettings } }
       : options.tuned ? { ...configuration, snapshot: { ...configuration.snapshot, scoring: TUNED_CUP_SCORING } } : configuration),
-    weeklyCupCourse: vi.fn(async () => {
+    weeklyCupCourse: vi.fn(async (_week, _revision, trackId) => {
       await options.coursesReady
-      const content = JSON.stringify(stage)
-      return { trackId: id, content, contentDigest: await personalHash(content) }
+      const selected = trackId === drift.id ? drift : stage
+      const content = JSON.stringify(selected)
+      return { trackId: selected.id, content, contentDigest: await personalHash(content) }
     }),
   }
   const progress = { checkpoint: createCup('blue', 'normal'), bestPlacement: 2 }
@@ -111,6 +120,31 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
   return { app, race, start, restart, rivalRound, progress, writes, cupStore, preferencesStore, officialAttempt,
     changeEpoch: () => { epoch += 1 } }
 }
+
+it('trains the exact stock Drift round with a fresh timer on retry and never opens an official attempt', async () => {
+  const { app, race, writes, rivalRound } = await fixture({ mixed: true })
+  await vi.waitFor(() => expect(app.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready',
+    courses: [expect.objectContaining({ id }), expect.objectContaining({ id: drift.id })] }))
+  app.dispatch({ ...train, roundIndex: 1 })
+  const initial = race.snapshot()
+  expect(initial.setup).toMatchObject({ car: mixedConfiguration.snapshot.car, laps: 2, cupTraining: true, mixedCup: true })
+  expect(initial.setup?.playerTuning).toBeUndefined()
+  expect(initial.setup?.driftTrial?.read()).toMatchObject({ status: 'driving', limitTicks: 720 })
+  const stopped = { ...input, throttle: 0 }
+  race.advance(4, stopped)
+  race.resetPlayer()
+  expect(race.snapshot().playerRecovered).toBe(false)
+  for (let frame = 0; frame < 60 && !race.snapshot().result; frame += 1) race.advance(0.25, stopped)
+  expect(race.snapshot().result).toMatchObject({ outcome: 'timeout', practiceOnly: true })
+  expect(app.snapshot().overlay.type).toBe('results')
+  app.dispatch({ type: 'restart-race' })
+  expect(race.snapshot().runId).not.toBe(initial.runId)
+  expect(race.snapshot().setup?.driftTrial?.read()).toMatchObject({ status: 'driving', limitTicks: 720, ticks: 0, score: { banked: 0 } })
+  app.dispatch({ type: 'go-home' })
+  expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'cup' }, currentTrack: original })
+  expect(rivalRound).not.toHaveBeenCalled()
+  for (const write of writes) expect(write).not.toHaveBeenCalled()
+})
 
 describe('weekly Cup Garage', () => {
   it('returns to Prepare with the selected rival and saved build, then backs out without spending a start', async () => {

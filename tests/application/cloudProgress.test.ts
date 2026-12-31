@@ -54,7 +54,7 @@ it('requests expanded Cup allowances through the authenticated attempt endpoint'
   await client.signIn()
   transport.mockResolvedValueOnce(Response.json({ protocol: 1, attempt: null }))
   await client.officialCupAttempt({ protocol: 1, action: 'read', week: WEEKLY_CUP_START, revision: 'a'.repeat(64) })
-  expect(String(transport.mock.calls.at(-1)?.[0])).toContain('weekly-cup/attempt?contract=2')
+  expect(String(transport.mock.calls.at(-1)?.[0])).toContain('weekly-cup/attempt?contract=2&mixedContract=1')
 })
 
 it('requests a rank-only Cup response and decodes exact rank or unranked status', async () => {

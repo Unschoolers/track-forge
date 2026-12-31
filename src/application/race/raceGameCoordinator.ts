@@ -4,7 +4,7 @@ import { restoreLastChallenge } from './restoreLastChallenge'
 import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { raceAgainTrackFields } from '@/application/appState'
-import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
+import { driftResult } from './driftResult'
 import { type DriftAttempt, driftBestTargets, returnToDrift, withDriftBests } from './driftBests'
 import { DriftCourseFlow } from './driftCourseFlow'
 import { isCarId, type CarId, type Track } from '@/domain/model'
@@ -921,12 +921,4 @@ export class RaceGameCoordinator {
 function driftTestResult(result: import('../appState').DriftOverlay['result']): string | null {
   if (!result) return null
   return result.finished ? `${result.score} pts · Best slide +${result.bestSlide}` : 'DNF · Finish before time runs out.'
-}
-
-function driftResult(snapshot: RaceSessionSnapshot) {
-  const run = snapshot.setup?.driftTrial?.read()
-  return run && run.status !== 'driving' && snapshot.state ? {
-    finished: run.status === 'finished', score: run.score.banked, bestSlide: run.score.bestSlide,
-    elapsed: snapshot.state.elapsed, scoringSeconds: run.score.bankedTicks * RACE_TICK_SECONDS,
-  } : undefined
 }
