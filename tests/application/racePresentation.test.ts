@@ -28,6 +28,20 @@ function playerOf(state: RaceState) {
 }
 
 describe('render-only race interpolation', () => {
+  it('preserves the circular teleport threshold for diagonal motion', () => {
+    const previous = runningRace()
+    const move = (dx: number, dy: number) => ({
+      ...previous,
+      vehicles: previous.vehicles.map(car => ({ ...car, x: car.x + dx, y: car.y + dy })),
+    })
+    const before = playerOf(previous)
+    const interpolate = (state: RaceState) => playerOf(interpolateRaceState(previous, state, 0.5, emptyRecoveries))
+    expect(interpolate(move(14, 15)).x).toBeCloseTo(before.x + 7)
+    expect(interpolate(move(20, 20)).x).toBeCloseTo(before.x + 10)
+    const teleported = move(22, 22)
+    expect(interpolate(teleported)).toBe(playerOf(teleported))
+  })
+
   it('smoothly advances vehicle and camera positions between fixed ticks without changing race state', () => {
     const previous = runningRace()
     const before = playerOf(previous)
@@ -231,7 +245,9 @@ describe('render-only race interpolation', () => {
     const firstFrame = session.presentationState()
     if (!firstFrame) throw new Error('Expected first presentation frame')
     expect(playerOf(firstFrame).x).toBeCloseTo(initialX.x)
+    const snapshotBeforeDisplay = session.snapshot()
     session.advance(1 / 120, { steering: 0, throttle: 1, braking: false })
+    expect(session.snapshot()).toBe(snapshotBeforeDisplay)
     const authoritative = session.snapshot().state
     const painted = session.presentationState()
     if (!authoritative || !painted) throw new Error('Expected running race')

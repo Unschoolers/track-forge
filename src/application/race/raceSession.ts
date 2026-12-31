@@ -29,12 +29,7 @@ import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import {
-  ghostPoseAt,
-  type GhostAvailability,
-  type GhostPose,
-  type GhostRun,
-  type GhostSetup,
-  type GhostStore,
+  ghostPoseAt, type GhostAvailability, type GhostPose, type GhostRun, type GhostSetup, type GhostStore,
 } from '@/application/race/ghostReplay'
 import { ghostReference, raceCoaching, type RaceCoaching } from './raceCoaching'
 import { LapTiming } from '@/application/race/lapTiming'
@@ -147,6 +142,7 @@ const EMPTY_TELEMETRY: RaceTelemetry = {
 
 // Limit running catch-up to 250 ms per frame after background stalls.
 const MAX_CATCH_UP = 0.25
+const TICK_EPSILON = 1e-10
 const EDITOR_TEST_DRIVE_COUNTDOWN_SECONDS = 1
 const HARD_RIVAL_PROFILES = hardRivalProfiles()
 // After the player finishes, continue real rival physics long enough for a
@@ -188,7 +184,8 @@ export class RaceSession implements RaceSessionPort {
   private lastPositionCueAt = Number.NEGATIVE_INFINITY
   private remainder = 0
   private previousPresentationTick: RaceState | null = null
-  private presentationDiscontinuities = new Set<string>()
+  private readonly presentationDiscontinuities = new Set<string>()
+  private readonly ghostCursor = { index: 1 }
   private startsAt: number | undefined
   private localCountdownCuePending = false
   private nearbyTimingOffset = 0
@@ -566,9 +563,10 @@ export class RaceSession implements RaceSessionPort {
     const countdown = this.advanceCountdown(state, deltaSeconds)
     state = countdown.state
     this.accumulateRaceTime(state, countdown)
+    if (!countdown.changed && this.remainder + TICK_EPSILON < RACE_TICK_SECONDS) return
     const tickProgress = this.stepRaceTicks(state, input, nearby)
     this.recordDrivingTicks(state, tickProgress)
-    this.completeTickAdvance(tickProgress, input, nearby, previouslyMissedGate, countdown.changed)
+    this.completeTickAdvance(tickProgress, input, nearby, previouslyMissedGate)
   }
 
   private recordDrivingTicks(state: RaceState, progress: RaceTickProgress): void {
@@ -597,14 +595,15 @@ export class RaceSession implements RaceSessionPort {
 
   private completeTickAdvance(
     progress: RaceTickProgress, input: DriverInput, nearby: RaceSessionDependencies['nearby'],
-    previouslyMissedGate: number | undefined, countdownChanged: boolean,
+    previouslyMissedGate: number | undefined,
   ): void {
     let { state } = progress
-    if (!progress.stepped && !countdownChanged) return
     if (state.phase === 'running' && state.missedCheckpoint && state.missedCheckpoint.gate !== previouslyMissedGate) {
       this.dependencies.feedback.handle({ type: 'ui', emphasis: 'danger' })
     }
-    if (progress.stepped) state = { ...state, cameraHints: { ...state.cameraHints, shake: progress.peakShake } }
+    if (progress.stepped && !Object.is(state.cameraHints.shake, progress.peakShake)) {
+      state = { ...state, cameraHints: { ...state.cameraHints, shake: progress.peakShake } }
+    }
     if (state.phase === 'finished') this.remainder = 0
     const terminalEvent = progress.events.find((event) => event.type === 'race-finished')
     const resultState = terminalEvent?.reason === 'water' ? this.withoutPlayerFinish(state) : state
@@ -729,7 +728,7 @@ export class RaceSession implements RaceSessionPort {
       state, events: [], stepped: false, peakShake: 0, peakLanding: 0,
       boostIgnited: false, nearbyFinishTime: undefined,
     }
-    while (progress.state.phase === 'running' && this.remainder + 1e-10 >= RACE_TICK_SECONDS) {
+    while (progress.state.phase === 'running' && this.remainder + TICK_EPSILON >= RACE_TICK_SECONDS) {
       const tickInput = progress.stepped ? { ...input, boostRequested: false } : input
       const result = this.stepOneRaceTick(progress.state, tickInput, nearby)
       progress.state = result.state
@@ -756,9 +755,10 @@ export class RaceSession implements RaceSessionPort {
       ? this.proofCapture.advance(state, input, this.current.setup?.driftTrial)
       : this.step(state, input, RACE_TICK_SECONDS, this.dependencies.random)
     this.previousPresentationTick = state
-    this.presentationDiscontinuities = new Set(next.events.flatMap((event) =>
-      event.type === 'vehicle-recovered' ? [event.vehicleId] : [],
-    ))
+    if (this.presentationDiscontinuities.size) this.presentationDiscontinuities.clear()
+    for (const event of next.events) {
+      if (event.type === 'vehicle-recovered') this.presentationDiscontinuities.add(event.vehicleId)
+    }
     const practice = this.current.setup?.sectorPractice
     return practice ? { ...next, state: finishSector(next.state, practice.gate, next.events) } : next
   }
@@ -821,10 +821,10 @@ export class RaceSession implements RaceSessionPort {
     // Spend only capped simulation time so stalls do not burn the finish window.
     const remainingTime = Math.min(deltaSeconds, MAX_CATCH_UP, this.rivalFinishRemaining)
     this.rivalFinishRemaining -= remainingTime
-    if (this.rivalFinishRemaining < 1e-10) this.rivalFinishRemaining = 0
+    if (this.rivalFinishRemaining < TICK_EPSILON) this.rivalFinishRemaining = 0
     this.remainder += remainingTime
-    if (this.remainder + 1e-10 < RACE_TICK_SECONDS && this.rivalFinishRemaining > 0) return
-    while (this.remainder + 1e-10 >= RACE_TICK_SECONDS) {
+    if (this.remainder + TICK_EPSILON < RACE_TICK_SECONDS && this.rivalFinishRemaining > 0) return
+    while (this.remainder + TICK_EPSILON >= RACE_TICK_SECONDS) {
       state = stepFinishingRivals(state, this.dependencies.random)
       this.diagnostics?.record(state, [])
       this.remainder = Math.max(0, this.remainder - RACE_TICK_SECONDS)
@@ -872,7 +872,7 @@ export class RaceSession implements RaceSessionPort {
     const { state, setup, ghost, ghostTime } = this.current
     if (state?.phase !== 'running' || state.paused || setup?.mode === 'nearby' ||
       elapsed === state.elapsed || !this.bestGhost || ghostTime === undefined) return ghost
-    return ghostPoseAt(this.bestGhost, elapsed)
+    return ghostPoseAt(this.bestGhost, elapsed, this.ghostCursor)
   }
 
   diagnosticsReport(): RaceDiagnosticsReport | null {
@@ -935,7 +935,7 @@ export class RaceSession implements RaceSessionPort {
 
   private snapshotGhost(setup: RaceSetup | null, elapsed: number): Pick<RaceSessionSnapshot, 'ghost'> & Partial<Pick<RaceSessionSnapshot, 'ghostTime' | 'ghostOrigin'>> {
     const showing = setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null
-    const ghost = showing && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null
+    const ghost = showing && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed, this.ghostCursor) : null
     return { ghost, ...(showing && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
       ...(showing && this.ghostOrigin ? { ghostOrigin: this.ghostOrigin } : {}) }
   }

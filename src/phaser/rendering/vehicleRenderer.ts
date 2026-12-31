@@ -82,13 +82,13 @@ export function vehicleScaleOnPath(vehicle: RaceVehicle, path: RoadPath): Vector
   ))
 }
 
-function transform(point: Vector2, pose: Vector2 & { readonly angle: number }, scale: Vector2): Vector2 {
-  const cosine = Math.cos(pose.angle)
-  const sine = Math.sin(pose.angle)
-  return {
-    x: pose.x + point.x * scale.x * cosine - point.y * scale.y * sine,
-    y: pose.y + point.x * scale.x * sine + point.y * scale.y * cosine,
-  }
+type LampPoint = { x: number; y: number }
+export interface VehicleLightBuffer {
+  headlights: [LampPoint, LampPoint]
+  taillights: [LampPoint, LampPoint]
+  angle: number
+  braking: boolean
+  car: CarId
 }
 
 export function transformVehicleLights(
@@ -96,23 +96,29 @@ export function transformVehicleLights(
   pose: Vector2 & { readonly angle: number },
   braking: boolean,
   scale: Vector2 = { x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE },
-  skinOrOptions?: VehicleSkinId | { skin?: VehicleSkinId | undefined; override?: VehicleLightAnchors | undefined },
-): VehicleLightTransform {
+  skinOrOptions?: VehicleSkinId | { skin?: VehicleSkinId | undefined; override?: VehicleLightAnchors | undefined; buffer?: VehicleLightBuffer | undefined },
+): VehicleLightBuffer {
   const options = typeof skinOrOptions === 'string' ? { skin: skinOrOptions } : skinOrOptions
   const geometry = resolveVehicleLightAnchors(car, options?.skin, options?.override)
-  return {
-    headlights: [
-      transform(geometry.headlights[0], pose, scale),
-      transform(geometry.headlights[1], pose, scale),
-    ],
-    taillights: [
-      transform(geometry.taillights[0], pose, scale),
-      transform(geometry.taillights[1], pose, scale),
-    ],
-    angle: pose.angle,
-    braking,
-    car,
+  const out: VehicleLightBuffer = options?.buffer ?? {
+    headlights: [{ x: 0, y: 0 }, { x: 0, y: 0 }],
+    taillights: [{ x: 0, y: 0 }, { x: 0, y: 0 }],
+    angle: pose.angle, braking, car,
   }
+  const cosine = Math.cos(pose.angle)
+  const sine = Math.sin(pose.angle)
+  function transform(target: LampPoint, point: Vector2): void {
+    target.x = pose.x + point.x * scale.x * cosine - point.y * scale.y * sine
+    target.y = pose.y + point.x * scale.x * sine + point.y * scale.y * cosine
+  }
+  transform(out.headlights[0], geometry.headlights[0])
+  transform(out.headlights[1], geometry.headlights[1])
+  transform(out.taillights[0], geometry.taillights[0])
+  transform(out.taillights[1], geometry.taillights[1])
+  out.angle = pose.angle
+  out.braking = braking
+  out.car = car
+  return out
 }
 
 export function projectVehicleShadow(

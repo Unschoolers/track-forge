@@ -52,6 +52,15 @@ function interval(axis: Uint8Array, cross: Uint8Array, size: number) {
 /** Trim empty margins and at most one wide clear strip per layer. */
 export function roomTileRegions(pixels: ImageData | undefined, x: number, y: number, size: number): WorldBounds[] {
   if (!pixels) return [{ left: 0, top: 0, right: size, bottom: size }]
+  // A single painted corner touches both axes, so interval() must keep
+  // both full edges. This also avoids allocating the two coverage arrays.
+  const { data, width } = pixels
+  const first = (y * width + x) * STRIDE + ALPHA
+  const last = first + (size - 1) * width * STRIDE
+  const right = (size - 1) * STRIDE
+  if (data[first] || data[first + right] || data[last] || data[last + right]) {
+    return [{ left: 0, top: 0, right: size, bottom: size }]
+  }
   const { columns, rows } = coverage(pixels, x, y, size)
   if (!columns.includes(1)) return []
   const across = interval(columns, rows, size), down = interval(rows, columns, size)

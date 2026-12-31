@@ -86,13 +86,14 @@ export function captureGhost(vehicle: RaceVehicle, t: number): GhostFrame {
   }
 }
 
-export function ghostPoseAt(run: GhostRun, time: number): GhostPose | null {
-  const frames = run.frames
-  if (!frames.length || !Number.isFinite(time) || time < 0 || time > run.time) return null
-  const first = frames[0]
-  if (!first) return null
-  const appearance = run.appearance ? { appearance: run.appearance } : {}
-  if (time <= first.t) return { ...first, car: run.car, ...appearance }
+// A session may alternate fixed-step and display clocks. Verify both bounds
+// on every hit so scrubbing, restarts and replacing the run need no reset.
+function ghostFrameIndex(frames: readonly GhostFrame[], time: number, hint?: number): number {
+  if (hint !== undefined) {
+    const upper = frames[hint]
+    if (upper && upper.t >= time && (frames[hint - 1]?.t ?? Infinity) < time) return hint
+    if (upper && upper.t < time && (frames[hint + 1]?.t ?? -Infinity) >= time) return hint + 1
+  }
   let low = 0
   let high = frames.length - 1
   while (low < high) {
@@ -100,6 +101,18 @@ export function ghostPoseAt(run: GhostRun, time: number): GhostPose | null {
     if ((frames[mid]?.t ?? Infinity) < time) low = mid + 1
     else high = mid
   }
+  return low
+}
+
+export function ghostPoseAt(run: GhostRun, time: number, cursor?: { index: number }): GhostPose | null {
+  const frames = run.frames
+  if (!frames.length || !Number.isFinite(time) || time < 0 || time > run.time) return null
+  const first = frames[0]
+  if (!first) return null
+  const appearance = run.appearance ? { appearance: run.appearance } : {}
+  if (time <= first.t) return { ...first, car: run.car, ...appearance }
+  const low = ghostFrameIndex(frames, time, cursor?.index)
+  if (cursor) cursor.index = low
   const next = frames[low]
   const previous = frames[Math.max(0, low - 1)]
   if (!next || !previous) return { ...first, car: run.car, ...appearance }

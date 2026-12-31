@@ -32,6 +32,9 @@ export abstract class ProjectedGeometry {
   abstract footprint(): WorldBounds
   abstract project(cameraX: number, cameraY: number, time: number): void
 
+  /** Override for geometry tied to another live display object. */
+  get reusable(): boolean { return true }
+
   protected quad({ u, v, w, h }: Frame): number {
     const start = this.vertices.length
     // Canvas frames start at the top. Mesh2D reads native bottom-up UVs.

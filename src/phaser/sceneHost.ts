@@ -17,7 +17,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { runRaceLoad } from './rendering/raceLoad'
-import { prepareStartupAtlas, raceGroundPreparation, RacePresentationPreparation } from '@/phaser/rendering/racePresentationPreparation'
+import { prepareStartupAtlas, raceGroundPreparation, RacePresentationPreparation, usesAnimatedTerrain } from '@/phaser/rendering/racePresentationPreparation'
 import { FrameLimitedGame } from './frameLimitedGame'
 import { editorGraphicsPixelRatio, graphicsPixelRatio, backingSize } from '@/phaser/rendering/graphicsQuality'
 
@@ -217,7 +217,9 @@ export class PhaserSceneHost implements SceneHost {
   async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, surface: SurfaceWeathering = 'none'): Promise<void> {
     const game = this.game
     if (!game?.isRunning) throw new Error('Phaser must be ready before race atlas preparation')
-    const work = prepareStartupAtlas(game.textures, track, this.geometry.get(track), lighting === 'night', surface)
+    const work = prepareStartupAtlas(game.textures, track, this.geometry.get(track), lighting === 'night', {
+      surface, animatedTerrain: usesAnimatedTerrain(game, this.controller.snapshot().preferences?.graphicsQuality === 'low'),
+    })
     await runRaceLoad(work, report)
   }
 

@@ -219,3 +219,24 @@ it('keeps the newest effects without mutating prior snapshots or assigning IDs t
   expect(before.particles[1]).toMatchObject({ x: 1, life: 1 })
   expect(before.skids[1]?.life).toBe(1)
 })
+
+it('ages mixed particles and tire marks without losing birth metadata or retaining expired slots', () => {
+  const cars = vehicles().map((vehicle, index) => ({
+    ...vehicle, speed: 245, braking: index !== 1, slip: 60,
+    currentSurface: index < 2 ? 'street' as const : 'dirt' as const,
+  }))
+  const options = { random: { next: () => 0 }, tick: 4, isRaised: (car: { readonly id: string }) => car.id === cars[1]?.id }
+  const born = advanceRaceEffects(createRaceEffectsState(), cars, [], 1 / 60, options)
+  const snapshot = structuredClone(born)
+  const dt = 0.2
+  const aged = advanceRaceEffects(born, [], [], dt, options)
+  expect(born).toStrictEqual(snapshot)
+  expect(born.particles.some(item => item.raised && item.drift)).toBe(true)
+  expect(born.particles.some(item => item.kind === 'dirt')).toBe(true)
+  expect(aged.particles).toHaveLength(born.particles.length - 1)
+  expect(aged.particles).toStrictEqual(born.particles.filter(item => item.life > dt).map(item => ({
+    ...item, x: item.x + item.vx * dt, y: item.y + item.vy * dt, life: item.life - dt,
+  })))
+  expect(aged.skids).toStrictEqual(born.skids.map(item => ({ ...item, life: item.life - dt })))
+  expect(aged.nextEmissionId).toBe(born.nextEmissionId)
+})

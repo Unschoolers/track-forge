@@ -6,6 +6,9 @@ import type { RaceParticleKind, RaceParticle, SkidMark, RaceEffectsState, RaceEf
 export type { RaceParticleKind, RaceParticle, SkidMark, RaceEffectsState, RaceEffectEvent } from './raceEffectsTypes'
 
 const MAX_PARTICLES = 180
+// Reserve space for two tire marks and typical particle births per car.
+// This is a capacity hint only. Events and boosts can still append more.
+const EMISSION_HEADROOM_PER_CAR = 2
 // Keep the previous history budget per tire, now with two rear contact tracks.
 const MAX_SKIDS = 240
 const EFFECT_SIZE = {
@@ -53,6 +56,26 @@ function particle(
   }
 }
 
+// Common ground effects outlive their birth tick by dozens of snapshots.
+// Keep each snapshot immutable without spreading every descriptor on every tick.
+function moveParticle(item: RaceParticle, dt: number, life: number): RaceParticle {
+  const x = item.x + item.vx * dt
+  const y = item.y + item.vy * dt
+  const { kind, vx, vy, maxLife, size, emissionId } = item
+  if (item.vehicleId !== undefined || item.raised || item.drift || emissionId === undefined) {
+    return { ...item, x, y, life }
+  }
+  return { kind, x, y, vx, vy, life, maxLife, size, emissionId }
+}
+
+function fadeSkid(item: SkidMark, life: number): SkidMark {
+  const { start, end, maxLife, vehicleId, width } = item
+  if (item.raised || vehicleId === undefined) return { ...item, life }
+  return item.street
+    ? { start, end, life, maxLife, vehicleId, street: true, width }
+    : { start, end, life, maxLife, vehicleId, width }
+}
+
 export function advanceRaceEffects(
   state: RaceEffectsState,
   vehicles: readonly RaceVehicle[],
@@ -63,16 +86,21 @@ export function advanceRaceEffects(
   },
 ): RaceEffectsState {
   const dt = Math.max(0, deltaSeconds)
-  const particles: RaceParticle[] = []
+  const reserve = vehicles.length * EMISSION_HEADROOM_PER_CAR
+  const particles = new Array<RaceParticle>(state.particles.length + reserve)
+  let particleCount = 0
   for (const item of state.particles) {
     const life = item.life - dt
-    if (life > 0) particles.push({ ...item, x: item.x + item.vx * dt, y: item.y + item.vy * dt, life })
+    if (life > 0) particles[particleCount++] = moveParticle(item, dt, life)
   }
-  const skids: SkidMark[] = []
+  particles.length = particleCount
+  const skids = new Array<SkidMark>(state.skids.length + reserve)
+  let skidCount = 0
   for (const item of state.skids) {
     const life = item.life - dt
-    if (life > 0) skids.push({ ...item, life })
+    if (life > 0) skids[skidCount++] = fadeSkid(item, life)
   }
+  skids.length = skidCount
   const previousTires: Record<string, readonly [Vector2, Vector2]> = {}
 
   const frame: EffectFrame = { events, dt, tick, random, isRaised }

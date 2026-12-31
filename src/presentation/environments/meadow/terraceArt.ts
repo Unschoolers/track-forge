@@ -4,6 +4,8 @@ import { fillArtEllipse } from '../zoneArtMaterials'
 import { TERRACE_SHEET, type TerraceBrush as Brush } from '../terraceBrush'
 
 const HALF = .5
+const FLECK_BATCH = 530
+const SPRIG_BATCH = 340
 const SHADE = { halfway: .55, foot: .84, lip: .33, sun: .62, base: .78, shelf: .39 }
 const STONE = {
   bottom: 19, top: 5, tall: 13, minimum: 12, range: 32, chip: 2.6, ledge: 4.6,
@@ -53,7 +55,7 @@ function slab({ ctx, random, night }: Brush, x: number, top: number, w: number):
   strokeArtPath(ctx, [joint, ridge, foot], '#0c112458', crack)
 }
 
-function rockFace(brush: Brush): void {
+function* rockFace(brush: Brush): Generator<void> {
   const { period } = TERRACE_SHEET
   const { minimum, range, stagger, shift } = STONE
   const { random } = brush
@@ -63,6 +65,7 @@ function rockFace(brush: Brush): void {
       slab(brush, x, top + (random() - HALF) * shift, width)
       x += width
     }
+    if (top === STONE.bottom) yield
   }
   wash(brush, STONE.bottom, TERRACE_SHEET.strip, [[0, '#18213700'], [SHADE.halfway, '#131923b5'],
     [SHADE.foot, '#0e151fbe'], [1, '#05151400']])
@@ -82,7 +85,7 @@ function roots({ ctx, random, night }: Brush): void {
   }
 }
 
-function soilFace(brush: Brush): void {
+function* soilFace(brush: Brush): Generator<void> {
   const { ctx, random, night } = brush
   const { face, base, line, shelf, band, grain } = LOAM
   for (let y = face; y < base; y += band) {
@@ -95,6 +98,7 @@ function soilFace(brush: Brush): void {
     }
   }
   roots(brush)
+  yield
   const { grains, stones, grit, pebble, skew } = LOAM
   for (let i = 0; i < grains / stones; i++) {
     const x = random() * TERRACE_SHEET.period, y = base - random() * band + shelf
@@ -105,9 +109,10 @@ function soilFace(brush: Brush): void {
   }
 }
 
-function stipple({ ctx, random, night }: Brush, stone: boolean): void {
+function* stipple({ ctx, random, night }: Brush, stone: boolean): Generator<void> {
   const { grains, length, grit, face, base, band } = LOAM
   for (let i = 0; i < grains; i++) {
+    if (i > 0 && i % FLECK_BATCH === 0) yield
     const x = random() * TERRACE_SHEET.period
     const y = face + random() * (base + band - face)
     const rx = random() * (stone ? grit : length)
@@ -116,7 +121,7 @@ function stipple({ ctx, random, night }: Brush, stone: boolean): void {
   }
 }
 
-function sod(brush: Brush, summit: boolean): void {
+function* sod(brush: Brush, summit: boolean): Generator<void> {
   const { ctx, random, night } = brush
   const { edge, drift, small, span, depth, blade, strand, grit, patch, steps, fall, sprig } = TURF
   const { period } = TERRACE_SHEET
@@ -130,6 +135,7 @@ function sod(brush: Brush, summit: boolean): void {
     fillArtEllipse(ctx, { x, y: y - drift, rx, ry }, moss)
   }
   for (let i = 0; i < grit; i++) {
+    if (i % SPRIG_BATCH === 0) yield
     const x = random() * period, y = edge + (random() - HALF) * strand
     const tip = { x: x + random() * sprig - small, y: y - random() * patch }
     const tint = random() > HALF ? leaf : moss
@@ -159,7 +165,7 @@ function hangingIvy({ ctx, night, random }: Brush): void {
   }
 }
 
-export function paintMeadowStrip(brush: Brush, stone: boolean): void {
+export function* paintMeadowStrip(brush: Brush, stone: boolean): Generator<void> {
   const { night } = brush
   const { strip } = TERRACE_SHEET
   const sun = night ? '#654f4e' : '#bd7e4b'
@@ -168,19 +174,23 @@ export function paintMeadowStrip(brush: Brush, stone: boolean): void {
   wash(brush, 0, strip, [[0, '#06161d00'], [SHADE.lip, '#192c24a0'], [SHADE.sun, '#09121bd9'], [SHADE.base, '#0a17208c'], [1, '#051a1900']])
   wash(brush, LOAM.face, LOAM.base, stone
     ? [[0, rock], [1, rock]] : [[0, base], [SHADE.sun, sun], [1, base]])
-  if (stone) rockFace(brush)
-  else soilFace(brush)
-  stipple(brush, stone)
+  if (stone) yield* rockFace(brush)
+  else yield* soilFace(brush)
+  yield
+  yield* stipple(brush, stone)
+  yield
   if (stone) {
     wash(brush, STONE.lip, STONE.shade, [[0, '#3445249e'], [SHADE.lip, '#14232074'], [1, '#0e1f2b00']])
     brush.ctx.save()
     brush.ctx.scale(1, STONE.turf)
-    sod(brush, true)
+    yield* sod(brush, true)
+    yield
     hangingIvy(brush)
     brush.ctx.restore()
     return
   }
   wash(brush, TURF.edge, LOAM.base, [[0, '#0a1624eb'], [SHADE.shelf, '#06122364'], [1, '#12122100']])
-  sod(brush, false)
+  yield* sod(brush, false)
+  yield
   hangingIvy(brush)
 }

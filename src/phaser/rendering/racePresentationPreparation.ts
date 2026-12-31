@@ -4,6 +4,8 @@ import type { Track } from '@/domain/model'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
+import { prepareRoadContacts } from '@/domain/race/trackContext'
+import { prepareAllTerraceArt, prepareTerrainTerraceArt } from '@/presentation/environments/terraceAtlas'
 import { prepareEnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import type { RaceLoadWork } from './raceLoad'
 import { schedulePreviewSlice } from './racePreparationTasks'
@@ -28,19 +30,27 @@ interface GroundPreparation {
   readonly width: number
   readonly height: number
   readonly lowQuality?: boolean
+  readonly animatedTerrain?: boolean
   readonly paint?: TexturePaint | undefined
   readonly zonePreview?: { prepare(): Generator<void>; cancel(): void } | undefined
   readonly roadZones?: SceneryZones | undefined
   readonly atlasTextures?: GroundAtlasTextures
 }
 
+export function usesAnimatedTerrain(game: Phaser.Game, lowQuality: boolean): boolean {
+  return !lowQuality && !!game.renderer && 'gl' in game.renderer &&
+    !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+}
+
 export function raceGroundPreparation(game: Phaser.Game, track: Track, geometry: TrackGeometry, night: boolean, lowQuality: boolean): GroundPreparation {
   const zones = activeSceneryZones(track)
+  const animate = !lowQuality && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   return {
     textures: game.textures, width: game.scale.width, height: game.scale.height, paint: activeTexturePaint(track),
     roadZones: roadsideZones(normalizeTrackEnvironmentId(track.environmentId), zones), lowQuality, atlasTextures: game.textures,
+    animatedTerrain: usesAnimatedTerrain(game, lowQuality),
     zonePreview: zones.length ? raceZonePreview(game.scene.getScene('RaceScene'), {
-      track, geometry, night, animate: !lowQuality && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      track, geometry, night, animate,
     }) : undefined,
   }
 }
@@ -51,7 +61,9 @@ export function releaseGroundPreparation(ground?: GroundPreparation): void {
 }
 
 export function* prepareStartupAtlas(textures: GroundAtlasTextures, track: Track, geometry: TrackGeometry,
-  night: boolean, surface: SurfaceWeathering): RaceLoadWork {
+  night: boolean, { surface, animatedTerrain }: { surface: SurfaceWeathering; animatedTerrain: boolean }): RaceLoadWork {
+  if (animatedTerrain) for (const _step of prepareAllTerraceArt()) yield 0
+  for (const _step of prepareRoadContacts(geometry.path)) yield 0
   const environment = normalizeTrackEnvironmentId(track.environmentId)
   for (const _step of prepareEnvironmentBitmapArt(environment, night, surface)) yield 0
   yield* prepareRaceAtlas(textures, geometry, night, environment, {
@@ -100,6 +112,8 @@ function* prepareSceneMaterials(
   yield* prepareBridgePresentation(geometry)
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
+  // Keep the first preview slices available for visible ground and scenery.
+  yield* prepareRoadContacts(geometry.path)
 }
 
 export function* prepareRacePresentation(
@@ -116,7 +130,14 @@ export function* prepareRacePresentation(
   // Give the flyover's spare time to resumable pages first. On Start
   // finish the other layers before reporting the exact atlas percentage.
   const materials = prepareSceneMaterials(geometry, environmentId, night, ground, surface)
-  if (stage === 'launch') for (const _step of materials) yield 0
+  if (stage === 'launch') {
+    for (const _step of materials) yield 0
+    // Slice the hill artwork during local preload. Nearby and editor races
+    // can still obtain the identical sheet synchronously at scene creation.
+    if (ground?.animatedTerrain && surface !== 'snow' && geometry.path.terrainSurface.contours.some(c => c.kind === 'hill')) {
+      for (const _step of prepareTerrainTerraceArt(environmentId, night)) yield 0
+    }
+  }
   if (ground?.atlasTextures) {
     yield* prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, { surface, roadZones: ground.roadZones })
   }

@@ -228,26 +228,30 @@ function roadAboveVehicle(
   )
 }
 
-// Open stages can be long. Build a lazy, path-owned spatial lookup only when
-// the local road is lost; query just the cells within the support radius.
+// Open stages query just the cells within the support radius.
+const CONTACT_BATCH = 256
 type IndexedRoadSample = readonly [number, RoadPath['points'][number]]
 const openRoadContactCells = new WeakMap<RoadPath, Map<string, IndexedRoadSample[]>>()
 
 function roadContactCellKey(x: number, y: number): string { return `${x}:${y}` }
 
+function* buildOpenContacts(path: RoadPath): Generator<void, Map<string, IndexedRoadSample[]>> {
+  const size = ROAD_GEOMETRY.onRoadRadius
+  const cells = new Map<string, IndexedRoadSample[]>()
+  for (const [index, point] of path.points.entries()) {
+    const key = roadContactCellKey(Math.floor(point.x / size), Math.floor(point.y / size))
+    const cell = cells.get(key)
+    if (cell) cell.push([index, point])
+    else cells.set(key, [[index, point]])
+    if ((index + 1) % CONTACT_BATCH === 0) yield
+  }
+  openRoadContactCells.set(path, cells)
+  return cells
+}
+
 function* openRoadContactCandidates(path: RoadPath, vehicle: Vector2): Iterable<IndexedRoadSample> {
   const size = ROAD_GEOMETRY.onRoadRadius
-  let cells = openRoadContactCells.get(path)
-  if (!cells) {
-    cells = new Map()
-    for (const [index, point] of path.points.entries()) {
-      const key = roadContactCellKey(Math.floor(point.x / size), Math.floor(point.y / size))
-      const cell = cells.get(key)
-      if (cell) cell.push([index, point])
-      else cells.set(key, [[index, point]])
-    }
-    openRoadContactCells.set(path, cells)
-  }
+  const cells = openRoadContactCells.get(path) ?? finishContacts(buildOpenContacts(path))
   const x = Math.floor(vehicle.x / size)
   const y = Math.floor(vehicle.y / size)
   for (let dy = -1; dy <= 1; dy++) {
@@ -258,8 +262,59 @@ function* openRoadContactCandidates(path: RoadPath, vehicle: Vector2): Iterable<
   }
 }
 
-function outsideCircuitContactBound(path: RoadPath, dx: number, dy: number, axisBound: number): boolean {
-  return path.closed && Math.max(Math.abs(dx), Math.abs(dy)) > axisBound
+// Preserve circuit traversal order, including crossing ties. A local sample
+// already gives an upper bound on the nearest distance anywhere on the lap.
+const CONTACT_GROUP_SIZE = 24
+const circuitGroups = new WeakMap<RoadPath, readonly ContactGroup[]>()
+interface ContactGroup {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  first: number
+}
+
+function* buildContactGroups(path: RoadPath): Generator<void, ContactGroup[]> {
+  const groups: ContactGroup[] = []
+  for (const [index, point] of path.points.entries()) {
+    let group = groups.at(-1)
+    if (!group || index - group.first === CONTACT_GROUP_SIZE) {
+      group = { left: point.x, top: point.y, right: point.x, bottom: point.y, first: index }
+      groups.push(group)
+    }
+    group.left = Math.min(group.left, point.x)
+    group.top = Math.min(group.top, point.y)
+    group.right = Math.max(group.right, point.x)
+    group.bottom = Math.max(group.bottom, point.y)
+    if ((index + 1) % CONTACT_BATCH === 0) yield
+  }
+  circuitGroups.set(path, groups)
+  return groups
+}
+
+/** Only completed indexes are shared. Abandoning a preview cannot publish a partial route. */
+export function* prepareRoadContacts(path: RoadPath): Generator<void> {
+  if (path.closed) {
+    if (!circuitGroups.has(path)) yield* buildContactGroups(path)
+  } else if (!openRoadContactCells.has(path)) {
+    yield* buildOpenContacts(path)
+  }
+}
+
+// Verifiers and races without a presentation preload use the same builders.
+function finishContacts<T>(work: Generator<void, T>): T {
+  let step = work.next()
+  while (!step.done) step = work.next()
+  return step.value
+}
+
+function outsideContactGroup(group: ContactGroup, vehicle: Vector2, bound: number): boolean {
+  return group.left - vehicle.x > bound || vehicle.x - group.right > bound ||
+    group.top - vehicle.y > bound || vehicle.y - group.bottom > bound
+}
+
+function contactBound(distance: number): number {
+  return Math.max(distance, ROAD_GEOMETRY.onRoadRadius) * (1 + 4 * Number.EPSILON)
 }
 
 /** Search beyond the route window only after the previously followed road is left. */
@@ -267,32 +322,40 @@ function reacquireRoad(
   path: RoadPath,
   vehicle: Pick<RaceVehicle, 'x' | 'y' | 'z'>,
   terrainHeight: number,
+  localDistance: number,
 ): NearestPathPoint | undefined {
   let nearest: NearestPathPoint | undefined
   let compatible: NearestPathPoint | undefined
-  let axisBound = Infinity
-  const candidates = path.closed ? path.points.entries() : openRoadContactCandidates(path, vehicle)
-  for (const [index, point] of candidates) {
+  let axisBound = path.closed ? contactBound(localDistance) : Infinity
+  function inspect(index: number, point: RoadPath['points'][number]): void {
     const dx = point.x - vehicle.x
+    if (Math.abs(dx) > axisBound) return
     const dy = point.y - vehicle.y
-    // A closed circuit must also retain the nearest sample outside the road
-    // footprint. Reject only samples that cannot improve either selection;
-    // leave a few ulps for hypot rounding and keep the original tie order.
-    if (outsideCircuitContactBound(path, dx, dy, axisBound)) continue
+    if (Math.abs(dy) > axisBound) return
     const distance = Math.hypot(dx, dy)
-    if (!nearest || distance < nearest.distance) {
+    if (path.closed && (!nearest || distance < nearest.distance)) {
       nearest = { index, point, distance }
-      axisBound = Math.max(distance, ROAD_GEOMETRY.onRoadRadius) * (1 + 4 * Number.EPSILON)
+      axisBound = Math.min(axisBound, contactBound(distance))
     }
-    if (
-      distance <= ROAD_GEOMETRY.onRoadRadius &&
-      (!compatible || distance < compatible.distance) &&
-      heightCompatible(path, index, terrainHeight, vehicle.z)
-    ) {
+    if (distance <= ROAD_GEOMETRY.onRoadRadius &&
+        (!compatible || distance < compatible.distance) &&
+        heightCompatible(path, index, terrainHeight, vehicle.z)) {
       compatible = { index, point, distance }
     }
   }
-  return compatible ?? (path.closed ? nearest : undefined)
+  if (!path.closed) {
+    for (const [index, point] of openRoadContactCandidates(path, vehicle)) inspect(index, point)
+    return compatible
+  }
+  for (const group of circuitGroups.get(path) ?? finishContacts(buildContactGroups(path))) {
+    if (outsideContactGroup(group, vehicle, axisBound)) continue
+    const end = Math.min(group.first + CONTACT_GROUP_SIZE, path.points.length)
+    for (let index = group.first; index < end; index++) {
+      const point = path.points[index]
+      if (point) inspect(index, point)
+    }
+  }
+  return compatible ?? nearest
 }
 
 /** Check other crossing arms only when the followed deck is above the car. */
@@ -352,7 +415,7 @@ export function getVehicleStepContext(
   let roadSurface = path.roadSurface.at(local.index, vehicle)
   if (vehicle.player !== false) {
     if (!localOnly && local.distance > ROAD_GEOMETRY.onRoadRadius) {
-      const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
+      const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight, local.distance)
       if (reacquired && canReacquire(path, local, reacquired)) {
         nearest = reacquired
         roadSurface = path.roadSurface.at(nearest.index, vehicle)
