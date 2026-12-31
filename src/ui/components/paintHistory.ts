@@ -67,6 +67,19 @@ export function createPaintHistory(load: LoadHistory, close: () => void, backLab
   let disposed = false
   const more = button('Load history', 'paint-history-more', () => { void next() }, 'button')
   const back = button(backLabel, 'paint-history-back', close, 'button')
+  function applyPage(page: PaintHistoryPage, reset: boolean): void {
+    const retained = reset && mergePaintPage(list, page)
+    if (!retained) {
+      if (reset) list.replaceChildren()
+      for (const tx of page.items) list.append(transactionRow(tx))
+      cursor = page.nextBefore
+    }
+    refreshing = false
+    loaded = true
+    status.textContent = list.childElementCount ? '' : 'No transactions yet.'
+    more.hidden = cursor === undefined
+    more.textContent = 'Load older'
+  }
   async function next(): Promise<void> {
     if (disposed || pending || (!refreshing && loaded && cursor === undefined)) return
     const reset = refreshing
@@ -78,17 +91,7 @@ export function createPaintHistory(load: LoadHistory, close: () => void, backLab
     try {
       const page = await load(reset ? undefined : cursor, controller.signal)
       if (disposed || controller.signal.aborted) return
-      const retained = reset && mergePaintPage(list, page)
-      if (!retained) {
-        if (reset) list.replaceChildren()
-        for (const tx of page.items) list.append(transactionRow(tx))
-        cursor = page.nextBefore
-      }
-      refreshing = false
-      loaded = true
-      status.textContent = list.childElementCount ? '' : 'No transactions yet.'
-      more.hidden = cursor === undefined
-      more.textContent = 'Load older'
+      applyPage(page, reset)
     } catch (error) {
       if (!disposed && !controller.signal.aborted) {
         status.textContent = error instanceof Error ? error.message : 'Could not load transactions.'

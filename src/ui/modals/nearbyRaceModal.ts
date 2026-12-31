@@ -90,14 +90,25 @@ export function createNearbyRaceModal(
   return frame.overlay
 }
 
+function nearbyModalTitle({ phase, cup, canRematch }: NearbyModalSnapshot): string {
+  if (canRematch) return 'Next race'
+  if (phase === 'idle') return 'Multiplayer'
+  if (phase === 'lobby') return 'Race Lobby'
+  return cup ? 'Nearby Cup' : 'Nearby Race'
+}
+
+function nearbyModalSubtitle({ phase, cup }: NearbyModalSnapshot, track: string | undefined, room: string | null): string {
+  if (phase === 'idle') return `Local racing · Up to ${MAX_PLAYERS} players`
+  if (phase === 'lobby') return [track ?? 'Next race', room].filter(Boolean).join(' · ')
+  return room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`)
+}
+
 function createNearbyModalFrame(
   snapshot: NearbyModalSnapshot, track: string | undefined, room: string | null, close: () => void,
 ): ReturnType<typeof createModalFrame> {
-  const { phase, cup, canRematch } = snapshot
-  const title = canRematch ? 'Next race' : phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race'
-  const subtitle = phase === 'idle' ? `Local racing · Up to ${MAX_PLAYERS} players`
-    : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ')
-    : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`)
+  const { phase } = snapshot
+  const title = nearbyModalTitle(snapshot)
+  const subtitle = nearbyModalSubtitle(snapshot, track, room)
   const className = phase === 'lobby'
     ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
     : 'nearby-race-modal nearby-static-modal'
@@ -167,14 +178,17 @@ function renderNearbyOpening({ frame }: NearbyModalContext): void {
   frame.body.append(element('p', 'modal-subtitle', 'Opening nearby room…'))
 }
 
+function appendNearbyHostAddress(frame: NearbyModalContext['frame'], snapshot: NearbyModalSnapshot, connections: NearbyConnectionModes | undefined): void {
+  if (snapshot.canRematch || connections?.current() !== 'lan') return
+  const ip = connections.hostAddress()
+  frame.body.append(element('p', 'modal-subtitle',
+    ip ? `JOIN BY IP · Host address: ${ip} · TCP 47832`
+      : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
+}
+
 function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyModalContext): void {
   const { track, purpose, players, canStart, cup, sharedCount } = snapshot
-  if (!snapshot.canRematch && connections?.current() === 'lan') {
-    const ip = connections.hostAddress()
-    frame.body.append(element('p', 'modal-subtitle',
-      ip ? `JOIN BY IP · Host address: ${ip} · TCP 47832`
-        : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
-  }
+  appendNearbyHostAddress(frame, snapshot, connections)
   const round = cup ? ` · Cup ${cup.index + (snapshot.canRematch ? 2 : 1)}/${cup.total}` : ''
   const name = snapshot.canRematch ? cup?.nextTrack ?? track : track
   const roster = purpose === 'share' ? `Sharing with ${players - 1}/3 nearby friends` : `${players}/${MAX_PLAYERS} players`

@@ -838,11 +838,14 @@ function updateCarChoices(controls: Map<CarId, HTMLButtonElement>, states: Map<C
   for (const [car, choice] of controls) {
     choice.setAttribute('aria-pressed', String(car === selectedCar))
     const free = pointsRemaining(car), edited = hasChanges(car)
-    const indicator = states.get(car)
-    if (indicator) indicator.textContent = free > 0 ? `+${free} free` : edited ? 'Edited' : ''
-    choice.dataset.draftState = edited ? 'edited' : 'ready'
-    choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : edited ? 'edited' : 'ready'}`)
+    updateCarChoiceDraft(choice, states.get(car), car, free, edited)
   }
+}
+
+function updateCarChoiceDraft(choice: HTMLButtonElement, indicator: HTMLElement | undefined, car: CarId, free: number, edited: boolean): void {
+  if (indicator) indicator.textContent = free > 0 ? `+${free} free` : edited ? 'Edited' : ''
+  choice.dataset.draftState = edited ? 'edited' : 'ready'
+  choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : edited ? 'edited' : 'ready'}`)
 }
 
 function syncVehicleArtwork({ visible, tab, key, previousKey, target, car, paint, skin, name, appearance }: {

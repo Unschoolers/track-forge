@@ -144,16 +144,17 @@ function rewardCell(slot: ForgeSpin, reached: boolean, actions: RoadActions) {
   if (!reward) return element('span', 'forge-start', earned ? 'Unlocked' : 'First activity')
   if (reward.kind === 'spin') return spinCell(slot, earned, actions)
   const state = earned ? 'earned' : 'locked'
+  const collectibleState = gated ? 'preview' : state
   if (reward.kind === 'card') {
     const card = collectibleCard(slot, reward, earned, actions)
-    return rewardDetail(card, gated ? 'preview' : state, reward.rarity, 'Card + avatar')
+    return rewardDetail(card, collectibleState, reward.rarity, 'Card + avatar')
   }
   if (reward.kind === 'background') {
     const cell = createMenuAction('', `forge-background-${slot.day}-${slot.lane}`, () => actions.previewBackground(reward, earned))
     cell.classList.add('forge-cell', 'forge-background-preview')
     cell.append(artwork(seasonBackgroundUrl(reward.artwork)))
     cell.setAttribute('aria-label', `View ${reward.title} background · ${earned ? 'Earned' : 'Locked · Preview'}`)
-    return rewardDetail(cell, gated ? 'preview' : state, reward.title, 'Home background')
+    return rewardDetail(cell, collectibleState, reward.title, 'Home background')
   }
   const prize = element('span', 'forge-cell')
   if (reward.kind === 'reaction') {

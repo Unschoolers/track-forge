@@ -527,7 +527,7 @@ async function openChallengeMessage(context: InboxContext, message: InboxMessage
 }
 
 async function openInboxMessage(context: InboxContext, message: InboxMessage, navigate: boolean, direct = false): Promise<void> {
-  const { state, alive, access, status } = context
+  const { state, alive, access } = context
   if (state.busy || state.reveal || !alive()) return
   state.busy = true
   updateInboxControls(context)
@@ -541,13 +541,16 @@ async function openInboxMessage(context: InboxContext, message: InboxMessage, na
       if (navigate && alive() && action) access.navigate(action)
     }
   } catch (error) {
-    if (alive()) {
-      console.error('Inbox acknowledgement failed', error)
-      status.textContent = navigate && message.event.kind === 'track-challenge' ? 'Unable to open challenge. Retry the message.' : 'Unable to update message. Refresh to retry.'
-    }
+    reportInboxOpenFailure(context, message, navigate, error)
   } finally { state.busy = false; updateInboxControls(context) }
 }
 
+
+function reportInboxOpenFailure({ alive, status }: InboxContext, message: InboxMessage, navigate: boolean, error: unknown): void {
+  if (!alive()) return
+  console.error('Inbox acknowledgement failed', error)
+  status.textContent = navigate && message.event.kind === 'track-challenge' ? 'Unable to open challenge. Retry the message.' : 'Unable to update message. Refresh to retry.'
+}
 
 async function acknowledgeInboxMessage(context: InboxContext, message: InboxMessage): Promise<void> {
   const { access, abort, alive, rows, state } = context

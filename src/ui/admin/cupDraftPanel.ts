@@ -217,6 +217,13 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>, 
   return { includedRewards, legendaryPreview, extraRewardHelp, updateSkins }
 }
 
+function createCommonCupRacerCard(asset: NonNullable<ReturnType<typeof cardAsset>>, record: Awaited<ReturnType<RacerClient['readAsset']>> | undefined): HTMLElement {
+  if (record && (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload')) throw new Error('Published Common card artwork unavailable.')
+  const card = 'car' in asset ? createBundledRacerPreview(asset, 'Common') : record ? createRacerEditorPreview(record, 'Common') : undefined
+  if (!card) throw new Error('Common card artwork unavailable.')
+  return card
+}
+
 function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'readAsset'> | undefined, includedRewards: HTMLElement, legendaryPreview: HTMLImageElement, resetReview: () => void) {
   const racer = element('select', 'admin-announcement-input')
   racer.setAttribute('aria-label', 'Racer reward')
@@ -239,9 +246,7 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
     try {
       const [record, portrait] = await Promise.all(['id' in asset ? racerClient.readAsset(asset) : undefined, loadRacerPortrait(racerClient, avatarAsset(selected.definition, 'Common'))])
       if (token !== previewGeneration) return
-      if (record && (record.content.kind !== 'racer-card' || record.content.artwork.type !== 'upload')) throw new Error('Published Common card artwork unavailable.')
-      const card = 'car' in asset ? createBundledRacerPreview(asset, 'Common') : record ? createRacerEditorPreview(record, 'Common') : undefined
-      if (!card) throw new Error('Common card artwork unavailable.')
+      const card = createCommonCupRacerCard(asset, record)
       applyCupScene(card, resolveRacerScene(selected.definition.scenes, 'Common'))
       const art = card.querySelector('img')
       if (art) art.alt = `${selected.definition.label} Common racer card`

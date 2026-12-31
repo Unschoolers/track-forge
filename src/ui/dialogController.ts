@@ -31,6 +31,16 @@ function automaticFocusTarget(control: HTMLElement): boolean {
   return !control.matches('input, textarea, select, [contenteditable]')
 }
 
+function focusDialog(dialog: HTMLElement, action: string | undefined): void {
+  const safe = focusable(dialog).filter(automaticFocusTarget)
+  const control = (action ? safe.find(item => item.dataset.action === action) : undefined) ?? safe[0]
+  if (control) control.focus({ preventScroll: true })
+  else {
+    dialog.tabIndex = -1
+    dialog.focus({ preventScroll: true })
+  }
+}
+
 function changedQuestPeriod(previous: AppOverlay, next: AppOverlay, active: Element | null): boolean {
   return next.type === 'quests' && previous.type === 'quests' &&
     next.period !== previous.period && active instanceof HTMLElement &&
@@ -92,14 +102,7 @@ export class DialogController {
     const dialog = root.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
     if (dialog) {
       document.addEventListener('keydown', this.onKeyDown)
-      const controls = focusable(dialog)
-      const safe = controls.filter(automaticFocusTarget)
-      const control = (this.dialogAction ? safe.find(item => item.dataset.action === this.dialogAction) : undefined) ?? safe[0]
-      if (control) control.focus({ preventScroll: true })
-      else {
-        dialog.tabIndex = -1
-        dialog.focus({ preventScroll: true })
-      }
+      focusDialog(dialog, this.dialogAction)
       const body = dialog.querySelector<HTMLElement>('.modal-body')
       if (body) body.scrollTop = this.dialogScroll
     } else if (isOpen(this.previousOverlay) && !isOpen(overlay)) {

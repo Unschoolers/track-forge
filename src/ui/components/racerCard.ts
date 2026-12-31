@@ -71,6 +71,10 @@ function setRewardArt(art: HTMLImageElement, reward: RewardReveal, winter: Retur
   setRacerImage(art, reward.preview && artworkOverride ? artworkOverride : src, fallback)
 }
 
+function rewardCardBadgeText(reward: RewardReveal, seasonTitle: string | undefined): string {
+  return reward.kind === 'card' ? (reward.preview ? 'Example #' : 'World #') + reward.award.rank : seasonTitle ?? 'Avatar'
+}
+
 /** The same physical card is used for reveals, previews and fullscreen inspection. */
 export function createRacerCard(reward: RewardReveal, options: CardOptions) {
   const { collected, celebrating } = options
@@ -91,8 +95,7 @@ export function createRacerCard(reward: RewardReveal, options: CardOptions) {
   setRewardArt(art, reward, winter, options.artworkOverride)
   if (collected && !winter) applyRacerTint(art, card)
   caption.textContent = rarity
-  if (reward.kind === 'card') badge.textContent = (reward.preview ? 'Example #' : 'World #') + reward.award.rank
-  else badge.textContent = seasonTitle ?? 'Avatar'
+  badge.textContent = rewardCardBadgeText(reward, seasonTitle)
   if (winter && placement && reward.revealed && !celebrating) attachCardFlip(stage, seasonCardBack(winter, placement, reward.preview, options.readHistory), 'Show season details', !reward.preview)
   if (collected && reward.kind === 'card' && options.history) attachCollectionStats(stage, reward.award, options.history)
   return { stage, card, front, back, winter, placement, seasonTitle }

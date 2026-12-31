@@ -45,7 +45,7 @@ Use the exact fetched PR base commit instead of `origin/main` when appropriate. 
 | Invalid types, missing or unused declarations, incorrect property access | Frontend and API TypeScript checks |
 | Biome errors/warnings, including descending CSS selector specificity | `npm run lint` |
 | Cyclomatic complexity above 20, more than 3 nested callbacks or blocks, more than 5 parameters, explicit any, function over 80 code lines, file over 1,000 lines | `npm run verify:complexity` (existing test/vendor exemptions) |
-| Cognitive complexity above 15 | `npm run verify:cognitive` (blocking in existing strict scopes; remaining findings advisory) |
+| Cognitive complexity above 15 | `npm run verify:cognitive` (blocking in all player/admin UI and other strict scopes; remaining findings advisory) |
 | Unapproved custom optics or duplicate seasonal reveal implementations | Existing UI material and seasonal boundary verifiers |
 
 Magic-number severity remains unchanged. These checks use the existing rule configurations, not a second copy of the thresholds. A clean static report does not establish functional correctness. Run the affected unit/component and configuration contract tests identified by the dependency-impact review first, then the full verification and scoped device/browser tests. For mobile changes verify actual viewport, scroll, Back, focus and touch behavior in portrait and landscape; do not weaken a test solely because a redesign fails it. For test timeouts, distinguish a reproducible regression from runner contention; do not globally inflate timeouts.

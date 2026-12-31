@@ -232,6 +232,18 @@ function isCompactWorkshop(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(max-width: 700px) and (orientation: portrait)').matches
 }
 
+function appendTrackSharingActions(track: Track, options: HTMLDetailsElement, menu: HTMLElement, context: TrackCardContext, readOnly: boolean): void {
+  if (isSeededTrack(track)) return
+  const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; context.actions.share(track) })
+  share.setAttribute('aria-label', `Share ${track.name}`)
+  menu.append(share)
+  if (!readOnly && (!context.race || context.racePicker) && context.actions.publish) {
+    const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; context.actions.publish?.(track) })
+    publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
+    menu.append(publish)
+  }
+}
+
 function createTrackCardMenu(track: Track, official: boolean, context: TrackCardContext): HTMLElement | undefined {
   if (official || context.choosingNearby) return undefined
   const options = element('details', 'track-card-overflow')
@@ -246,16 +258,7 @@ function createTrackCardMenu(track: Track, official: boolean, context: TrackCard
     edit.setAttribute('aria-label', `${view === 'VIEW' ? 'View' : 'Edit'} ${track.name}`)
     menu.append(edit)
   }
-  if (!isSeededTrack(track)) {
-    const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; context.actions.share(track) })
-    share.setAttribute('aria-label', `Share ${track.name}`)
-    menu.append(share)
-    if (!readOnly && (!context.race || context.racePicker) && context.actions.publish) {
-      const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; context.actions.publish?.(track) })
-      publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
-      menu.append(publish)
-    }
-  }
+  appendTrackSharingActions(track, options, menu, context, readOnly)
   if ((!context.race || context.racePicker) && !isSeededTrack(track)) {
     const remove = iconAction('DELETE', 'delete', `delete-${track.id}`, () => { options.open = false; context.actions.delete(track) }, 'danger')
     remove.setAttribute('aria-label', `Delete ${track.name}`)
