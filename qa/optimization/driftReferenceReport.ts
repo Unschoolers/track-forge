@@ -8,7 +8,7 @@ import { MIN_DRIFT_REFERENCE_PROFILES, simulateDriftReference } from '../lanes/d
 
 const REPORT_VERSION = 1
 
-interface ReferenceCourse {
+export interface ReferenceCourse {
   readonly id: string
   readonly name: string
   readonly revision?: number
@@ -18,7 +18,7 @@ interface ReferenceCourse {
 export const driftReferencePresets = [
   { id: 'sprint', name: 'S-bend', layout: sprint },
   { id: 'circuit', name: 'Parking loop', layout: circuit },
-] satisfies readonly ReferenceCourse[]
+] as const satisfies readonly ReferenceCourse[]
 
 export function readDriftReferenceInput(raw: string): readonly ReferenceCourse[] {
   if (raw.length > MAX_TRACK_EXPORT_CHARS) throw new RangeError('Drift input exceeds the track size limit')

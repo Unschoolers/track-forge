@@ -7,7 +7,7 @@ import { adaptiveDriftControls, type DriftControls } from './driftGarageInputs'
 
 export const MIN_DRIFT_REFERENCE_PROFILES = 3
 const MIDPOINT_RATIO = 0.5
-const PEDALS = ['manual', 'auto'] as const
+export const PEDALS = ['manual', 'auto'] as const
 type Pedals = typeof PEDALS[number]
 
 /** One feedback driver under one pedal mode. Counts across exclusions can overlap. */
@@ -24,7 +24,21 @@ export interface DriftReferenceTrial {
   readonly detachedTicks: number
 }
 
-function driveTrial(initial: DriftRun, profile: DriftControls, pedals: Pedals): DriftReferenceTrial {
+function advanceDriver(run: DriftRun, controls: ReturnType<DriftControls['begin']>, pedals: Pedals) {
+  const input = controls(run)
+  return pedals === 'auto' ? applyDriftAutoThrottle(run, { ...input, throttle: 1 }) : input
+}
+
+function assertFinite(run: DriftRun, profile: DriftControls, pedals: Pedals) {
+  const { x, y, angle, vx, vy } = run.driver
+  if (![x, y, angle, vx, vy, run.score.banked, run.progress.distance].every(Number.isFinite)) {
+    throw new Error(`Non-finite Drift state under ${profile.name} with ${pedals} pedals`)
+  }
+}
+
+function driveTrial(initial: DriftRun, profile: DriftControls, pedals: Pedals): DriftReferenceTrial
+function driveTrial(initial: DriftRun, profile: DriftControls, pedals: Pedals, cleanOnly: true): DriftReferenceTrial | null
+function driveTrial(initial: DriftRun, profile: DriftControls, pedals: Pedals, cleanOnly = false): DriftReferenceTrial | null {
   const controls = profile.begin()
   let run = initial
   let outOfBoundsTicks = 0
@@ -33,19 +47,19 @@ function driveTrial(initial: DriftRun, profile: DriftControls, pedals: Pedals): 
   let brakingTicks = 0
   let wasBraking = false
   while (run.status === 'driving') {
-    const input = controls(run)
-    const applied = pedals === 'auto' ? applyDriftAutoThrottle(run, { ...input, throttle: 1 }) : input
+    const applied = advanceDriver(run, controls, pedals)
     brakeTaps += Number(applied.braking && !wasBraking)
     brakingTicks += Number(applied.braking)
     wasBraking = applied.braking
     run = stepDriftRun(run, applied)
     outOfBoundsTicks += Number(!run.progress.inBounds)
     detachedTicks += Number(!run.progress.attached)
+    if (cleanOnly && (outOfBoundsTicks || detachedTicks)) {
+      assertFinite(run, profile, pedals)
+      return null
+    }
   }
-  const { x, y, angle, vx, vy } = run.driver
-  if (![x, y, angle, vx, vy, run.score.banked, run.progress.distance].every(Number.isFinite)) {
-    throw new Error(`Non-finite Drift state under ${profile.name} with ${pedals} pedals`)
-  }
+  assertFinite(run, profile, pedals)
   return {
     profile: profile.name, pedals, brakeTaps, brakingTicks, status: run.status, gates: run.progress.gate, points: run.score.banked,
     finishTicks: run.status === 'finished' ? run.ticks - 1 + (run.progress.finishFraction ?? 1) : null,
@@ -76,7 +90,7 @@ function summarizeReference(profiles: readonly DriftReferenceTrial[]) {
   return { counts, range, reference }
 }
 
-function median(scores: readonly number[]): number {
+export function median(scores: readonly number[]): number {
   const left = scores[Math.floor((scores.length - 1) * MIDPOINT_RATIO)]
   const right = scores[Math.floor(scores.length * MIDPOINT_RATIO)]
   if (left === undefined || right === undefined) throw new Error('Missing drift reference samples')
@@ -89,4 +103,32 @@ export function simulateDriftReference(layout: Layout, car: CarId, build: DriftB
   const initial = startDriftRun(road(course), car, course.laps, course.seconds, { build: selected })
   const profiles = adaptiveDriftControls.flatMap(profile => PEDALS.map(pedals => driveTrial(initial, profile, pedals)))
   return { car, build: selected, profiles, ...summarizeReference(profiles) }
+}
+
+export interface DriftMeasurement {
+  readonly build: DriftBuild
+  readonly manual: readonly number[]
+  readonly auto: readonly number[]
+}
+
+// Off-course attempts can never qualify. Charge them zero and stop at the first violation.
+// The original reference mode still records every tick, including recoveries and DNFs.
+function cleanPoints(run: DriftRun, profile: DriftControls, pedals: Pedals): number {
+  const trial = driveTrial(run, profile, pedals, true)
+  return trial && cleanScoringFinish(trial) ? trial.points : 0
+}
+
+export function measureDriftBuilds(layout: Layout, car: CarId, builds: readonly DriftBuild[],
+  drivers: readonly DriftControls[] = adaptiveDriftControls): DriftMeasurement[] {
+  const course = normalizeDriftLayout(layout)
+  const path = road(course)
+  return builds.map(candidate => {
+    const build = createDriftBuild(candidate)
+    const initial = startDriftRun(path, car, course.laps, course.seconds, { build })
+    return {
+      build,
+      manual: drivers.map(profile => cleanPoints(initial, profile, 'manual')),
+      auto: drivers.map(profile => cleanPoints(initial, profile, 'auto')),
+    }
+  })
 }
