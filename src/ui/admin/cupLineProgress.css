@@ -6,3 +6,8 @@
 .admin-line-meter:first-child { font-size: 1.12rem; }
 .admin-line-percent { font-variant-numeric: tabular-nums; color: var(--tf-accent); }
 .admin-line-verification { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
+.admin-line-notes { grid-column: 1 / -1; display: grid; gap: .3rem; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.admin-line-finding { color: var(--tf-accent); }
+.admin-line-notes:empty { display: none; }
+.admin-line-evidence summary { padding-block: .75rem; min-height: 44px; font-size: .875rem; cursor: pointer; }
+.admin-line-evidence[open] { padding-bottom: .4rem; }
