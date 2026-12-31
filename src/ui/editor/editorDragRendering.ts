@@ -22,6 +22,9 @@ function sameEditorControls(a: EditorUiState, b: EditorUiState): boolean {
 
 function dragPositionChanged(previous: AppSnapshot, next: AppSnapshot): boolean {
   if (previous.editorUi.tool !== next.editorUi.tool) return false
+  if (next.driftEditor && next.driftEditor === previous.driftEditor && next.editorUi.tool === 'draw') {
+    return next.editor.points !== previous.editor.points
+  }
   if (next.editorUi.tool === 'select') {
     return next.editor.points !== previous.editor.points && next.editor.points.length === previous.editor.points.length
   }

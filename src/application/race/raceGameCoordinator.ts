@@ -1,8 +1,10 @@
+import { driftLayout, exitDriftDraft } from '../editor/driftDraft'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { restoreLastChallenge } from './restoreLastChallenge'
 import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { raceAgainTrackFields } from '@/application/appState'
+import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { DriftCourseFlow } from './driftCourseFlow'
 import { createDriftBuild, DEFAULT_DRIFT_BUILDS, type DriftBuild } from '@/domain/race/driftBuild'
 import { isCarId, type CarId, type Track } from '@/domain/model'
@@ -70,7 +72,7 @@ const DRIVE_TIME_DECIMALS = 2
 type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
 type DriftCommand = Extract<AppCommand, { type: 'start-drift' }>
 type DriftEditorCommand = Extract<AppCommand, { type: 'open-drift' | 'start-drift' | 'tune-drift' | 'save-drift-build' }>
-type DriftReturn = Pick<import('../appState').DriftOverlay, 'source' | 'course'> & Pick<DriftCommand, 'layout' | 'car'> & Pick<AppSnapshot, 'currentTrack'> & {
+type DriftReturn = Pick<import('../appState').DriftOverlay, 'source' | 'course' | 'solo'> & Pick<DriftCommand, 'layout' | 'car'> & Pick<AppSnapshot, 'currentTrack'> & {
   readonly owner: string
   readonly epoch: number | undefined
 }
@@ -99,6 +101,11 @@ export class RaceGameCoordinator {
 
   constructor(private readonly dependencies: RaceGameDependencies) {
     this.courses = new DriftCourseFlow({
+      play: (state, draft) => {
+        const owner = this.driftEditorOwner(state)
+        if (owner) void this.launchDrift(state.overlay, { owner, epoch: dependencies.challengeEpoch?.(),
+          layout: driftLayout(state, draft), car: draft.car, currentTrack: state.currentTrack })
+      },
       store: dependencies.driftCourses, createId: dependencies.createDriftId,
       owner: () => dependencies.driftOwner?.(), epoch: () => dependencies.challengeEpoch?.(),
       available: () => !!this.driftEditorOwner(this.state),
@@ -171,7 +178,8 @@ export class RaceGameCoordinator {
   }
 
   private driftEditorOwner(state: AppSnapshot): string | undefined {
-    if (state.mode !== 'home' || !canAuthorPlayground(state) || this.dependencies.nearbyBusy()) return undefined
+    if (state.mode !== 'home' && !(state.mode === 'editor' && state.driftEditor)) return undefined
+    if (!canAuthorPlayground(state) || this.dependencies.nearbyBusy()) return undefined
     return this.dependencies.driftOwner?.()
   }
 
@@ -188,9 +196,17 @@ export class RaceGameCoordinator {
         this.dependencies.update({ ...state, overlay: { type: 'drift-garage', car: command.car, editor: state.overlay }, notice: null })
         return
       }
-      void this.launchDrift(state.overlay, { ...state.overlay, owner, epoch: this.dependencies.challengeEpoch?.(),
-        layout: command.layout, car: command.car, currentTrack: state.currentTrack })
+      this.startDrift(state.overlay, owner, command)
     }
+  }
+
+  private startDrift(overlay: import('../appState').DriftOverlay, owner: string, command: DriftCommand): void {
+    // Only the editor can submit a draft. Retry keeps both the original course and car.
+    const layout = overlay.solo ? overlay.layout : command.layout
+    const car = overlay.solo && overlay.result ? overlay.car : command.car
+    if (!layout || !car) return
+    void this.launchDrift(overlay, { ...overlay, owner, epoch: this.dependencies.challengeEpoch?.(),
+      layout, car, currentTrack: this.state.currentTrack })
   }
 
   private saveDriftBuild(build: DriftBuild): void {
@@ -219,13 +235,15 @@ export class RaceGameCoordinator {
 
   private canLaunchDrift(overlay: AppSnapshot['overlay'], context: DriftReturn): boolean {
     const { nearbyBusy, raceSession, isDestroyed } = this.dependencies
-    return !isDestroyed?.() && this.state.mode === 'home' && this.state.overlay === overlay &&
+    return !isDestroyed?.() && this.driftEditorOwner(this.state) === context.owner && this.state.overlay === overlay &&
       this.sameDriftOwner(context) && !nearbyBusy() && !raceSession.snapshot().state
   }
 
   private async launchDrift(overlay: AppSnapshot['overlay'], context: DriftReturn): Promise<void> {
+    const { editor, driftEditor } = this.state
     try {
       const { prepareDriftPreview } = await import('./driftPreview')
+      if (driftEditor && (driftEditor !== this.state.driftEditor || editor !== this.state.editor)) return
       if (!this.canLaunchDrift(overlay, context)) return
       const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences)
       if (!this.startEditorTestDriveSession(track, setup)) throw new Error('Drift preview unavailable')
@@ -241,18 +259,22 @@ export class RaceGameCoordinator {
 
   private leaveDrift(state: AppSnapshot, context: DriftReturn): AppSnapshot {
     this.driftReturn = undefined
-    const run = this.dependencies.raceSession.snapshot().setup?.driftTrial?.read()
-    const showResult = run && run.status !== 'driving'
+    const result = driftResult(this.dependencies.raceSession.snapshot())
     const { layout, car, currentTrack } = context
+    if (state.driftEditor) {
+      const restored: AppSnapshot = { ...state, currentTrack, mode: 'editor', editorTestDrive: undefined,
+        paused: false, overlay: { type: 'none' }, notice: driftTestResult(result) }
+      return this.sameDriftOwner(context) ? restored : exitDriftDraft(restored, state.driftEditor)
+    }
     const overlay: AppSnapshot['overlay'] = this.sameDriftOwner(context) ? { type: 'drift', layout, car,
       ...(context.source ? { source: context.source } : {}), ...(context.course ? { course: context.course } : {}),
-      ...(showResult ? { result: { finished: run.status === 'finished', score: run.score.banked, bestSlide: run.score.bestSlide } } : {}),
+      ...(context.solo ? { solo: true } : {}), ...(result ? { result } : {}),
     } : { type: 'none' }
     return { ...state, currentTrack, mode: 'home', editorTestDrive: undefined, paused: false, overlay, notice: null }
   }
 
   dispatchArcade(command: AppCommand): boolean {
-    if (this.driftReturn) return false
+    if (this.driftReturn || this.state.driftEditor) return false
     if (this.arcadeReturn) return this.dispatchPreview(command)
     if (command.type === 'play-arcade') {
       void this.launchArcade(command.card, command.level, command.car)
@@ -437,6 +459,9 @@ export class RaceGameCoordinator {
   }
 
   interruptEditorTestDrive(state: AppSnapshot): AppSnapshot {
+    if (state.driftEditor && !this.driftReturn && (state.mode !== 'editor' || this.courses.expired(state.overlay, state.driftEditor))) {
+      return exitDriftDraft(state, state.driftEditor)
+    }
     if (this.courses.expired(state.overlay)) return { ...state, overlay: { type: 'none' } }
     if (this.driftReturn && !this.sameDriftOwner(this.driftReturn)) return this.leaveDrift(state, this.driftReturn)
     return state.editorTestDrive && state.mode !== 'race' ? this.leaveEditorTestDrive(state, null) : state
@@ -899,4 +924,17 @@ export class RaceGameCoordinator {
           },
     )
   }
+}
+
+function driftTestResult(result: import('../appState').DriftOverlay['result']): string | null {
+  if (!result) return null
+  return result.finished ? `${result.score} pts · Best slide +${result.bestSlide}` : 'DNF · Finish before time runs out.'
+}
+
+function driftResult(snapshot: RaceSessionSnapshot) {
+  const run = snapshot.setup?.driftTrial?.read()
+  return run && run.status !== 'driving' && snapshot.state ? {
+    finished: run.status === 'finished', score: run.score.banked, bestSlide: run.score.bestSlide,
+    elapsed: snapshot.state.elapsed, scoringSeconds: run.score.bankedTicks * RACE_TICK_SECONDS,
+  } : undefined
 }

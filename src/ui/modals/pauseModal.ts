@@ -5,6 +5,7 @@ export function createPauseModal(actions: {
   readonly arcade?: boolean
   readonly shopTrial?: boolean
   readonly editorTestDrive?: boolean
+  readonly drift?: boolean
   readonly sectorPractice?: boolean
   readonly cupTraining?: boolean
   readonly cupRestart?: { readonly remaining: number; readonly busy: boolean } | undefined
@@ -15,9 +16,21 @@ export function createPauseModal(actions: {
   readonly abandon: () => void
   readonly exportRace?: (() => void) | undefined
 }): HTMLElement {
+  if (actions.drift) return createDriftPause(actions)
   if (actions.arcade) return createArcadePause(actions)
   if (actions.cupTraining || actions.sectorPractice) return createTrainingPause(actions)
   return createDrivePause(actions)
+}
+
+function createDriftPause(actions: Parameters<typeof createPauseModal>[0]): HTMLElement {
+  const frame = createModalFrame('Drift paused', 'The clock is stopped.', undefined, 'pause-modal')
+  frame.body.classList.add('menu-buttons')
+  frame.body.append(
+    button('RESUME', 'resume-race', actions.resume, 'button button-primary'),
+    button('RESTART RUN', 'restart-race', actions.restart, 'button'),
+    button('BACK TO COURSE', 'abandon-race', actions.abandon, 'button'),
+  )
+  return frame.overlay
 }
 
 function createDrivePause(actions: Parameters<typeof createPauseModal>[0]): HTMLElement {

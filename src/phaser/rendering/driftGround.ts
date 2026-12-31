@@ -13,12 +13,7 @@ const COURSE_KEY = 'drift-course'
 
 /** Bake the static markings once per launch. Only the parking tile pool follows the camera. */
 export function createDriftGround(scene: Phaser.Scene, path: RoadPath, course: DriftCourse) {
-  const parking = new EditorGroundOverview(scene)
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = PARKING.pixels
-  const surface = environmentPaintMaterial(PARKING.material, true, 'cityscape')
-  context(canvas).drawImage(surface, 0, 0, canvas.width, canvas.height)
-  const replacement = { canvas, worldSize: PARKING.worldSize }
+  const parking = createDriftParking(scene)
   const paint = document.createElement('canvas')
   paint.width = LOT.width
   paint.height = LOT.height
@@ -26,11 +21,24 @@ export function createDriftGround(scene: Phaser.Scene, path: RoadPath, course: D
   if (!scene.textures.addCanvas(COURSE_KEY, paint)) throw new Error('Unable to register Drift markings')
   const lines = scene.add.image(0, 0, COURSE_KEY).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.road)
   return {
-    render(view: GroundViewport) { parking.render(view, 'cityscape', false, undefined, replacement) },
+    render(view: GroundViewport) { parking.render(view) },
     destroy() {
       parking.destroy()
       lines.destroy()
       scene.textures.remove(COURSE_KEY)
     },
+  }
+}
+
+export function createDriftParking(scene: Phaser.Scene) {
+  const parking = new EditorGroundOverview(scene)
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = PARKING.pixels
+  const surface = environmentPaintMaterial(PARKING.material, true, 'cityscape')
+  context(canvas).drawImage(surface, 0, 0, canvas.width, canvas.height)
+  const replacement = { canvas, worldSize: PARKING.worldSize }
+  return {
+    render(view: GroundViewport) { parking.render(view, 'cityscape', false, undefined, replacement) },
+    destroy() { parking.destroy() },
   }
 }

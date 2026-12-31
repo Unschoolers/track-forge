@@ -89,17 +89,43 @@ export interface DriftLibraryOverlay {
   readonly editor?: DriftOverlay
 }
 
+export function opensDriftSolo(library: DriftLibraryOverlay): boolean {
+  return library.source !== 'edit' && !library.editor
+}
+
+export type DriftExit = 'home' | 'library'
+export interface DriftDraft {
+  readonly source: DriftLibraryOverlay['source']
+  readonly course?: SavedDriftCourse
+  readonly car: CarId
+  readonly seconds: number
+  readonly laps: number
+  readonly initial: import('@/domain/race/driftLayouts').Layout
+  readonly issue: string | undefined
+  readonly exit?: DriftExit | undefined
+  readonly previous: Pick<AppSnapshot, 'editor' | 'currentTrack' | 'editorUi'>
+}
+
 export interface DriftOverlay {
   readonly source?: DriftLibraryOverlay['source']
   readonly course?: SavedDriftCourse
   readonly type: 'drift'
   readonly layout?: import('@/domain/race/driftLayouts').Layout
   readonly car?: CarId
-  readonly result?: { readonly finished: boolean; readonly score: number; readonly bestSlide: number }
+  readonly solo?: true
+  readonly result?: {
+    readonly finished: boolean
+    readonly score: number
+    readonly bestSlide: number
+    readonly elapsed: number
+    readonly scoringSeconds: number
+  }
 }
 
 export type AppOverlay =
   | DriftOverlay
+  | { readonly type: 'drift-save'; readonly copy?: boolean }
+  | { readonly type: 'drift-tools' }
   | DriftLibraryOverlay
   | { readonly type: 'drift-garage'; readonly car: CarId; readonly editor: DriftOverlay }
   | GarageOverlay
@@ -189,6 +215,7 @@ export interface AppSnapshot {
   readonly tracks: readonly Track[]
   readonly currentTrack: Track | null
   readonly editor: EditorState
+  readonly driftEditor?: DriftDraft | undefined
   readonly editorUi: EditorUiState
   readonly preferences: Preferences
   readonly scoresByTrack: Readonly<
@@ -251,11 +278,16 @@ export interface EditorUiState {
 export type AppCommand =
   | { readonly type: 'open-drift' }
   | { readonly type: 'open-drift-library' }
+  | { readonly type: 'prepare-drift' }
+  | { readonly type: 'edit-drift-course'; readonly car: CarId }
   | { readonly type: 'draw-drift-course'; readonly route: RouteKind }
   | { readonly type: 'choose-drift-course'; readonly id: string }
   | { readonly type: 'new-drift-course'; readonly route: 'circuit' | 'point-to-point' }
-  | { readonly type: 'save-drift-course'; readonly name: string; readonly copy: boolean; readonly car: CarId
-      readonly layout: import('@/domain/race/driftLayouts').Layout }
+  | { readonly type: 'save-drift-course'; readonly name: string; readonly copy: boolean }
+  | { readonly type: 'set-drift-rules'; readonly seconds: number; readonly laps: number }
+  | { readonly type: 'select-drift-car'; readonly car: CarId }
+  | { readonly type: 'reverse-drift' }
+  | { readonly type: 'reset-drift' }
   | { readonly type: 'delete-drift-course'; readonly id: string }
   | { readonly type: 'tune-drift'; readonly car: CarId }
   | { readonly type: 'save-drift-build'; readonly build: import('@/domain/race/driftBuild').DriftBuild }

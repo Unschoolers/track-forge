@@ -3,58 +3,158 @@ import { join } from 'node:path'
 import { expect } from '@playwright/test'
 
 const driveTimeout = 45_000
+const lot = { width: 1600, height: 1100, margin: 90 }
+const circuit = [
+  { x: 400, y: 836 }, { x: 1152, y: 836 }, { x: 1344, y: 550 },
+  { x: 1152, y: 264 }, { x: 400, y: 264 }, { x: 224, y: 550 },
+]
 const base = 5
 const stock = [base, base, base, base]
-const loop = { left: 0.25, right: 0.72, top: 0.24, bottom: 0.76, entry: 0.14, exit: 0.84, middle: 0.5 }
 const powered = [base, base, base + 1, base - 1]
 
-async function drawCircuit(page, out, tap) {
-  await tap('drift-courses')
-  await tap('drift-draw-circuit')
-  const board = page.locator('.drift-board canvas')
-  await expect(board).toBeVisible({ timeout: driveTimeout })
-  const box = await board.boundingBox()
-  assert.ok(box)
-  const done = page.locator('[data-action="drift-drawing-done"]')
-  await expect(done).toBeDisabled()
-  const { left, right, top, bottom, entry, exit, middle } = loop
-  const points = [[left, bottom], [right, bottom], [exit, middle], [right, top], [left, top], [entry, middle]]
-  for (const [x, y] of points) await board.tap({ position: { x: x * box.width, y: y * box.height } })
-  await expect(done).toBeEnabled()
-  await tap('drift-clear')
-  await expect(done).toBeDisabled()
-  await tap('drift-undo')
-  await expect(done).toBeEnabled()
-  await page.getByLabel('Time limit (s)', { exact: true }).fill('38')
-  await page.screenshot({ path: join(out, 'drawing.png') })
-  await done.tap()
-  await expect(page.locator('.drift-hint')).toContainText('2 laps · 38 s')
-  await tap('drift-edit-track')
-  await expect(page.getByLabel('Time limit (s)', { exact: true })).toHaveValue('38')
-  await done.tap()
+function controls(page) {
+  const action = name => page.locator(`[data-action="${name}"]:visible`)
+  return { action, tap: name => action(name).tap() }
 }
 
-export async function checkDrift(page, out) {
-  const action = name => page.locator(`[data-action="${name}"]:visible`)
-  const tap = name => action(name).tap()
+async function screenshot(page, out, name) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.screenshot({ path: join(out, `${name}.png`), animations: 'disabled', scale: 'css' })
+}
+
+async function editorCanvasPoint(page, point) {
+  return page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('#game-container canvas')
+    if (!canvas) throw new Error('Editor game canvas is missing')
+    const camera = window.__trackForgeQa.snapshot().camera
+    if (!camera) throw new Error('Editor camera snapshot is missing')
+    const bounds = canvas.getBoundingClientRect()
+    const half = 0.5
+    const screenX = bounds.left + bounds.width * half + (x - camera.x) * camera.zoom
+    const screenY = bounds.top + bounds.height * half + (y - camera.y) * camera.zoom
+    return {
+      x: screenX,
+      y: screenY,
+      left: bounds.left,
+      right: bounds.right,
+      top: bounds.top,
+      bottom: bounds.bottom,
+      canvasTarget: document.elementFromPoint(screenX, screenY) === canvas,
+    }
+  }, point)
+}
+
+async function tapCoursePoint(page, point) {
+  assert.ok(point.x >= lot.margin && point.x <= lot.width - lot.margin &&
+    point.y >= lot.margin && point.y <= lot.height - lot.margin, 'Drift taps must stay inside the marked lot boundary')
+  const screen = await editorCanvasPoint(page, point)
+  assert.ok(screen.x > screen.left && screen.x < screen.right && screen.y > screen.top && screen.y < screen.bottom,
+    `Fitted Drift point (${point.x}, ${point.y}) is outside the game canvas`)
+  assert.ok(screen.canvasTarget, `Fitted Drift point (${point.x}, ${point.y}) is covered by an editor control`)
+  await page.touchscreen.tap(screen.x, screen.y)
+}
+
+async function drawCircuit(page, out, tap) {
+  const editor = page.locator('[data-screen="editor"][data-editor-game="drift"]')
+  await expect(editor).toBeVisible({ timeout: driveTimeout })
+  await expect(page.locator('[data-screen="home"]')).toHaveCount(0)
+  await expect(page.locator('.drift-board')).toHaveCount(0)
+  await expect(editor.locator('.topbar-title')).toBeVisible()
+  await expect(editor.locator('.editor-game-name')).toHaveText('Drift')
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().camera)).toMatchObject({ zoom: expect.any(Number) })
+  const emptyDraft = await page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)
+  await screenshot(page, out, 'drift-editor-blank')
+
+  for (const point of circuit) await tapCoursePoint(page, point)
+  const drawn = await page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)
+  assert.ok(drawn.length === circuit.length, 'Touch taps did not add Drift course points')
+  const seconds = page.locator('#play-seconds')
+  const laps = page.locator('#drift-laps')
+  await expect(seconds).toBeVisible()
+  await expect(laps).toBeVisible()
+  await seconds.fill('38')
+  await seconds.dispatchEvent('change')
+  await laps.fill('3')
+  await laps.dispatchEvent('change')
+  await expect(seconds).toHaveValue('38')
+  await expect(laps).toHaveValue('3')
+  await screenshot(page, out, 'drift-editor-drawing')
+
+  await tap('clear-track')
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)).toEqual(emptyDraft)
+  await screenshot(page, out, 'drift-editor-clear')
+  await tap('undo')
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)).toEqual(drawn)
+
+  const originalViewport = page.viewportSize()
+  if (originalViewport && originalViewport.width < originalViewport.height) {
+    try {
+      await page.setViewportSize({ width: originalViewport.height, height: originalViewport.width })
+      await expect(editor).toBeVisible()
+      await screenshot(page, out, 'drift-editor-landscape')
+    } finally {
+      await page.setViewportSize(originalViewport)
+      await expect(editor).toBeVisible()
+    }
+  }
+
+  const testDrive = controls(page).action('editor-test-drive')
+  await expect(testDrive).toBeEnabled({ timeout: driveTimeout })
+  await testDrive.tap()
+  await expect(page.locator('.drift-score:visible').first()).toBeVisible({ timeout: driveTimeout })
+  await tap('pause')
+  await expect(page.locator('.pause-modal .modal-title')).toHaveText('Drift paused')
+  await tap('abandon-race')
+  await expect(editor).toBeVisible()
+  await screenshot(page, out, 'drift-editor-return')
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().editor.controlPoints)).toEqual(drawn)
+  return editor
+}
+
+async function saveCourse(page, tap, name) {
+  await tap('save-track')
+  const form = page.locator('.drift-course-settings')
+  await expect(form).toBeVisible()
+  const courseName = form.getByLabel('Course name', { exact: true })
+  await expect(courseName).toHaveAttribute('placeholder', 'Name your course')
+  if (name) await courseName.fill(name)
+  await tap('drift-save')
+  await expect(form).toBeHidden()
+  await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible()
+}
+
+async function openSavedCourse(page, out, tap) {
+  await tap('load-track')
+  const library = page.locator('.drift-library')
+  await expect(library).toBeVisible()
+  const open = page.getByRole('button', { name: /^Open Harbor Loop,/ })
+  await expect(open).toBeVisible()
+  await page.getByRole('button', { name: 'Delete Harbor Loop' }).tap()
+  await expect(library).toContainText('Delete “Harbor Loop” from this device?')
+  await screenshot(page, out, 'confirm')
+  await tap('drift-cancel-delete')
+  await open.tap()
+  await expect(page.locator('.drift-solo .modal-title')).toHaveText('Harbor Loop')
+}
+
+async function tuneGreen(page, out, tap) {
   const choice = name => page.locator('.drift-options').getByText(name, { exact: true })
-  await tap('home-drift')
-  await expect(action('drift-start')).toBeEnabled({ timeout: driveTimeout })
-  await choice('Circuit').tap()
-  await drawCircuit(page, out, tap)
+  const values = () => page.locator('.drift-garage .garage-stat-slider').evaluateAll(nodes => nodes.map(node => node.valueAsNumber))
   await choice('Green').tap()
   const map = () => page.locator('.drift-map canvas').evaluate(canvas => canvas.toDataURL())
+  await expect(controls(page).action('drift-start')).toBeEnabled({ timeout: driveTimeout })
   const before = await map()
   await tap('drift-tune')
-  const values = () => page.locator('.drift-garage .garage-stat-slider').evaluateAll(nodes => nodes.map(n => n.valueAsNumber))
   await expect(page.locator('.drift-garage .modal-subtitle')).toHaveText('Green · Drift only')
   await tap('garage-minus-braking')
   await tap('garage-plus-power')
-  await page.screenshot({ path: join(out, 'garage.png') })
+  await screenshot(page, out, 'garage')
   await tap('drift-tuning-save')
-  await action('drift-tune').waitFor()
-  assert.equal(await map(), before, 'Tuning must preserve the course')
+  await expect(page.locator('[data-action="drift-tune"]:visible')).toBeVisible()
+  await expect(controls(page).action('drift-start')).toBeEnabled({ timeout: driveTimeout })
+  assert.equal(await map(), before, 'Tuning must preserve the course rendering')
   await tap('drift-tune')
+  await expect(page.locator('.drift-garage .modal-subtitle')).toHaveText('Green · Drift only')
   assert.deepEqual(await values(), powered)
   await tap('drift-tuning-reset')
   assert.deepEqual(await values(), stock)
@@ -62,28 +162,55 @@ export async function checkDrift(page, out) {
   await tap('drift-tune')
   assert.deepEqual(await values(), powered)
   await tap('close-dialog')
-  await tap('drift-settings')
-  await page.getByLabel('Course name', { exact: true }).fill('Harbor Loop')
-  await page.getByLabel('Time limit (s)', { exact: true }).fill('28')
-  await page.getByLabel('Laps', { exact: true }).fill('1')
-  await tap('drift-save')
-  const title = page.locator('.drift-modal .modal-title')
-  await expect(title).toHaveText('Harbor Loop')
-  await tap('drift-courses')
-  const open = page.getByRole('button', { name: /^Open Harbor Loop, 1 lap · 28 s/ })
-  await expect(open).toBeVisible()
-  await page.screenshot({ path: join(out, 'courses.png') })
-  await page.getByRole('button', { name: 'Delete Harbor Loop' }).tap()
-  await page.screenshot({ path: join(out, 'confirm.png') })
-  await tap('drift-cancel-delete')
-  await open.tap()
-  await expect(title).toHaveText('Harbor Loop')
-  await expect(page.locator('.drift-hint')).toContainText('1 lap · 28 s')
-  assert.equal((await map()) === before, true, 'Reopening must preserve the drawn course')
-  await choice('Green').tap()
-  await page.screenshot({ path: join(out, 'editor.png') })
-  await tap('drift-start')
+  await tap('drift-edit-course')
+  await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible()
+  await screenshot(page, out, 'drift-editor-edit')
+  await saveCourse(page, tap)
+  return map
+}
+
+export async function checkDrift(page, out) {
+  try {
+    await exerciseDrift(page, out)
+  } catch (error) {
+    await screenshot(page, out, 'drift-failed')
+    throw error
+  }
+}
+
+async function exerciseDrift(page, out) {
+  const { action, tap } = controls(page)
+  await tap('home-drift')
+  await expect(page.locator('.drift-library')).toBeVisible()
+  await tap('drift-draw-circuit')
+  const editor = await drawCircuit(page, out, tap)
+  await saveCourse(page, tap, 'Harbor Loop')
+  await screenshot(page, out, 'saved-editor')
+
+  await openSavedCourse(page, out, tap)
+  const map = await tuneGreen(page, out, tap)
+  await expect(editor).toBeVisible()
+  await openSavedCourse(page, out, tap)
+  await expect(page.locator('.drift-solo .modal-subtitle')).toContainText('3 laps · 38 s')
+  await page.locator('.drift-options').getByText('Green', { exact: true }).tap()
+  await screenshot(page, out, 'solo')
+  await action('drift-start').tap()
   await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
-  await page.screenshot({ path: join(out, 'drive.png') })
-  console.log('Drift passed. Drew a circuit, saved Green, discarded reset, reopened one-lap course, launched test drive.')
+  const maxStep = 20
+  for (const interval of [maxStep, maxStep, maxStep]) {
+    await page.evaluate(seconds => {
+      if (window.__trackForgeQa.snapshot().mode === 'race') window.__trackForgeQa.advanceRace(seconds)
+    }, interval)
+  }
+  await expect(page.locator('.drift-points')).toHaveText('DNF', { timeout: driveTimeout })
+  await screenshot(page, out, 'timeout')
+  await tap('drift-retry')
+  await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
+  await tap('pause')
+  await expect(page.locator('.pause-modal .modal-title')).toHaveText('Drift paused')
+  await tap('abandon-race')
+  await expect(page.locator('.drift-solo .modal-title')).toHaveText('Harbor Loop')
+  await expect(action('drift-tune')).toHaveText('Tune Green')
+  assert.ok(await map(), 'Solo course map should still render after retry and quit')
+  console.log('Drift passed. Drew a course in the full editor, saved and reopened it, tuned Green, then timed out, retried and quit.')
 }

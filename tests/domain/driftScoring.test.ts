@@ -28,17 +28,18 @@ describe('drift scoring', () => {
 	it('requires 12 consecutive eligible ticks and credits the whole qualifying run', () => {
 		const interrupted = settle(step(initialDriftScore(), 8), 1)
 		const beforeQualification = step(interrupted, 11)
-		expect(beforeQualification.pending).toBe(0)
-		expect(step(beforeQualification, 1)).toMatchObject({ banked: 0, pending: 20, multiplier: 1 })
+		expect(beforeQualification).toMatchObject({ pending: 0, pendingTicks: 0, bankedTicks: 0 })
+		expect(step(beforeQualification, 1)).toMatchObject({ banked: 0, pending: 20, pendingTicks: 12, bankedTicks: 0, multiplier: 1 })
 		expect(step(beforeQualification, 49).pending).toBe(100)
+		expect(step(beforeQualification, 49).pendingTicks).toBe(60)
 	})
 
 	it('holds points for eight ineligible ticks and banks once on the ninth', () => {
 		const slide = step(initialDriftScore(), 60)
 		const settling = settle(slide, 8)
-		expect(settling).toMatchObject({ banked: 0, pending: 100, bestSlide: 0 })
+		expect(settling).toMatchObject({ banked: 0, pending: 100, bestSlide: 0, bankedTicks: 0, pendingTicks: 60 })
 		const banked = settle(settling, 1)
-		expect(banked).toMatchObject({ banked: 100, pending: 0, bestSlide: 100 })
+		expect(banked).toMatchObject({ banked: 100, pending: 0, bestSlide: 100, bankedTicks: 60, pendingTicks: 0 })
 		expect(settle(banked, 120)).toMatchObject({ banked: 100, pending: 0, bestSlide: 100 })
 	})
 
@@ -56,8 +57,8 @@ describe('drift scoring', () => {
 		const right = step(earlyRight, 1, { corner: 2 })
 		expect(right).toMatchObject({ banked: 200, pending: 30, multiplier: 1.5 })
 		const linked = step(step(right, 108, { corner: 2 }), 120, { corner: -3 })
-		expect(linked).toMatchObject({ banked: 500, pending: 400, bestSlide: 300, multiplier: 2 })
-		expect(settle(linked)).toMatchObject({ banked: 900, bestSlide: 400 })
+		expect(linked).toMatchObject({ banked: 500, pending: 400, bestSlide: 300, multiplier: 2, bankedTicks: 240, pendingTicks: 120 })
+		expect(settle(linked)).toMatchObject({ banked: 900, bestSlide: 400, bankedTicks: 360, pendingTicks: 0 })
 	})
 
 	it.each([
@@ -105,9 +106,9 @@ describe('drift scoring', () => {
 		(event) => {
 			const linked = step(step(initialDriftScore(), 12), 24, { corner: -2 })
 			const settling = settle(linked, 8)
-			expect(settling).toMatchObject({ banked: 20, pending: 60, multiplier: 1.5 })
+			expect(settling).toMatchObject({ banked: 20, pending: 60, multiplier: 1.5, bankedTicks: 12, pendingTicks: 24 })
 			const forfeited = step(settling, 1, { eligible: false, ...event })
-			expect(forfeited).toMatchObject({ banked: 20, pending: 0, bestSlide: 20, multiplier: 1 })
+			expect(forfeited).toMatchObject({ banked: 20, pending: 0, bestSlide: 20, multiplier: 1, bankedTicks: 12, pendingTicks: 0 })
 			expect(step(forfeited, 12, { corner: 3 })).toMatchObject({ banked: 20, pending: 20, multiplier: 1 })
 		},
 	)
@@ -121,7 +122,7 @@ describe('drift scoring', () => {
 	it('banks a qualified finish tick in bounds and freezes the result', () => {
 		const beforeQualification = step(initialDriftScore(), 11)
 		const result = step(beforeQualification, 1, { finished: true })
-		expect(result).toMatchObject({ banked: 20, pending: 0, bestSlide: 20 })
+		expect(result).toMatchObject({ banked: 20, pending: 0, bestSlide: 20, bankedTicks: 12, pendingTicks: 0 })
 		expect(step(result, 60, { corner: -2 })).toBe(result)
 		expect(step(initialDriftScore(), 1, { finished: true }).banked).toBe(0)
 	})

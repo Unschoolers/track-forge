@@ -1,3 +1,4 @@
+import { driftTool } from '@/application/editor/driftDraft'
 import type { AppSnapshot } from '@/application/appState'
 import { editorToolAvailable, type EditorTool } from '@/domain/editor/editorGeometry'
 import { element } from '@/ui/dom'
@@ -31,7 +32,7 @@ export function editorToolLabel(tool: EditorTool): string {
 }
 
 export function createEditorToolPalette(
-  state: Pick<AppSnapshot, 'editorUi' | 'editor'>,
+  state: Pick<AppSnapshot, 'editorUi' | 'editor' | 'driftEditor'>,
   actions: { readonly tool: (tool: EditorTool) => void },
 ): HTMLElement {
   const palette = element('nav', 'tool-rail')
@@ -47,7 +48,7 @@ export function createEditorToolPalette(
   )
   const choices = element('div', 'editor-toolbox-items')
   for (const definition of tools) {
-    if (!editorToolAvailable(definition.id, state.editor)) continue
+    if (state.driftEditor ? !driftTool(definition.id) : !editorToolAvailable(definition.id, state.editor)) continue
     const tool = editorIconButton(
       definition.icon,
       definition.id,
@@ -62,7 +63,7 @@ export function createEditorToolPalette(
   }
   drawer.append(summary, choices)
   palette.append(drawer)
-  if (active.id === 'draw' || active.id === 'tree') {
+  if (!state.driftEditor && (active.id === 'draw' || active.id === 'tree')) {
     const next = active.id === 'draw' ? 'tree' : 'draw'
     const label = next === 'tree' ? 'Props' : 'Road'
     const swap = editorIconButton(next, 'swap-road-props', `Switch to ${label}`, () => actions.tool(next), 'icon-button editor-quick-tool')

@@ -12,7 +12,7 @@ import { editorIssues, openStrokeHint } from '@/application/editor/editorIssues'
 import { MINIMUM_EDITOR_SPRINT_LENGTH, type TrackIssue } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { editorIcon, editorIconButton } from '@/ui/editor/editorIcons'
+import { editorIcon, editorIconButton, type EditorIcon } from '@/ui/editor/editorIcons'
 import { zoneBrushInfo } from '@/presentation/environments/zones'
 
 export interface EditorFrameActions {
@@ -108,12 +108,13 @@ function editorDiagnosticTrack(
 }
 
 export function createEditorTopbar(
-  state: Pick<AppSnapshot, 'currentTrack'> & Partial<Pick<AppSnapshot, 'editor'>>,
+  state: Pick<AppSnapshot, 'currentTrack'> & Partial<Pick<AppSnapshot, 'editor' | 'driftEditor'>>,
   actions: Pick<EditorFrameActions, 'home' | 'menu'>,
 ): HTMLElement {
   const topbar = element('header', 'topbar')
   const game = state.editor?.objectives
   const title = element('span', 'topbar-title', state.currentTrack?.name ?? 'NO TRACK')
+  if (state.driftEditor) title.prepend(element('small', 'editor-game-name', 'Drift'))
   if (game) title.prepend(element('small', 'editor-game-name', GAMES[game.kind].name))
   topbar.append(
     editorIconButton('home', 'home', 'Home', actions.home),
@@ -124,7 +125,7 @@ export function createEditorTopbar(
 }
 
 export function createEditorHistoryActions(
-  state: Pick<AppSnapshot, 'editorUi'>,
+  state: Pick<AppSnapshot, 'editorUi' | 'driftEditor'>,
   actions: Pick<EditorFrameActions, 'camera' | 'edit' | 'toggleGrid' | 'review'>,
   readOnly = false,
 ): HTMLElement {
@@ -142,21 +143,22 @@ export function createEditorHistoryActions(
   const summary = element('summary', 'editor-view-summary')
   summary.append(editorIcon('fit'), element('span', '', 'VIEW'))
   const choices = element('div', 'editor-view-items')
+  const expandable = !readOnly && !state.driftEditor
   const viewActions = [
     editorIconButton('zoom-in', 'zoom-in', 'Zoom in', () => actions.camera('zoom-in')),
     editorIconButton('zoom-out', 'zoom-out', 'Zoom out', () => actions.camera('zoom-out')),
     editorIconButton('fit', 'fit-track', 'Fit track', () => actions.camera('fit')),
-    ...(!readOnly ? [editorIconButton('expand', 'expand-track', 'Expand track 2×',
+    ...(expandable ? [editorIconButton('expand', 'expand-track', 'Expand track 2×',
       () => actions.edit({ type: 'expand', factor: 2 }))] : []),
     editorIconButton('grid', 'toggle-grid', 'Toggle grid', actions.toggleGrid,
       `icon-button${state.editorUi.grid ? ' active' : ''}`),
   ]
-  const labels = ['Zoom +', 'Zoom −', 'Fit track', ...(!readOnly ? ['Expand 2×'] : []), 'Grid']
+  const labels = ['Zoom +', 'Zoom −', 'Fit track', ...(expandable ? ['Expand 2×'] : []), 'Grid']
   viewActions.forEach((control, index) => {
     control.append(element('span', 'editor-action-label', labels[index] ?? 'View'))
     choices.append(control)
   })
-  if (!readOnly && actions.review) {
+  if (expandable && actions.review) {
     const review = editorIconButton('zone', 'editor-review', 'Review track', actions.review)
     review.append(element('span', 'editor-action-label', 'Review'))
     choices.append(review)
@@ -270,7 +272,7 @@ export function createEditorTrackActions(
   actions: Pick<EditorFrameActions, 'save' | 'load' | 'race' | 'edit' | 'testDrive'>,
   readOnly: boolean,
   hasRoad: boolean,
-  shortcut?: { label: string; open(): void },
+  shortcut?: { label: string; playLabel: string; icon: EditorIcon; action: string; open(): void },
 ): HTMLElement {
   const editorActions = element('div', 'editor-actions')
   const add = (control: HTMLButtonElement, label: string) => {
@@ -282,12 +284,13 @@ export function createEditorTrackActions(
   if (!readOnly) add(editorIconButton('clear', 'clear-track', 'Clear track',
     () => actions.edit({ type: 'clear' }), 'icon-button danger'), 'Clear')
   add(editorIconButton('load', 'load-track', 'Load track', actions.load), 'Open')
-  if (shortcut) add(editorIconButton('arcade', 'game-objects', shortcut.label, shortcut.open), shortcut.label)
+  if (shortcut) add(editorIconButton(shortcut.icon, shortcut.action, shortcut.label, shortcut.open), shortcut.label)
   else add(editorIconButton('start', 'editor-race', 'Race', actions.race,
     readOnly ? 'icon-button accent' : 'icon-button'), 'Race')
   if (!readOnly) {
-    const drive = editorIconButton('race', 'editor-test-drive', shortcut ? 'Play mini-game' : 'Test drive', () => actions.testDrive(), 'icon-button accent')
-    drive.title = shortcut ? 'Play mini-game' : 'Tap to drive or drag onto the road to choose your start'
+    const play = shortcut?.playLabel ?? 'Test drive'
+    const drive = editorIconButton('race', 'editor-test-drive', play, () => actions.testDrive(), 'icon-button accent')
+    drive.title = shortcut ? play : 'Tap to drive or drag onto the road to choose your start'
     drive.disabled = !hasRoad
     add(drive, shortcut ? 'Play' : 'Drive')
   }

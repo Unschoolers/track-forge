@@ -145,7 +145,7 @@ function createHostHomeScreen(
         race: () => openLibrary('race'),
         discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
         nearby: context.runtime.nearby ? () => context.controller.dispatch({ type: 'open-nearby' }) : undefined,
-        drift: () => context.controller.dispatch({ type: 'open-drift' }),
+        drift: () => context.controller.dispatch({ type: 'open-drift-library' }),
         raceAgain: () => context.controller.dispatch({ type: 'race-again' }),
         cup: () => context.controller.dispatch({ type: 'open-cup' }),
         resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
@@ -191,7 +191,7 @@ function setSelectedZoneDensity(controller: ScreenContext['controller'], density
 }
 
 function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home: () => void, openLibrary: (purpose: 'edit' | 'race') => void): HTMLElement {
-  const geometry = currentEditorGeometry(context.runtime.geometry, state.editor)
+  const geometry = () => currentEditorGeometry(context.runtime.geometry, state.editor)
   return createEditorChrome(state, {
           home,
           race: () => openLibrary('race'),
@@ -205,6 +205,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'save-current-track',
             }),
           load: () => openLibrary('edit'),
+          reverseDrift: () => context.controller.dispatch({ type: 'reverse-drift' }),
+          driftRules: (seconds, laps) => context.controller.dispatch({ type: 'set-drift-rules', seconds, laps }),
           arcadeTool: selection => context.controller.dispatch({ type: 'arcade-tool', ...(selection ? { selection } : {}) }),
           tool: (tool) =>
             context.controller.dispatch({

@@ -136,7 +136,7 @@ export function renderRoadPointPreview(
   graphics.strokeCircle(point.x, point.y, 10 * scale)
 }
 
-function pointHandles(graphics: Phaser.GameObjects.Graphics, state: EditorState, selectedPoint: number, screenScale: number): void {
+export function pointHandles(graphics: Phaser.GameObjects.Graphics, state: EditorState, selectedPoint: number, screenScale: number): void {
   for (const [index, point] of state.points.entries()) {
     const selected = index === selectedPoint
     graphics.fillStyle(selected ? 0xffd43b : 0xf4f7fb, 1)

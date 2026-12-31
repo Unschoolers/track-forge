@@ -21,6 +21,10 @@ export interface DriftScore {
 	readonly pending: number
 	readonly multiplier: number
 	readonly bestSlide: number
+	/** Eligible scoring ticks from completed, banked slides. */
+	readonly bankedTicks: number
+	/** Eligible scoring ticks credited to the current slide, including qualification's retroactive ticks. */
+	readonly pendingTicks: number
 	readonly bankedWeight: number
 	readonly pendingWeight: number
 	readonly pendingCorner: number
@@ -37,6 +41,8 @@ const EMPTY_SCORE: DriftScore = {
 	pending: 0,
 	multiplier: 1,
 	bestSlide: 0,
+	bankedTicks: 0,
+	pendingTicks: 0,
 	bankedWeight: 0,
 	pendingWeight: 0,
 	pendingCorner: 0,
@@ -63,6 +69,8 @@ function bankSlide(score: DriftScore): DriftScore {
 		...score,
 		banked: wholePoints(bankedWeight),
 		bestSlide: Math.max(score.bestSlide, wholePoints(score.pendingWeight)),
+		bankedTicks: score.bankedTicks + score.pendingTicks,
+		pendingTicks: 0,
 		bankedWeight,
 		pending: 0,
 		pendingWeight: 0,
@@ -90,6 +98,7 @@ function creditSlide(score: DriftScore, corner: number): DriftScore {
 		...current,
 		pending: wholePoints(current.bankedWeight + pendingWeight) - current.banked,
 		pendingWeight,
+		pendingTicks: current.pendingTicks + creditedTicks,
 		pendingCorner: corner || current.pendingCorner,
 		multiplier: multiplierWeight / BASE_MULTIPLIER_WEIGHT,
 		linkedCorners: trackCorner ? [...current.linkedCorners, corner] : current.linkedCorners,
@@ -125,6 +134,7 @@ export function advanceDriftScore(score: DriftScore, input: DriftScoreTick): Dri
 		return {
 			...EMPTY_SCORE,
 			banked: score.banked,
+			bankedTicks: score.bankedTicks,
 			bankedWeight: score.bankedWeight,
 			bestSlide: score.bestSlide,
 			finished: input.finished,
