@@ -3,7 +3,7 @@ import { decodeOfficialAttempt, decodeOfficialSubmission, officialRoundTicket } 
 import { personalHash } from '@/application/progression/cloudProgressWire'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
-import { MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { LINEUP_CUP_SCORING, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
@@ -100,4 +100,15 @@ it('binds the mixed Drift deadline and verified score to the selected attempt an
   expect(decodeOfficialSubmission({ protocol: 1, attempt: complete, submission }, mixed, ticket)).toMatchObject({ result })
   expect(() => decodeOfficialSubmission({ protocol: 1, attempt: complete, submission: { ...submission, result: { ...result, score: 20 } } },
     mixed, ticket)).toThrow('result differs')
+})
+
+it('requires the scoring revision and each verified result to match the frozen lineup', () => {
+  const lineup: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot, scoring: LINEUP_CUP_SCORING,
+    calibration: { rounds: [{ kind: 'drift', driftPoints: 500, driftSeconds: 35 }] } } }
+  const attempt = { ...row, scoring: LINEUP_CUP_SCORING, status: 'complete', roundTimesMs: [1200],
+    mixedRoundResults: [{ kind: 'drift', score: 0 }] }
+  const read = (changes: object) => decodeOfficialAttempt({ protocol: 1, attempt: { ...attempt, ...changes } }, lineup)
+  expect(read({})?.mixedRoundResults).toEqual(attempt.mixedRoundResults)
+  expect(() => read({ scoring: MIXED_CUP_SCORING })).toThrow('progress')
+  expect(() => read({ mixedRoundResults: [{ kind: 'race', timeMicros: 1_200_000 }] })).toThrow('round result')
 })

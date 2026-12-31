@@ -47,7 +47,7 @@ import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetireme
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { decodeCupLeaderboard, SOLO_WEEKLY_BOARD, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
-import { MIXED_CUP_SCORING, mixedCupScore } from '../../../../src/domain/race/mixedCup.js'
+import { LINEUP_CUP_SCORING, MIXED_CUP_SCORING, mixedCupScore } from '../../../../src/domain/race/mixedCup.js'
 import { racerCardRarity } from '../../../../src/domain/progression/racerCards.js'
 import { VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, cupExtraReward, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
@@ -1293,4 +1293,38 @@ it('bounds tied top results and returns the personal placement without exposing 
   expect(result.entries[0]).toMatchObject({ rank: 1, total: 25, name: 'Hidden racer' })
   expect(result.entries.some(row => row.mine)).toBe(false)
   expect(result.mine).toMatchObject({ rank: 1, total: 25, name: 'Racer 1025' })
+})
+
+it('verifies Drift first, independent clocks and consecutive rounds before posting one five-round best', async () => {
+  const drift = { kind: 'drift', driftPoints: 500, driftSeconds: 30 } as const
+  const race = { kind: 'race', raceMicros: 1_000_000 } as const
+  const rounds = [drift, { ...drift, driftSeconds: 40 }, race, race, drift]
+  const trackIds = rounds.map((_, index) => `official-event-${digest(String(index))}`)
+  vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, id) => {
+    const content = JSON.stringify({ id, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+    return { trackId: id, content, contentDigest: digest(content) }
+  })
+  const lineup: CupSnapshot = { ...competitive, scoring: LINEUP_CUP_SCORING, calibration: { rounds }, trackIds,
+    roundSettings: rounds.map(() => ({ laps: 1, lighting: 'day', weather: 'clear' })) }
+  const { revision } = await initializePartitionedCupSchedule(config, lineup, effectiveWindow, now)
+  await expect(cupOfficialAttemptHandler(mixedReadRequest(revision, '1'), boardContext)).resolves.toMatchObject({ status: 426 })
+  await expect(cupOfficialAttemptHandler(mixedReadRequest(revision, '2'), boardContext)).resolves.toMatchObject({ status: 200 })
+  const ref = { week, userId: '222' }
+  const start = effectiveWindow.startsAt + 10_000
+  const address = verifiedCupScoreAddress(ref.userId, week)
+  for (const [index, target] of rounds.entries()) {
+    const points = target.kind === 'drift' ? target.driftPoints : undefined
+    const { issued, proofRef } = await finishRound(ref.userId, 1_000_000, start + index * 5000, undefined, points)
+    expect(issued.session?.setup.cup?.driftSeconds).toBe(target.kind === 'drift' ? target.driftSeconds : undefined)
+    expect(rows.has(address.id)).toBe(false)
+    await commitPartitionedCupOutcome(config, proofRef)
+  }
+  expect(rows.get(address.id)).toMatchObject({ scoring: LINEUP_CUP_SCORING, points: 2_500_000, timeMs: 9_500_001 })
+  const board = decodeCupLeaderboard((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody)
+  expect(board).toMatchObject({ ranking: LINEUP_CUP_SCORING, personalRank: 1, personalBest: { mixedPoints: 2_500_000 } })
+  const results = rounds.map(({ kind }) => kind === 'race' ? { kind, timeMicros: 1_000_000 } : { kind, score: 500 })
+  await expect(readOfficialAttemptView(config, ref, start + 30_000, effectiveWindow.endsAt)).resolves.toMatchObject({
+    status: 'complete', scoring: LINEUP_CUP_SCORING, mixedRoundResults: results,
+  })
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([9_500_001])
 })

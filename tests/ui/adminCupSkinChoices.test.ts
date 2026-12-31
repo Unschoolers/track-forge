@@ -4,6 +4,9 @@ import { studioSkinId } from '@/domain/progression/vehicleSkinId'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
 import { createCupDraftPanel } from '@/ui/admin/cupDraftPanel'
 import { requireFixture } from '../fixtures/requireFixture'
+import { RACE_FILE_INPUT, useRaceCalibrationWorker } from '../fixtures/cupCalibrationWorker'
+
+useRaceCalibrationWorker()
 
 const firebird = {
   kind: 'vehicle-skin', car: 'red', label: 'Firebird', rarity: 'Legendary', id: 'red:firebird',
@@ -30,7 +33,7 @@ it('loads all pages and pins only published revisions of the featured car in the
   skin.dispatchEvent(new Event('change'))
   await panel.refresh()
   expect(skin.value).toBe(studioSkinId(second.id, second.revision))
-  for (const field of panel.element.querySelectorAll('input[type=file]')) {
+  for (const field of panel.element.querySelectorAll(RACE_FILE_INPUT)) {
     Object.defineProperty(field, 'files', { value: [{ size: 2, text: async () => '{}' }] })
   }
   panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()

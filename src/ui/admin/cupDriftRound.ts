@@ -4,7 +4,7 @@ import { type CupRoundSettings, MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoun
 import { MAX_DRIFT_CALIBRATION_BYTES } from '@/domain/race/driftCupPrivateDraft'
 import { circuit, driftTrack, type Layout, normalizeDriftLayout, sprint } from '@/domain/race/driftLayouts'
 import { encodeTrackFile } from '@/domain/track/trackFile'
-import { createUiSurface, element } from '@/ui/dom'
+import { element } from '@/ui/dom'
 
 interface Course {
   name: string
@@ -37,7 +37,7 @@ function importCourses(value: unknown): Course[] {
 }
 
 export function createCupDriftRound(changed: () => void) {
-  const root = createUiSurface('section', 'admin-cup-round-card', 'dense')
+  const root = element('details', 'admin-cup-track-import')
   const label = element('label', 'admin-announcement-field', 'Drift course')
   const picker = element('select', 'admin-announcement-input')
   picker.setAttribute('aria-label', 'Drift course')
@@ -49,7 +49,7 @@ export function createCupDriftRound(changed: () => void) {
   const upload = element('details', 'admin-cup-track-import')
   upload.append(element('summary', 'admin-muted', 'Import a Drift course or calibration file'), file)
   label.append(picker)
-  root.append(element('p', 'admin-kicker', 'ROUND 2 · DRIFT · 50%'), label, detail, upload)
+  root.append(element('summary', 'admin-muted', 'Drift presets and imports'), label, detail, upload)
 
   let courses: Course[] = []
   let version = 0
@@ -83,7 +83,7 @@ export function createCupDriftRound(changed: () => void) {
     try {
       if (input.size > MAX_DRIFT_CALIBRATION_BYTES) throw new Error('Drift file is too large.')
       const text = await input.text()
-      if (attempt === version) reset(importCourses(JSON.parse(text)))
+      if (attempt === version) { reset(importCourses(JSON.parse(text))); changed() }
     } catch (error) {
       if (attempt === version) detail.textContent = error instanceof Error ? error.message : 'Invalid Drift course.'
     } finally {
@@ -92,6 +92,6 @@ export function createCupDriftRound(changed: () => void) {
   })
   picker.addEventListener('change', () => { version++; pending = false; updateDescription(); changed() })
   reset()
-  return { root, selected, reset, setBusy(value: boolean) { picker.disabled = file.disabled = value },
-    validate: () => pending ? 'Wait for the Drift import.' : selected() ? undefined : 'Choose a Drift course for round two.' }
+  return { root, selected, reset, pending: () => pending, setBusy(value: boolean) { picker.disabled = file.disabled = value },
+    validate: () => pending ? 'Wait for the Drift import.' : selected() ? undefined : 'Choose a Drift course.' }
 }

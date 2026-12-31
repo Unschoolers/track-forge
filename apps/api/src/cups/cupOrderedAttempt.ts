@@ -6,7 +6,7 @@ import { digest, isDigest } from '../tracks/trackBackup.js'
 import { MAX_VERIFIED_CUP_RESTARTS } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
-import { decodeMixedCupCalibration, MIXED_DRIFT_INDEX, MIXED_ROUNDS } from '../../../../src/domain/race/mixedCup.js'
+import { decodeMixedCupCalibration, cupDriftSeconds, cupScoring, validCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '../../../../src/domain/race/cupRoundSettings.js'
 import { isRemoteCupCourseId } from '../../../../src/domain/race/remoteCupCourse.js'
 import { decodeCupPlayerTuning, sameCupPlayerTuning, validSetup } from '../verification/replayContract.js'
@@ -74,11 +74,13 @@ function validRounds(attempt: CupAttempt): boolean {
   return Array.isArray(rounds) && rounds.length > 0 && rounds.length <= MAX_CUP_ROUNDS &&
     validDiscipline(attempt) && rounds.every((round, index) => !!round && isRemoteCupCourseId(round.courseId) && isDigest(round.contentDigest) &&
       !!decodeCupRoundSettings([round.settings], 1) && round.settings.laps <= MAX_CUP_ROUND_LAPS &&
-      round.driftSeconds === (index === MIXED_DRIFT_INDEX ? attempt.calibration?.driftSeconds : undefined))
+      round.driftSeconds === cupDriftSeconds(attempt.calibration, index))
 }
 function validDiscipline(attempt: CupAttempt): boolean {
-  return attempt.calibration === undefined || (decodeMixedCupCalibration(attempt.calibration) !== undefined &&
-    attempt.playerTuning === undefined && attempt.rounds.length === MIXED_ROUNDS)
+  if (attempt.calibration === undefined) return true
+  const calibration = decodeMixedCupCalibration(attempt.calibration)
+  return !!calibration && attempt.playerTuning === undefined &&
+    validCupCalibration(cupScoring(calibration), calibration, attempt.rounds.map(round => round?.settings))
 }
 function validReceipts(row: OrderedCupAttempt): boolean {
   const receipts = row.receipts

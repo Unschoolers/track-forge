@@ -1,5 +1,5 @@
 import { createCupDriftRound } from './cupDriftRound'
-import type { MixedCupCalibration } from '@/domain/race/mixedCup'
+import { cupDriftSeconds, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { MAX_CUP_ROUNDS, moveCupTrack, removeCupTrack } from '@/domain/race/cupLineup'
 import { type CupRoundSettings, decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
@@ -10,6 +10,9 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createCupTrackPicker, type CupTrackRequest } from './cupTrackPicker'
 
 interface Round {
+  refresh?: () => void
+  drift: ReturnType<typeof createCupDriftRound>
+  timer?: number | undefined
   file: HTMLInputElement
   picker: ReturnType<typeof createCupTrackPicker>
   importDetails: HTMLDetailsElement
@@ -35,21 +38,30 @@ function field(label: string, control: HTMLElement) {
   wrapper.append(control)
   return wrapper
 }
-function createRound(changed: () => void, request: CupTrackRequest, settings?: CupRoundSettings): Round {
+function createRound(notify: () => void, request: CupTrackRequest, settings?: CupRoundSettings): Round {
+  function changed() { round.refresh?.(); notify() }
   const file = element('input', 'admin-announcement-input')
   file.type = 'file'
   file.accept = '.json,.trackforge'
   const importDetails = element('details', 'admin-cup-track-import')
   const importSummary = element('summary', 'admin-muted', 'Import a track file instead')
   importDetails.append(importSummary, field(`${GAME_NAME} export`, file))
+  const drift = createCupDriftRound(() => {
+    picker.clear()
+    if (drift.selected()) picker.root.open = false
+    file.value = ''
+    importSummary.textContent = 'Import a track file instead'
+    changed()
+  })
   const picker = createCupTrackPicker(request, changed, () => {
+    drift.reset()
     file.value = ''
     importSummary.textContent = 'Import a track file instead'
     importDetails.open = false
   })
   file.addEventListener('change', () => {
     const selected = file.files?.[0]
-    if (selected) picker.clear()
+    if (selected) { picker.clear(); drift.reset(); picker.root.open = false }
     importSummary.textContent = selected?.name ?? 'Import a track file instead'
     changed()
   })
@@ -59,17 +71,28 @@ function createRound(changed: () => void, request: CupTrackRequest, settings?: C
   laps.value = String(settings?.laps ?? 1)
   lighting.value = settings?.lighting ?? 'day'
   weather.value = settings?.weather ?? 'clear'
-  return { file, picker, importDetails, laps, lighting, weather }
+  const round: Round = { drift, file, picker, importDetails, laps, lighting, weather }
+  return round
 }
 const MAX_DRAFT_BYTES = 1_500_000
 
-interface RoundControls { mixed: boolean; busy: boolean; count: number; move: (index: number, direction: -1 | 1) => void; remove: (index: number) => void }
-function renderRound(round: Round, index: number, { mixed, busy, count, move, remove }: RoundControls) {
+function driftRules(round: Round) {
+  if (round.timer !== undefined) return { seconds: round.timer, laps: Number(round.laps.value) }
+  const preset = round.drift.selected()
+  return preset ? { seconds: preset.seconds, laps: preset.settings.laps } : round.picker.drift()
+}
+interface RoundControls { busy: boolean; count: number; move: (index: number, direction: -1 | 1) => void; remove: (index: number) => void }
+function renderRound(round: Round, index: number, { busy, count, move, remove }: RoundControls) {
   const card = createUiSurface('section', 'admin-cup-round-card', 'dense')
-  card.append(element('p', 'admin-kicker', mixed ? 'ROUND 1 · RACE · 50%' : `ROUND ${index + 1}`))
+  const heading = element('p', 'admin-kicker')
+  card.append(heading)
   if (round.frozen !== undefined) card.append(element('strong', '', round.name ?? 'Frozen track'))
-  else card.append(round.picker.root, round.importDetails)
+  else {
+    round.picker.root.append(round.importDetails, round.drift.root)
+    card.append(round.picker.root)
+  }
   round.picker.setBusy(busy)
+  round.drift.setBusy(busy)
   const settings = element('div', 'admin-cup-round-settings')
   settings.append(field('Laps', round.laps), field('Lighting', round.lighting), field('Weather', round.weather))
   const actions = element('div', 'admin-actions')
@@ -81,44 +104,58 @@ function renderRound(round: Round, index: number, { mixed, busy, count, move, re
   discard.disabled = busy || count <= 1
   for (const input of [round.file, round.laps, round.lighting, round.weather]) input.disabled = busy
   actions.append(up, down, discard)
-  card.append(settings)
-  if (!mixed) card.append(actions)
+  const detail = element('p', 'admin-muted')
+  round.refresh = () => {
+    const rules = driftRules(round)
+    const type = rules ? ' · DRIFT' : hasTrack(round) ? ' · RACE' : ''
+    const preset = round.drift.selected()
+    if (preset) round.picker.summary.textContent = preset.name
+    else if (round.file.files?.[0]) round.picker.summary.textContent = round.file.files[0].name
+    heading.textContent = `ROUND ${index + 1}${type}`
+    settings.hidden = Boolean(rules)
+    detail.hidden = !rules
+    if (rules) detail.textContent = `${rules.laps} lap${rules.laps === 1 ? '' : 's'} · ${rules.seconds}s limit · Day · Clear`
+  }
+  round.refresh()
+  card.append(detail, settings, actions)
   return card
 }
 
+function hasTrack(round: Round) {
+  return Boolean(round.frozen || round.picker.content() || round.file.files?.[0] || round.drift.selected())
+}
 function validateRounds(rounds: readonly Round[]): string | undefined {
+  if (rounds.some(round => round.picker.pending() || round.drift.pending())) return 'Wait for the selected track to finish validating.'
+  if (rounds.some(round => !hasTrack(round))) return 'Choose a track export or catalog track for each round.'
   if (rounds.some(round => !round.laps.value || Number(round.laps.value) > MAX_CUP_ROUND_LAPS)) return 'Select 1–5 laps for every round.'
-  if (rounds.some(round => round.picker.pending())) return 'Wait for the selected track to finish validating.'
-  return rounds.some(round => round.frozen === undefined && !round.picker.content() && !round.file.files?.[0]) ? 'Choose a track export or catalog track for each round.' : undefined
+}
+async function readTrack(round: Round) {
+  const content = round.frozen ?? round.picker.content() ?? round.drift.selected()?.content
+  if (content !== undefined) return content
+  const file = round.file.files?.[0]
+  if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
+  return file.text()
 }
 async function readRounds(rounds: readonly Round[]) {
   const problem = validateRounds(rounds)
   if (problem) throw new Error(problem)
-  const settings = decodeCupRoundSettings(rounds.map(round => ({
-    laps: Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value,
-  })), rounds.length)
+  const rules = rounds.map(driftRules)
+  const settings = decodeCupRoundSettings(rounds.map((round, index) => {
+    const drift = rules[index]
+    if (drift) return { laps: drift.laps, lighting: 'day', weather: 'clear' }
+    return { laps: Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value }
+  }), rounds.length)
   if (!settings) throw new Error('Invalid race conditions.')
-  const tracks = await Promise.all(rounds.map(round => {
-    if (round.frozen !== undefined) return round.frozen
-    const selected = round.picker.content()
-    if (selected !== undefined) return selected
-    const file = round.file.files?.[0]
-    if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
-    return file.text()
-  }))
+  const tracks = await Promise.all(rounds.map(readTrack))
   if (new TextEncoder().encode(JSON.stringify({ tracks, roundSettings: settings })).length > MAX_DRAFT_BYTES)
     throw new Error('The combined track exports exceed 1.5 MB.')
-  return { tracks, roundSettings: settings }
+  return { tracks, roundSettings: [...settings], roundTimers: rules.map(rule => rule?.seconds ?? null) }
 }
 
 export function createCupRoundEditor(changed: () => void, request: CupTrackRequest) {
   let rounds = Array.from({ length: 3 }, () => createRound(changed, request))
   let busy = false
   const root = element('div', 'admin-cup-lineup')
-  const format = select('Cup format', [['race', 'Race'], ['mixed', 'Race + Drift · 50 / 50']], update)
-  const mixed = () => format.value === 'mixed'
-  const drift = createCupDriftRound(changed)
-  const active = () => mixed() ? rounds.slice(0, 1) : rounds
   const count = element('p', 'admin-muted')
   const list = element('div', 'admin-cup-round-list')
   const add = button('+ Add round', 'admin-cup-add-round', () => {
@@ -128,7 +165,7 @@ export function createCupRoundEditor(changed: () => void, request: CupTrackReque
   }, 'tf-menu-action')
   const status = element('p', 'admin-muted')
   const clear = button('Start a new lineup', 'admin-cup-clear-reused', () => reset(), 'tf-menu-action')
-  root.append(field('Cup format', format), count, status, list, add, clear)
+  root.append(count, status, list, add, clear)
   function update() { changed(); render() }
   function move(index: number, direction: -1 | 1) {
     const next = moveCupTrack(rounds, index, direction)
@@ -144,12 +181,8 @@ export function createCupRoundEditor(changed: () => void, request: CupTrackReque
     update()
   }
   function render() {
-    format.disabled = busy
-    drift.setBusy(busy)
-    add.hidden = mixed()
-    count.textContent = mixed() ? 'Same stock car for both rounds. Match either target for 500 Cup points.' : `${rounds.length} of ${MAX_CUP_ROUNDS} rounds · individual race conditions`
-    list.replaceChildren(...active().map((round, index) => renderRound(round, index, { mixed: mixed(), busy, count: rounds.length, move, remove })))
-    if (mixed()) list.append(drift.root)
+    count.textContent = `${rounds.length} of ${MAX_CUP_ROUNDS} rounds · Match any target for 500 Cup points.`
+    list.replaceChildren(...rounds.map((round, index) => renderRound(round, index, { busy, count: rounds.length, move, remove })))
     add.disabled = busy || rounds.length >= MAX_CUP_ROUNDS
     clear.disabled = busy
     clear.hidden = !rounds.some(round => round.frozen !== undefined)
@@ -157,35 +190,18 @@ export function createCupRoundEditor(changed: () => void, request: CupTrackReque
   function reset() {
     for (const round of rounds) round.picker.dispose()
     rounds = Array.from({ length: 3 }, () => createRound(changed, request))
-    drift.reset()
-    format.value = 'race'
     status.textContent = ''
     update()
   }
   function loadFrozen(exports: readonly string[], names: readonly string[], settings?: readonly CupRoundSettings[], calibration?: MixedCupCalibration) {
     for (const round of rounds) round.picker.dispose()
-    format.value = calibration ? 'mixed' : 'race'
-    if (calibration && settings?.[1] && exports[1]) {
-      drift.reset([{ content: exports[1], name: names[1] ?? 'Drift', seconds: calibration.driftSeconds, settings: settings[1] }])
-    } else drift.reset()
-    rounds = exports.slice(0, calibration ? 1 : exports.length).map((content, index) => ({ ...createRound(changed, request, settings?.[index]), frozen: content, name: names[index] ?? 'Frozen track' }))
+    rounds = exports.map((frozen, index) => Object.assign(createRound(changed, request, settings?.[index]),
+      { frozen, timer: cupDriftSeconds(calibration, index), name: names[index] ?? 'Frozen track' }))
     status.textContent = `Reusing frozen rounds: ${names.join(' · ')}${settings ? '' : '. Review race conditions: legacy rounds used their original track lighting.'}`
     update()
   }
-  function validate() { return validateRounds(active()) ?? (mixed() ? drift.validate() : undefined) }
-  async function read() {
-    const race = await readRounds(active())
-    const round = mixed() ? drift.selected() : undefined
-    if (mixed() && !round) throw new Error('Choose a Drift course.')
-    if (!round) return { ...race, driftSeconds: undefined }
-    const tracks = [...race.tracks, round.content]
-    const roundSettings = [...race.roundSettings, round.settings]
-    if (new TextEncoder().encode(JSON.stringify({ tracks, roundSettings })).length > MAX_DRAFT_BYTES)
-      throw new Error('The combined track exports exceed 1.5 MB.')
-    return { tracks, roundSettings, driftSeconds: round.seconds }
-  }
   render()
-  return { root, validate, read, loadFrozen, reset,
+  return { root, validate: () => validateRounds(rounds), read: () => readRounds(rounds), loadFrozen, reset,
     hasFrozen: () => rounds.some(round => round.frozen !== undefined),
     setBusy(value: boolean) { busy = value; render() } }
 }

@@ -60,3 +60,26 @@ it('recovers the immutable calibration and atomically commits only matching Drif
     { operationType: 'Upsert', resourceBody: expect.objectContaining({ kind: 'cup-practice-certificate', driftPoints: 450 }) },
   ], session.userId)
 })
+
+it('requires the stored session to use the frozen discipline and exact clock at each index', async () => {
+  const cup = session.setup.cup
+  if (!cup) throw new Error('Missing Cup round')
+  const drift = { kind: 'drift', driftSeconds: 35, driftPoints: 500 } as const
+  const calibration = { rounds: [drift, { kind: 'race', raceMicros: 1_000_000 }, { ...drift, driftSeconds: 60 }] } as const
+  const read = vi.fn()
+  vi.mocked(cosmosContainer, { partial: true }).mockReturnValue({ item: vi.fn().mockReturnValue({ read }) })
+  const store = cosmosPracticeProofStore(config)
+  function recover(roundIndex: number, seconds?: number) {
+    const context = { ...cup, roundIndex, ...(seconds === undefined ? {} : { driftSeconds: seconds }) }
+    const assigned = { ...session, setup: { ...session.setup, cup: context } }
+    read.mockResolvedValueOnce({ resource: { ...newPracticeProofJob(draftId, assigned, 0, 1, calibration), _etag: 'etag' } })
+    return store.read(session.userId)
+  }
+  await expect(recover(0, 35)).resolves.toMatchObject({ job: { calibration } })
+  await expect(recover(1)).resolves.toMatchObject({ job: { calibration } })
+  await expect(recover(2, 60)).resolves.toMatchObject({ job: { calibration } })
+  await expect(recover(0)).rejects.toThrow('Invalid stored practice calibration.')
+  await expect(recover(1, 35)).rejects.toThrow('Invalid stored practice calibration.')
+  await expect(recover(2, 35)).rejects.toThrow('Invalid stored practice calibration.')
+  await expect(recover(3)).rejects.toThrow('Invalid stored practice calibration.')
+})

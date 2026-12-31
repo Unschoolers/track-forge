@@ -2,7 +2,7 @@ import { profileReadFailure } from '../infrastructure/httpFailureTelemetry.js'
 import { relationshipId } from '../../../../src/domain/progression/friends.js'
 import { readVerifiedLeaderGhost, type VerifiedCupRival } from './cupVerifiedLeaderGhost.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { MIXED_CUP_SCORING, MIXED_ROUNDS, MIXED_TOTAL_UNITS } from '../../../../src/domain/race/mixedCup.js'
+import { cupScoreCeiling, isScoredCup, type ScoredCup, MIXED_ROUND_UNITS } from '../../../../src/domain/race/mixedCup.js'
 import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { isRetiredCupScore } from './cupScoreRecordKinds.js'
 import { MAX_CUP_ROUNDS } from '../../../../src/domain/race/cupLineup.js'
@@ -47,7 +47,7 @@ interface CupRecord extends CupContent {
   points: number
   timeMs: number
   rankKey: number
-  scoring?: typeof MIXED_CUP_SCORING
+  scoring?: ScoredCup
   ghosts?: readonly WeeklyRoundGhost[]
   playerTuning?: PlayerTuning
   _etag?: string
@@ -57,31 +57,35 @@ type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car
 const MAX_CUP_METADATA_JSON = 16_384
 const MAX_CUP_BODY_WITH_GHOSTS = MAX_WEEKLY_GHOST_JSON + MAX_CUP_METADATA_JSON
 const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs, c.playerTuning, c.scoring'
-function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
+function entry(row: CupRecord, id: string, hidden: boolean, board: ScoreBoard, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
   const mine = row.id === id
   const playerTuning = decodeCupPlayerTuning(row.playerTuning)
   if (row.playerTuning !== undefined && !playerTuning) throw new Error('Invalid Cup leaderboard tuning.')
-  return { name: hidden ? 'Hidden racer' : row.name, car: row.car, timeMs: row.timeMs, mine, ...entryPoints(row),
+  return { name: hidden ? 'Hidden racer' : row.name, car: row.car, timeMs: row.timeMs, mine, ...entryPoints(row, board),
     ...(!hidden && avatar ? { avatar } : {}), ...(!hidden && playerTuning ? { playerTuning } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
 
-function mixedPointsFromSortKey(timeMs: number): number {
-  const points = MIXED_TOTAL_UNITS + 1 - timeMs
-  if (!Number.isSafeInteger(points) || points < 0 || points > MIXED_TOTAL_UNITS) throw new Error('Invalid mixed Cup sort key.')
+interface ScoreBoard { readonly scoring?: ScoredCup; readonly rounds: number }
+
+function mixedPointsFromSortKey(timeMs: number, board: ScoreBoard): number {
+  if (!board.scoring) throw new Error('Missing Cup scoring contract.')
+  const points = cupScoreCeiling(board.scoring) + 1 - timeMs
+  if (!Number.isSafeInteger(points) || points < 0 || points > board.rounds * MIXED_ROUND_UNITS) throw new Error('Invalid mixed Cup sort key.')
   return points
 }
 
-function entryPoints(row: CupRecord) {
-  if (row.scoring !== MIXED_CUP_SCORING) return { points: row.points }
-  const mixedPoints = mixedPointsFromSortKey(row.timeMs)
+function entryPoints(row: CupRecord, board: ScoreBoard) {
+  if (row.scoring !== board.scoring) throw new Error('Wrong Cup scoring contract.')
+  if (!board.scoring) return { points: row.points }
+  const mixedPoints = mixedPointsFromSortKey(row.timeMs, board)
   if (row.points !== mixedPoints) throw new Error('Mixed Cup score and sort key differ.')
-  return { points: MIXED_ROUNDS * CUP_POINTS[0], mixedPoints }
+  return { points: board.rounds * CUP_POINTS[0], mixedPoints }
 }
 
-function anonymousEntry(row: Pick<CupRecord, 'car' | 'timeMs'>, mixed: boolean): CupBoardEntry {
+function anonymousEntry(row: Pick<CupRecord, 'car' | 'timeMs'>, board: ScoreBoard): CupBoardEntry {
   return { name: 'Anonymous racer', car: row.car, points: 0, timeMs: row.timeMs, mine: false,
-    ...(mixed ? { mixedPoints: mixedPointsFromSortKey(row.timeMs) } : {}) }
+    ...(board.scoring ? { mixedPoints: mixedPointsFromSortKey(row.timeMs, board) } : {}) }
 }
 function requireCupDifficulty(board: CupBoard, difficulty: CupSubmission['difficulty']) {
   if (difficulty === SOLO_CUP_DIFFICULTY) return
@@ -120,7 +124,8 @@ function boardAddress(category: CupCategory, userId: string) {
 
 function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory, reader: BoardReader) {
   const { board, difficulty, currentWeek, week, requiredCar, configuration } = category
-  const ranking = board === SOLO_WEEKLY_BOARD && configuration?.snapshot.scoring === MIXED_CUP_SCORING ? MIXED_CUP_SCORING : CUP_RANKING
+  const scoring = board === SOLO_WEEKLY_BOARD ? configuration?.snapshot.scoring : undefined
+  const ranking = isScoredCup(scoring) ? scoring : CUP_RANKING
   const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
   const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
   const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]
@@ -403,6 +408,11 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
   return board === SOLO_WEEKLY_BOARD && week !== undefined ? awardWeeklyCupCompletion(config, userId, week) : undefined
 }
 
+function boardRules(store: CupReadStore): ScoreBoard {
+  return { rounds: store.configuration?.snapshot.trackIds.length ?? 0,
+    ...(isScoredCup(store.ranking) ? { scoring: store.ranking } : {}) }
+}
+
 async function listLeaderboard(store: CupReadStore, origin: string | undefined, context: InvocationContext, weeklyReward?: string) {
   const { queryRows, standingsClause, standingsParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
   const [top, mine] = await Promise.all([
@@ -427,9 +437,10 @@ async function listLeaderboard(store: CupReadStore, origin: string | undefined, 
   const hidden = await hiddenForViewer(visibleRows)
   const avatars = await cupLeaderboardAvatars(config, visibleRows.filter(row => !hidden(row)), leaderboardId, userId,
     profileReadFailure(context, 'Cup leaderboard avatar unavailable.'))
+  const scoreBoard = boardRules(store)
   const publicEntry = (row: CupStandingRecord): CupBoardEntry => row.kind === WITHDRAWN_CUP_RANK
-    ? anonymousEntry(row, store.ranking === MIXED_CUP_SCORING)
-    : entry(row, id, hidden(row), avatars.get(row.id))
+    ? anonymousEntry(row, scoreBoard)
+    : entry(row, id, hidden(row), scoreBoard, avatars.get(row.id))
   const ranks = new Map<number, Promise<number>>()
   for (const row of nearby) if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
   const neighbors = await Promise.all(nearby.map(async row => {

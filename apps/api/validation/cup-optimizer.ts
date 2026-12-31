@@ -27,8 +27,8 @@ async function scopeFor(job: LineWork): Promise<CupLineSearchScope> {
   const parsed = await parseSharedTrackImport(job.content)
   if (!parsed.ok) throw new Error('Invalid saved optimization course.')
   const settings = cupRoundRaceSettings(job.roundSettings, job.round, parsed.track.lighting)
-  return { track: parsed.track, settings, car: job.car, index: job.driftSeconds === undefined ? 0 : job.round,
-    driftSeconds: job.driftSeconds ?? 0 }
+  return { track: parsed.track, settings, car: job.car, index: job.round,
+    driftSeconds: job.driftSeconds ?? null }
 }
 
 function unpack(content: string): CupOptimization {

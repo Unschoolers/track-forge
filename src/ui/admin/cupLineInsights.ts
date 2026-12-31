@@ -1,6 +1,6 @@
 import type { CupLineReport } from '@/domain/race/cupLineReport'
 import type { LineQualityEvidence, LineQualityKind } from '@/domain/race/lineQuality'
-import { mixedCupBreakdown, MIXED_DISPLAY_SCALE, type MixedCupCalibration } from '@/domain/race/mixedCup'
+import { cupTargets, type CupRoundTarget, decodeMixedCupCalibration, scoreCupRound, MIXED_DISPLAY_SCALE, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { element } from '@/ui/dom'
 import { formatRaceMicros } from '@/ui/format'
 
@@ -51,17 +51,36 @@ export function showLineInsights(root: HTMLElement, report: CupLineReport, drift
   if (notes[0]) root.append(notes[0])
 }
 
-export function strongerTargets(frozen: MixedCupCalibration, race?: CupLineReport, drift?: CupLineReport) {
-  if (!race?.best || !drift?.best || race.completed !== race.budget || drift.completed !== drift.budget) return
-  const raceMicros = Math.min(frozen.raceMicros, race.best)
-  const driftPoints = Math.max(frozen.driftPoints, drift.best)
-  if (raceMicros === frozen.raceMicros && driftPoints === frozen.driftPoints) return
-  return { ...frozen, raceMicros, driftPoints }
+function improved(target: CupRoundTarget, best: number) {
+  if (target.kind === 'race') return best < target.raceMicros ? { ...target, raceMicros: best } : target
+  return best > target.driftPoints ? { ...target, driftPoints: best } : target
+}
+
+export function strongerTargets(frozen: MixedCupCalibration, ...reports: (CupLineReport | undefined)[]) {
+  const targets = cupTargets(frozen)
+  if (reports.length !== targets.length) return
+  const rounds: CupRoundTarget[] = []
+  for (const [index, target] of targets.entries()) {
+    const report = reports[index]
+    if (!report?.best || report.completed !== report.budget) return
+    rounds.push(improved(target, report.best))
+  }
+  if (rounds.every((round, index) => targets[index] === round)) return
+  if ('rounds' in frozen) return decodeMixedCupCalibration({ rounds })
+  const [race, drift] = rounds
+  if (race?.kind === 'race' && drift?.kind === 'drift')
+    return decodeMixedCupCalibration({ ...frozen, raceMicros: race.raceMicros, driftPoints: drift.driftPoints })
 }
 
 export function targetComparison(frozen: MixedCupCalibration, next: MixedCupCalibration) {
-  const points = mixedCupBreakdown(frozen, next.raceMicros, next.driftPoints)
-  const race = (points.race / MIXED_DISPLAY_SCALE).toFixed(1)
-  const drift = (points.drift / MIXED_DISPLAY_SCALE).toFixed(1)
-  return `Against your saved targets, these lines earn ${race} Race and ${drift} Drift Cup points. Each saved target earns 500.`
+  const lines = cupTargets(next)
+  const scores = cupTargets(frozen).map((target, index) => {
+    const line = lines[index]
+    if (!line) throw new Error('Missing optimized line.')
+    const result = line.kind === 'race' ? { kind: line.kind, timeMicros: line.raceMicros } : { kind: line.kind, score: line.driftPoints }
+    const points = (scoreCupRound(target, result) / MIXED_DISPLAY_SCALE).toFixed(1)
+    const label = line.kind === 'race' ? 'Race' : 'Drift'
+    return 'rounds' in frozen ? `R${index + 1} ${label} · ${points}` : `${points} ${label}`
+  })
+  return `Against your saved targets, these lines earn ${new Intl.ListFormat('en').format(scores)} Cup points. Each saved target earns 500.`
 }

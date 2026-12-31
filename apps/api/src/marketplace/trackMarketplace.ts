@@ -285,10 +285,14 @@ export class TrackMarketplace {
   /** Internal ranked authorization. The current publication, not a downloaded
    * client copy or the author's display name, is the authority. */
   async rankedRevision(userId: string, trackId: string, revision: string) {
+    return this.cupRevision(userId, trackId, revision, 'race')
+  }
+
+  async cupRevision(userId: string, trackId: string, revision: string, kind: 'race' | 'drift') {
     if (!this.safety) throw new Error('Ranked publication safety is not configured.')
     if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(HTTP_STATUS.notFound, 'Public race not found.')
     const row = await this.store.read(trackId)
-    if (!rankedPublication(row, trackId, revision) || !await this.visible(userId, row)) {
+    if (!rankedPublication(row, trackId, revision) || Boolean(row.drift) !== (kind === 'drift') || !await this.visible(userId, row)) {
       throw new HttpError(HTTP_STATUS.notFound, 'Public race revision not found.')
     }
     if (await this.safety.suspended(creatorSafetyKey(userId))) throw new HttpError(HTTP_STATUS.forbidden, 'Access to public competition is suspended.')
@@ -310,7 +314,7 @@ export class TrackMarketplace {
 
 function rankedPublication(row: PublicTrackRow | null, id: string, revision: string): row is PublicTrackRow {
   return row?.kind === 'public-track' && row.id === 'published' && row.trackId === id &&
-    row.trackId === publicTrackId(row.userId, row.localTrackId) && row.revision === revision && !row.drift
+    row.trackId === publicTrackId(row.userId, row.localTrackId) && row.revision === revision
 }
 
 function verifiedPublicationRetry(committed: PublicTrackRow | null, userId: string, revision: string): PublicTrackRow {

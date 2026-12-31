@@ -1,4 +1,4 @@
-import { MIXED_CUP_SCORING, MIXED_TOTAL_UNITS } from './mixedCup.js'
+import { type ScoredCup, isScoredCup, cupScoreCeiling, LINEUP_CUP_SCORING } from './mixedCup.js'
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
@@ -63,9 +63,9 @@ export const CUP_DIFFICULTIES = ['easy', 'normal', 'hard'] as const
 type CupDifficulty = typeof CUP_DIFFICULTIES[number]
 export const CUP_POINTS = [10, 6, 4, 2] as const
 export const CUP_RANKING = 'time-v1' as const
-export type CupRanking = typeof CUP_RANKING | typeof MIXED_CUP_SCORING
+export type CupRanking = typeof CUP_RANKING | ScoredCup
 export function isCupRanking(value: unknown): value is CupRanking {
-  return value === CUP_RANKING || value === MIXED_CUP_SCORING
+  return value === CUP_RANKING || isScoredCup(value)
 }
 export const MAX_ROUND_MS = 3_600_000
 export function isCupBoard(value: unknown): value is CupBoard {
@@ -212,7 +212,7 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
   const identity = decodeEntryIdentity(value)
   if (!identity) return undefined
   const { mixedPoints } = value
-  if (mixedPoints !== undefined && !boundedInteger(mixedPoints, 0, MIXED_TOTAL_UNITS)) return undefined
+  if (mixedPoints !== undefined && !boundedInteger(mixedPoints, 0, cupScoreCeiling(LINEUP_CUP_SCORING))) return undefined
   const moderation = decodeEntryModeration(value.moderation, identity.mine)
   const avatar = decodeProfileAvatar(value.avatar)
   const playerTuning = decodeCupPlayerTuning(value.playerTuning)
@@ -221,8 +221,8 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
     ...(mixedPoints === undefined ? {} : { mixedPoints }), ...identity }
 }
 function validLeaderboardMetrics(entries: readonly CupBoardEntry[], ranking: unknown) {
-  return entries.every(entry => ranking === MIXED_CUP_SCORING
-    ? entry.mixedPoints !== undefined && entry.timeMs === MIXED_TOTAL_UNITS + 1 - entry.mixedPoints
+  return entries.every(entry => isScoredCup(ranking)
+    ? entry.mixedPoints !== undefined && entry.timeMs === cupScoreCeiling(ranking) + 1 - entry.mixedPoints
     : entry.mixedPoints === undefined)
 }
 const LEADERBOARD_PAGE_SIZE = 25

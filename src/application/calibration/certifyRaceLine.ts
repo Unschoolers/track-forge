@@ -1,4 +1,4 @@
-import { matchesPracticeCalibration, type MixedCupCalibration } from '@/domain/race/mixedCup'
+import { cupDriftSeconds, matchesPracticeCalibration, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { isCarId, type CarId } from '@/domain/carId'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
 import { MAX_CUP_ROUND_LAPS, decodeCupRoundSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
@@ -25,6 +25,7 @@ type PracticeStatus =
   | { readonly status: 'pending' | 'rejected' }
 
 const POLL_INTERVAL_MS = 3000
+const DRIVER_INPUT_FIELDS = 3
 const MAX_PENDING_POLLS = 40
 const SESSION_ID_PLACEHOLDER = '00000000-0000-0000-0000-000000000000'
 
@@ -59,16 +60,12 @@ function validIdentity(options: RaceLineCertificationOptions): boolean {
     isCarId(car) && !!decodeCupRoundSettings([settings], 1) && settings.laps <= MAX_CUP_ROUND_LAPS
 }
 
-function expectedSeconds(options: RaceLineCertificationOptions) {
-  return options.round === 1 ? options.calibration?.driftSeconds : undefined
-}
-
 function matchesSetup(setup: ReplaySetup | undefined, options: RaceLineCertificationOptions): boolean {
   const { car, settings, revision, round } = options
   if (!setup) return false
   const cup = setup.cup
   return !!cup && !setup.playerTuning && setup.car === car && setup.laps === settings.laps &&
-    cup.driftSeconds === expectedSeconds(options) &&
+    cup.driftSeconds === cupDriftSeconds(options.calibration, round) &&
     cup.revision === revision && cup.roundIndex === round && cup.weather === settings.weather && cup.lighting === settings.lighting
 }
 
@@ -100,7 +97,7 @@ function controlRows(inputs: readonly DriverInput[]): readonly ReplayControl[] {
   if (!inputs.length || inputs.length > MAX_REPLAY_TICKS) throw new RangeError('Race line exceeds the replay tick limit.')
   const recorder = new ReplayControls()
   for (const input of inputs) {
-    if (!input || Object.keys(input).length !== 3 || typeof input.braking !== 'boolean' ||
+    if (!input || Object.keys(input).length !== DRIVER_INPUT_FIELDS || typeof input.braking !== 'boolean' ||
         !Object.hasOwn(input, 'steering') || !Object.hasOwn(input, 'throttle') || !Object.hasOwn(input, 'braking')) throw new Error('Invalid Race line control.')
     recorder.append(input.steering, input.throttle, input.braking)
   }

@@ -2,7 +2,7 @@ import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { decodeRacerRef, type RacerRef } from '../../../../../src/domain/contentStudio/racers.js'
 import { requirePublishedRacer } from '../racerStore.js'
 import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING, type CupSnapshot } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { decodeMixedCupCalibration, MIXED_CUP_SCORING, MIXED_DRIFT_INDEX, MIXED_ROUNDS } from '../../../../../src/domain/race/mixedCup.js'
+import { decodeMixedCupCalibration, isScoredCup, validCupCalibration } from '../../../../../src/domain/race/mixedCup.js'
 import { MAX_CUP_ROUNDS } from '../../../../../src/domain/race/cupLineup.js'
 import { decodeCupRoundSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../../src/domain/race/cupRoundSettings.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -92,17 +92,16 @@ export function cupDraftRevision(definition: CupDraft['definition'], tracks: rea
   return hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
 }
 
-function mixedDraftCalibration(value: unknown, settings: readonly CupRoundSettings[] | undefined) {
+function mixedDraftCalibration(scoring: unknown, value: unknown, settings: readonly CupRoundSettings[] | undefined) {
   const targets = decodeMixedCupCalibration(value)
-  const drift = settings?.[MIXED_DRIFT_INDEX]
-  if (settings?.length !== MIXED_ROUNDS || !targets || drift?.lighting !== 'day' || drift.weather !== 'clear')
-    throw new HttpError(HTTP_STATUS.badRequest, 'Choose one Race round and one Drift round with valid calibration targets. Drift requires daylight and clear weather.')
+  if (!targets || !settings || !validCupCalibration(scoring, targets, settings))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Provide a target for each round. Drift requires daylight and clear weather.')
   return targets
 }
 
 function draftRules(body: Record<string, unknown>, settings: readonly CupRoundSettings[] | undefined): Pick<CupSnapshot, 'scoring' | 'calibration'> {
   const { scoring, calibration } = body
-  if (scoring === MIXED_CUP_SCORING) return { scoring, calibration: mixedDraftCalibration(calibration, settings) }
+  if (isScoredCup(scoring)) return { scoring, calibration: mixedDraftCalibration(scoring, calibration, settings) }
   if (calibration !== undefined || (scoring !== undefined && scoring !== VERIFIED_CUP_SCORING && scoring !== TUNED_CUP_SCORING))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
   return scoring === undefined ? {} : { scoring }

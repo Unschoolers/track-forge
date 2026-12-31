@@ -1,4 +1,5 @@
 import type { InvocationContext } from '@azure/functions'
+import { cupDriftSeconds } from '../../../../../src/domain/race/mixedCup.js'
 import type { CupLineReport } from '../../../../../src/domain/race/cupLineReport.js'
 import { HttpError } from '../../http/http.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -21,10 +22,10 @@ async function keysFor(draft: CupDraft): Promise<LineJobKey[]> {
 
 function sameCourses(left: CupDraft, right: CupDraft) {
   return left.definition.car === right.definition.car &&
-    left.definition.calibration?.driftSeconds === right.definition.calibration?.driftSeconds &&
     JSON.stringify(left.definition.roundSettings) === JSON.stringify(right.definition.roundSettings) &&
     left.tracks.length === right.tracks.length &&
-    left.tracks.every((track, round) => track.content === right.tracks[round]?.content)
+    left.tracks.every((track, round) => track.content === right.tracks[round]?.content &&
+      cupDriftSeconds(left.definition.calibration, round) === cupDriftSeconds(right.definition.calibration, round))
 }
 
 /** Only completed, current-engine search evidence is reusable. No proof or admission data crosses drafts. */

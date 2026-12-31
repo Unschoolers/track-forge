@@ -13,9 +13,9 @@ it.each([0, 1])('matches the uninterrupted search after a packaged worker restar
   const { runLineWorker: run }: { runLineWorker: typeof runLineWorker } = await import(compiled)
   const track = tracks[round]
   const car = 'blue'
-  const scope = { track, car, settings, index: round, driftSeconds: sprint.seconds } as const
+  const scope = { track, car, settings, index: round, driftSeconds: round === 1 ? sprint.seconds : null } as const
   const work = { content: encodeTrackFile(track), round, car, roundSettings: [settings, settings],
-    driftSeconds: sprint.seconds, exportBest: false, checkpoint: undefined } as const
+    driftSeconds: scope.driftSeconds ?? undefined, exportBest: false, checkpoint: undefined } as const
   const first = await run(work)
   if (first.kind !== 'batch') throw new Error('Missing first batch.')
   const next = await run({ ...work, checkpoint: first.checkpoint })

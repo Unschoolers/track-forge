@@ -110,6 +110,18 @@ function trackChoices(frame: ModalFrame, finish: Finish, actions: CupResultActio
 }
 
 function appendScore(frame: ModalFrame, finish: Finish, result: TrackFinish) {
+  if (finish.lineupScore) {
+    const { points, rounds } = finish.lineupScore
+    const details = element('div', 'cup-finish-details')
+    const stats = element('dl', 'cup-finish-stats')
+    rounds.forEach((round, index) => {
+      stats.append(element('dt', '', `${index + 1} · ${round.kind === 'race' ? 'Race' : 'Drift'}`),
+        element('dd', '', formatMixedCupScore(round.points)))
+    })
+    details.append(stats)
+    frame.body.append(createCupFinishHero('Cup points', formatMixedCupScore(points), `${rounds.length} of ${finish.totalRounds} verified`), details)
+    return
+  }
   if (finish.mixedScore) {
     const { race, drift, raceMicros, points } = finish.mixedScore
     const details = element('div', 'cup-finish-details')

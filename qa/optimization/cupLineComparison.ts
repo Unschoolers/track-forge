@@ -19,10 +19,9 @@ export async function comparisonScopes(race: string, drift: string, car: string,
   if (!isRaceLapCount(laps) || !isRaceLapCount(layout.laps) || laps > MAX_CUP_ROUND_LAPS || layout.laps > MAX_CUP_ROUND_LAPS ||
       (parsed.track.routeKind === 'point-to-point' && laps !== 1)) throw new RangeError('Invalid Cup lap count')
   const settings = { laps, lighting: 'day', weather: 'clear' } as const
-  const common = { car, driftSeconds: layout.seconds }
   return [
-    { ...common, settings, track: parsed.track, index: 0 },
-    { ...common, settings: { ...settings, laps: layout.laps }, track: driftTrack(layout), index: MIXED_DRIFT_INDEX },
+    { car, driftSeconds: null, settings, track: parsed.track, index: 0 },
+    { car, driftSeconds: layout.seconds, settings: { ...settings, laps: layout.laps }, track: driftTrack(layout), index: MIXED_DRIFT_INDEX },
   ] as const satisfies readonly CupLineSearchScope[]
 }
 

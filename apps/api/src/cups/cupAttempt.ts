@@ -1,5 +1,5 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
-import { MIXED_DRIFT_INDEX, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
+import { cupDriftSeconds, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 import { randomUUID } from 'node:crypto'
 import { cupRoundRaceSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../src/domain/race/cupRoundSettings.js'
 import { isLightingMode } from '../../../../src/domain/race/ghostRaceConditions.js'
@@ -86,9 +86,15 @@ export function frozenCupAttemptRound(course: RemoteCupCourse, snapshot: CupSnap
   const settings = cupRoundRaceSettings(snapshot.roundSettings, index, lighting)
   if (settings.laps > MAX_CUP_ROUND_LAPS || (routeKind === 'point-to-point' && settings.laps !== 1))
     throw new Error('Unsupported verified Cup lap count.')
-  const drift = index === MIXED_DRIFT_INDEX ? snapshot.calibration : undefined
+  const driftSeconds = cupDriftSeconds(snapshot.calibration, index)
   return Object.freeze({ courseId: course.trackId, contentDigest: course.contentDigest, settings: Object.freeze({ ...settings }),
-    ...(drift ? { driftSeconds: drift.driftSeconds } : {}) })
+    ...(driftSeconds === undefined ? {} : { driftSeconds }) })
+}
+
+function freezeCalibration(calibration: MixedCupCalibration): MixedCupCalibration {
+  if (!('rounds' in calibration)) return Object.freeze({ ...calibration })
+  const rounds = calibration.rounds.map(target => Object.freeze({ ...target }))
+  return Object.freeze({ rounds: Object.freeze(rounds) })
 }
 
 function validateAttemptSource(source: AttemptSource): WeeklyCupConfiguration {
@@ -112,7 +118,7 @@ export function createCupAttempt(source: AttemptSource): CupAttempt {
   const playerTuning = cupAttemptTuning(snapshot, source.playerTuning)
   return Object.freeze({ id: randomUUID(), userId, week: snapshot.week, revision, physicsVersion,
     car: snapshot.car, issuedAt: now, endsAt: window.endsAt, rounds: Object.freeze(rounds),
-    ...(snapshot.calibration ? { calibration: Object.freeze({ ...snapshot.calibration }) } : {}),
+    ...(snapshot.calibration ? { calibration: freezeCalibration(snapshot.calibration) } : {}),
     ...(playerTuning ? { playerTuning } : {}) })
 }
 

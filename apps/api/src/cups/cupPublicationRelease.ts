@@ -124,3 +124,16 @@ export function requireCupMixedRelease(body: Record<string, unknown>): void {
   if (!cupMixedReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release mixed Cup clients before publishing Race + Drift.')
   requireCupPublicationRelease(body)
 }
+
+/** v1 clients can only enter the legacy Race / Drift pair. */
+export function cupLineupReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupMixedReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_LINEUP_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_LINEUP_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupLineupRelease(body: Record<string, unknown>): void {
+  if (!cupLineupReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release clients that support per-round Cup scoring before publishing.')
+  requireCupPublicationRelease(body)
+}

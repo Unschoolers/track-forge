@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { decodeCupLeaderboard, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { decodeCupSnapshot, cupSnapshotRevisionPayload } from '@/domain/race/weeklyCupConfiguration'
-import { decodeMixedCupCalibration, decodeMixedCupRoundResult, mixedCupBreakdown, mixedCupScore, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { LINEUP_CUP_SCORING, scoredCupResult, decodeMixedCupCalibration, decodeMixedCupRoundResult, mixedCupBreakdown, mixedCupScore, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { circuit, driftTrack, sprint } from '@/domain/race/driftLayouts'
 import { mixedDriftLayout } from '@/domain/race/mixedDriftLayout'
 import { driftLineCourseKey } from '@/domain/race/driftLineEvidence'
@@ -43,11 +43,12 @@ it('keeps the private course geometry when freezing a sprint or circuit', () => 
   }
 })
 
-it('only accepts the Drift clock on the second stock round', () => {
+it('accepts valid Drift clocks on any in-bounds stock round', () => {
   const context = { attemptId: '10000000-0000-0000-0000-000000000001', revision: 'a'.repeat(64), roundIndex: 1, lighting: 'day', weather: 'clear', driftSeconds: 45 }
   const setup = { car: 'blue', laps: 1, seed: 23, cup: context }
   expect(decodeReplaySetup(setup)).toEqual(setup)
-  expect(decodeReplaySetup({ ...setup, cup: { ...context, roundIndex: 0 } })).toBeUndefined()
+  expect(decodeReplaySetup({ ...setup, cup: { ...context, roundIndex: 0 } })).toBeDefined()
+  expect(decodeReplaySetup({ ...setup, cup: { ...context, roundIndex: 12 } })).toBeUndefined()
   expect(decodeReplaySetup({ ...setup, cup: { ...context, driftSeconds: 301 } })).toBeUndefined()
 })
 
@@ -57,4 +58,34 @@ it('requires the mixed ranking marker and corresponding score on all board rows'
   expect(decodeCupLeaderboard(board)).toMatchObject(board)
   expect(decodeCupLeaderboard({ ...board, ranking: 'time-v1' })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, entries: [{ ...entry, mixedPoints: 1 }] })).toBeUndefined()
+})
+
+const race = { kind: 'race', raceMicros: 31_000_000 } as const
+const drift = { kind: 'drift', driftPoints: 1200, driftSeconds: 45 } as const
+
+it('adds equal round contributions for single-discipline and unequal lineups through twelve rounds', () => {
+  for (const rounds of [[race], [drift], [drift, drift, race], Array.from({ length: 12 }, () => race)]) {
+    const targets = { rounds }
+    const results = rounds.map(target => target.kind === 'race'
+      ? { kind: target.kind, timeMicros: target.raceMicros } : { kind: target.kind, score: target.driftPoints })
+    const { points, timeMs } = scoredCupResult(targets, results)
+    expect(points).toBe(500_000 * rounds.length)
+    expect(timeMs).toBe(12_000_001 - points)
+    const entry = { name: 'One', car: 'blue', mine: false, points: 10 * rounds.length, timeMs, mixedPoints: points }
+    const board = { entries: [entry], personalBest: null, ranking: LINEUP_CUP_SCORING }
+    expect(decodeCupLeaderboard(board)).toMatchObject(board)
+    expect(decodeCupLeaderboard({ ...board, ranking: MIXED_CUP_SCORING })).toBeUndefined()
+    expect(() => scoredCupResult(targets, results.slice(1))).toThrow()
+  }
+})
+
+it('binds ordered targets and rejects invalid versions, weather, clocks, and result kinds', () => {
+  const lineup = { ...cup, scoring: LINEUP_CUP_SCORING, calibration: { rounds: [drift, race] } }
+  expect(decodeCupSnapshot(lineup)).toMatchObject(lineup)
+  expect(cupSnapshotRevisionPayload(lineup)).not.toEqual(cupSnapshotRevisionPayload({ ...lineup, calibration: { rounds: [race, drift] } }))
+  expect(decodeCupSnapshot({ ...lineup, scoring: MIXED_CUP_SCORING })).toBeUndefined()
+  expect(decodeCupSnapshot({ ...lineup, roundSettings: [{ ...settings, lighting: 'night' }, settings] })).toBeUndefined()
+  for (const rounds of [[], [race], [drift, { ...race, driftPoints: 0 }], [race, { ...drift, driftSeconds: 9 }], Array(13).fill(race)])
+    expect(decodeCupSnapshot({ ...lineup, calibration: { rounds } })).toBeUndefined()
+  expect(() => scoredCupResult(lineup.calibration, [{ kind: 'race', timeMicros: 1 }, { kind: 'drift', score: 1 }])).toThrow()
 })

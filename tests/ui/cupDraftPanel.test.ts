@@ -2,6 +2,9 @@
 import { expect, it, vi } from 'vitest'
 import { createCupDraftPanel } from '@/ui/admin/cupDraftPanel'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+import { raceLineup, RACE_FILE_INPUT, useRaceCalibrationWorker } from '../fixtures/cupCalibrationWorker'
+
+useRaceCalibrationWorker()
 
 it('starts private and never exposes a publish action; rejects deletion without confirmation', async () => {
   const id = 'a'.repeat(64)
@@ -63,7 +66,7 @@ it('shows drafts in schedule order and keeps individual exports separate from in
 it('updates artwork and invalidates a reviewed draft when the featured car changes', async () => {
   const id = 'a'.repeat(64)
   const request = vi.fn().mockResolvedValue({
-    id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue' },
+    id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue', ...raceLineup(3) },
     tracks: ['A', 'B', 'C'].map(name => ({ name, revision: id })),
   })
   const { element } = createCupDraftPanel(request, () => true)
@@ -72,7 +75,7 @@ it('updates artwork and invalidates a reviewed draft when the featured car chang
   const save = element.querySelector<HTMLButtonElement>('[data-action="admin-cup-save"]')
   if (!car || !image || !save) throw new Error('Missing draft controls')
   const original = image.src
-  for (const field of element.querySelectorAll('input[type=file]')) {
+  for (const field of element.querySelectorAll(RACE_FILE_INPUT)) {
     Object.defineProperty(field, 'files', { value: [{ size: 2, text: async () => '{}' }] })
   }
   element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
@@ -116,7 +119,7 @@ it('reuses the exact saved track exports when changing the featured vehicle', as
   const files = ['track-one', 'track-two', 'track-three']
   const request = vi.fn(async (body?: Record<string, unknown>) => {
     if (body?.action === 'open') return { ...row, files }
-    if (body?.action === 'preview') return { ...row, id: 'b'.repeat(64), definition: { ...row.definition, car: 'red' } }
+    if (body?.action === 'preview') return { ...row, id: 'b'.repeat(64), definition: { ...row.definition, car: 'red', ...raceLineup(3) } }
     return { items: [row] }
   })
   const panel = createCupDraftPanel(request, () => true)
@@ -129,10 +132,10 @@ it('reuses the exact saved track exports when changing the featured vehicle', as
   car.dispatchEvent(new Event('change'))
   panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ action: 'preview', draft: {
-    title: 'Green Monster', eventId: 'green-monster', date: '2026-12-21', car: 'red', scoring: 'verified-tuned-v1', tracks: files,
-    roundSettings: Array.from({ length: 3 }, () => ({ laps: 1, lighting: 'day', weather: 'clear' })),
+    title: 'Green Monster', eventId: 'green-monster', date: '2026-12-21', car: 'red', tracks: files, ...raceLineup(3),
   } }))
-  expect(panel.element.textContent).toContain('Actual test races have not been completed.')
+  expect(panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-save]')?.hidden).toBe(false)
+  expect(panel.element.querySelector('.admin-cup-review')?.textContent).toContain('00:12.000')
 })
 
 it('guides creation through sequential steps and preserves inputs on Back', () => {
@@ -162,15 +165,15 @@ it('guides creation through sequential steps and preserves inputs on Back', () =
 
 it('reorders selected track exports through the same immutable lineup rule as custom Cups', async () => {
   const id = 'a'.repeat(64)
-  const request = vi.fn().mockResolvedValue({ id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue' },
+  const request = vi.fn().mockResolvedValue({ id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue', ...raceLineup(3) },
     tracks: ['B', 'A', 'C'].map(name => ({ name, revision: id })) })
   const { element } = createCupDraftPanel(request, () => true)
-  const files = [...element.querySelectorAll('input[type=file]')]
+  const files = [...element.querySelectorAll(RACE_FILE_INPUT)]
   for (const [index, file] of files.entries()) {
     Object.defineProperty(file, 'files', { value: [{ size: 2, text: async () => String(index) }] })
   }
   element.querySelector<HTMLButtonElement>('[data-action="admin-cup-round-down-0"]')?.click()
-  expect([...element.querySelectorAll('input[type=file]')]).toEqual([files[1], files[0], files[2]])
+  expect([...element.querySelectorAll(RACE_FILE_INPUT)]).toEqual([files[1], files[0], files[2]])
   element.querySelector<HTMLButtonElement>('[data-action="admin-cup-preview"]')?.click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
     action: 'preview', draft: expect.objectContaining({ tracks: ['1', '0', '2'] }),
@@ -178,7 +181,7 @@ it('reorders selected track exports through the same immutable lineup rule as cu
 })
 
 it('adds and removes rounds while keeping individual settings attached to reordered tracks', async () => {
-  const request = vi.fn().mockResolvedValue({ id: 'a'.repeat(64), definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue',
+  const request = vi.fn().mockResolvedValue({ id: 'a'.repeat(64), definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue', ...raceLineup(2),
     roundSettings: [{ laps: 1, lighting: 'day', weather: 'clear' }, { laps: 5, lighting: 'night', weather: 'snowstorm' }] },
     tracks: ['B', 'A'].map(name => ({ name, revision: 'a'.repeat(64) })) })
   const { element } = createCupDraftPanel(request, () => true)
@@ -189,7 +192,7 @@ it('adds and removes rounds while keeping individual settings attached to reorde
   const cards = [...element.querySelectorAll('.admin-cup-round-card')]
   expect(cards).toHaveLength(2)
   for (const [index, card] of cards.entries()) {
-    const file = card.querySelector('input[type=file]')
+    const file = card.querySelector(RACE_FILE_INPUT)
     if (!file) throw new Error('Missing track input')
     Object.defineProperty(file, 'files', { value: [{ size: 2, text: async () => String(index) }] })
   }
@@ -346,8 +349,7 @@ it('previews bundled Common card and its Common avatar variant without requestin
 
 it('launches verification only after the confirmed draft is saved and opens its immutable exports', async () => {
   const id = 'a'.repeat(64)
-  const row = { id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue',
-    roundSettings: Array.from({ length: 2 }, () => ({ laps: 1, lighting: 'day', weather: 'clear' })) },
+  const row = { id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue', ...raceLineup(2) },
     tracks: ['A', 'B'].map(name => ({ name, revision: id })) }
   const request = vi.fn(async (body?: Record<string, unknown>) => {
     if (body?.action === 'preview' || body?.action === 'save') return row
@@ -359,7 +361,7 @@ it('launches verification only after the confirmed draft is saved and opens its 
   const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
   try {
     panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-round-remove-2]')?.click()
-    for (const field of panel.element.querySelectorAll('input[type=file]')) {
+    for (const field of panel.element.querySelectorAll(RACE_FILE_INPUT)) {
       Object.defineProperty(field, 'files', { value: [{ size: 2, text: async () => '{}' }] })
     }
     const save = panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-save]')

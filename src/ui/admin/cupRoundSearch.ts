@@ -1,6 +1,6 @@
 import type { RaceLineJob, RaceLineMessage } from '@/application/calibration/checkRaceLines'
 
-export function startRoundSearch(job: RaceLineJob, signal: AbortSignal, emit: (message: RaceLineMessage) => void) {
+function startRoundSearch(job: RaceLineJob, signal: AbortSignal, emit: (message: RaceLineMessage) => void) {
   let worker: Worker | undefined
   function close() {
     worker?.terminate()
@@ -20,7 +20,31 @@ export function startRoundSearch(job: RaceLineJob, signal: AbortSignal, emit: (m
       if (data.kind === 'done' || data.kind === 'error') close()
       emit(data)
     })
-    worker.addEventListener('error', () => fail('Race line worker failed.'), { once: true })
+    worker.addEventListener('error', () => { if (worker) fail('Race line worker failed.') }, { once: true })
     worker.postMessage(job)
   } catch (error) { fail(error instanceof Error ? error.message : 'Could not start the search.') }
+}
+
+const MAX_SEARCH_WORKERS = 2
+
+/** Keep one worker per active course without loading the simulator twelve times. */
+export function createRoundSearchQueue(signal: AbortSignal) {
+  const pending: (() => void)[] = []
+  let running = 0
+  function pump() {
+    if (signal.aborted || running >= MAX_SEARCH_WORKERS) return
+    pending.shift()?.()
+  }
+  return (job: RaceLineJob, emit: (message: RaceLineMessage) => void) => {
+    pending.push(() => {
+      running++
+      startRoundSearch(job, signal, message => {
+        emit(message)
+        if (message.kind !== 'done' && message.kind !== 'error') return
+        running--
+        pump()
+      })
+    })
+    pump()
+  }
 }

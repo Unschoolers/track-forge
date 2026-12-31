@@ -271,9 +271,15 @@ Retain pinned verifier artifacts during deployment. Rollback must continue
 serving any admitted tuned attempts with their original verifier build; revert
 client/server code only before a tuned Cup has been published.
 
-## Verified mixed Race and Drift
+## Scored Weekly Cup lineups
 
-`verified-mixed-v1` binds exactly two ordered rounds, the featured stock car, Race reference in microseconds, positive Drift reference in points and a 10–300 second Drift deadline. The immutable revision covers all three reference fields and both round settings. The server accepts mixed attempts only in dedicated storage from clients advertising `mixedContract=1`. Historical time-only snapshots retain their canonical encoding.
+New Studio drafts use `verified-lineup-v2`. The revision binds 1–12 ordered course IDs, settings and targets. Each target specifies Race microseconds or Drift points and a 10–300 second clock. The featured stock car is fixed. Only clients advertising `mixedContract=2` can enter these Cups. Each ticket, certificate and replay must match the frozen discipline and clock at its round index. Certification and publication require evidence for every target. The server sums the integer round contributions below and uses `12_000_001 - sum` for ascending order. The constant offset covers twelve rounds without rescaling any player's score.
+
+Deploy the API and promote the compatible clients before publishing. The `cup-lineup-v2` promotion sets `TRACKFORGE_CUP_LINEUP_GITHUB_BUILD` and, for an active Play distribution, `TRACKFORGE_CUP_LINEUP_PLAY_BUILD` through their respective workflows. Keep drafts private until the release checks pass. Preserve the verifier and serving contract for any published Cups through settlement. No migration or re-ranking of historical boards is needed.
+
+### Historical Race and Drift pairs
+
+`verified-mixed-v1` binds exactly two ordered rounds, the featured stock car, Race reference in microseconds, positive Drift reference in points and a 10–300 second Drift deadline. The immutable revision covers all three reference fields and both round settings. The server accepts mixed attempts only in dedicated storage from clients advertising `mixedContract=1` or `mixedContract=2`. Historical time-only snapshots retain their canonical encoding.
 
 The second ticket binds the Drift timer. The player records applied controls after any automatic throttle adjustment. The pinned worker replays stock Drift with the frozen flat course, gates, laps and clock. A timeout, recovery, incomplete run or trailing input cannot produce a finish receipt. Only the replay supplies banked points. Studio certification requires the same Drift score and a Race time within one microsecond of the frozen target. Recheck both certificates under the publication lock. A valid certificate establishes a reachable reference, not proof of a global optimum.
 
@@ -282,6 +288,6 @@ For verified time T, time reference R, Drift points P and Drift reference D, com
 - Race earns `round(1_000_000 * R / (R + T))`.
 - Drift earns `round(1_000_000 * P / (D + P))`.
 
-Highest sum wins. The existing ascending storage index `timeMs` holds `2_000_001 - sum` for mixed records only. The ranking discriminator and `mixedPoints` identify this on the wire. Always display the sum divided by 1,000. Raw elapsed time never breaks a points tie. Projection, anonymized standings, season settlement and the existing completion award operate on the same verified attempt. No standalone Drift reward or historical rewrite is involved.
+Highest sum wins. The existing ascending storage index `timeMs` holds `2_000_001 - sum` for v1 pairs only. The ranking discriminator and `mixedPoints` identify this on the wire. Always display the sum divided by 1,000. Raw elapsed time never breaks a points tie. Projection, anonymized standings, season settlement and the existing completion award operate on the same verified attempt. No standalone Drift reward or historical rewrite is involved.
 
 Promotion of a compatible GitHub release and each active Play distribution records the `cup-mixed-v1` capability alongside earlier contracts. A merge alone does not set these floors. Keep the matching verifier and serving code available for all admitted attempts. Before publication, rollback can leave the mixed floors unset and the draft private. After publication, preserve the manifest and support its contract through completion and settlement.

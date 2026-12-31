@@ -7,7 +7,7 @@ import type { ProofCaptureResult } from '@/application/race/proofCapture'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { driftTrack, sprint } from '@/domain/race/driftLayouts'
-import { MIXED_CUP_SCORING, mixedCupBreakdown, type MixedCupRoundResult } from '@/domain/race/mixedCup'
+import { LINEUP_CUP_SCORING, type CupRoundTarget, MIXED_CUP_SCORING, mixedCupBreakdown, type MixedCupRoundResult } from '@/domain/race/mixedCup'
 import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING, type WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
@@ -17,16 +17,26 @@ import { personalHash } from '@/application/progression/cloudProgressWire'
 
 const calibration = { raceMicros: 2_000_000, driftPoints: 500, driftSeconds: 35 }
 
-async function fixture(count = 1, rehearsal = false, tuned = false, mixed = false) {
+function fixtureScoring(mixed: boolean | readonly CupRoundTarget[], tuned: boolean): Pick<WeeklyCupConfiguration['snapshot'], 'scoring' | 'calibration'> {
+  if (typeof mixed !== 'boolean') return { scoring: LINEUP_CUP_SCORING, calibration: { rounds: mixed } }
+  return mixed ? { scoring: MIXED_CUP_SCORING, calibration } : { scoring: tuned ? TUNED_CUP_SCORING : VERIFIED_CUP_SCORING }
+}
+
+async function fixture(count = 1, rehearsal = false, tuned = false, mixed: boolean | readonly CupRoundTarget[] = false) {
+  function clock(index: number) {
+    if (typeof mixed === 'boolean') return mixed && index === 1 ? calibration.driftSeconds : undefined
+    const target = mixed[index]
+    return target?.kind === 'drift' ? target.driftSeconds : undefined
+  }
   const week = WEEKLY_CUP_START + 14
   const original = createStarterTrack(asTrackId('local'), 1)
   const ids = Array.from({ length: count }, (_, index) => `official-event-${String(index + 1).repeat(64)}`)
-  const tracks = ids.map((id, index) => freezeCupCourse(mixed && index === 1 ? driftTrack(sprint) : original, id))
+  const tracks = ids.map((id, index) => freezeCupCourse(clock(index) ? driftTrack(sprint) : original, id))
   const courses = await Promise.all(tracks.map(async track => {
     const content = JSON.stringify(track)
     return { trackId: track.id, content, contentDigest: await personalHash(content) }
   }))
-  const format = mixed ? { scoring: MIXED_CUP_SCORING, calibration } : { scoring: tuned ? TUNED_CUP_SCORING : VERIFIED_CUP_SCORING }
+  const format = fixtureScoring(mixed, tuned)
   const configuration: WeeklyCupConfiguration = { schemaVersion: 1, source: 'published', revision: 'b'.repeat(64),
     snapshot: { ...weeklyCup(week), ...format, trackIds: ids } }
   const attemptId = '11111111-1111-4111-8111-111111111111'
@@ -43,10 +53,10 @@ async function fixture(count = 1, rehearsal = false, tuned = false, mixed = fals
       revision: course.contentDigest, physicsVersion, issuedAt: 1, expiresAt: 900001,
       setup: { car: configuration.snapshot.car, laps: 1, seed: 1, ...build,
         cup: { attemptId, revision: configuration.revision, roundIndex: index, lighting: track.lighting, weather: 'clear',
-          ...(mixed && index === 1 ? { driftSeconds: calibration.driftSeconds } : {}) } } }
+          ...(clock(index) ? { driftSeconds: clock(index) } : {}) } } }
   }))
   const base = { week, revision: configuration.revision, attemptId, roundCount: count, physicsVersion, ...build,
-    ...(mixed ? { scoring: MIXED_CUP_SCORING } : {}),
+    ...(mixed ? { scoring: format.scoring } : {}),
     remainingSessions: 47, remainingStarts: 9, remainingRestarts: 5, roundRestartRequired: false }
   const roundTimesMs: number[] = []
   const mixedRoundResults: MixedCupRoundResult[] = []
@@ -64,7 +74,7 @@ async function fixture(count = 1, rehearsal = false, tuned = false, mixed = fals
           submission: { sessionId: session.sessionId, status: 'pending' } }
         const timeMs = 1234 + roundTimesMs.length
         roundTimesMs.push(timeMs)
-        const result = mixed ? addMixedRound(mixedRoundResults, timeMs) : {}
+        const result = mixed ? addMixedRound(mixedRoundResults, timeMs, clock(mixedRoundResults.length)) : {}
         return { protocol: 1, attempt: { ...base, ...progress(),
           status: roundTimesMs.length === count ? 'complete' : 'ready' },
           submission: { sessionId: session.sessionId, status: 'verified', timeMs, ...result } }
@@ -112,8 +122,8 @@ async function fixture(count = 1, rehearsal = false, tuned = false, mixed = fals
     } }
 }
 
-function addMixedRound(rounds: MixedCupRoundResult[], timeMs: number): { result: MixedCupRoundResult } {
-  const result: MixedCupRoundResult = rounds.length === 0 ? { kind: 'race', timeMicros: timeMs * 1000 } : { kind: 'drift', score: 420 }
+function addMixedRound(rounds: MixedCupRoundResult[], timeMs: number, driftSeconds?: number): { result: MixedCupRoundResult } {
+  const result: MixedCupRoundResult = driftSeconds === undefined ? { kind: 'race', timeMicros: timeMs * 1000 } : { kind: 'drift', score: 420 }
   rounds.push(result)
   return { result }
 }
@@ -137,6 +147,34 @@ it('advances Race into stock Drift and shows the calibrated Cup score only after
   await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ roundKind: 'drift', status: 'complete', driftPoints: 420,
     mixedScore: { ...mixedCupBreakdown(calibration, 1_234_000, 420), raceMicros: 1_234_000 } }))
   expect(f.state().cupPractice?.verifiedTimeMicros).toBeUndefined()
+  expect(f.rivalRound).not.toHaveBeenCalled()
+})
+
+it('verifies consecutive Drifts with different clocks and includes both scores when Race finishes last', async () => {
+  const targets = [
+    { kind: 'drift', driftPoints: 420, driftSeconds: 21 },
+    { kind: 'drift', driftPoints: 840, driftSeconds: 45 },
+    { kind: 'race', raceMicros: 1_236_000 },
+  ] as const
+  const f = await fixture(targets.length, false, false, targets)
+  await f.start()
+  for (const [index, target] of targets.entries()) {
+    await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({ round: index + 1, roundKind: target.kind, status: 'racing' }))
+    const ticket = f.startProofCapture.mock.calls[index]?.[1]
+    expect(ticket?.cup?.driftSeconds).toBe(target.kind === 'drift' ? target.driftSeconds : undefined)
+    f.finish()
+    f.flow.dispatch({ type: 'next-cup-practice' })
+    await vi.waitFor(() => expect(f.state().notice).toContain('pending'))
+    expect(f.state().cupPractice?.lineupScore).toBeUndefined()
+    f.flow.dispatch({ type: 'next-cup-practice' })
+  }
+  await vi.waitFor(() => expect(f.state().cupPractice).toMatchObject({
+    status: 'complete', verifiedTimeMicros: 1_236_000,
+    lineupScore: { points: 1_333_333, rounds: [
+      { kind: 'drift', points: 500_000 }, { kind: 'drift', points: 333_333 }, { kind: 'race', points: 500_000 },
+    ] },
+  }))
+  expect(f.state().cupPractice?.driftPoints).toBeUndefined()
   expect(f.rivalRound).not.toHaveBeenCalled()
 })
 

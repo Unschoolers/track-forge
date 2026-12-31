@@ -1,6 +1,6 @@
 import type { TrackCatalogPreview } from '../../../../src/domain/track/catalogPreview.js'
 import type { DriftPublicationLayout } from '../../../../src/domain/race/driftPublicationProof.js'
-import type { RouteKind } from '../../../../src/domain/model.js'
+import type { DriftRules, RouteKind } from '../../../../src/domain/model.js'
 interface ValidatedTrackMetadata {
   readonly id: string
   readonly name: string
@@ -38,6 +38,7 @@ export interface PrivateTrackInspection {
 }
 
 interface ValidatorModule {
+  preparePublishedDrift(content: string): Promise<OwnedCupTrack | undefined>
   officialCupCourseExport(id: string): string | undefined
   previewFrozenCupCourse(content: string, id: string): { name: string; preview: TrackCatalogPreview }
   prepareOwnedCupTrack(content: string, key: string): Promise<OwnedCupTrack | undefined>
@@ -50,6 +51,7 @@ interface ValidatorModule {
 }
 
 export interface OwnedCupTrack {
+  readonly drift?: DriftRules
   readonly content: string
   readonly name: string
   readonly preview: TrackCatalogPreview
@@ -106,4 +108,8 @@ export async function officialCupCourseExport(id: string) {
 
 export async function previewFrozenCupCourse(content: string, id: string) {
   return (await validator()).previewFrozenCupCourse(content, id)
+}
+
+export async function preparePublishedDrift(content: string) {
+  return (await validator()).preparePublishedDrift(content)
 }

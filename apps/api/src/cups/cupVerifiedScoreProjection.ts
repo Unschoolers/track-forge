@@ -9,7 +9,7 @@ import { creatorSafetyKey } from '../moderation/publicContentSafety.js'
 import { verifiedCupScoreAddress } from './cupVerifiedScoreRetirement.js'
 import { requireAccountNotDeleting } from '../account/accountDeletionStore.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { MIXED_CUP_SCORING, MIXED_TOTAL_UNITS } from '../../../../src/domain/race/mixedCup.js'
+import { cupScoreCeiling, isScoredCup, MIXED_ROUND_UNITS } from '../../../../src/domain/race/mixedCup.js'
 import { decodeCupPlayerTuning, sameCupPlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
 import type { OrderedCupAttempt } from './cupOrderedAttempt.js'
@@ -87,9 +87,10 @@ function comparableBest(existing: VerifiedCupRecord, candidate: VerifiedCupRecor
 }
 
 function comparablePoints(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
-  if (candidate.scoring !== MIXED_CUP_SCORING) return existing.points === candidate.points
-  return Number.isSafeInteger(existing.points) && existing.points >= 0 && existing.points <= MIXED_TOTAL_UNITS &&
-    existing.timeMs === MIXED_TOTAL_UNITS + 1 - existing.points && existing.rankKey === existing.timeMs
+  if (!isScoredCup(candidate.scoring)) return existing.points === candidate.points
+  const ceiling = cupScoreCeiling(candidate.scoring)
+  return Number.isSafeInteger(existing.points) && existing.points >= 0 && existing.points <= candidate.rounds.length * MIXED_ROUND_UNITS &&
+    existing.timeMs === ceiling + 1 - existing.points && existing.rankKey === existing.timeMs
 }
 
 export function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
