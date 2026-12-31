@@ -4,7 +4,7 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
 import type { TrackLibraryService, TrackMutationResult } from '@/application/library/trackLibraryService'
 import type { QuestEvent } from '@/domain/progression/quests'
-import type { RouteKind, Track } from '@/domain/model'
+import { isCarId, type RouteKind, type Track } from '@/domain/model'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -16,6 +16,10 @@ import { projectEditorCommand, projectSceneryRotation } from './editorCommandPro
 import { canAuthorPlayground } from '@/application/playground/access'
 
 import type { ArcadeStorage } from './arcadeDraft'
+
+function canSelectTestCar(state: AppSnapshot, car: unknown): boolean {
+  return state.mode === 'editor' && !state.editor.objectives && !isSharedTrack(state.currentTrack) && isCarId(car)
+}
 
 interface EditorGameDependencies extends ArcadeStorage {
   readonly trackStore: TrackStore
@@ -94,6 +98,7 @@ export class EditorGameCoordinator {
   dispatchEditorUi(command: AppCommand): boolean {
     if (!isEditorUiCommand(command)) return false
     const rules = this.state.editor.objectives
+    if (command.type === 'select-editor-test-car' && !canSelectTestCar(this.state, command.car)) return true
     if (rules && rules.kind !== 'time-bomb' && command.type === 'set-editor-tool' && command.tool === 'tree') {
       this.openArcadeTool({ type: 'arcade-tool', selection: { mode: 'objects', index: -1 } })
       return true

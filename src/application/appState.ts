@@ -110,7 +110,6 @@ export type InboxNotificationNavigation = InboxNotificationTarget & { readonly o
 
 type DriftSource = 'race' | 'edit' | 'home'
 export interface DriftDraft extends DriftRules {
-  readonly car: CarId
   readonly issue: string | undefined
 }
 
@@ -198,7 +197,7 @@ export interface AppSnapshot {
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
   readonly raceWeather?: WeatherId
-  /** Temporary choices for a Home rematch, discarded when setup closes. */
+  /** Temporary setup choices for a Home rematch or editor race, discarded when setup closes. */
   readonly raceAgainSelection?: {
     readonly trackId: TrackId
     readonly choices: Pick<Preferences, 'car' | 'difficulty' | 'raceLaps' | 'raceMode'>
@@ -257,7 +256,12 @@ export function normalizeEditorSceneryChoice(choice: EditorSceneryChoice | undef
 
 export type ArcadeTool = { readonly mode: 'objects' | 'times'; readonly index: number }
 
+export function editorTestCar(state: Pick<AppSnapshot, 'editorUi' | 'preferences'>): CarId {
+  return state.editorUi.testCar ?? state.preferences.car
+}
+
 export interface EditorUiState {
+  readonly testCar?: CarId | undefined
   readonly arcadeTool?: ArcadeTool | undefined
   readonly zoneBrush?: ZoneBrush
   readonly zoneEditMode?: boolean
@@ -292,7 +296,7 @@ export type AppCommand =
   | { readonly type: 'edit-drift-course'; readonly car: CarId }
   | { readonly type: 'draw-drift-course'; readonly route: RouteKind }
   | { readonly type: 'new-drift-course'; readonly route: 'circuit' | 'point-to-point' }
-  | { readonly type: 'select-drift-car'; readonly car: CarId }
+  | { readonly type: 'select-editor-test-car'; readonly car: CarId }
   | { readonly type: 'tune-drift'; readonly car: CarId }
   | { readonly type: 'start-drift'; readonly layout: import('@/domain/race/driftLayouts').Layout; readonly car: CarId }
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly driftDraft?: GarageDriftDraft; readonly exchange?: boolean }

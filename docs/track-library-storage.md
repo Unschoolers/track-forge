@@ -10,6 +10,12 @@ Saved Drift tracks use the existing personal track sync. The client requests `dr
 
 Deploy the API to all instances before releasing Drift-capable clients. After the first Drift backup, any rollback must retain the listing filter for clients that have not opted in. A server without this filter could return a Drift row to an older client and interrupt that client’s backup.
 
+### Client rollback
+
+Opening the updated client upgrades the track library database to version 2, even on devices without Drift courses. This prevents a version 1 client from including private rows it cannot decode in a global recovery export. The upgrade preserves existing Race rows and leaves legacy Drift courses local.
+
+Retain the version 2 storage adapter, owner checks and recovery filtering in any rollback client. A binary pinned to IndexedDB version 1 fails to open the upgraded database with `VersionError`. Restore a compatible client on that device and reopen the library. Do not clear site data, delete the database or reinstall as a recovery step, as this could destroy unsynced tracks.
+
 ## Incident and contract
 
 Android 2.0.1806.1 received the large Nearby track and reached share review, then saving failed. The diagnostic export had no persistence failure. The old repository rewrote a single uncompressed localStorage library on every save; quota exhaustion is plausible but not confirmed.

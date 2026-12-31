@@ -5,7 +5,7 @@ import type { ReceivedChallengeGhostStore } from '@/application/library/received
 import { restoreLastChallenge } from './restoreLastChallenge'
 import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import { raceAgainTrackFields } from '@/application/appState'
+import { editorTestCar, raceAgainTrackFields } from '@/application/appState'
 import { driftResult } from './driftResult'
 import { type DriftAttempt, driftBestTargets, returnToDrift, withDriftBests } from './driftBests'
 import { DriftCourseFlow } from './driftCourseFlow'
@@ -107,7 +107,7 @@ export class RaceGameCoordinator {
       play: (state, draft) => {
         const owner = this.driftEditorOwner(state)
         if (owner) void this.launchDrift(state.overlay, { owner, epoch: dependencies.challengeEpoch?.(),
-          layout: driftLayout(state, draft), car: draft.car, currentTrack: state.currentTrack })
+          layout: driftLayout(state, draft), car: editorTestCar(state), currentTrack: state.currentTrack })
       },
       bests: dependencies.driftBests,
       snapshot: dependencies.snapshot,
@@ -435,7 +435,8 @@ export class RaceGameCoordinator {
       update({ ...this.state, notice: 'Finish or leave the current activity before starting a test drive.' })
       return
     }
-    const prepared = attempt ?? prepareEditorTestDrive(currentTrack, preferences, geometry, startIndex)
+    const prepared = attempt ?? prepareEditorTestDrive(currentTrack,
+      { ...preferences, car: editorTestCar(this.state) }, geometry, startIndex)
     if ('error' in prepared) {
       update({ ...this.state, notice: prepared.error })
       return

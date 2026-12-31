@@ -34,6 +34,13 @@ interface TrackSelectionDependencies {
   readonly applyTrackMutation: (result: TrackMutationResult, enterEditor: boolean) => void
 }
 
+function editorRaceSelection(state: AppSnapshot, track: Track): AppSnapshot['raceAgainSelection'] {
+  const car = state.editorUi.testCar
+  if (!car || state.mode !== 'editor' || state.currentTrack?.id !== track.id || state.overlay.type === 'track-library') return
+  const { difficulty, raceMode, raceLaps } = state.preferences
+  return { trackId: track.id, choices: { car, difficulty, ...(raceMode && { raceMode }), ...(raceLaps && { raceLaps }) } }
+}
+
 /** Owns selecting a track for the editor, solo race, cup or Nearby session. */
 export class TrackSelectionFlow {
   constructor(private readonly dependencies: TrackSelectionDependencies) {}
@@ -163,6 +170,7 @@ export class TrackSelectionFlow {
     this.dependencies.update({
       ...this.state,
       overlay: raceSetupFromSelection(this.state.overlay),
+      raceAgainSelection: locked ? undefined : editorRaceSelection(this.state, track),
       preferences: locked ? { ...preferences, car: locked.car, raceMode: locked.mode, raceLaps: locked.laps } : preferences,
       currentTrack: track,
       ...this.dependencies.librarySnapshot(),

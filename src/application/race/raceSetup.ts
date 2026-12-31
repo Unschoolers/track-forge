@@ -10,7 +10,7 @@ import type { LightingMode, Track } from '@/domain/model'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 
-/** Only project rematch choices into the setup for their original course. */
+/** Limit temporary editor and rematch choices to the setup for their original course. */
 export function raceAgainPreferences(state: AppSnapshot): Preferences {
   const selection = state.raceAgainSelection
   return state.overlay.type === 'race-setup' && selection && selection.trackId === state.currentTrack?.id

@@ -152,7 +152,7 @@ async function launchSavedSolo(app: AppController, track: Track, car: 'blue' | '
 async function launchSavedEditor(app: AppController, track: Track): Promise<void> {
   app.dispatch({ type: 'open-track-library', purpose: 'edit' })
   app.dispatch({ type: 'select-track-for-edit', id: track.id })
-  app.dispatch({ type: 'select-drift-car', car: 'blue' })
+  app.dispatch({ type: 'select-editor-test-car', car: 'blue' })
   const snapshot = app.snapshot()
   if (snapshot.editor.drift) expect(matchesDriftLayout(track, layoutFromRoad(snapshot.editor, snapshot.editor.drift))).toBe(true)
   app.dispatch({ type: 'test-drive-editor' })
@@ -635,18 +635,40 @@ describe('unified Drift tracks', () => {
   })
 
   it('restores the selected car, editor rules, controls and history after leaving a test drive', async () => {
-    const { app, tracks } = fixture()
+    const { app, race, tracks } = fixture()
     const track = seedSavedDrift(tracks, circuit, asTrackId('editor-return-drift'))
     app.dispatch({ type: 'open-track-library', purpose: 'edit' })
     app.dispatch({ type: 'select-track-for-edit', id: track.id })
-    app.dispatch({ type: 'select-drift-car', car: 'green' })
+    app.dispatch({ type: 'select-editor-test-car', car: 'green' })
     app.dispatch({ type: 'editor', command: { type: 'set-drift-rules', seconds: 60, laps: 4 } })
     const before = app.snapshot()
     app.dispatch({ type: 'test-drive-editor' })
     await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+    expect(app.snapshot().editorUi.testCar).toBe('green')
+    expect(app.snapshot().driftEditor).toMatchObject({ seconds: 60, laps: 4 })
+    expect(race.snapshot().setup).toMatchObject({ car: 'green', editorTestDrive: true })
+    expect(race.snapshot().state?.vehicles).toMatchObject([{ player: true, car: 'green' }])
     app.dispatch({ type: 'exit-editor-test-drive' })
-    expect(app.snapshot()).toMatchObject({ mode: 'editor',
-      editor: before.editor, driftEditor: { car: 'green', seconds: 60, laps: 4 } })
+    expect(app.snapshot()).toMatchObject({ mode: 'editor', editor: before.editor,
+      driftEditor: { seconds: 60, laps: 4 }, editorUi: { testCar: 'green' } })
+  })
+
+  it('requires an explicit save before sharing a legacy Drift course from Workshop or the editor', () => {
+    const { app, tracks, trackStore, legacyDriftIds } = fixture()
+    const track = seedSavedDrift(tracks)
+    legacyDriftIds.add(track.id)
+    app.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    app.dispatch({ type: 'open-track-share', track })
+    expect(app.snapshot()).toMatchObject({ overlay: { type: 'track-library' }, notice: expect.stringContaining('before sharing') })
+    app.dispatch({ type: 'select-track-for-edit', id: track.id })
+    app.dispatch({ type: 'open-editor-menu' })
+    app.dispatch({ type: 'open-track-share', track })
+    expect(app.snapshot().overlay.type).toBe('editor-menu')
+    expect(trackStore.save).not.toHaveBeenCalled()
+    app.dispatch({ type: 'save-current-track' })
+    app.dispatch({ type: 'open-editor-menu' })
+    app.dispatch({ type: 'open-track-share', track: requireFixture(app.snapshot().currentTrack) })
+    expect(app.snapshot().overlay.type).toBe('track-share')
   })
 
   it('requires an explicit save to capture evidence from a legacy Drift record', async () => {

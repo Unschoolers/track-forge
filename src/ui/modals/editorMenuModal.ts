@@ -84,7 +84,8 @@ export function createEditorMenuModal(
     readonly close: () => void
     readonly share: () => void
     readonly game?: GameKind
-    readonly drift?: { readonly settings: HTMLElement; readonly ready: boolean }
+    readonly driveSettings?: readonly HTMLElement[]
+    readonly drift?: { readonly ready: boolean }
     readonly review?: () => void
     readonly publish?: (() => void) | undefined
     readonly save: () => void
@@ -110,7 +111,7 @@ export function createEditorMenuModal(
   drive.disabled = actions.drift?.ready === false
   secondary.append(drive)
   const settings = createSettings(environmentId, routeKind, actions)
-  if (actions.drift) settings.append(actions.drift.settings)
+  if (actions.driveSettings) settings.append(...actions.driveSettings)
   frame.body.classList.add('editor-menu-content')
   frame.body.append(
     identity,

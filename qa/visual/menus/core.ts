@@ -15,12 +15,10 @@ import { trainingPreview, sectorResultPreview } from './analysis'
 import type { AppSnapshot } from '@/application/appState'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createRaceFlyover } from '@/ui/components/raceFlyover'
 import { titleArtworkByCar, renderTitleCircuit } from '@/ui/components/titlePresentation'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 import { createEditorExitModal } from '@/ui/modals/editorExitModal'
-import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import type { OptionsTab } from '@/ui/modals/optionsContracts'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
@@ -157,10 +155,11 @@ export const coreMenus = {
   results, 'race-details': () => activate(results(), 'race-details'),
   'sector-practice': () => trainingPreview(true, noop), 'sector-result': sectorResultPreview,
   'training-results': () => trainingPreview(false), 'race-analysis': () => trainingPreview(true),
-  'editor-menu': () => createEditorMenuModal(track.name, track.environmentId ?? 'grass', 'circuit', {
-    close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
-    review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
-  }),
+  'editor-menu': () => {
+    const state: AppSnapshot = { ...menuState(), mode: 'editor', currentTrack: track,
+      editor: createEditorState(track.points, track.trees, track.start, track.terrain, track) }
+    return showEditorMenu(state, { snapshot: () => state, dispatch: noop }, { close: noop, share: noop })
+  },
   arcade: () => arcadePreview(),
   'arcade-standings': () => arcadePreview('standings'),
   'drift-solo': () => createDriftModal({ ...solo }, { snapshot: menuState, dispatch: noop }, noop),

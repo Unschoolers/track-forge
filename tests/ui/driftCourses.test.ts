@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { driftEditorState, savedDrift } from '../fixtures/driftEditor'
+import { showEditorMenu } from '@/ui/editor/showEditorMenu'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { reduceEditor } from '@/domain/editor/editorState'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
@@ -133,6 +134,28 @@ it('frees the retired tag slot without changing a saved track when opening its e
   expect(save).not.toHaveBeenCalled()
   requireFixture(editor.querySelector<HTMLButtonElement>('[data-action^="save-tags-"]')).click()
   expect(save).toHaveBeenCalledWith(['technical'])
+})
+
+it.each(['editor-menu', 'drift-tools'])('renders four selectable test cars in %s', key => {
+  const menu = requireFixture(menus.get(key))()
+  const group = requireFixture(menu.querySelector('[role="group"][aria-label="Test car"]'))
+  const buttons = [...group.querySelectorAll<HTMLButtonElement>('button[data-car]')]
+  expect(buttons.map(item => item.dataset.car)).toEqual(['blue', 'red', 'green', 'yellow'])
+  expect(group.querySelectorAll('img.car-silhouette')).toHaveLength(4)
+  for (const item of buttons) {
+    item.click()
+    expect([...group.querySelectorAll('.active[aria-pressed="true"]')]).toEqual([item])
+  }
+  disposeMenu(menu)
+})
+
+it('dispatches the shared test car command without starting or saving a race', () => {
+  const state = driftEditorState()
+  const dispatch = vi.fn()
+  const menu = showEditorMenu(state, { snapshot: () => state, dispatch }, { close: vi.fn(), share: vi.fn() })
+  requireFixture(menu.querySelector<HTMLButtonElement>('[data-car="red"]')).click()
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'select-editor-test-car', car: 'red' })
+  expect(menu.querySelector('[data-action="drift-export-cup"]')).toBeNull()
 })
 
 it('uses the regular editor menu and name dialog with Drift settings', () => {

@@ -116,18 +116,21 @@ export function createCarPicker(
   options: CarPickerOptions = {},
 ): HTMLElement {
   const section = element('section', 'setup-section')
-  section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
+  section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'), createCarChoiceRow(select))
+  updateCarPicker(section, selected, options)
+  return section
+}
+
+export function createCarChoiceRow(select: (car: CarId) => void, choiceClass = 'car-choice'): HTMLElement {
   const row = element('div', 'car-picker')
   for (const car of CAR_IDS) {
     const spec = CAR_SPECS[car]
-    const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car), 'car-choice')
+    const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car), choiceClass)
     choice.dataset.car = car
     choice.style.setProperty('--car-color', spec.color)
     row.append(choice)
   }
-  section.append(row)
-  updateCarPicker(section, selected, options)
-  return section
+  return row
 }
 
 function carSummary(selected: CarId): HTMLElement {

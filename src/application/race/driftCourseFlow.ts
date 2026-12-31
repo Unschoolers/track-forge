@@ -145,14 +145,10 @@ export class DriftCourseFlow {
       this.deps.editTrack(track)
     } else this.deps.startDraft(overlay.layout ?? sprint)
     const next = this.deps.snapshot()
-    if (next.driftEditor) this.deps.update({ ...next, driftEditor: { ...next.driftEditor, car } })
+    if (next.driftEditor) this.deps.update({ ...next, editorUi: { ...next.editorUi, testCar: car } })
   }
 
   private editorCommand(state: AppSnapshot, draft: DriftDraft, command: AppCommand) {
-    if (command.type === 'select-drift-car') {
-      if (isCarId(command.car)) this.deps.update({ ...state, driftEditor: { ...draft, car: command.car } })
-      return true
-    }
     if (command.type !== 'test-drive-editor') return false
     if (state.editor.gestureStart || draft.issue || !this.deps.available(state)) return true
     if (state.overlay.type === 'editor-menu') this.show(state, { type: 'none' })

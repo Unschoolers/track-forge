@@ -110,6 +110,10 @@ export class TrackLibraryFlow {
   private openShare(command: Extract<AppCommand, { type: 'open-track-share' }>): void {
     const returnTo = this.state.overlay
     if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu' && returnTo.type !== 'results' && returnTo.type !== 'friends') return
+    if (this.dependencies.trackStore.isLegacyDrift?.(command.track.id)) {
+      this.dependencies.update({ ...this.state, notice: 'Save this Drift track in the editor before sharing it.' })
+      return
+    }
     if (isSeededTrack(command.track)) {
       this.dependencies.update({ ...this.state, notice: 'Built-in tracks cannot be shared.' })
       return

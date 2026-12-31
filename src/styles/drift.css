@@ -14,7 +14,6 @@
 }
 .drift-modal .modal-title { overflow-wrap: anywhere; }
 .editor-drift-settings { display: grid; gap: .6rem; min-width: 0; }
-.editor-drift-settings .tf-menu-choice-label { font-size: .88rem; padding-inline: .18rem; }
 .editor-drift-settings .modal-subtitle:empty { display: none; }
 #app .drift-modal [hidden] { display: none; }
 @media (max-width: 400px) and (max-height: 680px) {

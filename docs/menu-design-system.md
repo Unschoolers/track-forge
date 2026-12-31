@@ -15,6 +15,8 @@ Choose a Track and Creator Workshop share one grid and a single **All / Races / 
 
 Solo reuses the race car picker with the four Drift tuning meters and a read-only map fitted to the cones. The selected setup’s local best sits next to the tuning action. The race summary uses the chosen car’s artwork, the score or DNF, the comparison with the previous best and the shared Retry and Setup actions. New Drift tracks, Workshop selections and Edit course enter the full Phaser `EditorScene`. Reuse the editor toolbar, camera, gesture history and mini-game timer. The Drift dock adds laps for circuits. Play returns to the current draft. Drift uses the shared environment selector and context docks for props, textures and zones. Road tools restore the Drift clock. The cone corridor supplies its own surface and timing gates.
 
+Race and Drift share the **Test car** row in the editor. Reuse the car artwork and pressed selection from the race picker. Both **Drive** and **Drive from here** use the selected car. **Race track** opens Race Setup with that car selected, where it can be changed for that race. Drift **Play** uses the car’s Drift setup. The selection belongs to the editor session. It never changes the course, its publication or the player's saved car.
+
 ## Controls and button mapping
 
 Keep Pedals and Button mapping above Touch controls. Keep drag sensitivity beside the steering layout and hide it when using steering buttons. Hand and control size follow. On wide screens pair the first two groups and put the touch settings in two columns. Each group uses one shared Liquid Glass surface.

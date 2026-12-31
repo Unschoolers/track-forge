@@ -30,7 +30,7 @@ Choose **Tracks → Create → New track → Circuit / Point to point → Drift 
 - Set the time limit directly in the editor from 10 to 300 seconds. Circuits also take a lap count from 1 to 10. Choose your test car in the menu and tap **Play** to try the current draft. Finishing or quitting returns to the editor with the drawing and undo history intact. All four cars use their own Drift setups and the regular pedal preference.
 - The editor menu uses the same name, save, copy, review, tags and publishing controls as other tracks. Leaving with unsaved edits offers save, discard or cancel. **Save as new track** gives the copy its own ID and personal bests.
 
-Existing private courses appear in the owner's Workshop on the original device. Opening one, racing it or canceling an edit leaves the old collection untouched. **Save track** writes that course into the owner's regular track library. The original stays on the device for recovery. A saved or deleted course stays out of the legacy list. Saving never publishes a course.
+Existing private courses appear in the owner's Workshop on the original device. Opening one, racing it or canceling an edit leaves the old collection untouched. **Save track** writes that course into the owner's regular track library. The original stays on the device for recovery. A saved or deleted course stays out of the legacy list. Save the course before sharing it or publishing it. Saving never publishes a course.
 
 Use **Share** for signed files and Nearby transfers. Recipients can race a read-only copy or use **Save as new track** to edit their own copy. The course includes its scenery, time limit and laps. Personal records, garage settings and publication evidence stay private.
 

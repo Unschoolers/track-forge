@@ -11,7 +11,7 @@ export function driftLayout(state: Pick<AppSnapshot, 'editor'>, { seconds, laps 
   return layoutFromRoad(state.editor, { seconds, laps })
 }
 
-/** The editor owns the road, history and rules. Only test car and inline guidance live here. */
+/** The editor owns the road, history and rules. This projection supplies the Drift dock and its inline guidance. */
 export function driftPresentation(state: AppSnapshot, previous: AppSnapshot): AppSnapshot {
   if (state.editorTestDrive) return state
   const { editor } = state
@@ -21,9 +21,8 @@ export function driftPresentation(state: AppSnapshot, previous: AppSnapshot): Ap
   const entering = enteringDrift(state, previous)
   const draft = entering ? undefined : state.driftEditor
   if (draft && unchangedRoad(previous.editor, editor)) return state
-  const car = draft?.car ?? state.preferences.car
   const issue = driftRoadIssue(editor, editor.drift)
-  const driftEditor = { ...editor.drift, car, issue }
+  const driftEditor = { ...editor.drift, issue }
   const editorUi = entering ? { ...state.editorUi, surface: 'street' as const, selectedPoint: null,
     selectedCrossing: null, tool: 'draw' as const } : state.editorUi
   return { ...state, driftEditor, editorUi }
