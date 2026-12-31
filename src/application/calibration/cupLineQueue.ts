@@ -11,7 +11,7 @@ export interface CupLineTask {
 }
 
 interface ProofEvents {
-  waiting(index: number, fraction: number, phase: 'waiting' | 'verifying'): void
+  verifying(index: number): void
   accepted(index: number, timeMicros: number): void
   failed(index: number, message: string): void
 }
@@ -25,10 +25,10 @@ export function createCupLineQueue(task: CupLineTask, events: ProofEvents) {
   async function submit(round: number, finish: FirstFinish) {
     if (signal.aborted) return
     try {
+      events.verifying(round)
       const result = await certifyRaceLine({
         request, draftId, round, settings: finish.settings, inputs: finish.line.inputs,
         calibration: configuration.snapshot.calibration, car: configuration.snapshot.car, revision: configuration.revision, signal,
-        progress: (fraction, phase) => events.waiting(round, fraction, phase),
       })
       if (!signal.aborted) events.accepted(round, result.timeMicros)
     } catch (error) {

@@ -56,17 +56,23 @@ it('runs real packaged physics twice and generates the same finish and ghost', a
 })
 
 it('verifies an exact stock Drift finish in the packaged worker and rejects extra controls or supplied points', async () => {
-  const { createRaceProofSession, raceProofHash } = await import(compiled)
+  const { createRaceProofSession, raceProofHash, studioLineTrackId, verifyRaceProof } = await import(compiled)
   const { raceVerifier } = await import(workerVerifier)
   const content = JSON.stringify({ ...JSON.parse(track).track, id: `official-event-${'a'.repeat(64)}`, origin: 'seeded', lighting: 'day' })
   const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('mixed cup'), roundIndex: 1,
     lighting: 'day' as const, weather: 'clear' as const, driftSeconds: 60 }
-  const session = await createRaceProofSession('111', digest('track'), digest(content), { car: 'blue', laps: 1, cup }, now)
-  const request = { session, userId: '111', content, receivedAt: now + 60_000 }
+  const session = await createRaceProofSession('111', studioLineTrackId(cup.revision, cup.roundIndex, digest(content)), digest(content),
+    { car: 'blue', laps: 1, cup }, now)
+  const request = { session, userId: '111', content, receivedAt: now }
   const controls = [[298, 0, 1, 0, 0]] as const
   const proof = { version: 1, sessionId: session.sessionId, controls }
   const result = await raceVerifier.verify({ ...request, raw: JSON.stringify(proof) })
-  expect(result).toMatchObject({ driftPoints: 0, timeMicros: 4_956_107, category: { build: 'stock', car: 'blue' } })
+  const official = { ...session, trackId: digest('official') }
+  await expect(verifyRaceProof(official, '111', content, JSON.stringify(proof), now)).rejects.toThrow('elapsed server time')
+  const normal = await verifyRaceProof(official, '111', content, JSON.stringify(proof), now + 60_000)
+  expect(result).toMatchObject({ driftPoints: 0, timeMicros: normal.timeMicros, frames: normal.frames,
+    finishedAt: now, proofHash: raceProofHash(session, controls), category: { build: 'stock', car: 'blue' } })
+  expect(result.timeMicros).toBe(4_956_107)
   expect(result.frames.at(-1)).toMatchObject({ t: result.timeMicros / 1_000_000 })
   expect(result.proofHash).not.toBe(raceProofHash({ ...session, setup: { ...session.setup, cup: { ...cup, driftSeconds: 59 } } }, controls))
   for (const [tape, reason] of [
@@ -77,6 +83,44 @@ it('verifies an exact stock Drift finish in the packaged worker and rejects extr
     await expect(raceVerifier.verify({ ...request, raw: JSON.stringify({ ...proof, controls: tape }) })).rejects.toThrow(reason)
   }
   await expect(raceVerifier.verify({ ...request, raw: JSON.stringify({ ...proof, driftPoints: 50_000 }) })).rejects.toThrow('envelope')
+})
+
+it('accepts only the exact Studio Race scope immediately and still requires a full replay', async () => {
+  const { createRaceProofSession, raceProofHash, studioLineTrackId, verifyRaceProof } = await import(compiled)
+  const { raceVerifier } = await import(workerVerifier)
+  const { simulateReplay } = await import(engine)
+  const courseId = `official-event-${'a'.repeat(64)}`
+  const content = JSON.stringify({ ...JSON.parse(track).track, id: courseId, origin: 'seeded', lighting: 'day' })
+  const revision = digest(content)
+  const cup = { attemptId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', revision: digest('studio cup'), roundIndex: 0,
+    lighting: 'day' as const, weather: 'clear' as const }
+  const trackId = studioLineTrackId(cup.revision, cup.roundIndex, revision)
+  const session = await createRaceProofSession('111', trackId, revision, { car: 'blue', laps: 1, cup }, now)
+  const result: ReplayOutcome = await simulateReplay(content, session.setup, [[3600, 0, 1, 0, 0]])
+  if (!result.finished) throw new Error(result.reason)
+  const controls = [[result.ticks, 0, 1, 0, 0]] as const
+  const proof = { version: 1, sessionId: session.sessionId, controls }
+  const raw = JSON.stringify(proof)
+  const request = { session, userId: '111', content, raw, receivedAt: now }
+  expect(await raceVerifier.verify(request)).toMatchObject({ finishedAt: now, timeMicros: result.timeMicros,
+    frames: result.frames, proofHash: raceProofHash(session, controls), category: { trackId, build: 'stock' } })
+  for (const [ticks, reason] of [[result.ticks - 1, 'before finish'], [result.ticks + 1, 'after finish']] as const) {
+    const changed = JSON.stringify({ ...proof, controls: [[ticks, 0, 1, 0, 0]] })
+    await expect(raceVerifier.verify({ ...request, raw: changed })).rejects.toThrow(reason)
+  }
+  await expect(verifyRaceProof(session, '111', `${content} `, raw, now)).rejects.toThrow('revision')
+  await expect(verifyRaceProof(session, '111', content, raw, session.expiresAt)).rejects.toThrow('expired')
+  for (const id of [
+    digest(JSON.stringify(['cup-private-practice', digest('draft'), courseId])),
+    digest(JSON.stringify(['weekly-cup-course', courseId])),
+    studioLineTrackId(cup.revision, 1, revision),
+    studioLineTrackId(digest('other cup'), 0, revision),
+    studioLineTrackId(cup.revision, 0, digest('other course')),
+  ]) {
+    await expect(raceVerifier.verify({ ...request, session: { ...session, trackId: id } })).rejects.toThrow('elapsed server time')
+  }
+  const spoofed = JSON.stringify({ ...proof, source: 'studio' })
+  await expect(raceVerifier.verify({ ...request, raw: spoofed })).rejects.toThrow('envelope')
 })
 
 it('records only accepted manual recovery cuts at the pre-step time', async () => {
