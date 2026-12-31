@@ -112,6 +112,8 @@ function* prepareSceneMaterials(
   yield* prepareBridgePresentation(geometry)
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
+  // Keep the first preview slices available for visible ground and scenery.
+  yield* prepareRoadContacts(geometry.path)
 }
 
 export function* prepareRacePresentation(
@@ -125,7 +127,6 @@ export function* prepareRacePresentation(
   },
 ): RaceLoadWork {
   for (const _step of prepareEnvironmentBitmapArt(environmentId, night, surface)) yield 0
-  for (const _step of prepareRoadContacts(geometry.path)) yield 0
   // Give the flyover's spare time to resumable pages first. On Start
   // finish the other layers before reporting the exact atlas percentage.
   const materials = prepareSceneMaterials(geometry, environmentId, night, ground, surface)
