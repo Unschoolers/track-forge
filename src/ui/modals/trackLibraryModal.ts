@@ -16,7 +16,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createTrackSummary } from '@/ui/components/trackSummary'
-import { TRACK_TAGS, classifyGhostDuration, type TrackTagId } from '@/domain/track/trackDiscovery'
+import { TRACK_TAGS, trackTagLabels, classifyGhostDuration, type TrackTagId } from '@/domain/track/trackDiscovery'
 import { formatRaceTime } from '@/ui/format'
 
 export interface TrackLibraryActions {
@@ -336,7 +336,8 @@ function createTrackMetadata(track: Track, readOnly: boolean): HTMLElement | und
   summary.title = `Track details for ${track.name}`
   const content = element('span', 'track-card-metadata-content')
   if (track.shortCode) content.append(element('span', 'track-card-code', `#${track.shortCode}`))
-  if (track.tags?.length) content.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
+  const tags = trackTagLabels(track.tags)
+  if (tags) content.append(element('span', 'track-card-tags', tags))
   if (readOnly) content.append(element('span', 'track-card-creator', 'Shared original · read-only'))
   if (!content.childElementCount) return undefined
   details.append(summary, content)

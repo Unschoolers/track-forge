@@ -110,7 +110,11 @@ describe('TrackLibraryService', () => {
       ok: true,
       track: { tags: ['technical', 'bridges', 'jumps'], raceRevision: legacy.raceRevision ?? legacy.updatedAt, updatedAt: 500 },
     })
-    expect(service.setTags(legacy.id, ['technical', 'bridges', 'jumps', 'drifting'])).toEqual({
+    expect(service.setTags(legacy.id, ['drifting'])).toEqual({
+      ok: false, message: 'Choose up to 3 supported tags.',
+    })
+    expect(trackStore.find(legacy.id)?.tags).toEqual(['technical', 'bridges', 'jumps'])
+    expect(service.setTags(legacy.id, ['technical', 'bridges', 'jumps', 'off-road'])).toEqual({
       ok: false, message: 'Choose up to 3 supported tags.',
     })
     expect(service.setTags(imported.id, ['technical'])).toEqual({

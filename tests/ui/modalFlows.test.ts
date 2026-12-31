@@ -582,7 +582,7 @@ describe('modal application flows', () => {
     root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-technical"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-jumps"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-bridges"]')?.click()
-    expect(root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-drifting"]')?.disabled).toBe(true)
+    expect(root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-high-speed"]')?.disabled).toBe(true)
     root.querySelector<HTMLButtonElement>('[data-action="save-name"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
       type: 'save-new-track',
@@ -950,10 +950,10 @@ it('stages at most three tag edits and saves them in one action', () => {
     ...state({ type: 'track-library', purpose: 'edit' }), tracks: [{ ...ready, origin: 'local' as const }],
   }, libraryActions({ setTags }), new TrackGeometryService())
   modal.querySelector<HTMLElement>('.track-card-overflow summary')?.click()
-  for (const tag of ['technical', 'bridges', 'jumps', 'drifting']) {
+  for (const tag of ['technical', 'bridges', 'jumps', 'high-speed']) {
     modal.querySelector<HTMLButtonElement>(`[data-action="tag-ready-${tag}"]`)?.click()
   }
-  expect(modal.querySelector<HTMLButtonElement>('[data-action="tag-ready-drifting"]')?.disabled).toBe(true)
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="tag-ready-high-speed"]')?.disabled).toBe(true)
   expect(setTags).not.toHaveBeenCalled()
   modal.querySelector<HTMLButtonElement>('[data-action="save-tags-ready"]')?.click()
   expect(setTags).toHaveBeenCalledWith(ready.id, ['technical', 'bridges', 'jumps'])

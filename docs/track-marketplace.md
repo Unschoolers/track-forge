@@ -48,7 +48,7 @@ library metadata without changing the signed source.
 
 The marketplace and local library can filter by environment, up to three shared
 track tags and ghost duration. Selected tags must all match; a track can have
-up to three preset tags.
+up to three preset tags. Drift is a separate local course type. Older tracks and listings with the retired “Drifting” tag remain readable. The editor, filters and track details show only current tags. Editing tags frees the retired slot without rewriting saved tracks during browsing.
 Duration uses an actual saved ghost: Short is under 60 seconds, Medium is
 60 through 180 seconds, and Long is over 180 seconds. Tracks with no saved
 ghost do not match a duration filter. The marketplace applies filters before

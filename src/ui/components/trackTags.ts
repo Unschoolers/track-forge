@@ -1,8 +1,9 @@
 import type { Track } from '@/domain/model'
-import { MAX_TRACK_TAGS, TRACK_TAGS, type TrackTagId } from '@/domain/track/trackDiscovery'
+import { isTrackTag, MAX_TRACK_TAGS, TRACK_TAGS, type TrackTagId } from '@/domain/track/trackDiscovery'
 import { button, element } from '@/ui/dom'
 
 export function createTagPicker(selected: Set<TrackTagId>, prefix: string, label: string): HTMLElement {
+  for (const tag of selected) if (!isTrackTag(tag)) selected.delete(tag)
   const group = element('div', 'track-tag-editor')
   group.setAttribute('role', 'group')
   group.setAttribute('aria-label', label)
