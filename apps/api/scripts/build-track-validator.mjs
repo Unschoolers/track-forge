@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 const root = new URL('../../../', import.meta.url)
 const entries = {
   'track-validator': ['validateTrack'],
-  'race-verifier': ['simulateReplay'],
+  'race-verifier': ['simulateReplay', 'simulateCupDriftReplay'],
   'arcade-verifier': ['validateArcadeLevel', 'verifyArcadeProof'],
 }
 for (const [name, exports] of Object.entries(entries)) {

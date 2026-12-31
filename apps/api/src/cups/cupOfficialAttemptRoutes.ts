@@ -7,7 +7,7 @@ import { HttpError, allowedOrigin, readBody, response } from '../http/http.js'
 import { admitGoogleCupParticipation } from '../auth/guestLink.js'
 import { registeredGameUser } from '../auth/auth.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
-import { cupAllowsTuning, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import { CUP_MIXED_CLIENT_CONTRACT, cupAllowsTuning, isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupAttemptResponse } from './cupAttemptLimits.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -24,15 +24,23 @@ import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 
 const MAX_BODY_CHARS = MAX_REPLAY_BYTES + 16_384
 
-async function requireVerifiedSelection(config: ApiConfig, command: CupAttemptCommand) {
+function requireMixedClient(week: number, mixedContract: string | null): void {
+  if (!usesCupPartition(week)) throw new HttpError(HTTP_STATUS.conflict, 'Mixed Cup partition unavailable.')
+  if (mixedContract !== String(CUP_MIXED_CLIENT_CONTRACT))
+    throw new HttpError(HTTP_STATUS.upgradeRequired, 'Update the game to enter this Race and Drift Cup.')
+}
+
+async function requireVerifiedSelection(config: ApiConfig, command: CupAttemptCommand, mixedContract: string | null) {
   const manifest = await readCupManifest(config, command.week, usesCupPartition(command.week) ? undefined : 'current')
   if (!manifest || !isVerifiedCup(manifest.snapshot) || manifest.revision !== command.revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Verified Cup revision unavailable. Refresh the Cup.')
+  const mixed = manifest.snapshot.calibration !== undefined
+  if (mixed) requireMixedClient(command.week, mixedContract)
   if ('playerTuning' in command && command.playerTuning && !cupAllowsTuning(manifest.snapshot))
     throw new HttpError(HTTP_STATUS.badRequest, 'This Cup uses stock performance.')
   const selection = await withEffectiveCupWindow(config, { schemaVersion: 1, source: 'published',
     snapshot: manifest.snapshot, revision: manifest.revision })
-  return selection.effectiveWindow ?? selection.snapshot
+  return { mixed, window: selection.effectiveWindow ?? selection.snapshot }
 }
 
 function attemptCommands(week: number) {
@@ -45,7 +53,7 @@ function attemptCommands(week: number) {
   }
 }
 
-async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command: CupAttemptCommand) {
+async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command: CupAttemptCommand, mixed: boolean) {
   const commands = attemptCommands(ref.week)
   switch (command.action) {
     case 'read': return
@@ -62,7 +70,7 @@ async function mutateAttempt(config: ApiConfig, ref: OrderedAttemptRef, command:
     case 'abandon': await commands.abandon(config, ref, command.attemptId); return
     case 'submit': return publicProofStatus(await commands.submit(config, {
       ...ref, sessionId: command.sessionId, raw: command.raw,
-    }))
+    }), mixed)
   }
 }
 
@@ -74,8 +82,8 @@ async function applyCupParticipation(config: ApiConfig, ref: OrderedAttemptRef, 
   await admitGoogleCupParticipation(config, ref.userId, ref.week, command.action === 'issue')
 }
 
-async function officialAttemptAction(config: ApiConfig, userId: string, command: CupAttemptCommand) {
-  const window = await requireVerifiedSelection(config, command)
+async function officialAttemptAction(config: ApiConfig, userId: string, command: CupAttemptCommand, mixedContract: string | null) {
+  const { mixed, window } = await requireVerifiedSelection(config, command, mixedContract)
   const ref = { userId, week: command.week }
   // Restrict new competition, but do not block reading, abandonment or
   // recovery of already accepted work if the account is later suspended.
@@ -84,7 +92,7 @@ async function officialAttemptAction(config: ApiConfig, userId: string, command:
       throw new HttpError(HTTP_STATUS.forbidden, 'Public publishing is suspended.')
   }
   await applyCupParticipation(config, ref, command, window)
-  const submission = await mutateAttempt(config, ref, command)
+  const submission = await mutateAttempt(config, ref, command, mixed)
   const attempt = await readOfficialAttemptView(config, ref, Date.now(), window.endsAt)
   return { protocol: CUP_ATTEMPT_PROTOCOL, attempt, ...(submission ? { submission } : {}) }
 }
@@ -100,7 +108,7 @@ export async function cupOfficialAttemptHandler(request: HttpRequest, context: I
     const config = getConfig()
     const userId = await registeredGameUser(request, config.googleClientId)
     const command = decodeCupAttemptCommand(await readBody(request, MAX_BODY_CHARS))
-    const result = await officialAttemptAction(config, userId, command)
+    const result = await officialAttemptAction(config, userId, command, request.query.get('mixedContract'))
     const pending = result.submission?.status === 'pending' ||
       result.attempt?.status === 'pending' || result.attempt?.status === 'finalizing'
     return response(pending ? HTTP_STATUS.accepted : HTTP_STATUS.ok, cupAttemptResponse(result, request.query), origin)

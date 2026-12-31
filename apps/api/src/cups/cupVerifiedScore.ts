@@ -1,5 +1,6 @@
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cupScore, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
+import { MIXED_CUP_SCORING, MIXED_DRIFT_INDEX, mixedCupScore, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 import { isVerifiedCup, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { sameCupPlayerTuning, type CupReplayContext, type PlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
@@ -29,12 +30,13 @@ export interface VerifiedCupScore {
   readonly points: number
   readonly timeMs: number
   readonly rankKey: number
+  readonly scoring?: typeof MIXED_CUP_SCORING
 }
 
 export function sameCupRoundReceipt(left: CupRoundReceipt, right: CupRoundReceipt): boolean {
   return left.timeMicros === right.timeMicros && left.proofHash === right.proofHash &&
     left.ghostId === right.ghostId && left.ghostDigest === right.ghostDigest &&
-    left.verificationMs === right.verificationMs
+    left.verificationMs === right.verificationMs && left.driftPoints === right.driftPoints
 }
 
 export function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, index: number): void {
@@ -52,6 +54,7 @@ function matchesRoundSetup(session: CupProofAdmissionJob['session'], context: Cu
   return session.trackId === auth.trackId && session.revision === auth.revision &&
     session.setup.car === auth.race.car && session.setup.laps === auth.race.laps &&
     context.lighting === auth.race.cup?.lighting && context.weather === auth.race.cup?.weather &&
+    context.driftSeconds === auth.race.cup?.driftSeconds &&
     sameCupPlayerTuning(session.setup.playerTuning, auth.race.playerTuning)
 }
 
@@ -82,8 +85,14 @@ export function assertCupScoringManifest(row: OrderedCupAttempt, snapshot: CupSn
   const attempt = row.attempt
   if (!isVerifiedCup(snapshot) || revision !== attempt.revision || snapshot.car !== attempt.car ||
       !validCupAttemptTuning(snapshot, attempt.playerTuning) || snapshot.trackIds.length !== attempt.rounds.length ||
+      !sameCalibration(attempt.calibration, snapshot.calibration) ||
       attempt.rounds.some((round, index) => round.courseId !== snapshot.trackIds[index]))
     throw new Error('Verified Cup scoring revision differs from its manifest.')
+}
+
+function sameCalibration(left: MixedCupCalibration | undefined, right: MixedCupCalibration | undefined): boolean {
+  if (!left || !right) return left === right
+  return left.raceMicros === right.raceMicros && left.driftPoints === right.driftPoints && left.driftSeconds === right.driftSeconds
 }
 
 function completedAttempt(row: OrderedCupAttempt | undefined): row is OrderedCupAttempt {
@@ -109,13 +118,21 @@ export function scoreVerifiedAttempt(row: OrderedCupAttempt): VerifiedCupScore {
   const attempt = row.attempt
   if (!completedAttempt(row))
     throw new Error('Verified Cup attempt is not complete.')
-  const score = cupScore({ board: SOLO_WEEKLY_BOARD, week: attempt.week, difficulty: SOLO_CUP_DIFFICULTY,
-    car: attempt.car, rounds: row.receipts.map(({ receipt }) => ({
-      points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros),
-    })) })
+  const score = attempt.calibration ? scoreMixedAttempt(row, attempt.calibration) : cupScore({
+    board: SOLO_WEEKLY_BOARD, week: attempt.week, difficulty: SOLO_CUP_DIFFICULTY, car: attempt.car,
+    rounds: row.receipts.map(({ receipt }) => ({ points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros) })),
+  })
   return { ...score, attemptId: attempt.id, revision: attempt.revision, physicsVersion: attempt.physicsVersion,
     projectionId: finalCupProjectionId(row), rounds: row.receipts, car: attempt.car,
     ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}) }
+}
+
+function scoreMixedAttempt(row: OrderedCupAttempt, calibration: MixedCupCalibration) {
+  const race = row.receipts[0]?.receipt
+  const drift = row.receipts[MIXED_DRIFT_INDEX]?.receipt
+  if (!race || race.driftPoints !== undefined || drift?.driftPoints === undefined)
+    throw new Error('Verified mixed Cup receipts are missing or out of order.')
+  return { ...mixedCupScore(calibration, race.timeMicros, drift.driftPoints), scoring: MIXED_CUP_SCORING }
 }
 
 export function finalCupProofRef(row: OrderedCupAttempt): CupProofJobRef | undefined {

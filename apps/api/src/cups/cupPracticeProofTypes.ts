@@ -1,4 +1,5 @@
 import type { RaceProofSession } from '../verification/replayVerification.js'
+import type { MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 
 export const JOB_ID = 'cup-practice-proof-v1'
 
@@ -9,6 +10,7 @@ export interface PracticeProofRef {
 }
 export interface PracticeProofReceipt {
   readonly timeMicros: number
+  readonly driftPoints?: number
   readonly proofHash: string
   readonly verificationMs?: number
 }
@@ -30,6 +32,7 @@ export interface PracticeProofJob {
   readonly userId: string
   readonly draftId: string
   readonly session: RaceProofSession
+  readonly calibration?: MixedCupCalibration
   readonly day: number
   readonly issuedCount: number
   readonly submission?: PracticeProofSubmission
@@ -43,3 +46,5 @@ export function practiceProofPending(job: PracticeProofJob): boolean {
   const submission = job.submission
   return !!submission && !submission.receipt && !submission.rejected && submission.retiredAt === undefined
 }
+
+export { matchesPracticeCalibration } from '../../../../src/domain/race/mixedCup.js'

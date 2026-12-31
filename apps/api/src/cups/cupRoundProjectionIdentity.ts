@@ -7,6 +7,8 @@ export function cupRoundProjectionId(row: OrderedCupAttempt, jobId: string): str
 
 
 export function finalCupProjectionId(row: OrderedCupAttempt): string {
-  return digest(JSON.stringify(['official-cup-score-v1', row.userId, row.attempt.week, row.attempt.revision,
-    row.attempt.id, row.receipts.map(entry => [entry.jobId, entry.receipt.proofHash, entry.receipt.timeMicros, entry.receipt.ghostDigest])]))
+  const version = row.attempt.calibration ? 'official-cup-mixed-score-v1' : 'official-cup-score-v1'
+  return digest(JSON.stringify([version, row.userId, row.attempt.week, row.attempt.revision,
+    row.attempt.id, row.receipts.map(({ jobId, receipt }) => [jobId, receipt.proofHash, receipt.timeMicros, receipt.ghostDigest,
+      ...(receipt.driftPoints === undefined ? [] : [receipt.driftPoints])])]))
 }

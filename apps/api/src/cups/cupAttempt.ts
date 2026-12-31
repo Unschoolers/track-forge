@@ -1,4 +1,5 @@
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
+import { MIXED_DRIFT_INDEX, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 import { randomUUID } from 'node:crypto'
 import { cupRoundRaceSettings, MAX_CUP_ROUND_LAPS, type CupRoundSettings } from '../../../../src/domain/race/cupRoundSettings.js'
 import { isLightingMode } from '../../../../src/domain/race/ghostRaceConditions.js'
@@ -16,6 +17,7 @@ export interface CupAttemptRound {
   readonly courseId: string
   readonly contentDigest: string
   readonly settings: CupRoundSettings
+  readonly driftSeconds?: number
 }
 
 export interface CupAttempt {
@@ -26,6 +28,7 @@ export interface CupAttempt {
   readonly physicsVersion: string
   readonly car: CarId
   readonly playerTuning?: PlayerTuning
+  readonly calibration?: MixedCupCalibration
   readonly issuedAt: number
   readonly endsAt: number
   readonly rounds: readonly CupAttemptRound[]
@@ -66,8 +69,8 @@ export function requireSameAttemptTuning(attempt: CupAttempt, requested?: Player
     throw new HttpError(HTTP_STATUS.conflict, 'Cup tuning is locked for the current run.')
 }
 
-export function frozenCupAttemptRound(course: RemoteCupCourse, snapshot: CupSnapshot, index: number): CupAttemptRound {
-  if (!decodeRemoteCupCourse(course) || course.trackId !== snapshot.trackIds[index] ||
+function readFrozenCupTrack(course: RemoteCupCourse, expectedId: string | undefined) {
+  if (!decodeRemoteCupCourse(course) || course.trackId !== expectedId ||
       Buffer.byteLength(course.content, 'utf8') > MAX_CUP_COURSE_BYTES ||
       digest(course.content) !== course.contentDigest) throw new Error('Invalid frozen Cup course identity.')
   const value: unknown = JSON.parse(course.content)
@@ -75,10 +78,25 @@ export function frozenCupAttemptRound(course: RemoteCupCourse, snapshot: CupSnap
   const track = value as Record<string, unknown>
   if (track.id !== course.trackId || track.origin !== 'seeded' || !isLightingMode(track.lighting))
     throw new Error('Invalid frozen Cup course.')
-  const settings = cupRoundRaceSettings(snapshot.roundSettings, index, track.lighting)
-  if (settings.laps > MAX_CUP_ROUND_LAPS || (track.routeKind === 'point-to-point' && settings.laps !== 1))
+  return { routeKind: track.routeKind, lighting: track.lighting }
+}
+
+export function frozenCupAttemptRound(course: RemoteCupCourse, snapshot: CupSnapshot, index: number): CupAttemptRound {
+  const { lighting, routeKind } = readFrozenCupTrack(course, snapshot.trackIds[index])
+  const settings = cupRoundRaceSettings(snapshot.roundSettings, index, lighting)
+  if (settings.laps > MAX_CUP_ROUND_LAPS || (routeKind === 'point-to-point' && settings.laps !== 1))
     throw new Error('Unsupported verified Cup lap count.')
-  return Object.freeze({ courseId: course.trackId, contentDigest: course.contentDigest, settings: Object.freeze({ ...settings }) })
+  const drift = index === MIXED_DRIFT_INDEX ? snapshot.calibration : undefined
+  return Object.freeze({ courseId: course.trackId, contentDigest: course.contentDigest, settings: Object.freeze({ ...settings }),
+    ...(drift ? { driftSeconds: drift.driftSeconds } : {}) })
+}
+
+function validateAttemptSource(source: AttemptSource): WeeklyCupConfiguration {
+  const configuration = decodeWeeklyCupConfiguration(source.configuration)
+  if (configuration?.source !== 'published' || cupSnapshotRevision(configuration.snapshot) !== configuration.revision ||
+      source.courses.length !== configuration.snapshot.trackIds.length || !isPlayerId(source.userId) ||
+      !Number.isSafeInteger(source.now) || !isDigest(source.physicsVersion)) throw new Error('Invalid Cup attempt source.')
+  return configuration
 }
 
 /** Internal contract only: callers must resolve the active published manifest,
@@ -86,12 +104,7 @@ export function frozenCupAttemptRound(course: RemoteCupCourse, snapshot: CupSnap
  * an AttemptSource from a player request. No session is persisted here. */
 export function createCupAttempt(source: AttemptSource): CupAttempt {
   const { userId, now, courses, physicsVersion } = source
-  const configuration = decodeWeeklyCupConfiguration(source.configuration)
-  if (configuration?.source !== 'published' ||
-      cupSnapshotRevision(configuration.snapshot) !== configuration.revision ||
-      courses.length !== configuration.snapshot.trackIds.length ||
-      !isPlayerId(userId) || !Number.isSafeInteger(now) || !isDigest(physicsVersion))
-    throw new Error('Invalid Cup attempt source.')
+  const configuration = validateAttemptSource(source)
   const { snapshot, revision } = configuration
   const window = configuration.effectiveWindow ?? snapshot
   if (now < window.startsAt || now >= window.endsAt) throw new Error('Cup is not active.')
@@ -99,6 +112,7 @@ export function createCupAttempt(source: AttemptSource): CupAttempt {
   const playerTuning = cupAttemptTuning(snapshot, source.playerTuning)
   return Object.freeze({ id: randomUUID(), userId, week: snapshot.week, revision, physicsVersion,
     car: snapshot.car, issuedAt: now, endsAt: window.endsAt, rounds: Object.freeze(rounds),
+    ...(snapshot.calibration ? { calibration: Object.freeze({ ...snapshot.calibration }) } : {}),
     ...(playerTuning ? { playerTuning } : {}) })
 }
 
@@ -111,6 +125,15 @@ interface RoundContext {
   readonly now: number
 }
 
+function roundReplaySetup(attempt: CupAttempt, round: CupAttemptRound, roundIndex: number): Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup' | 'playerTuning'> {
+  return { car: attempt.car, laps: round.settings.laps,
+    ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}),
+    cup: { attemptId: attempt.id, revision: attempt.revision, roundIndex,
+      lighting: round.settings.lighting, weather: round.settings.weather,
+      ...(round.driftSeconds === undefined ? {} : { driftSeconds: round.driftSeconds }) },
+  }
+}
+
 /** Derive the arguments for createRaceProofSession from trusted state.
  * The subsequent persistence layer must enforce sequential rounds, quotas,
  * expiry, and atomic receipt writes before exposing any route. */
@@ -121,12 +144,6 @@ export function cupRoundAuthorization(attempt: CupAttempt, context: RoundContext
       now < attempt.issuedAt || now >= attempt.endsAt) throw new Error('Cup attempt is no longer authorized.')
   const round = Number.isSafeInteger(roundIndex) && roundIndex >= 0 ? attempt.rounds[roundIndex] : undefined
   if (!round) throw new Error('Invalid Cup round index.')
-  const race: Pick<RaceProofSession['setup'], 'car' | 'laps' | 'cup' | 'playerTuning'> = {
-      car: attempt.car, laps: round.settings.laps,
-      ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}),
-      cup: { attemptId: attempt.id, revision: attempt.revision, roundIndex,
-        lighting: round.settings.lighting, weather: round.settings.weather },
-    }
   return { trackId: digest(JSON.stringify(['weekly-cup-course', round.courseId])),
-    revision: round.contentDigest, race }
+    revision: round.contentDigest, race: roundReplaySetup(attempt, round, roundIndex) }
 }

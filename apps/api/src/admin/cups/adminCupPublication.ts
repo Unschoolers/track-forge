@@ -1,13 +1,14 @@
 import { checkPublishedPrize } from '../../cups/publishedSkin.js'
 import { cupAllowsTuning, isVerifiedCup } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
-import { requireCupTunedRelease, requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
+import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
+import { requireCupMixedRelease, requireCupTunedRelease, requireCupVerifiedRelease, requireCupRoundRulesRelease } from '../../cups/cupPublicationRelease.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { isWeeklyCupId, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
 import type { CupDraft } from './adminCupDrafts.js'
 import { PUBLICATION_BOUNDARY_MS, publicationTarget, snapshotFromDraft } from './adminCupPublicationPreview.js'
-import { readDraftCertification } from './adminCupCertification.js'
+import { readDraftCertification, type CertificationTarget } from './adminCupCertification.js'
 import { readRemoteCupCourse, storeDraftCupCourses } from '../../cups/weeklyCupCourseStore.js'
 import { createFutureCupManifest, readCupManifest, replaceOpenCupManifest } from '../../cups/weeklyCupManifestStore.js'
 import { checkDedicatedCupStorage } from '../../cups/cupStorageReadiness.js'
@@ -40,31 +41,43 @@ async function assertStoredCourses(config: ApiConfig, ids: readonly string[], di
   }
 }
 
-async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: readonly string[]) {
-  await checkPublishedPrize(draft.definition.extraReward)
-  const certification = await readDraftCertification(config, draft)
+async function requireDraftCertification(config: ApiConfig, draft: CupDraft, target?: CertificationTarget) {
+  const certification = await readDraftCertification(config, draft, target)
   if (!certification.complete)
     throw new HttpError(HTTP_STATUS.conflict, 'Server-certify every round of this exact draft first.')
+  return certification
+}
+
+async function certifyDraftCourses(config: ApiConfig, draft: CupDraft, ids: readonly string[]) {
+  await checkPublishedPrize(draft.definition.extraReward)
+  const certification = await requireDraftCertification(config, draft)
   await storeDraftCupCourses(config, draft)
   await assertStoredCourses(config, ids, certification.courseDigests)
+  return certification.courseDigests.map(contentDigest => ({ contentDigest }))
 }
 
 /** Certified dedicated publication. The selected manifest and gate commit together. */
 export async function publishCertifiedPartitionedDraft(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, clock = Date.now) {
   const snapshot = snapshotFromDraft(draft)
   if (!isVerifiedCup(snapshot)) throw new HttpError(HTTP_STATUS.conflict, 'Only certified verified Cups may use dedicated storage.')
-  if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
+  const mixed = snapshot.scoring === MIXED_CUP_SCORING
+  if (mixed) requireCupMixedRelease(body)
+  else if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
   else requireCupVerifiedRelease(body)
-  if (expectedRevision(body.expectedRevision) !== null || body.confirmed !== draft.id || body.revision !== cupSnapshotRevision(snapshot))
+  const revision = cupSnapshotRevision(snapshot)
+  if (expectedRevision(body.expectedRevision) !== null || body.confirmed !== draft.id || body.revision !== revision)
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact future draft and configuration revision.')
   await requireNaturalPublicationWindow(config, snapshot.week, clock())
-  await certifyDraftCourses(config, draft, snapshot.trackIds)
+  const rounds = await certifyDraftCourses(config, draft, snapshot.trackIds)
   return withCupScheduleLock(config, { action: 'publish', week: snapshot.week }, async (beforeWrite, guard) => {
     const window = await requireNaturalPublicationWindow(config, snapshot.week, clock())
     if (snapshot.week !== (guard.tail ? guard.tail.week + 7 : FIRST_PARTITIONED_CUP_WEEK) ||
         (guard.tail && window.startsAt !== guard.tail.endsAt))
       throw new HttpError(HTTP_STATUS.conflict, 'The committed calendar boundary changed. Refresh publication readiness.')
-    if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
+    if (mixed) {
+      requireCupMixedRelease(body)
+      await requireDraftCertification(config, draft, { revision, rounds })
+    } else if (cupAllowsTuning(snapshot)) requireCupTunedRelease(body)
     beforeWrite()
     const result = draft.definition.racerReward
       ? await initializePartitionedCupSchedule(config, snapshot, window, clock(), draft.definition.racerReward)

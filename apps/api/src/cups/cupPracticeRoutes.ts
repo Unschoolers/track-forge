@@ -14,21 +14,28 @@ import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { resumePracticeCertification, startPracticeCertification, submitPracticeCertification } from './cupPracticeProof.js'
 import { recordCupPracticeReceipt, readCupPracticeReceipt } from '../admin/cups/adminCupPracticeReceipt.js'
 
+function isSubmission(action: unknown) {
+  return action === 'certification-resume' || action === 'certification-submit'
+}
+
+async function processSubmission(config: ApiConfig, body: Record<string, unknown>, userId: string, now: number) {
+  if (!isDigest(body.id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice draft.')
+  if (body.action === 'certification-resume') return resumePracticeCertification(config, userId, body.id)
+  if (typeof body.sessionId !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice session.')
+  return submitPracticeCertification(config, { userId, draftId: body.id, sessionId: body.sessionId }, body.raw, now)
+}
+
 async function practiceAction(config: ApiConfig, body: Record<string, unknown>, userId: string, now: number) {
   if (body.action === 'list') {
     const drafts = await listCupDrafts(config)
-    return { items: drafts.filter(draft => draft.state === 'draft').map(draft => ({
+    return { items: drafts.filter(draft => draft.state === 'draft' && !draft.definition.calibration).map(draft => ({
       id: draft.id, title: draft.definition.title, date: draft.definition.date,
       car: draft.definition.car, rounds: draft.tracks.length,
     })) }
   }
-  if (body.action === 'certification-resume' || body.action === 'certification-submit') {
-    if (!isDigest(body.id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice draft.')
-    if (body.action === 'certification-resume') return resumePracticeCertification(config, userId, body.id)
-    if (typeof body.sessionId !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice session.')
-    return submitPracticeCertification(config, { userId, draftId: body.id, sessionId: body.sessionId }, body.raw, now)
-  }
+  if (isSubmission(body.action)) return processSubmission(config, body, userId, now)
   const draft = await readCupDraft(config, body.id)
+  if (draft.definition.calibration) throw new HttpError(HTTP_STATUS.badRequest, 'Verify mixed Cups in Cup Studio.')
   switch (body.action) {
     case 'certification-start': {
       const round = body.round ?? 0

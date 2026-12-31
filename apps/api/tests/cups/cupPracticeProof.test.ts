@@ -98,6 +98,37 @@ it('distinguishes invalid replay from infrastructure failure', async () => {
   expect(f.verify).toHaveBeenCalledOnce()
 })
 
+const calibration = { raceMicros: 120_001, driftPoints: 450, driftSeconds: 45 }
+
+it('certifies the Race calibration within one microsecond and rejects any greater difference', async () => {
+  const matching = fixture()
+  await matching.service.start(draftId, session, content, true, calibration)
+  await expect(matching.service.submit(ref, raw, now + 1000)).resolves.toMatchObject({ status: 'verified', timeMicros: 120_000 })
+
+  const mismatched = fixture()
+  const otherCalibration = { ...calibration, raceMicros: 120_002 }
+  await mismatched.service.start(draftId, session, content, true, otherCalibration)
+  await expect(mismatched.service.submit(ref, raw, now + 1000)).resolves.toEqual({ status: 'rejected' })
+  expect(mismatched.row()?.submission?.receipt).toBeUndefined()
+  const retry = { ...session, sessionId: '33333333-3333-4333-8333-333333333333',
+    issuedAt: now + 2000, expiresAt: session.expiresAt + 2000 }
+  await expect(mismatched.service.start(draftId, retry, content, true, otherCalibration)).resolves.toMatchObject({ status: 'issued' })
+})
+
+it.each([undefined, 449, 450])('certifies a Drift tape only for the exact verified points (%s)', async driftPoints => {
+  const f = fixture()
+  const cup = session.setup.cup
+  if (!cup) throw new Error('Missing Cup round')
+  const driftSession = { ...session, setup: { ...session.setup, cup: { ...cup, roundIndex: 1, driftSeconds: calibration.driftSeconds } } }
+  const verify = f.verify.getMockImplementation()
+  if (!verify) throw new Error('Missing test verifier')
+  f.verify.mockImplementationOnce(async request => ({ ...await verify(request), driftPoints }))
+  await f.service.start(draftId, driftSession, content, true, calibration)
+  const result = await f.service.submit(ref, raw, now + 1000)
+  if (driftPoints === calibration.driftPoints) expect(result).toMatchObject({ status: 'verified', driftPoints })
+  else expect(result).toEqual({ status: 'rejected' })
+})
+
 it('reuses a certified slot without spending quota even if issuance raced with certification', async () => {
   const f = fixture()
   await f.service.start(draftId, session, content)

@@ -24,6 +24,7 @@ import { prunePartitionedCupArtifactStep } from '../../src/cups/cupPartitionArti
 import { CUP_REPLAY_RETENTION_MS } from '../../src/cups/cupReplayRetentionPolicy.js'
 import { markCupOwnerErasure } from '../../src/cups/cupOwnerInventory.js'
 import { readOfficialAttemptView, publicProofStatus } from '../../src/cups/cupOfficialAttemptView.js'
+import { cupOfficialAttemptHandler } from '../../src/cups/cupOfficialAttemptRoutes.js'
 import { resumePartitionedCupRound, submitPartitionedCupRound } from '../../src/cups/cupPartitionAttemptService.js'
 import { randomUUID } from 'node:crypto'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
@@ -46,6 +47,7 @@ import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetireme
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { decodeCupLeaderboard, SOLO_WEEKLY_BOARD, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
+import { MIXED_CUP_SCORING, mixedCupScore } from '../../../../src/domain/race/mixedCup.js'
 import { racerCardRarity } from '../../../../src/domain/progression/racerCards.js'
 import { VERIFIED_CUP_SCORING, TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, cupExtraReward, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { newCupLifecycle, reserveCupWriter } from '../../../../src/domain/race/cupLifecycle.js'
@@ -321,14 +323,15 @@ function verifiedResult(request: ReplayWorkerRequest, micros: number): VerifiedP
       { t: micros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
 }
 
-async function finishRound(userId: string, micros: number, time: number, playerTuning?: PlayerTuning) {
+async function finishRound(userId: string, micros: number, time: number, playerTuning?: PlayerTuning, driftPoints?: number) {
   const ref = { week, userId }
   const issued = await issuePartitionedCupRound(config, ref, () => time, undefined, playerTuning)
   const { sessionId } = requireFixture(issued.session)
   const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
   const job = await admitPartitionedCupProof(config, { ...ref, sessionId, raw }, () => time + 1000)
   const proofRef = { ...ref, jobId: job.id }
-  await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => verifiedResult(request, micros))
+  await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => ({ ...verifiedResult(request, micros),
+    ...(driftPoints === undefined ? {} : { driftPoints }) }))
   return { proofRef, issued, job }
 }
 
@@ -513,6 +516,55 @@ function boardRequest(method: 'GET' | 'POST', responseMode?: string, body?: Reco
     ...(responseMode ? { response: responseMode } : {}), ...extra }), text: async () => JSON.stringify(body) } as unknown as HttpRequest
 }
 const boardContext = { error: vi.fn() } as unknown as InvocationContext
+
+function mixedReadRequest(revision: string, mixedContract?: string): HttpRequest {
+  return { method: 'POST', headers: new Headers(), query: new URLSearchParams(mixedContract ? { mixedContract } : {}),
+    text: async () => JSON.stringify({ protocol: 1, action: 'read', week, revision }) } as unknown as HttpRequest
+}
+
+it('publishes one mixed completion and improves the best by calibrated score across ordered attempts', async () => {
+  const secondTrack = `official-event-${digest('mixed-drift-course')}`
+  const secondContent = JSON.stringify({ id: secondTrack, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+  const secondCourse = { trackId: secondTrack, content: secondContent, contentDigest: digest(secondContent) }
+  vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, id) => id === trackId ? course : secondCourse)
+  const calibration = { raceMicros: 1_000_000, driftPoints: 500, driftSeconds: 30 }
+  const settings = { laps: 1, lighting: 'day', weather: 'clear' } as const
+  const mixedCup: CupSnapshot = { ...competitive, scoring: MIXED_CUP_SCORING, calibration,
+    trackIds: [trackId, secondTrack], roundSettings: [settings, settings] }
+  const manifest = await initializePartitionedCupSchedule(config, mixedCup, effectiveWindow, now)
+  await expect(cupOfficialAttemptHandler(mixedReadRequest(manifest.revision), boardContext)).resolves.toMatchObject({ status: 426 })
+  await expect(cupOfficialAttemptHandler(mixedReadRequest(manifest.revision, '1'), boardContext)).resolves.toMatchObject({ status: 200 })
+  const ref = { week, userId: '222' }
+  const start = effectiveWindow.startsAt + 10_000
+  const address = verifiedCupScoreAddress(ref.userId, week)
+  const intents = () => [...rows.values()].filter(row => row.kind === 'cup-completion-intent')
+  const race = await finishRound(ref.userId, 1_000_000, start)
+  expect(race.issued.session?.setup.cup).not.toHaveProperty('driftSeconds')
+  await commitPartitionedCupOutcome(config, race.proofRef)
+  expect(rows.has(address.id)).toBe(false)
+  expect(intents()).toHaveLength(0)
+  const drift = await finishRound(ref.userId, 1_000_000, start + 5000, undefined, 500)
+  expect(drift.issued.session?.setup.cup).toMatchObject({ roundIndex: 1, driftSeconds: 30 })
+  const completed = await commitPartitionedCupOutcome(config, drift.proofRef)
+  expect(rows.get(address.id)).toMatchObject({ ...mixedCupScore(calibration, 1_000_000, 500), scoring: MIXED_CUP_SCORING })
+  await expect(readOfficialAttemptView(config, ref, start + 8000, effectiveWindow.endsAt)).resolves.toMatchObject({ status: 'complete',
+    scoring: MIXED_CUP_SCORING, mixedRoundResults: [{ kind: 'race', timeMicros: 1_000_000 }, { kind: 'drift', score: 500 }] })
+  const otherCalibration = { ...mixedCup, calibration: { ...calibration, driftPoints: 501 } }
+  expect(() => assertCupScoringManifest(completed, otherCalibration, manifest.revision)).toThrow('differs from its manifest')
+  await restartPartitionedCup(config, ref, completed.attempt.id, () => start + 9000)
+  const slowerRace = await finishRound(ref.userId, 2_000_000, start + 10_000)
+  await commitPartitionedCupOutcome(config, slowerRace.proofRef)
+  const betterDrift = await finishRound(ref.userId, 2_000_000, start + 15_000, undefined, 6000)
+  await commitPartitionedCupOutcome(config, betterDrift.proofRef)
+  const best = mixedCupScore(calibration, 2_000_000, 6000)
+  expect(rows.get(address.id)).toMatchObject({ ...best, scoring: MIXED_CUP_SCORING })
+  expect(intents()).toHaveLength(1)
+  const board = decodeCupLeaderboard((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody)
+  expect(board).toMatchObject({ ranking: MIXED_CUP_SCORING, personalRank: 1, personalBest: { mixedPoints: best.points } })
+  await expect(readVerifiedLeaderGhost(config, { viewer: ref.userId, configuration: { schemaVersion: 1, source: 'published',
+    snapshot: mixedCup, revision: manifest.revision }, roundIndex: 0 })).resolves.toBeNull()
+  await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([best.timeMs])
+})
 
 it('freezes the chosen build across two official rounds and publishes only the best complete run build', async () => {
   const secondTrack = `official-event-${digest('second-tuned-course')}`

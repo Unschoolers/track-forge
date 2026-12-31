@@ -1,5 +1,6 @@
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { decodeCupPracticeRounds } from '../../../../../src/domain/race/cupPractice.js'
+import { MIXED_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
 import { cupSnapshotRevision } from '../../cups/historicalCupManifest.js'
 import { snapshotFromDraft } from './adminCupPublicationPreview.js'
 import type { CupDraft } from './adminCupDrafts.js'
@@ -61,6 +62,7 @@ function summary(row: PracticeReceipt) {
     recordedAt: row.recordedAt, roundTimesMs: row.roundTimesMs, replayDigest: row.replayDigest }
 }
 export async function readCupPracticeReceipt(config: ApiConfig, draft: CupDraft) {
+  if (draft.definition.scoring === MIXED_CUP_SCORING) return null
   const row = await readReceipt(config, await practiceIdentity(draft))
   return row ? summary(row) : null
 }
@@ -68,6 +70,8 @@ export async function readCupPracticeReceipt(config: ApiConfig, draft: CupDraft)
 /** Only call after owner authentication. This records client-reported
  * completion evidence, not a verified simulation or a ranking entitlement. */
 export async function recordCupPracticeReceipt(config: ApiConfig, draft: CupDraft, body: Record<string, unknown>, now: number) {
+  if (draft.definition.scoring === MIXED_CUP_SCORING)
+    throw new HttpError(HTTP_STATUS.conflict, 'Mixed Cup practice requires server verification of each round.')
   const identity = await practiceIdentity(draft)
   if (body.revision !== identity.revision || !sameDigests(body.courseDigests, identity.courseDigests))
     throw new HttpError(HTTP_STATUS.conflict, 'Cup practice configuration changed.')

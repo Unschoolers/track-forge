@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
 import { PLAYER_ATTRIBUTES } from '../../../../src/domain/race/playerStatAllocation.js'
+import { decodeMixedCupRoundResult, MIXED_DRIFT_INDEX } from '../../../../src/domain/race/mixedCup.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
@@ -42,6 +43,7 @@ export interface RaceProofSession {
 }
 interface Verifier {
   simulateReplay(content: string, setup: ReplaySetup, controls: unknown): Promise<ReplayOutcome>
+  simulateCupDriftReplay?(content: string, setup: ReplaySetup, controls: unknown): ReplayOutcome
 }
 
 /** Internal session descriptor only. Future persisted issuance must bind the
@@ -65,12 +67,16 @@ function validSessionWindow(session: RaceProofSession, now: number): boolean {
     now >= session.issuedAt && now < session.expiresAt
 }
 
-/** Pure verification. No HTTP route, record write, or reward grant.
- * Trusted session is supplied by the server, not decoded from the proof. */
-export async function verifyRaceProof(session: RaceProofSession, userId: string, content: string, raw: string, now: number) {
+function requireReplaySession(session: RaceProofSession, userId: string, now: number): void {
   if (session.userId !== userId || !validUserId(userId) || !validSessionWindow(session, now) ||
       !/^[a-f0-9-]{36}$/.test(session.sessionId) || !isDigest(session.trackId) ||
       !isDigest(session.revision) || !validSetup(session.setup)) throw new Error('Invalid or expired race session.')
+}
+
+/** Pure verification. No HTTP route, record write, or reward grant.
+ * Trusted session is supplied by the server, not decoded from the proof. */
+export async function verifyRaceProof(session: RaceProofSession, userId: string, content: string, raw: string, now: number) {
+  requireReplaySession(session, userId, now)
   const build = await verifierBuild(session.setup.cup ? session.physicsVersion : undefined)
   if (session.physicsVersion !== build.version) throw new Error('Race physics version changed.')
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
@@ -80,15 +86,27 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   // live driving, and must not be used as a human/bot detector.
   if (now - session.issuedAt + 1000 < ticks * 1000 / 60) throw new ReplayProofRejected('Replay exceeds elapsed server time.')
   // The client cannot report a result, clock, seed or setup in this payload.
-  const verifier = await import(build.url.href) as Verifier
-  const result = await verifier.simulateReplay(content, session.setup, controls)
+  const result = await simulateProof(build, content, session.setup, controls)
   if (!result.finished) throw new ReplayProofRejected(result.reason)
   if (result.ticks !== ticks) throw new ReplayProofRejected('Replay contains controls after finish.')
+  if (!validReplayDriftPoints(result.driftPoints, session.setup.cup?.driftSeconds)) throw new Error('Wrong replay result discipline.')
   return { sessionId: session.sessionId, userId, category: { trackId: session.trackId, revision: session.revision,
     physicsVersion: session.physicsVersion, car: session.setup.car, difficulty: 'normal' as const,
     mode: 'time-trial' as const, routeKind: result.routeKind, direction: result.direction, laps: session.setup.laps,
     build: replayBuildIdentity(session.setup) }, finishedAt: now, timeMicros: result.timeMicros, frames: result.frames,
-    proofHash: raceProofHash(session, controls) }
+    proofHash: raceProofHash(session, controls), ...(result.driftPoints !== undefined ? { driftPoints: result.driftPoints } : {}) }
+}
+
+async function simulateProof(build: VerifierBuild, content: string, setup: ReplaySetup, controls: readonly ReplayControl[]) {
+  const verifier = await import(build.url.href) as Verifier
+  if (setup.cup?.driftSeconds === undefined) return verifier.simulateReplay(content, setup, controls)
+  if (typeof verifier.simulateCupDriftReplay !== 'function') throw new Error('Pinned verifier does not support Cup Drift.')
+  return verifier.simulateCupDriftReplay(content, setup, controls)
+}
+
+export function validReplayDriftPoints(points: unknown, driftSeconds?: number): boolean {
+  return driftSeconds === undefined ? points === undefined :
+    decodeMixedCupRoundResult({ kind: 'drift', score: points }, MIXED_DRIFT_INDEX) !== undefined
 }
 
 /** Canonical proof identity binds the exact normalized inputs to the server session. */
@@ -98,8 +116,9 @@ export function raceProofHash(session: RaceProofSession, controls: readonly Repl
   const cup = session.setup.cup
   // Preserve existing ranked hashes byte for byte; domain-separate Cup proofs.
   const binding = cup ? ['weekly-cup-v1', cup.attemptId, cup.revision, cup.roundIndex, cup.lighting, cup.weather] : []
+  const drift = cup?.driftSeconds === undefined ? [] : ['weekly-cup-drift-v1', cup.driftSeconds]
   const tuning = replayTuningBinding(session.setup)
-  return digest(JSON.stringify([...identity, ...binding, ...tuning, controls]))
+  return digest(JSON.stringify([...identity, ...binding, ...drift, ...tuning, controls]))
 }
 
 /** Canonical immutable tuning binding, absent for all historical stock proofs. */

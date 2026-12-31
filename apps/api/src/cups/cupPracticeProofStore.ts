@@ -1,5 +1,6 @@
 import type { OperationInput } from '@azure/cosmos'
 import { MAX_CUP_COURSE_BYTES } from '../../../../src/domain/race/remoteCupCourse.js'
+import { decodeMixedCupCalibration, MIXED_DRIFT_INDEX, type MixedCupCalibration } from '../../../../src/domain/race/mixedCup.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -11,7 +12,7 @@ import type { RaceProofSession } from '../verification/replayVerification.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { validSetup, MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 
-import { JOB_ID, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofTypes.js'
+import { JOB_ID, matchesPracticeCalibration, type PracticeProofJob, type PracticeProofRef, type PracticeProofStore } from './cupPracticeProofTypes.js'
 export type { PracticeProofJob, PracticeProofRef, PracticeProofStore, PracticeProofSubmission, PracticeProofReceipt } from './cupPracticeProofTypes.js'
 const COURSE_ID = 'cup-practice-course-v1'
 export const MAX_PRACTICE_ISSUES_PER_DAY = 24
@@ -43,6 +44,17 @@ function assertSession(job: PracticeProofJob, owner: string): void {
       session.issuedAt < 0 || session.expiresAt !== session.issuedAt + 900_000)
     throw new Error('Invalid stored practice proof session.')
 }
+function assertCalibration(job: PracticeProofJob): void {
+  const cup = job.session.setup.cup
+  const { calibration } = job
+  if (!cup || (calibration !== undefined && (!decodeMixedCupCalibration(calibration) ||
+      (cup.roundIndex !== 0 && cup.roundIndex !== MIXED_DRIFT_INDEX))) ||
+      cup.driftSeconds !== (cup.roundIndex === MIXED_DRIFT_INDEX ? calibration?.driftSeconds : undefined))
+    throw new Error('Invalid stored practice calibration.')
+  const receipt = job.submission?.receipt
+  if (receipt && !matchesPracticeCalibration(calibration, cup.roundIndex, receipt))
+    throw new Error('Verified practice does not match the frozen calibration.')
+}
 function assertJob(job: PracticeProofJob, owner: string): void {
   if (job.id !== JOB_ID || job.kind !== 'cup-practice-proof' || job.schemaVersion !== 1 || job.ttl !== -1 || job.userId !== owner ||
       !isDigest(job.draftId) ||
@@ -50,12 +62,15 @@ function assertJob(job: PracticeProofJob, owner: string): void {
       job.issuedCount < 1 || job.issuedCount > MAX_PRACTICE_ISSUES_PER_DAY)
     throw new Error('Invalid stored practice proof job.')
   assertSession(job, owner)
+  assertCalibration(job)
   assertSubmission(job)
   assertRetirement(job)
 }
 
-export function newPracticeProofJob(draftId: string, session: RaceProofSession, day: number, issuedCount: number): PracticeProofJob {
-  return { id: JOB_ID, kind: 'cup-practice-proof', schemaVersion: 1, ttl: -1, userId: session.userId, draftId, session, day, issuedCount }
+export function newPracticeProofJob(draftId: string, session: RaceProofSession, day: number, issuedCount: number,
+  calibration?: MixedCupCalibration): PracticeProofJob {
+  return { id: JOB_ID, kind: 'cup-practice-proof', schemaVersion: 1, ttl: -1, userId: session.userId, draftId, session, day, issuedCount,
+    ...(calibration ? { calibration } : {}) }
 }
 
 interface PracticeCourseRow {
@@ -147,8 +162,8 @@ export function cosmosPracticeProofStore(config: ApiConfig): PracticeProofStore 
         if (!resource) return null
         assertJob(resource, userId)
         if (!resource._etag) throw new Error('Missing practice proof ETag.')
-        const { draftId, session, day, issuedCount, submission } = resource
-        const job = newPracticeProofJob(draftId, session, day, issuedCount)
+        const { draftId, session, day, issuedCount, calibration, submission } = resource
+        const job = newPracticeProofJob(draftId, session, day, issuedCount, calibration)
         return { job: submission ? { ...job, submission } : job, etag: resource._etag }
       } catch (error) {
         if (isNotFoundError(error)) return null

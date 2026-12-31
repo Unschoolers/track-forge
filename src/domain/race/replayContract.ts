@@ -1,3 +1,4 @@
+import { isMixedDriftSeconds, MIXED_DRIFT_INDEX } from './mixedCup.js'
 import { isCarId, type CarId } from '../carId.js'
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { MAX_CUP_ROUND_LAPS } from './cupRoundSettings.js'
@@ -12,6 +13,7 @@ export const MAX_REPLAY_TICKS = 18_000
 export const CUP_REPLAY_TRACK_LIMITS = { length: 40_000, cells: 8_000 } as const
 export const MAX_REPLAY_BYTES = 1_000_000
 export const REPLAY_VERSION = 1
+const CUP_CONTEXT_FIELDS = { race: 5, drift: 6 } as const
 const TUNING_FIELD_COUNT = 2
 const REPLAY_SETUP_FIELD_COUNTS = { ranked: 3, cup: 4, tunedCup: 5 } as const
 export type ReplayControl = readonly [ticks: number, steering: number, throttle: number, braking: 0 | 1, recover: 0 | 1]
@@ -22,6 +24,7 @@ export interface CupReplayContext {
   readonly roundIndex: number
   readonly lighting: LightingMode
   readonly weather: WeatherId
+  readonly driftSeconds?: number
 }
 export interface ReplaySetup {
   readonly car: CarId
@@ -42,22 +45,32 @@ export interface ReplayFrame {
 }
 export type ReplayOutcome =
   | { readonly finished: false; readonly reason: string }
-  | { readonly finished: true; readonly ticks: number; readonly timeMicros: number; readonly frames: readonly ReplayFrame[];
+  | { readonly finished: true; readonly driftPoints?: number; readonly ticks: number; readonly timeMicros: number; readonly frames: readonly ReplayFrame[];
       readonly routeKind: 'circuit' | 'point-to-point'; readonly direction: 'forward' | 'reverse' }
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function validCupContextFields(row: Record<string, unknown>): boolean {
+  const count = Object.keys(row).length
+  if (!Object.hasOwn(row, 'driftSeconds')) return count === CUP_CONTEXT_FIELDS.race
+  return count === CUP_CONTEXT_FIELDS.drift && row.roundIndex === MIXED_DRIFT_INDEX && isMixedDriftSeconds(row.driftSeconds)
+}
+
+function validCupRoundIndex(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < MAX_CUP_ROUNDS
+}
+
 export function decodeCupReplayContext(value: unknown): CupReplayContext | undefined {
-  if (!object(value) || Object.keys(value).length !== 5 ||
+  if (!object(value) || !validCupContextFields(value) ||
       typeof value.attemptId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value.attemptId) ||
       typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision) ||
-      typeof value.roundIndex !== 'number' || !Number.isSafeInteger(value.roundIndex) ||
-      value.roundIndex < 0 || value.roundIndex >= MAX_CUP_ROUNDS ||
+      !validCupRoundIndex(value.roundIndex) ||
       !isLightingMode(value.lighting) || !isWeatherId(value.weather)) return undefined
   return { attemptId: value.attemptId, revision: value.revision, roundIndex: value.roundIndex,
-    lighting: value.lighting, weather: value.weather }
+    lighting: value.lighting, weather: value.weather,
+    ...(isMixedDriftSeconds(value.driftSeconds) ? { driftSeconds: value.driftSeconds } : {}) }
 }
 
 /** Decode one immutable build; reject malformed input and extra fields. */
@@ -85,6 +98,7 @@ function decodeCupSetup(value: Record<string, unknown>, setup: ReplaySetup): Rep
   const cup = decodeCupReplayContext(value.cup)
   if (!cup || setup.laps > MAX_CUP_ROUND_LAPS) return undefined
   if (!Object.hasOwn(value, 'playerTuning')) return Object.keys(value).length === REPLAY_SETUP_FIELD_COUNTS.cup ? { ...setup, cup } : undefined
+  if (cup.driftSeconds !== undefined) return undefined
   const playerTuning = decodeCupPlayerTuning(value.playerTuning)
   return playerTuning && Object.keys(value).length === REPLAY_SETUP_FIELD_COUNTS.tunedCup ? { ...setup, cup, playerTuning } : undefined
 }
