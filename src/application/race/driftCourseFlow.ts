@@ -1,8 +1,8 @@
 import {
-  beginDriftDraft, changeDriftDraft, driftDirty, driftLayout, exitDriftDraft, type DriftDraft, type DriftExit,
+  beginDriftDraft, changeDriftDraft, driftDirty, driftLayout, exitDriftDraft,
 } from '../editor/driftDraft'
 import { opensDriftSolo } from '../appState'
-import type { AppCommand, AppOverlay, AppSnapshot, DriftLibraryOverlay, DriftOverlay } from '../appState'
+import type { AppCommand, AppOverlay, AppSnapshot, DriftDraft, DriftExit, DriftLibraryOverlay, DriftOverlay } from '../appState'
 import type { DriftCourseStore, SavedDriftCourse } from '../ports/driftCourseStore'
 import { isCarId, type RouteKind } from '@/domain/model'
 import { circuit, sprint, type Layout } from '@/domain/race/driftLayouts'

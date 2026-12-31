@@ -1,5 +1,4 @@
-import type { AppSnapshot } from '@/application/appState'
-import type { DriftDraft } from '@/application/editor/driftDraft'
+import type { AppSnapshot, DriftDraft } from '@/application/appState'
 import type { RouteKind } from '@/domain/model'
 import { MIN_DRIFT_SECONDS, MAX_DRIFT_SECONDS } from '@/domain/race/driftLayouts'
 import { MAX_RACE_LAPS } from '@/domain/race/raceLaps'

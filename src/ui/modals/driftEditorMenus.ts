@@ -1,5 +1,5 @@
-import type { AppSnapshot } from '@/application/appState'
-import { driftLayout, type DriftDraft } from '@/application/editor/driftDraft'
+import type { AppSnapshot, DriftDraft } from '@/application/appState'
+import { driftLayout } from '@/application/editor/driftDraft'
 import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS } from '@/domain/model'
 import { element } from '@/ui/dom'

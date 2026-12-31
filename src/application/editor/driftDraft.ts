@@ -1,26 +1,13 @@
-import type { AppCommand, AppOverlay, AppSnapshot, DriftLibraryOverlay } from '../appState'
+import type { AppCommand, AppOverlay, AppSnapshot, DriftDraft } from '../appState'
 import type { SavedDriftCourse } from '../ports/driftCourseStore'
 import { reduceEditorUi } from './editorUiReducer'
 import { createEditorState, patchEditorState } from '@/domain/editor/editorState'
 import { layoutIssue } from '@/domain/editor/driftDrawing'
 import { editDriftRoad } from '@/domain/editor/driftRoadEdit'
-import { isCarId, type CarId } from '@/domain/model'
+import { isCarId } from '@/domain/model'
 import type { EditorTool } from '@/domain/editor/editorGeometry'
 import { driftDraftTrack, MAX_DRIFT_SECONDS, MIN_DRIFT_SECONDS, type Layout } from '@/domain/race/driftLayouts'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
-
-export type DriftExit = 'home' | 'library'
-export interface DriftDraft {
-  readonly source: DriftLibraryOverlay['source']
-  readonly course?: SavedDriftCourse
-  readonly car: CarId
-  readonly seconds: number
-  readonly laps: number
-  readonly initial: Layout
-  readonly issue: string | undefined
-  readonly exit?: DriftExit | undefined
-  readonly previous: Pick<AppSnapshot, 'editor' | 'currentTrack' | 'editorUi'>
-}
 
 export function driftTool(tool: EditorTool): boolean {
   return ['draw', 'select', 'insert', 'pan', 'erase'].includes(tool)

@@ -93,6 +93,19 @@ export function opensDriftSolo(library: DriftLibraryOverlay): boolean {
   return library.source !== 'edit' && !library.editor
 }
 
+export type DriftExit = 'home' | 'library'
+export interface DriftDraft {
+  readonly source: DriftLibraryOverlay['source']
+  readonly course?: SavedDriftCourse
+  readonly car: CarId
+  readonly seconds: number
+  readonly laps: number
+  readonly initial: import('@/domain/race/driftLayouts').Layout
+  readonly issue: string | undefined
+  readonly exit?: DriftExit | undefined
+  readonly previous: Pick<AppSnapshot, 'editor' | 'currentTrack' | 'editorUi'>
+}
+
 export interface DriftOverlay {
   readonly source?: DriftLibraryOverlay['source']
   readonly course?: SavedDriftCourse
@@ -202,7 +215,7 @@ export interface AppSnapshot {
   readonly tracks: readonly Track[]
   readonly currentTrack: Track | null
   readonly editor: EditorState
-  readonly driftEditor?: import('./editor/driftDraft').DriftDraft | undefined
+  readonly driftEditor?: DriftDraft | undefined
   readonly editorUi: EditorUiState
   readonly preferences: Preferences
   readonly scoresByTrack: Readonly<
