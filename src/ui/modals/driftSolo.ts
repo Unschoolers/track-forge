@@ -13,7 +13,7 @@ export function presetTitle(layout: Layout) {
   return layout.routeKind === 'circuit' ? 'Parking loop' : 'S-bend'
 }
 
-export function describeDrift(layout: Layout): string {
+export function describeDrift(layout: Pick<Layout, 'routeKind' | 'seconds' | 'laps'>): string {
   const kind = layout.routeKind === 'circuit' ? `${layout.laps} lap${layout.laps === 1 ? '' : 's'}` : 'Point to point'
   return `${kind} · ${layout.seconds} s`
 }

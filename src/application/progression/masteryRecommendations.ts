@@ -55,6 +55,7 @@ export class MasteryRecommendations {
     private readonly ghosts: (track: Track) => readonly GhostSetup[]) {}
 
   private isEligible(track: Track): boolean {
+    if (track.drift) return false
     const cached = this.eligible.get(track)
     if (cached !== undefined) return cached
     const path = this.geometry.get(track).path

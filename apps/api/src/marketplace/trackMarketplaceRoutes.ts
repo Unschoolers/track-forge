@@ -17,6 +17,10 @@ import { hideReportedCupContent, readReportedCupContent } from '../cups/cupRepor
 import { decodeContent } from '../infrastructure/compressedContent.js'
 import { normalizeTrackTags } from '../../../../src/domain/track/trackDiscovery.js'
 import { readMarketplaceCursor } from './marketplaceCursor.js'
+import { decodeDriftPublicationProof } from '../../../../src/domain/race/driftPublicationProof.js'
+import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
+
+const PUBLICATION_BODY_OVERHEAD = 4096
 
 export function assertCommunityPolicy(value: unknown): void {
   if (value !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest version of the game before publishing.')
@@ -91,14 +95,26 @@ async function manageBlockedCreator(request: HttpRequest, origin: string | undef
   return response(HTTP_STATUS.noContent, undefined, origin)
 }
 
+function readTagFilter(tags: readonly string[]) {
+  if (!tags.length) return undefined
+  const normalizedTags = normalizeTrackTags(tags)
+  if (!normalizedTags || normalizedTags.length !== tags.length) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track tag filter.')
+  return normalizedTags
+}
+
 function decodeMarketplaceFilters(query: HttpRequest['query']): PublicTrackFilters {
-  const tags = query.getAll('tag')
-  const normalizedTags = tags.length ? normalizeTrackTags(tags) : undefined
-  if (tags.length > 3 || (tags.length > 0 && (!normalizedTags || normalizedTags.length !== tags.length))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track tag filter.')
-  const duration = query.get('duration') ?? undefined
-  if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ghost duration filter.')
-  const environment = query.get('environment') ?? undefined
-  return { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }
+  const tags = readTagFilter(query.getAll('tag'))
+  const duration = query.get('duration')
+  if (duration !== null && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ghost duration filter.')
+  const environment = query.get('environment')
+  const kind = readCourseKind(query.get('kind'))
+  return { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(tags ? { tags } : {}), ...(kind ? { kind } : {}) }
+}
+
+function readCourseKind(kind: string | null): PublicTrackFilters['kind'] {
+  if (kind === null) return undefined
+  if (kind === 'race' || kind === 'drift' || kind === 'all') return kind
+  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid course filter.')
 }
 
 async function listMarketplaceTracks(request: HttpRequest, origin: string | undefined,
@@ -145,16 +161,32 @@ async function unpublishMarketplaceTrack(request: HttpRequest, origin: string | 
 async function publishMarketplaceTrack(request: HttpRequest, origin: string | undefined, config: ApiConfig,
   marketplace: MarketplaceService, userId: string) {
   if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-  const raw = await request.text()
-  if (Buffer.byteLength(raw, 'utf8') > MAX_TRACK_BYTES + 4096) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track is too large.')
-  let body: { localTrackId?: unknown; content?: unknown; policyVersion?: unknown }
+  const { localTrackId, content, policyVersion, driftProof } = decodePublicationBody(await request.text())
+  assertCommunityPolicy(policyVersion)
+  const author = await registeredPlayerName(config, userId)
+  const published = await marketplace.publish(userId, localTrackId, content, Date.now(), driftProof ? { accountName: author, driftProof } : author)
+  return response(HTTP_STATUS.ok, published, origin)
+}
+
+function readPublicationFields(raw: string) {
+  let body: { localTrackId?: unknown; content?: unknown; policyVersion?: unknown; driftProof?: unknown }
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid publishing request.') }
   if (!body || typeof body !== 'object' || typeof body.localTrackId !== 'string' || !body.localTrackId || body.localTrackId.length > 256 ||
       typeof body.content !== 'string' || !body.content) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid publishing request.')
-  assertCommunityPolicy(body.policyVersion)
-  const author = await registeredPlayerName(config, userId)
-  const published = await marketplace.publish(userId, body.localTrackId, body.content, Date.now(), author)
-  return response(HTTP_STATUS.ok, published, origin)
+  return { localTrackId: body.localTrackId, content: body.content, policyVersion: body.policyVersion, proof: body.driftProof }
+}
+
+function decodePublicationBody(raw: string) {
+  if (Buffer.byteLength(raw, 'utf8') > MAX_TRACK_BYTES + MAX_REPLAY_BYTES + PUBLICATION_BODY_OVERHEAD)
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track publication is too large.')
+  const { localTrackId, content, policyVersion, proof } = readPublicationFields(raw)
+  const driftProof = proof === undefined ? undefined : decodeDriftPublicationProof(proof)
+  if (proof !== undefined && !driftProof) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Drift finish proof.')
+  if (Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
+      (driftProof && JSON.stringify(driftProof).length > MAX_REPLAY_BYTES)) {
+    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track publication is too large.')
+  }
+  return { localTrackId, content, policyVersion, driftProof }
 }
 
 registerHttp('trackForgePublicTracks', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public', handler: (request, context) => marketplaceHandler(request.method === 'POST' ? 'publish' : 'list')(request, context) })

@@ -135,6 +135,7 @@ export function finalizeDrawGesture(
   points: readonly TrackPoint[],
   startIndex: number,
   zoom: number,
+  minimumGapWorld = 0,
 ): readonly TrackPoint[] {
   if (points.length < 3 || startIndex >= points.length) return points
   const safeZoom = Math.max(0.01, zoom)
@@ -147,9 +148,27 @@ export function finalizeDrawGesture(
   )
   const normalized = normalizeStrokeSpacing(
     simplified,
-    EDITOR_LIMITS.maximumControlGapScreenPixels / safeZoom,
+    Math.max(EDITOR_LIMITS.maximumControlGapScreenPixels / safeZoom, minimumGapWorld * 2),
   )
-  return [...prefix, ...normalized]
+  return minimumGapWorld > 0
+    ? [...prefix, ...spaceStrokeMinimum(normalized, minimumGapWorld)]
+    : [...prefix, ...normalized]
+}
+
+function spaceStrokeMinimum(points: readonly TrackPoint[], minimumGap: number): readonly TrackPoint[] {
+  const first = points[0]
+  const last = points.at(-1)
+  if (!first || points.length < 2) return points
+  const spaced: TrackPoint[] = [first]
+  for (const point of points.slice(1, -1)) {
+    const previous = spaced.at(-1)
+    if (previous && distance(point, previous) > minimumGap) spaced.push(point)
+  }
+  if (!last) return spaced
+  const previous = spaced.at(-1)
+  if (!previous || distance(last, previous) > minimumGap) spaced.push(last)
+  else if (spaced.length > 1) spaced[spaced.length - 1] = last
+  return spaced
 }
 
 export function surfaceForIndex(
@@ -168,40 +187,34 @@ export function appendDrawPoint(
   position: Vector2,
   surface: EditorSurface,
   zoom: number,
-  options?: { readonly keepLast: boolean; readonly includeEndpoint: boolean },
+  options?: { readonly keepLast: boolean; readonly includeEndpoint: boolean; readonly minimumGapWorld?: number },
 ): readonly TrackPoint[] {
   const safeZoom = Math.max(0.01, zoom)
   const last = points.at(-1)
   const nextSurface = surfaceForIndex(surface, points.length)
   if (!last) return [{ ...position, surface: nextSurface }]
-  const minimumGap = EDITOR_LIMITS.drawGapScreenPixels / safeZoom
+  const minimumGap = Math.max(EDITOR_LIMITS.drawGapScreenPixels / safeZoom, options?.minimumGapWorld ?? 0)
   if (distance(position, last) <= (options?.includeEndpoint ? 0 : minimumGap)) return points
 
   const previous = points.at(-2)
-  if (previous && !options?.keepLast) {
-    const firstAngle = Math.atan2(
-      last.y - previous.y,
-      last.x - previous.x,
-    )
-    const nextAngle = Math.atan2(
-      position.y - last.y,
-      position.x - last.x,
-    )
-    const turn = Math.abs(wrapAngleRadians(nextAngle - firstAngle))
-    const deviation = pointLineDistance(last, previous, position)
-    const combined = distance(previous, position)
-    if (
-      combined > minimumGap * 1.8 &&
-      turn < 0.24 &&
-      deviation < 10 / safeZoom
-    ) {
-      return [
-        ...points.slice(0, -1),
-        { ...last, x: position.x, y: position.y },
-      ]
-    }
+  if (previous && !options?.keepLast && canCoalesceDrawPoint(previous, last, position, minimumGap, safeZoom)) {
+    return [...points.slice(0, -1), { ...last, x: position.x, y: position.y }]
   }
   return [...points, { ...position, surface: nextSurface }]
+}
+
+function canCoalesceDrawPoint(
+  previous: TrackPoint,
+  last: TrackPoint,
+  position: Vector2,
+  minimumGap: number,
+  safeZoom: number,
+): boolean {
+  const firstAngle = Math.atan2(last.y - previous.y, last.x - previous.x)
+  const nextAngle = Math.atan2(position.y - last.y, position.x - last.x)
+  return distance(previous, position) > minimumGap * 1.8 &&
+    Math.abs(wrapAngleRadians(nextAngle - firstAngle)) < 0.24 &&
+    pointLineDistance(last, previous, position) < 10 / safeZoom
 }
 
 export function nearestControlPoint(

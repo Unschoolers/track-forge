@@ -49,12 +49,13 @@ export const STORAGE_KEYS = {
   driftBuilds: 'trackforge-drift-builds-v1',
   adminDriftCourses: 'trackforge-admin-drift-courses-v1',
   adminDriftBests: 'trackforge-admin-drift-bests-v1',
+  driftPublicationProofs: 'trackforge-drift-publication-proofs-v1',
   preferencesSnapshot: 'trackforge-preferences-snapshot-v1',
 } as const
 
 const MAX_OWNER_LENGTH = 256
 
-export function driftOwnerKey(kind: 'adminDriftCourses' | 'adminDriftBests', owner: string): string {
+export function driftOwnerKey(kind: 'adminDriftCourses' | 'adminDriftBests' | 'driftPublicationProofs', owner: string): string {
   if (typeof owner !== 'string' || owner.length === 0 || owner.length > MAX_OWNER_LENGTH || owner.trim() !== owner) {
     throw new TypeError('Invalid Drift owner.')
   }

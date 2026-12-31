@@ -14,12 +14,16 @@ import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack as validateRaceReadyTrack } from '@/domain/track/trackValidation'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength, totalRoadPathLength, roadPointsForPreview } from '@/domain/track/roadLength'
+import { road } from '@/domain/race/driftLayouts'
+import { mixedDriftGeometry } from '@/domain/race/mixedDriftLayout'
+import type { Track } from '@/domain/model'
 
 /** Same import codec and signature verifier as the game. No author claims. */
 export async function validateTrack(content: string) {
   const parsed = await parseSharedTrackImport(content)
   if (!parsed.ok) return { valid: false as const, reason: parsed.message }
   const track = parsed.track
+  if (track.drift) return validateDriftTrack(track, track.drift, Boolean(parsed.signedSource))
   // Bound authored work before path construction. The game geometry service
   // builds from this same preview point selection.
   if (roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
@@ -29,21 +33,33 @@ export async function validateTrack(content: string) {
   if (!points.length && track.points.length) return { valid: false as const, reason: 'Track is not a complete race route.' }
   // Use the same full readiness contract as race setup, including route-kind
   // rules, checkpoints, jumps and all decoded track data.
-  const road = attachRoadSplits(buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed), track.splits)
-  const readiness = validateRaceReadyTrack(track, road.totalLength, road)
+  const path = attachRoadSplits(buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed), track.splits)
+  const readiness = validateRaceReadyTrack(track, path.totalLength, path)
   if (!readiness.ready) return { valid: false as const, reason: readiness.message }
   return { valid: true as const, track, name: track.name, routeKind: track.routeKind ?? 'circuit',
-    course: courseIdentity(track), length: totalRoadPathLength(road),
+    course: courseIdentity(track), length: totalRoadPathLength(path),
     signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
-    creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
+    creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(path, track.environmentId) }
 }
 
+function validateDriftTrack(track: Track, rules: NonNullable<Track['drift']>, signatureVerified: boolean) {
+  try {
+    const driftLayout = mixedDriftGeometry(track, rules.laps, rules.seconds)
+    const path = road(driftLayout)
+    return { valid: true as const, track, name: track.name, routeKind: driftLayout.routeKind, driftLayout,
+      course: courseIdentity(track), length: path.totalLength, signatureVerified, signedReply: false,
+      creatorGhostVerified: false, preview: createCatalogPreview(path, track.environmentId) }
+  } catch (error) {
+    if (!(error instanceof RangeError || error instanceof TypeError)) throw error
+    return { valid: false as const, reason: 'Invalid Drift course.' }
+  }
+}
 
 /** Convert a current, authored cloud track to the ordinary export contract.
  * Imported/inbox courses are not the account's own creations. */
 export async function prepareOwnedCupTrack(content: string, key: string) {
   const track = decodeTrack(JSON.parse(content) as unknown, 0)
-  if (!track || track.id !== key || isSeededTrack(track) || track.origin === 'imported' ||
+  if (!track || track.drift || track.id !== key || isSeededTrack(track) || track.origin === 'imported' ||
       track.inboxCourse || track.inboxChallengeOrigin || track.signedSource || track.signedChallengeSource) return undefined
   const payload = { ...track }
   delete payload.creatorChallenge
@@ -115,6 +131,7 @@ export async function extractRetiredReplay(source: string, target: string, owner
 export async function prepareCupCourse(content: string, id: string) {
   const result = await validateTrack(content)
   if (!result.valid) return result
+  if (result.track.drift) return { valid: false as const, reason: 'Cup track files must use the Race course format.' }
   const { track, length } = result
   if (roadControlLength(track) > CUP_REPLAY_TRACK_LIMITS.length || length > CUP_REPLAY_TRACK_LIMITS.length ||
       track.terrain.cells.length > CUP_REPLAY_TRACK_LIMITS.cells)

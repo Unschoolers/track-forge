@@ -158,7 +158,7 @@ export function createEditorHistoryActions(
     control.append(element('span', 'editor-action-label', labels[index] ?? 'View'))
     choices.append(control)
   })
-  if (expandable && !state.driftEditor && actions.review) {
+  if (expandable && actions.review) {
     const review = editorIconButton('zone', 'editor-review', 'Review track', actions.review)
     review.append(element('span', 'editor-action-label', 'Review'))
     choices.append(review)

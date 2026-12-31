@@ -19,6 +19,7 @@ import type { TrackLibraryService, TrackMutationResult } from './trackLibrarySer
 import type { TrackLibraryTransactions } from './trackLibraryTransactions'
 
 interface TrackSelectionDependencies {
+  readonly selectDrift?: ((track: Track) => void) | undefined
   readonly library: Pick<TrackLibraryService, 'select' | 'forkSeededForEdit'>
   readonly transactions: Pick<TrackLibraryTransactions, 'completePersistence'>
   readonly editor: Pick<EditorGameCoordinator, 'discardPendingSave'>
@@ -31,6 +32,13 @@ interface TrackSelectionDependencies {
   readonly creator: () => { readonly id: string; readonly name: string } | undefined
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
   readonly applyTrackMutation: (result: TrackMutationResult, enterEditor: boolean) => void
+}
+
+function editorRaceSelection(state: AppSnapshot, track: Track): AppSnapshot['raceAgainSelection'] {
+  const car = state.editorUi.testCar
+  if (!car || state.mode !== 'editor' || state.currentTrack?.id !== track.id || state.overlay.type === 'track-library') return
+  const { difficulty, raceMode, raceLaps } = state.preferences
+  return { trackId: track.id, choices: { car, difficulty, ...(raceMode && { raceMode }), ...(raceLaps && { raceLaps }) } }
 }
 
 /** Owns selecting a track for the editor, solo race, cup or Nearby session. */
@@ -91,6 +99,16 @@ export class TrackSelectionFlow {
   selectTrackForRace(id: TrackId): void {
     const track = OFFICIAL_COURSES.find((entry) => entry.track.id === id)?.track ?? this.library.select(id)
     if (!track) return
+    if (track.drift) {
+      const overlay = this.state.overlay
+      if (overlay.type === 'track-library' && overlay.purpose !== 'race' && overlay.purpose !== 'edit') return
+      this.dependencies.selectDrift?.(track)
+      return
+    }
+    this.selectStandardRace(track)
+  }
+
+  private selectStandardRace(track: Track) {
     const { path } = this.dependencies.geometry.get(track)
     const validation = validateTrack(track, path.totalLength, path)
     const overlay = this.state.overlay
@@ -143,11 +161,16 @@ export class TrackSelectionFlow {
   }
 
   selectSoloRaceTrack(track: Track, preferences = this.state.preferences): void {
+    if (track.drift) {
+      this.dependencies.selectDrift?.(track)
+      return
+    }
     const locked = friendChallengeSetup(track)
     this.dependencies.editor.discardPendingSave()
     this.dependencies.update({
       ...this.state,
       overlay: raceSetupFromSelection(this.state.overlay),
+      raceAgainSelection: locked ? undefined : editorRaceSelection(this.state, track),
       preferences: locked ? { ...preferences, car: locked.car, raceMode: locked.mode, raceLaps: locked.laps } : preferences,
       currentTrack: track,
       ...this.dependencies.librarySnapshot(),

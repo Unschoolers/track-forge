@@ -82,6 +82,7 @@ export class AppController {
       },
       cupFlow: () => this.cupFlow,
       nearbyFlow: () => this.nearbyFlow,
+      selectDrift: track => this.race.selectDrift(track),
     }
     const library = createLibraryCoordinators(dependencies, wiring, this.ranked)
     this.transactions = library.transactions
@@ -130,6 +131,17 @@ export class AppController {
 
   importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void> {
     return this.transactions.importInboxChallenge(content, owner, epoch, isCurrent, messageId)
+  }
+
+  driftProof(track: import('@/domain/model').Track) {
+    const owner = this.dependencies.cloudProgress?.snapshot()?.userId
+    if (!track.drift || !owner || this.dependencies.trackStore.isLegacyDrift?.(track.id)) return
+    try {
+      return this.dependencies.driftProofs?.load(owner, track)
+    } catch {
+      // Unreadable evidence never authorizes publication. The owner can record another run.
+      return undefined
+    }
   }
 
   persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {

@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createEditorState, type EditorState } from '@/domain/editor/editorState'
-import { editDriftRoad } from '../fixtures/editDriftRoad'
-import { layoutIssue, strokeControls } from '@/domain/editor/driftDrawing'
+import { layoutIssue } from '@/domain/editor/driftDrawing'
+import { applyEditorCommand, copyTrackRoute, createEditorState, type EditorState } from '@/domain/editor/editorState'
+import { appendDrawPoint } from '@/domain/editor/editorGeometry'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
-import {
-  circuit, distance, MIN_SPACING, normalizeDriftLayout, sprint, street,
-} from '@/domain/race/driftLayouts'
+import { circuit, distance, MIN_SPACING, sprint, street } from '@/domain/race/driftLayouts'
 import type { Layout } from '@/domain/race/driftLayouts'
-import type { Vector2 } from '@/domain/model'
+import { asTrackId, type Vector2 } from '@/domain/model'
 
 const first = { x: 200, y: 200 }
 const second = { x: 700, y: 200 }
@@ -15,55 +13,55 @@ const third = { x: 700, y: 650 }
 const fourth = { x: 200, y: 650 }
 
 function blank(layout: Layout = sprint): EditorState {
-  return createEditorState([], [], { ratio: 0, reversed: false }, EMPTY_TERRAIN, { routeKind: layout.routeKind })
+  return createEditorState([], [], { ratio: 0, reversed: false }, EMPTY_TERRAIN,
+    { routeKind: layout.routeKind, drift: { seconds: layout.seconds, laps: layout.laps } })
 }
 
-function draw(
-  editor: EditorState,
-  samples: readonly Vector2[],
-  zoom = 1,
-): EditorState {
+function apply(editor: EditorState, command: Parameters<typeof applyEditorCommand>[1]): EditorState {
+  return applyEditorCommand(editor, command).state
+}
+
+function draw(editor: EditorState, samples: readonly Vector2[], zoom = 1): EditorState {
   const startIndex = editor.points.length
-  let current = editDriftRoad(editor, { type: 'begin-gesture' })
+  let current = apply(editor, { type: 'begin-gesture' })
   for (const point of samples) {
-    current = editDriftRoad(current, { type: 'add-point', point: { ...point, surface: 'street' } })
+    const points = appendDrawPoint(current.points, point, 'street', zoom,
+      { keepLast: false, includeEndpoint: false, minimumGapWorld: MIN_SPACING })
+    const last = points.at(-1)
+    if (last && points !== current.points) current = apply(current, points.length === current.points.length
+      ? { type: 'move-point', index: points.length - 1, point: last }
+      : { type: 'add-point', point: last })
   }
-  current = editDriftRoad(current, { type: 'finalize-draw', startIndex, zoom })
-  return editDriftRoad(current, { type: 'end-gesture' })
+  current = apply(current, { type: 'finalize-draw', startIndex, zoom })
+  if (current.routeKind === 'circuit') current = apply(current, { type: 'normalize-loop' })
+  return apply(current, { type: 'end-gesture' })
 }
 
 function layoutWithPoints(layout: Layout, editor: EditorState): Layout {
-  return { ...layout, points: editor.points }
+  return { ...layout, points: editor.points, ...(editor.drift ?? {}) }
 }
 
 function expectUndo(changed: EditorState, original: EditorState) {
-  const restored = editDriftRoad(changed, { type: 'undo' })
+  const restored = apply(changed, { type: 'undo' })
   expect(restored).toEqual({ ...original, future: [expect.objectContaining({ points: changed.points })] })
-  expect(editDriftRoad(restored, { type: 'redo' })).toEqual(changed)
+  expect(apply(restored, { type: 'redo' })).toEqual(changed)
 }
 
-describe('Drift drawing', () => {
-  it('uses native gestures for taps, spacing and one-step undo/redo', () => {
+describe('shared Drift drawing', () => {
+  it('uses shared gestures, spacing and one-step undo/redo', () => {
     const initial = blank()
     const onePoint = draw(initial, [first])
     expect(onePoint.points).toEqual(street([first]))
     expect(layoutIssue(layoutWithPoints(sprint, onePoint))).toBe('Add at least 2 points.')
 
-    const tooClose = strokeControls(
-      { routeKind: sprint.routeKind, points: onePoint.points },
-      [{ x: first.x + MIN_SPACING, y: first.y }],
-      1,
-    )
-    expect(tooClose).toEqual([])
-    expect(draw(onePoint, [{ x: first.x + 5, y: first.y }]).points).toEqual(onePoint.points)
-
+    expect(draw(onePoint, [{ x: first.x + MIN_SPACING, y: first.y }]).points).toEqual(onePoint.points)
     const finished = draw(onePoint, [second])
     expect(finished.points).toEqual(street([first, second]))
     expect(layoutIssue(layoutWithPoints(sprint, finished))).toBeUndefined()
     expectUndo(finished, onePoint)
   })
 
-  it('finalizes bent strokes with endpoints and control spacing in one transaction', () => {
+  it('finalizes bent strokes with endpoints and at least 95 units between controls', () => {
     const finished = draw(blank(), [first, { x: 400, y: 202 }, second, { x: 701, y: 430 }, third], 2)
     expect(finished.points.length).toBeGreaterThan(3)
     expect(finished.points[0]).toEqual(street([first])[0])
@@ -71,9 +69,10 @@ describe('Drift drawing', () => {
     expect(finished.points).toContainEqual(street([second])[0])
     expect(finished.points.slice(1).every((point, index) =>
       distance(point, finished.points[index] ?? point) > MIN_SPACING)).toBe(true)
+    expect(finished.points.every(point => point.surface === 'street')).toBe(true)
     expect(layoutIssue(layoutWithPoints(sprint, finished))).toBeUndefined()
     expect(finished.history).toHaveLength(1)
-    expect(editDriftRoad(finished, { type: 'undo' }).points).toEqual([])
+    expect(apply(finished, { type: 'undo' }).points).toEqual([])
   })
 
   it('appends from the pregesture anchor without changing existing controls', () => {
@@ -84,62 +83,70 @@ describe('Drift drawing', () => {
     expectUndo(appended, initial)
   })
 
-  it('snaps a circuit stroke to its start without a duplicate seam', () => {
-    const closed = draw(blank(circuit), [first, second, third, fourth, { x: 210, y: 225 }], 0.3)
+  it('keeps an explicit single circuit seam and validates the resulting layout', () => {
+    const closed = draw(blank(circuit), [first, second, third, fourth, { x: first.x + 20, y: first.y + 20 }], 0.3)
     expect(closed.points[0]).toMatchObject(first)
-    expect(closed.points).toContainEqual(street([fourth])[0])
-    expect(closed.points.filter(point => distance(point, first) <= MIN_SPACING)).toHaveLength(1)
-    expect(editDriftRoad(closed, { type: 'normalize-loop' })).toEqual(closed)
-    expect(normalizeDriftLayout(layoutWithPoints(circuit, closed))).toEqual(layoutWithPoints(circuit, closed))
+    expect(closed.points.at(-1)).toMatchObject(first)
+    expect(closed.points.filter(point => distance(point, first) === 0)).toHaveLength(2)
+    expect(layoutIssue({ ...layoutWithPoints(circuit, closed), points: closed.points.slice(0, -1) })).toBeUndefined()
   })
 
   it('keeps overlap editable and reports layout problems without blocking edits', () => {
     const samples = Array.from({ length: 31 }, (_, index) => ({ x: 100 + 40 * index, y: index % 2 ? 170 : 420 }))
     const overlapping = draw(blank(), samples, 0.2)
-    expect(overlapping.points).toHaveLength(31)
     expect(layoutIssue(layoutWithPoints(sprint, overlapping))).toBe('Leave more space between sections.')
-    expect(() => normalizeDriftLayout(layoutWithPoints(sprint, overlapping))).toThrow('Drift sections overlap')
-    const erased = editDriftRoad(overlapping, { type: 'erase-point', index: 0 })
-    expect(erased.points).toHaveLength(30)
+    const erased = apply(overlapping, { type: 'erase-point', index: 0 })
+    expect(erased.points).toHaveLength(overlapping.points.length - 1)
     expect(erased.history).toHaveLength(2)
   })
 
-  it('reports invalid spacing until undo restores the layout and accepts a moved point outside the old lot', () => {
-    const initial = draw(blank(), [first, second, third])
-    const moved = editDriftRoad(initial, { type: 'move-point', index: 1, point: first })
-    expect(moved.points[1]).toMatchObject(first)
-    expect(layoutIssue(layoutWithPoints(sprint, moved))).toBe('Keep points farther apart.')
-    expectUndo(moved, initial)
-    const outside = editDriftRoad(initial, { type: 'move-point', index: 1, point: { x: 500, y: -400 } })
-    expect(outside.points[1]).toMatchObject({ x: 500, y: -400 })
-    expect(layoutIssue(layoutWithPoints(sprint, outside))).toBeUndefined()
+  it('carries rules through history, resets sprint laps and reverses geometry', () => {
+    const initial = blank(circuit)
+    const edited = apply(initial, { type: 'set-drift-rules', seconds: 60, laps: 4 })
+    expect(edited.drift).toEqual({ seconds: 60, laps: 4 })
+    expect(apply(edited, { type: 'undo' }).drift).toEqual(initial.drift)
+    expect(apply(edited, { type: 'set-drift-rules', seconds: 0, laps: 4 })).toBe(edited)
+    const regular = createEditorState()
+    expect(apply(regular, { type: 'set-drift-rules', seconds: 60, laps: 4 })).toBe(regular)
+    const points = street([first, second, third, first])
+    const circuitEditor = createEditorState(points, [], undefined, EMPTY_TERRAIN,
+      { routeKind: 'circuit', drift: { seconds: 30, laps: 2 } })
+    const reversed = apply(circuitEditor, { type: 'reverse-track-direction' })
+    expect(reversed.points).toEqual(street([first, third, second, first]))
+    const sprint = apply(reversed, { type: 'set-route-kind', routeKind: 'point-to-point' })
+    // A sprint ends at the last distinct control. Undo must restore the closing segment.
+    expect(sprint.points).toEqual(street([first, third, second]))
+    expect(apply(sprint, { type: 'undo' }).points).toEqual(reversed.points)
+    expect(sprint.drift?.laps).toBe(1)
+    const copied = copyTrackRoute(circuitEditor, {
+      id: asTrackId('drift-copy'), name: 'Copy', version: 8, points: circuitEditor.points, trees: [], terrain: EMPTY_TERRAIN,
+      lighting: 'day', createdAt: 0, updatedAt: 0, routeKind: 'circuit', drift: { seconds: 30, laps: 2 },
+    }, 'point-to-point')
+    expect(copied).toMatchObject({ routeKind: 'point-to-point', drift: { seconds: 30, laps: 1 }, points: street([first, second, third]) })
+    expect(circuitEditor.points).toEqual(street([first, second, third, first]))
   })
 
-  it('uses native insertion, reversal and clear with shared undo history', () => {
-    const route = street([first, second, third, fourth])
-    const loop = createEditorState(route, [], { ratio: 0, reversed: false }, EMPTY_TERRAIN, { routeKind: 'circuit' })
-    const inserted = editDriftRoad(loop, {
-      type: 'insert-point', index: route.length, point: { x: 200, y: 420, surface: 'street' },
-    })
-    expect(inserted.points.at(-1)).toMatchObject({ x: 200, y: 420 })
-    expectUndo(inserted, loop)
-    const reversed = editDriftRoad(loop, { type: 'reverse-drift' })
-    expect(reversed.points).toEqual(street([first, fourth, third, second]))
-    expectUndo(reversed, loop)
-    const cleared = editDriftRoad(loop, { type: 'clear' })
-    expect(cleared.points).toEqual([])
-    expect(cleared.terrain).toBe(loop.terrain)
-    expectUndo(cleared, loop)
-  })
+  it('leaves open circuit taps open and closes only when the final tap snaps to the start', () => {
+    const initial = blank(circuit)
+    const open = draw(initial, [first, second, third])
+    expect(open.points.at(-1)).toMatchObject(third)
+    expect(open.points.at(-1)).not.toMatchObject(first)
 
-  it('preserves a two-point sprint and ignores malformed or unrelated commands', () => {
-    const twoPoint = draw(blank(), [first, second])
-    expect(twoPoint.points).toEqual(street([first, second]))
-    const malformed = editDriftRoad(twoPoint, {
-      type: 'add-point', point: { x: Number.NaN, y: second.y, surface: 'street' },
-    })
-    expect(malformed).toBe(twoPoint)
-    expect(editDriftRoad(twoPoint, { type: 'set-route-kind', routeKind: 'circuit' })).toBe(twoPoint)
-    expect(layoutIssue({ ...sprint, seconds: 0, points: twoPoint.points })).toBe('Set the time limit to 10–300 seconds.')
+    let closed = apply(initial, { type: 'begin-gesture' })
+    for (const [index, point] of [first, second, third, fourth, first].entries()) {
+      const startIndex = closed.points.length
+      closed = apply(closed, { type: 'add-point', point: street([point])[0] ?? { ...point, surface: 'street' } })
+      closed = apply(closed, { type: 'finalize-draw', startIndex, zoom: 1 })
+      closed = apply(closed, { type: 'normalize-loop' })
+      if (index < 4) closed = apply(closed, { type: 'begin-gesture' })
+    }
+    closed = apply(closed, { type: 'end-gesture' })
+    expect(closed.points.at(-1)).toMatchObject(first)
+    expect(closed.points.filter(point => distance(point, first) === 0)).toHaveLength(2)
+    const moved = apply(closed, { type: 'move-point', index: closed.points.length - 1, point: { x: first.x + 100, y: first.y } })
+    expect(moved.points.at(-1)).toMatchObject({ x: first.x + 100, y: first.y })
+    const erased = apply(closed, { type: 'erase-point', index: closed.points.length - 1 })
+    expect(erased.points).toHaveLength(closed.points.length - 1)
+    expect(erased.points.filter(point => distance(point, first) === 0)).toHaveLength(1)
   })
 })

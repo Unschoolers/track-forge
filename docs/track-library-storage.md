@@ -1,10 +1,26 @@
 # Track library storage
 
+## Drift ownership and legacy courses
+
+Drift uses the track repository and the existing IndexedDB transaction boundaries. The key for a Drift row contains the active player ID and track ID. Race keys are unchanged. The repository exposes only the current player's Drift courses. A closed editor circuit has a terminal point at the start, which the adapter removes before passing the route to the Drift simulation.
+
+The repository reads legacy course collections on demand. A successful explicit save writes the course and a receipt atomically. The receipt suppresses the legacy entry even if the saved course is later deleted. Deleting a legacy course directly records its dismissal without importing it. An interrupted write leaves the previous version available. The old local collection remains intact for recovery. Legacy entries do not participate in cloud backup or publication.
+
+Saved Drift tracks use the existing personal track sync. The client requests `driftTrackSync=1` and requires confirmation on every page before transferring Drift courses. Old clients see ordinary tracks only. Drift uploads use `driftContent` and a versioned road layout so old servers reject the write and old decoders cannot silently turn a course into a standard race. A conflicting ID cannot replace a standard race or a legacy course. Regular score and ghost sync never includes Drift personal bests or publication evidence.
+
+Deploy the API to all instances before releasing Drift-capable clients. After the first Drift backup, any rollback must retain the listing filter for clients that have not opted in. A server without this filter could return a Drift row to an older client and interrupt that client’s backup.
+
+### Client rollback
+
+Opening the updated client upgrades the track library database to version 2, even on devices without Drift courses. This prevents a version 1 client from including private rows it cannot decode in a global recovery export. The upgrade preserves existing Race rows and leaves legacy Drift courses local.
+
+Retain the version 2 storage adapter, owner checks and recovery filtering in any rollback client. A binary pinned to IndexedDB version 1 fails to open the upgraded database with `VersionError`. Restore a compatible client on that device and reopen the library. Do not clear site data, delete the database or reinstall as a recovery step, as this could destroy unsynced tracks.
+
 ## Incident and contract
 
 Android 2.0.1806.1 received the large Nearby track and reached share review, then saving failed. The diagnostic export had no persistence failure. The old repository rewrote a single uncompressed localStorage library on every save; quota exhaustion is plausible but not confirmed.
 
-The IndexedDB repository stores one canonical record per track ID and uses a synchronous hydrated read cache. Saves, deletes and attribution batches are asynchronous in production; the cache and successful UI transition happen only after the transaction completes. The existing synchronous repository remains a migration reader and test adapter. No transfer protocol or track codec changes. Scores, ghosts, IDs, revisions and preferences keep their existing formats.
+The IndexedDB repository stores one canonical record per track ID and uses a synchronous hydrated read cache. Saves, deletes and attribution batches are asynchronous in production; the cache and successful UI transition happen only after the transaction completes. The existing synchronous repository remains a migration reader and test adapter. Existing Race file versions and transfer behavior remain unchanged. Scores, ghosts, IDs, revisions and preferences keep their existing formats.
 
 Imported originals use the persisted `origin: imported` marker. Saves check that
 marker inside the write transaction, including when another window added the

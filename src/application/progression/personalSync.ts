@@ -3,7 +3,7 @@ import { ghostTrackPrefix, ghostTrackPrefixFromKey } from '@/application/race/gh
 import { readStorageValue, type KeyValueStore, type TrackStore } from '@/application/ports/storage'
 import type { PersonalSyncDiagnostics, CloudProgressPort, PersonalSyncKind, CloudSyncProgress } from './cloudProgressWire'
 import { createPersonalSyncDiagnostics } from './personalSyncDiagnostics'
-import { executePersonalSync, type SyncRevisionSource, type SyncScoreStore, type KindCheckpoint } from './personalSyncRun'
+import { canSyncCloudTrack, executePersonalSync, type SyncRevisionSource, type SyncScoreStore, type KindCheckpoint } from './personalSyncRun'
 import type { Track } from '@/domain/model'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { belongsToOtherInboxOwner, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey } from '@/application/library/inboxTrackRetirements'
@@ -154,25 +154,26 @@ export class PersonalSync {
     return Promise.reject(new Error('Synchronization already in progress; retry when it completes.'))
   }
 
-  private syncScope(kind: PersonalSyncKind, owner: string) {
+  private syncScope(kind: PersonalSyncKind, owner: string, driftTrackSync: boolean) {
     const belongsToOther = (track: Track) => belongsToOtherInboxOwner(track, owner)
     if (kind === 'track') return {
       includes: () => true,
       // Read after restoration and inbox consolidation so newly restored rows participate.
       entries: (): [string, unknown][] => this.tracks.list()
-        .filter(track => !isSeededTrack(track) && !belongsToOther(track)).map(track => [track.id, track]),
+        .filter(track => !isSeededTrack(track) && !belongsToOther(track) && canSyncCloudTrack(this.tracks, track, driftTrackSync))
+        .map(track => [track.id, track]),
     }
 
     // A private challenge also owns its record keys, in both sync directions.
     // Unrelated ghosts may outlive a local track, so only exclude known private keys.
     const tracks = this.tracks.list()
-    const foreign = tracks.filter(belongsToOther)
+    const excludedTracks = tracks.filter(track => track.drift || belongsToOther(track))
     if (kind === 'ghost') {
-      const excluded = new Set(foreign.map(ghostTrackPrefix))
+      const excluded = new Set(excludedTracks.map(ghostTrackPrefix))
       const includes = (key: string) => !excluded.has(ghostTrackPrefixFromKey(key))
       return { includes, entries: () => Object.entries(this.ghosts.cloudRuns()).filter(([key]) => includes(key)) }
     }
-    const excluded = new Set<string>(foreign.map(track => track.id))
+    const excluded = new Set<string>(excludedTracks.map(track => track.id))
     const includes = (key: string) => !excluded.has(key)
     const ids = new Set([...tracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])
     const entries = (): [string, unknown][] => {
@@ -203,7 +204,7 @@ export class PersonalSync {
       cloud: this.cloud, storage: this.storage, tracks: this.tracks, scores: this.scores, ghosts: this.ghosts,
       receivedGhosts: this.receivedGhosts, reconcileInboxTracks: this.reconcileInboxTracks,
       consolidateRetiredTracks: this.consolidateRetiredTracks,
-      syncScope: kind => this.syncScope(kind, owner),
+      syncScope: (kind, driftTrackSync) => this.syncScope(kind, owner, driftTrackSync),
       kindRevision: kind => this.kindRevision(kind, owner),
       matchesKindCheckpoint: (kind, candidate) => this.matchesKindCheckpoint(kind, candidate),
       rememberKindCheckpoint: (kind, candidate) => this.rememberKindCheckpoint(kind, candidate),

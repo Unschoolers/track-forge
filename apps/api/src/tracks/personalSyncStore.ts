@@ -8,26 +8,30 @@ export const kinds = { track: ['tracks', 'trackId', 6_000_000], score: ['records
   ghost: ['ghosts', 'ghostId', 1_000_000] } as const
 export type Kind = keyof typeof kinds
 export interface ReceivedReplayReference { readonly messageId: string; readonly hash: string }
-export interface SyncMetadata { id: string; key: string; hash: string; createdAt: number }
+export interface SyncMetadata { id: string; key: string; hash: string; createdAt: number; drift?: true }
 export type SyncRow = SyncMetadata & { userId: string; kind: 'personal-sync'; schemaVersion?: number;
   versionId?: string; sequence?: number; retirement?: InboxRetirementProof; retiredSourceHash?: string; retirementMigrated?: true; retirementReplay?: ReceivedReplayReference }
 export type SyncDocument = SyncRow & { payload: CompressedContent; _etag?: string }
 export const currentId = (kind: Kind, key: string) => digest(JSON.stringify(['personal-sync-current', kind, key]))
 export const versionId = (kind: Kind, key: string, hash: string, sequence: number) => digest(JSON.stringify([kind, key, hash, sequence]))
-export const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement, c.retiredSourceHash, c.retirementMigrated, c.retirementReplay'
+export const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement, c.retiredSourceHash, c.retirementMigrated, c.retirementReplay, c.drift'
+
+function syncVersionId(row: SyncRow, kind: Kind): string {
+  const { schemaVersion, key, hash, sequence } = row
+  if (schemaVersion === 2) {
+    if (row.id !== currentId(kind, key) || typeof sequence !== 'number' || !Number.isSafeInteger(sequence) ||
+        sequence < 1 || row.versionId !== versionId(kind, key, hash, sequence)) throw new Error('Invalid current sync item.')
+    return row.versionId
+  }
+  if (schemaVersion !== undefined || row.id !== digest(JSON.stringify([kind, key, hash]))) throw new Error('Invalid legacy sync item.')
+  return row.id
+}
 
 export function metadata(row: SyncRow, userId: string, kind: Kind): SyncMetadata {
   if (row.userId !== userId || row.kind !== 'personal-sync' || !isDigest(row.id) || !isDigest(row.hash) ||
       typeof row.key !== 'string' || !row.key || row.key.length > 512 || !Number.isSafeInteger(row.createdAt)) throw new Error('Invalid private sync item.')
-  let id = row.id
-  if (row.schemaVersion === 2) {
-    if (row.id !== currentId(kind, row.key) || typeof row.sequence !== 'number' || !Number.isSafeInteger(row.sequence) ||
-        row.sequence < 1 || row.versionId !== versionId(kind, row.key, row.hash, row.sequence)) throw new Error('Invalid current sync item.')
-    id = row.versionId
-  } else if (row.schemaVersion !== undefined || row.id !== digest(JSON.stringify([kind, row.key, row.hash]))) {
-    throw new Error('Invalid legacy sync item.')
-  }
-  return { id, key: row.key, hash: row.hash, createdAt: row.createdAt }
+  return { id: syncVersionId(row, kind), key: row.key, hash: row.hash, createdAt: row.createdAt,
+    ...(row.drift === true ? { drift: true } : {}) }
 }
 export function newer(candidate: SyncRow, previous?: SyncRow): boolean {
   if (!previous) return true
@@ -35,7 +39,7 @@ export function newer(candidate: SyncRow, previous?: SyncRow): boolean {
   return candidate.createdAt > previous.createdAt || (candidate.createdAt === previous.createdAt && candidate.id > previous.id)
 }
 
-export function createSyncStore(container: Container, userId: string, kind: Kind) {
+export function createSyncStore(container: Container, userId: string, kind: Kind, driftTrackSync = false) {
   const [, partitionField, maximum] = kinds[kind]
   const partition = digest(JSON.stringify(['personal-sync', userId]))
   const read = async (id: string) => {
@@ -43,7 +47,7 @@ export function createSyncStore(container: Container, userId: string, kind: Kind
     catch (error) { if (isNotFoundError(error)) return null; throw error }
   }
   const scope = [{ name: '@kind', value: 'personal-sync' }, { name: '@user', value: userId }]
-  const filter = ' FROM c WHERE c.kind = @kind AND c.userId = @user'
+  const filter = ` FROM c WHERE c.kind = @kind AND c.userId = @user${kind === 'track' && !driftTrackSync ? ' AND NOT IS_DEFINED(c.drift)' : ''}`
   const readCurrent = async (key: string) => {
     const row = await read(currentId(kind, key))
     if (row) {
@@ -67,19 +71,20 @@ export function createSyncStore(container: Container, userId: string, kind: Kind
     }
     return latest
   }
-  return { userId, kind, maximum, partitionField, partition, container, read, readCurrent, latestLegacy, scope, filter }
+  return { userId, kind, maximum, partitionField, partition, container, read, readCurrent, latestLegacy, scope, filter, driftTrackSync }
 }
 export type SyncStore = ReturnType<typeof createSyncStore>
 
 
 /** Shared current-row format for ordinary saves and migration destinations. */
 export function currentSyncDocument(store: Pick<SyncStore, 'kind' | 'partitionField' | 'partition' | 'userId' | 'maximum'>,
-  key: string, content: string, hash: string, previous?: SyncRow) {
+  key: string, content: string, hash: string, { previous, drift }: { previous: SyncRow | undefined; drift: true | undefined }) {
   const sequence = (previous?.schemaVersion === 2 ? previous.sequence ?? 0 : 0) + 1
   if (!Number.isSafeInteger(sequence)) throw new Error('Invalid sync sequence.')
   const document = { id: currentId(store.kind, key), [store.partitionField]: store.partition, userId: store.userId,
     kind: 'personal-sync' as const, key, hash, schemaVersion: 2, sequence, versionId: versionId(store.kind, key, hash, sequence),
-    createdAt: Math.max(Date.now(), (previous?.createdAt ?? 0) + 1), payload: encodeContent(content, store.maximum) }
+    createdAt: Math.max(Date.now(), (previous?.createdAt ?? 0) + 1), payload: encodeContent(content, store.maximum),
+    ...(drift ? { drift } : {}) }
   ensureDocumentFits(document)
   return document
 }

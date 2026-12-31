@@ -400,6 +400,27 @@ describe('editor test drive', () => {
     expect(trackStore.save).not.toHaveBeenCalled()
   })
 
+  it.each([undefined, 32])('uses the editor test car for a regular drive from %s and preserves the draft', startIndex => {
+    const { controller, race, writes } = createFixture()
+    drawStraightDraft(controller)
+    controller.dispatch({ type: 'select-editor-test-car', car: 'green' })
+    const before = controller.snapshot()
+    const track = before.currentTrack
+    const prefs = before.preferences
+
+    controller.dispatch({ type: 'test-drive-editor', ...(startIndex === undefined ? {} : { startIndex }) })
+
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, editorUi: { testCar: 'green' } })
+    expect(race.snapshot().setup).toMatchObject({ car: 'green', editorTestDrive: true })
+    expect(race.snapshot().state?.vehicles).toMatchObject([{ player: true, car: 'green' }])
+    expect(controller.snapshot().preferences).toBe(prefs)
+    controller.dispatch({ type: 'exit-editor-test-drive' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', editorUi: { testCar: 'green' } })
+    expect(controller.snapshot().preferences).toBe(prefs)
+    expect(controller.snapshot().currentTrack).toBe(track)
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
   it('keeps the authored circuit start and gates through restart and restores the draft on Android Back', () => {
     const { controller, race, writes } = createFixture()
     controller.dispatch({ type: 'open-editor' })

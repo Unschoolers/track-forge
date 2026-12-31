@@ -1,3 +1,4 @@
+import { MIN_SPACING } from '@/domain/race/driftLayouts'
 import { beginArcadeGesture, type ArcadeInput } from './arcadeInput'
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 import { EditorTextureInput, type EditorTextureInputDependencies } from './editorTextureInput'
@@ -8,12 +9,7 @@ import type { EditorSceneryChoice, EditorUiState } from '@/application/appState'
 import { copySceneryPlacement, sceneryPlacement } from '@/application/editor/sceneryPlacement'
 import { isSceneryPosition } from '@/domain/track/trackEnvironment'
 import { findSceneryHit, type SceneryGesture } from './editorSceneryHit'
-import {
-  DEFAULT_TERRAIN_BRUSH_RADIUS,
-  ROAD_GEOMETRY,
-  TERRAIN_LIMITS,
-  type TerrainBrushRadius,
-} from '@/domain/config'
+import { DEFAULT_TERRAIN_BRUSH_RADIUS, ROAD_GEOMETRY, TERRAIN_LIMITS, type TerrainBrushRadius } from '@/domain/config'
 import { clamp, distance } from '@/domain/geometry/math'
 import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut } from '@/phaser/camera/editorCamera'
 import type {
@@ -769,7 +765,8 @@ export class EditorInputController {
       world,
       this.dependencies.surface(),
       this.dependencies.camera.zoom,
-      { keepLast: phase === 'stroke' && editor.points.length <= this.drawStartIndex, includeEndpoint },
+      { keepLast: phase === 'stroke' && editor.points.length <= this.drawStartIndex, includeEndpoint,
+        ...(editor.drift ? { minimumGapWorld: MIN_SPACING } : {}) },
     )
     if (points === editor.points) return
     const point = points.at(-1)

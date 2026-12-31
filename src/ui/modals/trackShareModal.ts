@@ -1,3 +1,4 @@
+import { describeDrift } from './driftSolo'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { CAR_SPECS } from '@/domain/config'
@@ -19,6 +20,13 @@ interface ShareOptions {
   close(): void
 }
 
+export function trackShareMessage(track: Track, creatorChallenge?: CreatorGhostChallenge, time?: number): string {
+  if (track.drift) return `Drift "${track.name}" in ${GAME_NAME}. Score as many points as you can in ${track.drift.seconds} seconds.`
+  return creatorChallenge
+    ? `Race "${track.name}" in ${GAME_NAME}: ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}, Ghost Race against my ${CAR_SPECS[creatorChallenge.car].name} ghost (${formatRaceTime(creatorChallenge.time)}). Import the attached track file to play.`
+    : `Race "${track.name}" in ${GAME_NAME}. ${time ? `Beat my ${formatRaceTime(time)}!` : 'Can you win?'} Import the attached track file to play.`
+}
+
 function trackRecord({ track, geometry, challenge }: ShareOptions) {
   const panel = createUiSurface('section', 'share-record', 'artwork')
   const preview = createTrackPreview(geometry.path, track.points[0], track.environmentId)
@@ -26,7 +34,9 @@ function trackRecord({ track, geometry, challenge }: ShareOptions) {
   const details = element('div', 'share-record-copy')
   details.append(element('h3', 'share-track-name', track.name))
   const ghost = challenge ?? track.creatorChallenge
-  if (ghost) {
+  if (track.drift) {
+    details.append(element('span', 'share-meta', `Drift · ${describeDrift({ routeKind: track.routeKind ?? 'circuit', ...track.drift })}`))
+  } else if (ghost) {
     const meta = element('span', 'share-meta', `${CAR_SPECS[ghost.car].name} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`)
     meta.prepend(createSocialIcon('ghost'))
     details.append(element('strong', 'share-time', formatRaceTime(ghost.time)), meta)
@@ -73,7 +83,7 @@ export function createTrackShareModal(options: ShareOptions) {
   function showMethods() {
     setModalTitle(frame, 'Share track')
     frame.body.replaceChildren(record)
-    if (sender) frame.body.append(method('challenge', 'Challenge a friend',
+    if (sender && !track.drift) frame.body.append(method('challenge', 'Challenge a friend',
       challenge ? 'Send your ghost to beat' : 'Finish a race to save your ghost first', challenge ? showChallenge : undefined))
     frame.body.append(method('nearby', 'Nearby', nearby ? 'Share with nearby racers' : 'Unavailable right now', nearby),
       method('export', 'Export track', `Share a ${GAME_NAME} file`, exportFile),

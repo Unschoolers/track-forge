@@ -35,7 +35,7 @@ export function driftDock(route: RouteKind, draft: DriftDraft, update: (seconds:
 
 export function driftStatus(state: AppSnapshot, draft: DriftDraft) {
   const hint = state.editor.points.length ? draft.issue ?? 'Ready to play' : 'Tap or drag to draw your course'
-  const pill = element('div', 'status-pill', state.notice ?? hint)
+  const pill = element('div', 'status-pill', hint)
   pill.setAttribute('role', 'status')
   return pill
 }

@@ -139,6 +139,11 @@ function parseEnvelope(raw: string | null | undefined): CourseEnvelope<SavedDrif
   return { version: envelope.version, courses }
 }
 
+/** Decode an exact legacy storage snapshot without rewriting it. */
+export function decodeLegacyDriftCourses(raw: string): readonly SavedDriftCourse[] {
+  return parseEnvelope(raw).courses
+}
+
 function storedLayout(layout: Layout): StoredLayout {
   return {
     points: layout.points.map(({ x, y }) => ({ x, y })),

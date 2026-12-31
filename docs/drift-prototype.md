@@ -1,4 +1,4 @@
-# Private Drift courses and Solo runs
+# Drift tracks and Solo runs
 
 ## Solo Drift
 
@@ -19,18 +19,22 @@ The key includes the player ID, Drift scoring revision, preset or saved course I
 
 Only score and elapsed time are stored with a format version. No replay or cloud sync is involved. Setup loads the current four targets and launch captures the active one. The result compares with storage again before writing. If a read or write fails, the run still finishes and the old record stays untouched. Clearing app or site data removes these local records.
 
-## Private courses
+## Creating and sharing tracks
 
 Choose **Tracks → Create → New track → Circuit / Point to point → Drift → Create track**. In Creator Workshop, tap a saved course to edit it or choose a practice layout as a starting point. **Open** in the editor returns to the Workshop. In Solo, choose a course and tap **Edit course**.
 
 - **Road** accepts a finger stroke or individual taps. Choose **Select** to move points, **Add point** to insert one on a segment, or **Erase** to remove one. The shared editor handles pan, zoom, Fit, undo and redo. Clear can be undone. Tap **Flip** to reverse direction.
-- A sprint needs two distinct points and a circuit needs three. Draw in any direction and use **View → Expand 2×** to scale the layout. The usual road length budget includes the closing edge. Controls need room for a wide, non-overlapping cone corridor. Circuits close automatically. Invalid strokes stay editable. The editor validates on release and uses the same cones and gates as the test drive.
+- A sprint needs two distinct points and a circuit needs three. Switching a closed circuit to point-to-point removes the repeated start point and resets the lap count to one. Undo restores the loop. Draw in any direction and use **View → Expand 2×** to scale the layout. The usual road length budget includes the closing edge. Controls need room for a wide, non-overlapping cone corridor. Bring the last point back to the starting point to snap a circuit closed. Invalid strokes stay editable. The editor validates on release and uses the same cones and gates as the test drive.
 - In the editor menu choose Cityscape, Grass, Desert or Kids’ Room. **Textures**, **Zones** and **Props** use the shared editor tools. Switch back to an environment to restore its paint and zones. The clock and laps return when you select Road.
 - Scenery is decorative. Every course uses flat street traction. Ground art, trees and props cannot slow or stop the car. Leaving the cones loses the current slide and resets its multiplier. Banked points stay safe. No barriers, obstacles, ramps, terrain edits, surface changes or alternate routes are enabled.
 - Set the time limit directly in the editor from 10 to 300 seconds. Circuits also take a lap count from 1 to 10. Choose your test car in the menu and tap **Play** to try the current draft. Finishing or quitting returns to the editor with the drawing and undo history intact. All four cars use their own Drift setups and the regular pedal preference.
-- **Save** opens the private course form. Leaving with unsaved edits offers save, discard or cancel. The regular track and its editor state are restored when you leave Drift.
+- The editor menu uses the same name, save, copy, review, tags and publishing controls as other tracks. Leaving with unsaved edits offers save, discard or cancel. **Save as new track** gives the copy its own ID and personal bests.
 
-**Apply** changes the current draft. **Save course** stores it under a unique name on this device. Use a different name with **Save a copy** to preserve the original. **Delete** requires a second confirmation. The local library holds up to 64 courses per player. Existing keys and course IDs stay intact. Loading a version 1 library leaves it untouched. Saving artwork or exceeding the original size budget upgrades the collection to version 2 in one write. This format adds optional environment, per-environment paint and zones, trees and scenery to the original controls and race settings. The complete collection must fit the 2,000,000-character budget and available device storage. Older builds cannot open version 2 and must leave its contents intact. Reads validate the entire collection before permitting a write. Stale revisions, invalid data and storage errors leave the previous data intact. Courses are excluded from regular track export, cloud sync, publishing, matchmaking and verified play.
+Existing private courses appear in the owner's Workshop on the original device. Opening one, racing it or canceling an edit leaves the old collection untouched. **Save track** writes that course into the owner's regular track library. The original stays on the device for recovery. A saved or deleted course stays out of the legacy list. Save the course before sharing it or publishing it. Saving never publishes a course.
+
+Use **Share** for signed files and Nearby transfers. Recipients can race a read-only copy or use **Save as new track** to edit their own copy. The course includes its scenery, time limit and laps. Personal records, garage settings and publication evidence stay private.
+
+For **Publish to marketplace**, save the course and finish a Solo run or editor test drive before time expires. The game stores the inputs from that finish separately on this device. The server checks them against the submitted route, car, tuning and rules. Changing the road, direction, laps or time limit requires a fresh finish. A timeout, quit or practice preset cannot qualify a course. Only a Solo run can set a personal best.
 
 ## Drift garage
 
@@ -102,7 +106,7 @@ The opt-in handling benchmark also logs a powered switch, partial steering and a
 
 For hardware validation, compare matched normal and Drift runs on Galaxy S25 at Medium. Record cold load, p95 and p99 frame times, memory and sustained frame rate after thermal warmup. Check touch input and minimap clearance in both orientations. For isolated handling experiments, run `npm run dev` and open [/qa/visual/drift/](/qa/visual/drift/). That standalone Canvas 2D lab cannot predict Phaser performance.
 
-Shared tracks, public records, ghosts, Nearby, verified Weekly Drift Cups and any verifier revision need separate review.
+File sharing, Nearby track transfer and Marketplace publication are independent of ghost challenges and multiplayer race rooms. Drift Cup verification remains separate from creator publication.
 
 ## Per-course reference scores
 

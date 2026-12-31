@@ -32,11 +32,11 @@ function tipRow(tip: DraftTip, actions: ReviewActions) {
   return row
 }
 
-function guidance(tips: readonly DraftTip[], actions: ReviewActions) {
+function guidance(tips: readonly DraftTip[], actions: ReviewActions, drift: boolean) {
   const list = createUiSurface('section', 'review-guidance', 'dense')
   list.append(element('h3', 'review-kicker', 'Next steps'))
   if (tips.length) list.append(...tips.map(tip => tipRow(tip, actions)))
-  else list.append(element('strong', '', 'Road checks passed'), element('p', '', 'Use Drive to test the racing line and checkpoint order.'))
+  else list.append(element('strong', '', 'Road checks passed'), element('p', '', drift ? 'Use Play to test the cones and time limit.' : 'Use Drive to test the racing line and checkpoint order.'))
   return list
 }
 
@@ -128,7 +128,7 @@ export function createEditorReview(state: Draft, geometry: TrackGeometry, action
     details.prepend(zoneDetails(state, reviews, actions, preview))
   })
   map.append(caption, preview.surface)
-  details.append(guidance(draftGuidance(state, geometry), actions))
+  details.append(guidance(draftGuidance(state, geometry), actions, !!currentTrack?.drift))
   layout.append(map, details)
   frame.body.append(layout)
   return { element: frame.overlay, dispose: preview.dispose }

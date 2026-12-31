@@ -134,3 +134,12 @@ it('binds calibrations to the exact two-round mixed draft and published revision
   await expect(prepareCupDraft({ ...mixed, roundSettings: [roundSettings[0], { ...roundSettings[1], lighting: 'night' }] }, now, validate))
     .rejects.toMatchObject({ status: 400 })
 })
+
+it('rejects a creator Drift track during draft validation before freezing a Cup course', async () => {
+  const validateDrift = vi.fn<typeof validatePublication>(async content => ({
+    valid: true, track: { id: content, name: content }, name: content, routeKind: 'circuit',
+    signatureVerified: true, signedReply: false, creatorGhostVerified: false, revision: content, publishable: false,
+    ...(content === 'two' ? { driftLayout: { routeKind: 'circuit', laps: 1, seconds: 35, points: [] } } : {}),
+  }))
+  await expect(prepareCupDraft(input, now, validateDrift)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Round 2') })
+})

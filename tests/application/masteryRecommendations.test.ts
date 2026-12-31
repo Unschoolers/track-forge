@@ -22,6 +22,14 @@ const get = vi.fn((course: Pick<Track, 'points'>) => ({
   path: { totalLength: course.points[0]?.x === track(99).points[0]?.x ? 2999 : 4000 },
 }) as ReturnType<TrackGeometryService['get']>)
 
+it('excludes Drift courses from ordinary mastery totals even on long routes', () => {
+  const projection = new MasteryRecommendations({ get }, () => [])
+  const progress = { totalXp: 0, mastery: {} }
+  const before = projection.project(progress, [], preferences)
+  const course = { ...track(1), drift: { laps: 3, seconds: 90 } }
+  expect(projection.project(progress, [course], preferences)).toEqual(before)
+})
+
 it('counts distinct eligible courses and recommends only ten closest unfinished tracks', () => {
   const library = Array.from({ length: 125 }, (_, index) => track(index))
   const completed = requireFixture(library[0])

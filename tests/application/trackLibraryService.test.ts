@@ -1,3 +1,4 @@
+import { savedDrift } from '../fixtures/driftEditor'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   ScoreStore,
@@ -38,6 +39,24 @@ function setup(initial: readonly Track[] = []) {
 }
 
 describe('TrackLibraryService', () => {
+  it('keeps legacy courses local through metadata edits and creates independent editable Drift copies', async () => {
+    const original = savedDrift()
+    const { trackStore, scoreStore } = setup([original])
+    const save = vi.spyOn(trackStore, 'save')
+    const driftProofs = { load: vi.fn(), save: vi.fn(), remove: vi.fn() }
+    const service = new TrackLibraryService({ trackStore: { ...trackStore, isLegacyDrift: id => id === original.id }, scoreStore,
+      createId: () => asTrackId('copy'), now: () => 44, driftOwner: () => 'owner', driftProofs })
+    expect(await service.setTags(original.id, ['technical'])).toMatchObject({ ok: false })
+    expect(await service.rename(original.id, 'Legacy')).toMatchObject({ ok: false })
+    expect(save).not.toHaveBeenCalled()
+    const copied = await service.saveAs({ ...original, origin: 'imported' }, 'My course')
+    expect(copied).toMatchObject({ ok: true, track: { id: 'copy', origin: 'local', drift: original.drift } })
+    expect(trackStore.find(original.id)).toBe(original)
+    expect(await service.delete(asTrackId('copy'))).toBe(true)
+    expect(driftProofs.remove).toHaveBeenCalledWith('owner', 'copy')
+    expect(scoreStore.removeTrack).not.toHaveBeenCalled()
+  })
+
   it('normalizes a unique name and creates an empty persisted track', () => {
     const { service, trackStore } = setup()
 

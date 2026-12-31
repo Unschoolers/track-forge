@@ -5,7 +5,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | Document | Use it for |
 | --- | --- |
 | [Architecture](architecture.md) | Component map, runtime flows, boundaries and invariants |
-| [Solo Drift](drift-prototype.md) | Private player courses, scenery, results, Drift tuning, physical slide rules and handling checks |
+| [Solo Drift](drift-prototype.md) | Shared track editor, publication, personal bests, Drift tuning and handling checks |
 | [Engineering guidelines](engineering-guidelines.md) | SOLID, DRY, data contracts, UI, rendering, performance, safety |
 | [Testing guidelines](testing-guidelines.md) | Selecting, writing, consolidating, and deleting valuable tests |
 | [Change workflow](change-workflow.md) | Delivery phases, verification, reviews, CI and regression handling |

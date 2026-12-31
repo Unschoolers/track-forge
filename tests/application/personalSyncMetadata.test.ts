@@ -45,6 +45,19 @@ describe('personal sync metadata', () => {
     expect(diagnostics).toMatchObject({ retirementRows: 2, pinnedTracks: 1 })
   })
 
+  it('requires Drift capability on every page, retaining regular tracks during a mixed rollout', async () => {
+    const pages: PersonalSyncPage[] = [
+      { items: [{ ...item('a', 'drift', 1), drift: true }], driftTrackSync: 1, cursor: 'next' },
+      { items: [item('b', 'race', 2)] },
+    ]
+    const result = await collectPersonalSyncMetadata('track', {
+      listPersonal: async () => pages.shift() ?? { items: [] }, check: () => undefined,
+      diagnostics: createPersonalSyncDiagnostics(false, false),
+    })
+    expect(result.driftTrackSync).toBe(false)
+    expect([...result.latest.keys()]).toEqual(['race'])
+  })
+
   it('rejects repeated cursors rather than looping', async () => {
     const listPersonal = vi.fn(async () => ({ items: [], cursor: 'repeat' }))
     await expect(collectPersonalSyncMetadata('ghost', {

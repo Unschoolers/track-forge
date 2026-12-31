@@ -41,6 +41,7 @@ it('guards only active editor drafts and discards a missing persisted record bef
     library, trackStore: store,
     librarySnapshot: () => ({ tracks: library.list(), scoresByTrack: {} }),
     creator: () => undefined,
+    now: () => 500,
     applyTrackMutation: () => { throw new Error('Discard must not create a track') },
     persist: () => { throw new Error('Discard must not persist a track') },
   })

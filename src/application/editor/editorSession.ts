@@ -12,7 +12,7 @@ type EditorEdit =
   | { readonly editor: EditorState; readonly track?: Track }
 
 type EditableContent = Pick<EditorState,
-  'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
+  'points' | 'trees' | 'start' | 'terrain' | 'drift' | 'routeKind' | 'recoveryCheckpoints' |
   'autoCheckpoints' | 'environmentId' | 'scenery' | 'splits' | 'texturePaint' | 'sceneryZones'> & NestedAppearanceLayers
 
 // Undo and redo restore full snapshots. Ignore only cosmetic paint, including
@@ -42,6 +42,7 @@ function placementsChanged(before: readonly Placement[], after: readonly Placeme
 }
 
 function raceGeometryChanged(previous: EditableContent, editor: EditableContent): boolean {
+  if (editor.drift) return editor.drift !== previous.drift || editor.routeKind !== previous.routeKind || roadChanged(previous.points, editor.points)
   return editor.splits !== previous.splits || roadChanged(previous.points, editor.points) ||
     placementsChanged(previous.trees, editor.trees) || editor.start !== previous.start ||
     editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
@@ -57,7 +58,7 @@ function cosmeticPaintChanged(previous: EditableContent, editor: EditableContent
 function editorContentChanges(previous: EditableContent, editor: EditableContent) {
   const environmentChanged = editor.environmentId !== previous.environmentId
   const sceneryChanged = environmentChanged || editor.scenery !== previous.scenery || editor.trees !== previous.trees
-  const raceChanged = raceGeometryChanged(previous, editor) || (editor.recoveryCheckpoints.length > 0 &&
+  const raceChanged = raceGeometryChanged(previous, editor) || (!editor.drift && editor.recoveryCheckpoints.length > 0 &&
     (environmentChanged || placementsChanged(previous.scenery, editor.scenery)))
   return { contentChanged: raceChanged || sceneryChanged || editor.points !== previous.points ||
     cosmeticPaintChanged(previous, editor), raceChanged }
@@ -74,6 +75,7 @@ export function projectEditableTrack(
   for (const key of NESTED_APPEARANCE_KEYS) delete base[key]
   return {
     ...base,
+    ...(editor.drift ? { drift: editor.drift } : {}),
     ...(editor.splits.length > 0 ? { splits: editor.splits } : {}),
     points: editor.points,
     trees: editor.trees,
@@ -182,6 +184,7 @@ export class EditorSession {
         sceneryZones: normalized.sceneryZones,
         ...nestedAppearances(normalized),
         routeKind: normalized.routeKind,
+        drift: normalized.drift,
         recoveryCheckpoints: normalized.recoveryCheckpoints ?? [],
         autoCheckpoints: normalized.autoCheckpoints ?? false,
         environmentId: normalized.environmentId,

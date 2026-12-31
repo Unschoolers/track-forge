@@ -42,8 +42,8 @@ async function restoreRetiredSource(context: TrackMergeContext, track: Track, it
   return true
 }
 
-async function restoreTrack(context: TrackMergeContext, track: Track, item: PersonalSyncItem, localContent: string | undefined): Promise<void> {
-  const { tracks, baseline, check } = context
+async function restoreTrack(context: TrackMergeContext, track: Track, item: PersonalSyncItem, localContent: string | undefined): Promise<TrackMergeOutcome> {
+  const { tracks, baseline, check, diagnostics } = context
   // Hash the intended normalized save, never a subsequent local edit.
   const normalized = decodeTrack(track, Date.now())
   if (!normalized) throw new Error('Invalid cloud track.')
@@ -51,9 +51,21 @@ async function restoreTrack(context: TrackMergeContext, track: Track, item: Pers
   check()
   const latestLocal = tracks.find(track.id)
   if ((latestLocal ? JSON.stringify(encodeStoredCourse(latestLocal)) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
-  if (!await tracks.save(normalized)) throw new Error('Could not restore cloud track.')
+  if (!await tracks.save(normalized)) {
+    if (normalized.drift && tracks.failureReason?.() === 'drift_track_deleted') {
+      diagnostics.kinds.track.trackNotRestored++
+      return 'unchanged'
+    }
+    throw new Error('Could not restore cloud track.')
+  }
   check()
   baseline.set(item.key, restoredHash)
+  diagnostics.kinds.track.restored++
+  return 'restored'
+}
+
+function incompatibleLocalTrack(tracks: TrackStore, incoming: Track, existing: Track | undefined): boolean {
+  return Boolean(existing && (Boolean(existing.drift) !== Boolean(incoming.drift) || tracks.isLegacyDrift?.(incoming.id)))
 }
 
 export async function mergePrivateTrack(context: TrackMergeContext, item: PersonalSyncItem, decoded: unknown): Promise<TrackMergeOutcome> {
@@ -71,7 +83,7 @@ export async function mergePrivateTrack(context: TrackMergeContext, item: Person
   const localContent = existing ? JSON.stringify(encodeStoredCourse(existing)) : undefined
   const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
   check()
-  const decision = await trackMergeDecision(existing, track, {
+  const decision = incompatibleLocalTrack(tracks, track, existing) ? 'conflict' : await trackMergeDecision(existing, track, {
     localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key),
     recoverMissing: recoverTrackRequested(context, item.key),
   })
@@ -80,11 +92,7 @@ export async function mergePrivateTrack(context: TrackMergeContext, item: Person
     stats.conflicts++
     return 'conflict'
   }
-  if (decision === 'restore') {
-    await restoreTrack(context, track, item, localContent)
-    stats.restored++
-    return 'restored'
-  }
+  if (decision === 'restore') return restoreTrack(context, track, item, localContent)
   if (decision === 'acknowledge') await acknowledgeTrack(context, track, item, existing)
   // A deleted or kept track is not restored; the caller records context and checkpoints.
   stats.trackNotRestored++
@@ -108,6 +116,8 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   const track = decodeTrack(value, Date.now())
   if (!track || track.id !== key || isSeededTrack(track)) throw new Error('Invalid private track identity.')
   const source = track.signedChallengeSource ?? track.signedSource
+  // Private editable layouts can be incomplete. Signed imports still require the original export validation.
+  if (track.drift && !source) return track
   const content = source ?? trackFileContent(track)
   const validated = await parseSharedTrackImport(content)
   if (!validated.ok) throw new Error(validated.message)

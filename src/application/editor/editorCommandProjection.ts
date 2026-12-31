@@ -1,3 +1,4 @@
+import { driftTool } from './driftDraft'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorToolAvailable } from '@/domain/editor/editorGeometry'
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot, type EditorUiState } from '@/application/appState'
@@ -86,13 +87,13 @@ function normalizeSceneryBrush(
 /** Normalize editor presentation across mode and track transitions. */
 export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSnapshot): AppSnapshot {
   if (state.sceneryRotationPreview) state = { ...state, sceneryRotationPreview: null }
-  let editorUi = state.editorUi
+  let editorUi = editorTestCarContext(previous, state)
   const readOnly = isReadOnlyEditor(state)
   const leavingPreview = isReadOnlyEditor(previous) && !readOnly
   if (readOnly && editorUi.tool !== 'pan') {
     editorUi = { ...editorUi, tool: 'pan' }
   } else if ((leavingPreview && editorUi.tool === 'pan') ||
-    !editorToolAvailable(editorUi.tool, state.editor)) {
+    (state.driftEditor && !driftTool(editorUi.tool)) || !editorToolAvailable(editorUi.tool, state.editor)) {
     editorUi = { ...editorUi, tool: 'draw' }
   }
   if (sceneryContextChanged(previous, state, editorUi.tool, readOnly)) {
@@ -101,6 +102,13 @@ export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSna
   }
   editorUi = normalizeSceneryBrush(editorUi, previous.editor.environmentId, state.editor.environmentId)
   return normalizeZonePresentation(previous, state, editorUi)
+}
+
+function editorTestCarContext(previous: AppSnapshot, state: AppSnapshot): EditorUiState {
+  const { editorUi } = state
+  if (!editorUi.testCar) return editorUi
+  const openedTrack = previous.currentTrack?.id !== state.currentTrack?.id && previous.overlay.type !== 'track-name'
+  return state.mode !== 'editor' || openedTrack ? { ...editorUi, testCar: undefined } : editorUi
 }
 
 function normalizeZonePresentation(previous: AppSnapshot, state: AppSnapshot, editorUi: EditorUiState): AppSnapshot {

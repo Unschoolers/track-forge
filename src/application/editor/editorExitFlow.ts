@@ -1,3 +1,5 @@
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
+import type { Layout } from '@/domain/race/driftLayouts'
 import type { SavedPlayground } from '@/application/ports/playgroundStore'
 import type { PlaygroundLevel, PlaygroundRules } from '@/domain/playground/model'
 import { initialObjectives } from '@/domain/editor/arcadeObjectives'
@@ -18,8 +20,9 @@ interface EditorExitDependencies extends ArcadeStorage {
   readonly dispatch: (command: AppCommand) => void
   readonly editorSession: Pick<EditorSession, 'isDirty' | 'save' | 'discardPendingSave'>
   readonly library: Pick<TrackLibraryService, 'select' | 'saveAs' | 'createDraft' | 'renameDraft'>
-  readonly trackStore: Pick<TrackStore, 'find' | 'failureReason'>
+  readonly trackStore: Pick<TrackStore, 'find' | 'failureReason' | 'isLegacyDrift'>
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
+  readonly now: () => number
   readonly creator: () => { readonly id: string; readonly name: string } | undefined
   readonly applyTrackMutation: (result: TrackMutationResult) => void
   readonly persist: <T>(result: Persistence<T>, complete: (result: T) => void) => void
@@ -82,14 +85,21 @@ export class EditorExitFlow {
     return true
   }
 
-  startDraft(routeKind?: RouteKind): void {
+  startDraft(routeKind?: RouteKind, layout?: Layout): void {
     const result = this.dependencies.library.createDraft(this.dependencies.creator(), routeKind)
     if (!result.ok) {
       this.update({ ...this.state, notice: result.message })
       return
     }
     this.newDraftId = result.track.id
-    this.dependencies.applyTrackMutation(result)
+    if (!layout) {
+      this.dependencies.applyTrackMutation(result)
+      return
+    }
+    const { id, createdAt, updatedAt, name } = result.track
+    const course = trackFromDriftLayout(layout, name)
+    const track: Track = { ...result.track, ...course, id, createdAt, updatedAt, origin: 'local', raceRevision: updatedAt }
+    this.dependencies.applyTrackMutation({ ok: true, track })
   }
 
   openFirstSave(): boolean {
@@ -177,9 +187,18 @@ export class EditorExitFlow {
     this.finish()
   }
 
+  trackForSave(): Track | null {
+    const track = this.state.currentTrack
+    if (!track?.drift || !this.dependencies.trackStore.isLegacyDrift?.(track.id)) return track
+    const creator = this.dependencies.creator()
+    const now = this.dependencies.now()
+    return { ...track, createdAt: now, updatedAt: now, ...(creator ? { creator } : {}) }
+  }
+
   private saveBeforeExit(): void {
     if (this.openFirstSave() || this.saveArcade()) return
-    this.dependencies.persist(this.dependencies.editorSession.save(this.state.currentTrack), saved => {
+    const currentTrack = this.trackForSave()
+    this.dependencies.persist(this.dependencies.editorSession.save(currentTrack), saved => {
       if (!saved) {
         const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
         this.update({ ...this.state, notice: conflict
@@ -187,7 +206,7 @@ export class EditorExitFlow {
           : 'Save unavailable.' })
         return
       }
-      this.update({ ...this.state, ...this.dependencies.librarySnapshot(), overlay: { type: 'none' }, notice: null })
+      this.update({ ...this.state, ...this.dependencies.librarySnapshot(), currentTrack, overlay: { type: 'none' }, notice: null })
       this.finish()
     })
   }
@@ -239,6 +258,7 @@ export class EditorExitFlow {
       this.update({ ...this.state, notice: source.message })
       return
     }
+    if (game && source.drift) return
     if (game) {
       this.saveArcadeCopy(source, name, game)
       return

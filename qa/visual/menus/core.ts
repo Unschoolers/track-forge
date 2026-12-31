@@ -1,6 +1,9 @@
 import { DEFAULT_BINDINGS, type DriverBindings } from '@/application/controls/driverBindings'
-import { beginDriftDraft } from '@/application/editor/driftDraft'
-import { createDriftRules, createDriftTools } from '@/ui/modals/driftEditorMenus'
+import { driftPresentation } from '@/application/editor/driftDraft'
+import { createEditorState } from '@/domain/editor/editorState'
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
+import { showEditorMenu } from '@/ui/editor/showEditorMenu'
+import { asTrackId } from '@/domain/model'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { circuit } from '@/domain/race/driftLayouts'
 import { createDriftModal } from '@/ui/modals/driftModal'
@@ -12,12 +15,10 @@ import { trainingPreview, sectorResultPreview } from './analysis'
 import type { AppSnapshot } from '@/application/appState'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createRaceFlyover } from '@/ui/components/raceFlyover'
 import { titleArtworkByCar, renderTitleCircuit } from '@/ui/components/titlePresentation'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 import { createEditorExitModal } from '@/ui/modals/editorExitModal'
-import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import type { OptionsTab } from '@/ui/modals/optionsContracts'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
@@ -39,12 +40,17 @@ const solo = { type: 'drift', solo: true, car: 'green', layout: circuit,
 const timeout = { ...finished, finished: false, score: 639, elapsed: circuit.seconds }
 const geometry = new TrackGeometryService()
 
+const driftExample = { ...trackFromDriftLayout(circuit, 'Harbor Loop'), id: asTrackId('harbor-loop'),
+  origin: 'local' as const, updatedAt: Date.now(), creator: { id: 'preview-driver', name: 'JulienQc' } }
+
 function driftPreview(mode: 'save' | 'tools' | 'drawing' | 'blank') {
-  const state = beginDriftDraft(menuState(), 'edit', mode === 'blank' ? { ...circuit, points: [] } : circuit)
-  const draft = state.driftEditor
-  if (!draft) throw new Error('Missing Drift editor')
-  if (mode === 'save') return createDriftRules(state, draft, { dispatch: noop }, noop)
-  if (mode === 'tools') return createDriftTools(state, draft, { dispatch: noop }, noop)
+  const base = menuState()
+  const course = mode === 'blank' ? { ...driftExample, points: [] } : driftExample
+  const state = driftPresentation({ ...base, mode: 'editor', tracks: [course], currentTrack: course, cupPracticeAllowed: true,
+    editor: createEditorState(course.points, course.trees, course.start, course.terrain, course) }, base)
+  if (mode === 'save') return createNameModal({ ...state, overlay: { type: 'track-name', purpose: 'first-save', returnTo: { type: 'none' } } },
+    { close: noop, submit: noop })
+  if (mode === 'tools') return showEditorMenu(state, { snapshot: () => state, dispatch: noop }, { close: noop, share: noop })
   return createEditorChrome(state, {
     reverseDrift: noop, driftRules: noop, camera: noop, copyScenery: noop, dismissScenery: noop, editorViewport: undefined, tool: noop,
     surface: noop, texture: noop, zone: noop, decoration: noop, structure: noop, terrainMode: noop, terrainRadius: noop,
@@ -100,9 +106,9 @@ function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapsh
 }
 
 function library(purpose: 'edit' | 'race', player = false) {
-  const courses = [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }]
-  return createTrackLibraryModal({ ...menuState(), driftAvailable: player ? true : undefined,
-    driftLibrary: player ? { courses } : undefined, overlay: { type: 'track-library', purpose } }, {
+  const base = menuState()
+  return createTrackLibraryModal({ ...base, driftAvailable: player ? true : undefined,
+    tracks: player ? [driftExample, ...base.tracks] : base.tracks, overlay: { type: 'track-library', purpose } }, {
     drift: noop, selectForEdit: noop, selectForRace: noop, share: noop, publish: noop, discover: noop, toggleFavorite: noop,
     receiveNearby: noop, importFile: noop, delete: noop, close: noop, create: noop, setTags: noop, ghostTime: () => ghostSeconds,
   }, geometry)
@@ -149,10 +155,11 @@ export const coreMenus = {
   results, 'race-details': () => activate(results(), 'race-details'),
   'sector-practice': () => trainingPreview(true, noop), 'sector-result': sectorResultPreview,
   'training-results': () => trainingPreview(false), 'race-analysis': () => trainingPreview(true),
-  'editor-menu': () => createEditorMenuModal(track.name, track.environmentId ?? 'grass', 'circuit', {
-    close: noop, share: noop, publish: noop, save: noop, race: noop, saveAs: noop, rename: noop, home: noop,
-    review: noop, setRouteKind: noop, setEnvironment: noop, tagEditor: createSavedTagEditor(track, noop),
-  }),
+  'editor-menu': () => {
+    const state: AppSnapshot = { ...menuState(), mode: 'editor', currentTrack: track,
+      editor: createEditorState(track.points, track.trees, track.start, track.terrain, track) }
+    return showEditorMenu(state, { snapshot: () => state, dispatch: noop }, { close: noop, share: noop })
+  },
   arcade: () => arcadePreview(),
   'arcade-standings': () => arcadePreview('standings'),
   'drift-solo': () => createDriftModal({ ...solo }, { snapshot: menuState, dispatch: noop }, noop),

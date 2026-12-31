@@ -73,6 +73,15 @@
 }
 .editor-menu-modal .editor-menu-secondary { gap: .55rem; }
 .editor-menu-modal .editor-menu-secondary .button { width: 100%; }
+.editor-test-car { display: grid; gap: .35rem; min-width: 0; }
+.editor-test-car .car-picker { gap: clamp(.25rem, 1.25vw, .55rem); min-width: 0; }
+.editor-menu-modal .editor-test-car .car-choice { padding: .4rem .1rem; min-height: 64px; }
+.editor-test-car .car-silhouette { width: min(87%, 5.5rem); height: 2rem; }
+@media (max-width: 350px) {
+  .editor-test-car .car-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .editor-menu-modal .editor-test-car .car-choice { flex-direction: row; min-height: 48px; }
+  .editor-test-car .car-silhouette { width: 44%; height: 1.6rem; }
+}
 .editor-menu-modal .editor-menu-settings {
   gap: .45rem;
   padding-block: .2rem .8rem;

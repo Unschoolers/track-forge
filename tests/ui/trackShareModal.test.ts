@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { savedDrift } from '../fixtures/driftEditor'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -19,6 +20,23 @@ function setup(selectedId?: string, ownGhost = true) {
   const find = (action: string) => modal.element.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
   return { modal, find, list, close, exportFile }
 }
+
+it('offers file and Nearby sharing with Drift rules and no ghost requirement', () => {
+  const track = savedDrift()
+  const nearby = vi.fn()
+  const exportFile = vi.fn()
+  const modal = createTrackShareModal({
+    track, geometry: new TrackGeometryService().get(track), challenge: undefined,
+    close: vi.fn(), nearby, exportFile, sender: { list: vi.fn(), send: vi.fn(), current: () => true },
+  })
+  expect(modal.element.textContent).toContain('Drift · 2 laps · 45 s')
+  expect(modal.element.textContent).not.toContain('ghost')
+  modal.element.querySelector<HTMLButtonElement>('[data-action="share-nearby"]')?.click()
+  modal.element.querySelector<HTMLButtonElement>('[data-action="share-export"]')?.click()
+  expect(nearby).toHaveBeenCalledOnce()
+  expect(exportFile).toHaveBeenCalledOnce()
+  modal.dispose()
+})
 
 it('loads friends only on demand and returns to the share methods before closing', () => {
   const { modal, find, list, close, exportFile } = setup()

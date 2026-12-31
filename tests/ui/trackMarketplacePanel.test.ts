@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { savedDrift } from '../fixtures/driftEditor'
+import { DEFAULT_DRIFT_BUILD } from '@/domain/race/driftBuild'
+import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
 import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
@@ -71,14 +74,51 @@ function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true
   return { root, cloud }
 }
 
+it.each([true, false])('requires a Drift finish and sends its tape separately (finish %s)', async finished => {
+  const { cloud, client } = fixture()
+  const driftProof: DriftPublicationProof = { version: 1, car: 'blue', build: DEFAULT_DRIFT_BUILD, controls: [[640, 0, 1, 0, 0]] }
+  const course = savedDrift()
+  const root = createTrackPublicationModal({ client, track: course, close: vi.fn(), ghost: undefined,
+    driftProof: finished ? driftProof : undefined, validation: { ready: true, code: 'ready', message: 'Track ready' } })
+  document.body.append(root)
+  await waitForUpdate(() => expect(root.textContent).toContain('Not published'))
+  expect(root.textContent).not.toContain('creator ghost')
+  control(root, 'publication-accept-rules').click()
+  const publish = control(root, 'publication-publish')
+  expect(publish.disabled).toBe(!finished)
+  publish.click()
+  if (!finished) {
+    expect(root.textContent).toContain('Finish a Drift run')
+    expect(cloud.publishPublicTrack).not.toHaveBeenCalled()
+    return
+  }
+  await waitForUpdate(() => expect(cloud.publishPublicTrack).toHaveBeenCalledWith(course.id, 'signed track', '2026-12-03', driftProof))
+  expect(serializeSharedTrack).toHaveBeenCalledWith(course, undefined)
+})
+
+it('filters Discover to Drift without requiring ghost times', async () => {
+  const { root, cloud } = browse()
+  const course: PublicTrackListing = { ...mine, isOwner: false, routeKind: 'circuit', drift: { laps: 2, seconds: 45 } }
+  cloud.listPublicTracks.mockResolvedValue({ items: [course] })
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenCalled())
+  control(root, 'market-filter-toggle').click()
+  const kind = control(root, 'market-filter-kind')
+  kind.value = 'drift'
+  kind.dispatchEvent(new Event('change'))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { kind: 'drift' }))
+  expect(control(root, 'market-filter-duration').disabled).toBe(true)
+  await waitForUpdate(() => expect(control(root, `market-race-${mine.trackId}`).textContent).toContain('Drift'))
+  expect(root.textContent).toContain('45 s')
+})
+
 it('browses a creator by publication identity rather than their display name', async () => {
   const { root, cloud } = browse()
   cloud.listPublicTracks.mockImplementation(async (_cursor, _sort, _search, filters) => ({ items: filters?.creatorOf ? [other] : [mine, other] }))
   await waitForUpdate(() => expect(root.textContent).toContain('Beach'))
   control(root, `market-creator-${other.trackId}`).click()
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { creatorOf: other.trackId }))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { kind: 'all', creatorOf: other.trackId }))
   await waitForUpdate(() => expect(root.querySelectorAll('.market-card')).toHaveLength(1))
-  expect(root.textContent).toContain('Circuits by Alex')
+  expect(root.textContent).toContain('Tracks by Alex')
   control(root, 'market-clear-creator').click()
   await waitForUpdate(() => expect(root.querySelectorAll('.market-card')).toHaveLength(2))
 })
@@ -86,7 +126,7 @@ it('browses a creator by publication identity rather than their display name', a
 it('automatically browses public tracks and shows author and votes instead of publishing controls', async () => {
   const { root, cloud } = browse()
   await waitForUpdate(() => expect(root.textContent).toContain('Beach'))
-  expect(cloud.listPublicTracks).toHaveBeenCalledWith(undefined, 'top', '', {})
+  expect(cloud.listPublicTracks).toHaveBeenCalledWith(undefined, 'top', '', { kind: 'all' })
   expect(root.textContent).toContain('Alex')
   expect(root.textContent).toContain('#A0Z19')
   expect(root.textContent).toContain('01:13.500 · medium')
@@ -101,14 +141,14 @@ it('automatically browses public tracks and shows author and votes instead of pu
   expect(root.querySelector('.track-card .track-card-name')?.textContent).toBe('My circuit')
   expect(root.querySelector('.market-preview-unavailable')).not.toBeNull()
   expect(cloud.downloadPublicTrack).not.toHaveBeenCalled()
-  expect(root.querySelectorAll('.market-filter')).toHaveLength(2)
+  expect(root.querySelectorAll('.market-filter')).toHaveLength(3)
   expect(root.querySelector('[data-action="publication-publish"]')).toBeNull()
   expect(root.querySelector(`[data-action="market-vote-up-${mine.trackId}"]`)).toBeNull()
   expect(root.querySelector(`[data-action="market-download-${mine.trackId}"]`)).toBeNull()
   expect(root.textContent).toContain('Published by you')
   await waitForUpdate(() => expect(control(root, 'market-sort-new').disabled).toBe(false))
   control(root, 'market-sort-new').click()
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'new', '', {}))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'new', '', { kind: 'all' }))
 })
 
 it('sets, reverses and withdraws one vote, updating the score after server acknowledgement', async () => {
@@ -136,7 +176,7 @@ it('uses compact icon controls and reveals inline filters only on request', asyn
   const panel = root.querySelector<HTMLElement>('#market-filters')
   expect(panel?.hidden).toBe(true)
   expect(filter.getAttribute('aria-expanded')).toBe('false')
-  expect(refresh.getAttribute('aria-label')).toBe('Refresh circuits')
+  expect(refresh.getAttribute('aria-label')).toBe('Refresh tracks')
   expect(refresh.querySelector('svg')).not.toBeNull()
   expect(root.querySelector('[data-action="market-back"]')).toBeNull()
   await waitForUpdate(() => expect(root.textContent).toContain('Beach'))
@@ -168,12 +208,12 @@ it('applies discovery filters to the server request and resets cursor history', 
   if (!environment || !duration || !tag || !secondTag || !thirdTag || !fourthTag) throw new Error('Missing discovery filters')
   environment.value = 'desert'
   environment.dispatchEvent(new Event('change', { bubbles: true }))
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { environment: 'desert' }))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { kind: 'all', environment: 'desert' }))
   expect(root.textContent).toContain('Page 1')
   await waitForUpdate(() => expect(environment.disabled).toBe(false))
   duration.value = 'medium'
   duration.dispatchEvent(new Event('change', { bubbles: true }))
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { environment: 'desert', duration: 'medium' }))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { kind: 'all', environment: 'desert', duration: 'medium' }))
   await waitForUpdate(() => expect(duration.disabled).toBe(false))
   tag.checked = true
   tag.dispatchEvent(new Event('change', { bubbles: true }))
@@ -182,7 +222,7 @@ it('applies discovery filters to the server request and resets cursor history', 
   await waitForUpdate(() => expect(secondTag.disabled).toBe(false))
   thirdTag.checked = true
   thirdTag.dispatchEvent(new Event('change', { bubbles: true }))
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { environment: 'desert', duration: 'medium', tag: ['technical', 'jumps', 'bridges'] }))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { kind: 'all', environment: 'desert', duration: 'medium', tag: ['technical', 'jumps', 'bridges'] }))
   expect(fourthTag.disabled).toBe(true)
 })
 
@@ -195,7 +235,7 @@ it('normalizes a displayed code search with a leading hash and lowercase letters
   if (!search) throw new Error('Missing search input')
   search.value = '#a0z19'
   control(root, 'market-search-submit').click()
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'A0Z19', {}))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'A0Z19', { kind: 'all' }))
 })
 
 it('offers Race as the primary circuit action and keeps a separate save-only action', async () => {
@@ -228,7 +268,7 @@ it.each(['market-race-', 'market-download-'])('refreshes a changed publication b
   cloud.downloadPublicTrack.mockResolvedValue({ ...updated, content: 'updated content' })
   cloud.listPublicTracks.mockResolvedValue({ items: [mine, updated] })
   control(root, action).click()
-  await waitForUpdate(() => expect(root.textContent).toContain('Circuit updated. Review the refreshed listing'))
+  await waitForUpdate(() => expect(root.textContent).toContain('Track updated. Review the refreshed listing'))
   await waitForUpdate(() => expect(root.textContent).toContain('Updated Beach'))
   expect(root.textContent).toContain('01:20.000')
   expect(importCopy).not.toHaveBeenCalled()
@@ -269,7 +309,7 @@ it('keeps the filtered second page, focus and scroll through a deferred failed i
   if (!search) throw new Error('Missing search input')
   search.value = 'alex'
   search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex', {}))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex', { kind: 'all' }))
   await waitForUpdate(() => expect(control(root, 'market-more').disabled).toBe(false))
   control(root, 'market-more').click()
   await waitForUpdate(() => expect(root.textContent).toContain('Page 2'))
@@ -430,12 +470,12 @@ it('searches across the public catalog by creator and clears the search on close
   expect(input.hidden).toBe(false)
   input.value = 'alex'
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex', {}))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex', { kind: 'all' }))
   await waitForUpdate(() => expect(root.querySelectorAll('.track-card')).toHaveLength(1))
   expect(root.textContent).toContain('Beach')
   await waitForUpdate(() => expect(control(root, 'market-search-toggle').disabled).toBe(false))
   control(root, 'market-search-toggle').click()
-  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', {}))
+  await waitForUpdate(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { kind: 'all' }))
   await waitForUpdate(() => expect(root.querySelectorAll('.track-card')).toHaveLength(2))
 })
 
@@ -455,7 +495,7 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
   await waitForUpdate(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 2'))
   expect(root.querySelectorAll('.track-card')).toHaveLength(25)
   expect(root.querySelector('.track-card-name')?.textContent).toBe('Circuit 25')
-  expect(listPublicTracks).toHaveBeenLastCalledWith('25', 'top', '', {})
+  expect(listPublicTracks).toHaveBeenLastCalledWith('25', 'top', '', { kind: 'all' })
   control(root, 'market-previous').click()
   await waitForUpdate(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 1'))
   expect(root.querySelectorAll('.track-card')).toHaveLength(25)

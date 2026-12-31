@@ -2,7 +2,7 @@ import type Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { driftLayout } from '@/application/editor/driftDraft'
 import { createDriftCourse } from '@/domain/race/driftCourse'
-import { MIN_DRIFT_POINTS, road } from '@/domain/race/driftLayouts'
+import { road } from '@/domain/race/driftLayouts'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { GroundViewport } from '@/presentation/environments/groundTexture'
 import { driftMarkingBounds, DriftMarkings } from './driftMarkings'
@@ -22,7 +22,6 @@ export class DriftEditorLayer {
   private readonly handles: Phaser.GameObjects.Graphics
   private previous?: AppSnapshot
   private compiled?: { editor: AppSnapshot['editor']; path: RoadPath }
-  private circuit?: { controls: AppSnapshot['editor']['points']; closed: AppSnapshot['editor']['points'] }
   private paintedPath?: RoadPath
   private zoom = 0
 
@@ -35,13 +34,6 @@ export class DriftEditorLayer {
     const path = this.pathFor(state)
     const bounds = path && driftMarkingBounds(path.points)
     return bounds ? [{ x: bounds.left, y: bounds.top }, { x: bounds.right, y: bounds.bottom }] : state.editor.points
-  }
-
-  geometryPoints({ points, routeKind }: AppSnapshot['editor']) {
-    const first = points[0]
-    if (routeKind !== 'circuit' || points.length <= MIN_DRIFT_POINTS || !first) return points
-    if (this.circuit?.controls !== points) this.circuit = { controls: points, closed: [...points, first] }
-    return this.circuit.closed
   }
 
   private sameHandles({ editor, editorUi, driftEditor }: AppSnapshot, zoom: number) {
@@ -68,7 +60,7 @@ export class DriftEditorLayer {
     const { driftEditor, editor } = state
     if (!driftEditor || driftEditor.issue || driftRoadGesture(editor)) return undefined
     const compiled = this.compiled
-    if (compiled?.editor.points === editor.points && compiled.editor.routeKind === editor.routeKind) return compiled.path
+    if (compiled?.editor.points === editor.points && compiled.editor.routeKind === editor.routeKind && compiled.editor.drift?.laps === editor.drift?.laps) return compiled.path
     const path = road(driftLayout(state, driftEditor))
     this.compiled = { editor, path }
     return path
@@ -92,7 +84,6 @@ export class DriftEditorLayer {
         if (i === 0) this.handles.moveTo(point.x, point.y)
         else this.handles.lineTo(point.x, point.y)
       }
-      if (editor.routeKind === 'circuit' && !drawing) this.handles.closePath()
       this.handles.strokePath()
     }
   }

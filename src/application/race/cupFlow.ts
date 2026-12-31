@@ -959,7 +959,7 @@ case 'cup-discard-publication': {
 
   private cupTrack(id: string): Track | undefined {
     return this.weeklyCourses.get(id) ?? OFFICIAL_COURSES.find(({ track }) => track.id === id)?.track ??
-      this.dependencies.tracks().find(track => track.id === id)
+      this.dependencies.tracks().find(track => track.id === id && !track.drift)
   }
 
   private validateCupTracks(ids: readonly string[]): boolean {

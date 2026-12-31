@@ -1,7 +1,7 @@
 /** Read committed records, never the application draft cache. */
 export function readSavedTracks(page) {
   return page.evaluate(() => new Promise((resolve, reject) => {
-    const open = indexedDB.open('trackforge-track-library', 1)
+    const open = indexedDB.open('trackforge-track-library')
     open.onupgradeneeded = () => {
       open.transaction.abort()
       reject(new Error('Track library was not initialized by the application'))

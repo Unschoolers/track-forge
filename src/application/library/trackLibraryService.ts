@@ -23,6 +23,8 @@ export type TrackMutationResult =
 
 export interface TrackLibraryDependencies {
   readonly trackStore: TrackStore
+  readonly driftProofs?: import('../ports/driftPublicationProofStore').DriftPublicationProofStore | undefined
+  readonly driftOwner?: () => string | undefined
   readonly scoreStore: ScoreStore
   readonly createId: () => TrackId
   readonly now: () => number
@@ -188,6 +190,7 @@ export class TrackLibraryService {
     if (!existing) {
       return { ok: false, message: 'Track unavailable.' }
     }
+    if (this.dependencies.trackStore.isLegacyDrift?.(id)) return { ok: false, message: 'Save this Drift track in the editor before renaming it.' }
     if (isSharedTrack(existing)) return { ok: false, message: SHARED_TRACK_READ_ONLY_MESSAGE }
     const validated = this.validateName(value, id)
     if (!validated.ok) return validated
@@ -206,6 +209,7 @@ export class TrackLibraryService {
   setTags(id: TrackId, values: unknown): Persistence<TrackMutationResult> {
     const existing = this.dependencies.trackStore.find(id)
     if (!existing) return { ok: false, message: 'Track unavailable.' }
+    if (this.dependencies.trackStore.isLegacyDrift?.(id)) return { ok: false, message: 'Save this Drift track in the editor before editing its tags.' }
     if (isSharedTrack(existing) || isSeededTrack(existing)) return { ok: false, message: 'This track’s tags are read-only.' }
     const tags = normalizeTrackTagSelection(values)
     if (!tags) {
@@ -216,10 +220,22 @@ export class TrackLibraryService {
   }
 
   delete(id: TrackId): Persistence<boolean> {
+    const drift = this.dependencies.trackStore.find(id)?.drift
+    const owner = drift && this.dependencies.driftOwner?.()
     return mapPersistence(this.dependencies.trackStore.remove(id), ok => {
-      if (ok) this.dependencies.scoreStore.removeTrack(id)
-      return ok
+      if (!ok) return false
+      if (!drift) this.dependencies.scoreStore.removeTrack(id)
+      if (owner) this.removeProof(owner, id)
+      return true
     })
+  }
+
+  private removeProof(owner: string, id: TrackId) {
+    try {
+      this.dependencies.driftProofs?.remove(owner, id)
+    } catch (error) {
+      console.warn('Could not clear the deleted track’s Drift finish.', error)
+    }
   }
 
   private persist(track: Track, message: string): Persistence<TrackMutationResult> {

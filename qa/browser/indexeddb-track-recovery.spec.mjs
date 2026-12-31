@@ -30,6 +30,7 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
       transaction.objectStore('tracks').put(healthy)
       transaction.objectStore('tracks').put(damagedRow)
       transaction.objectStore('tracks').put({ id: 17, name: 'Numeric key row', points: 'not-an-array', version: 8 })
+      transaction.objectStore('tracks').put({ id: ['owner-a', 'damaged-drift'], course: { name: 'Private damaged course' } })
       transaction.objectStore('legacyBackup').put({ key: 'trackforge-library-v2', value: 'preserve-during-recovery' })
       transaction.oncomplete = resolve
       transaction.onabort = () => reject(transaction.error)
@@ -50,9 +51,10 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
   expect(backup.format).toBe('trackforge-undecodable-track-backup-v1')
   expect(backup.rows).toContainEqual({ key: 'qa-damaged-row', value: damaged })
   expect(backup.rows).toContainEqual({ key: 17, value: numericKeyDamaged })
+  expect(JSON.stringify(backup)).not.toContain('Private damaged course')
   const sourceAfterExport = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('trackforge-track-library', 1)
+      const request = indexedDB.open('trackforge-track-library')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -76,8 +78,12 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
     const savedNumericStringId = await repository.save(numericStringTrack)
     const protectedRemoval = await repository.remove('qa-damaged-row')
     const failure = repository.failureReason()
+    repository.setDriftOwner(() => 'owner-b')
+    const foreignProblem = repository.driftProblem() ?? null
+    repository.setDriftOwner(() => 'owner-a')
+    const ownerProblem = repository.driftProblem()
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('trackforge-track-library', 1)
+      const request = indexedDB.open('trackforge-track-library')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -97,6 +103,7 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
       savedNumericStringId, failure, source, numericKeySource,
       legacySource: localStorage.getItem('trackforge-library-v2'),
       optInConsumed: sessionStorage.getItem('trackforge-recover-undecodable-tracks') === null,
+      foreignProblem, ownerProblem,
     }
   })
   expect(recoveredLibrary).toEqual({
@@ -104,5 +111,6 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
     savedNumericStringId: true, failure: 'undecodable_track_protected', source: damaged,
     numericKeySource: numericKeyDamaged, legacySource: 'preserve-during-recovery',
     optInConsumed: true,
+    foreignProblem: null, ownerProblem: 'Could not read saved Drift courses on this device.',
   })
 })

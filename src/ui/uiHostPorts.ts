@@ -18,6 +18,7 @@ import type { FeedbackPort } from '@/application/ports/feedback'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 
 export interface UiControllerPort {
+  driftProof?(track: Track): import('@/domain/race/driftPublicationProof').DriftPublicationProof | undefined
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
   selectSeasonBackground?(backgroundId: string | null): Promise<void>

@@ -1,7 +1,8 @@
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
-import { encodeStoredCourse } from '@/domain/track/splitStorage'
+import { encodeStoredCourse, isStoredDriftCourse } from '@/domain/track/splitStorage'
+import { trackHasDrift } from '@/domain/track/trackCodec'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { createActiveRetirements } from './activeRetirements'
 import { createReconciliationContext, ghostRetirement, pruneReconciliationProofs, readSyncScores, type SyncGhostStore, type SyncScoreReader } from './personalSyncReconciliation'
@@ -11,7 +12,7 @@ import { collectPersonalSyncMetadata } from './personalSyncMetadata'
 import { settledWindows } from './personalSyncWindows'
 import { CloudHttpError } from './cloudHttp'
 import { personalHash } from './cloudProgressWire'
-import type { CloudProgressPort, CloudSyncProgress, PersonalSyncKind, PersonalSyncItem, PersonalSyncDiagnostics, PersonalSyncRetirement, PersonalSyncDownloadReason } from './cloudProgressWire'
+import type { CloudProgressPort, CloudSyncProgress, PersonalSyncKind, PersonalSyncItem, PersonalSyncDiagnostics, PersonalSyncRetirement, PersonalSyncDownloadReason, PersonalSyncWrite } from './cloudProgressWire'
 import { openPersonalSyncManifest } from './personalSyncManifest'
 import { mergePrivateTrack, type TrackMergeContext } from './personalSyncTrackMerge'
 
@@ -35,7 +36,7 @@ interface PersonalSyncRunOptions {
   readonly ghosts: SyncGhostStore
   readonly receivedGhosts: ReceivedChallengeGhostStore | undefined
   readonly check: () => void
-  readonly syncScope: (kind: PersonalSyncKind) => { includes(key: string): boolean; entries(): [string, unknown][] }
+  readonly syncScope: (kind: PersonalSyncKind, driftTrackSync: boolean) => { includes(key: string): boolean; entries(): [string, unknown][] }
   readonly kindRevision: (kind: PersonalSyncKind) => string | undefined
   readonly matchesKindCheckpoint: (kind: PersonalSyncKind, candidate: KindCheckpoint) => boolean
   readonly rememberKindCheckpoint: (kind: PersonalSyncKind, candidate: KindCheckpoint) => void
@@ -48,10 +49,15 @@ type UploadOutcome = { type: 'saved'; hash: string; item: PersonalSyncItem } | {
 interface UploadSnapshot { content: string; hash: string }
 type EmitProgress = (fraction: number, phase: string) => void
 
-function localSyncSnapshot(tracks: TrackStore, kind: PersonalSyncKind, [key, initialValue]: [string, unknown]) {
+export function canSyncCloudTrack(tracks: TrackStore, track: Track, driftTrackSync: boolean): boolean {
+  return !track.drift || (driftTrackSync && tracks.isLegacyDrift?.(track.id) === false)
+}
+
+function localSyncSnapshot(tracks: TrackStore, kind: PersonalSyncKind, [key, initialValue]: [string, unknown], driftTrackSync: boolean) {
   if (kind === 'track') {
     const track = tracks.find(asTrackId(key))
-    return track ? { content: JSON.stringify(encodeStoredCourse(track)), value: track } : undefined
+    return track && canSyncCloudTrack(tracks, track, driftTrackSync)
+      ? { content: JSON.stringify(encodeStoredCourse(track)), value: track } : undefined
   }
   return initialValue === undefined ? undefined : { content: JSON.stringify(initialValue), value: initialValue }
 }
@@ -80,6 +86,7 @@ class PersonalSyncRun {
   private uploaded = 0
   private downloaded = 0
   private conflicts = 0
+  private driftTrackSync = false
   private readonly oversized: Partial<Record<PersonalSyncKind, number>> = {}
 
   constructor(private readonly options: PersonalSyncRunOptions) {
@@ -108,6 +115,7 @@ class PersonalSyncRun {
     const { check, diagnostics, signal } = this.options
     const metadata = await collectPersonalSyncMetadata(kind, { listPersonal: this.listPersonal, check, diagnostics, signal })
     if (kind === 'track') {
+      this.driftTrackSync = metadata.driftTrackSync
       for (const row of metadata.retirements) this.remoteRetirements.push(row)
       for (const trackId of metadata.pinned) this.pinned.add(trackId)
     }
@@ -182,7 +190,7 @@ class PersonalSyncRun {
     const value = await this.downloadPersonal(kind, item.id, signal, item.key)
     stats.payloadDownloads++
     stats.payloadChars += value.content.length
-    if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
+    if (value.key !== item.key || value.hash !== item.hash || value.drift !== item.drift) throw new Error('Cloud sync item changed.')
     return { decoded: JSON.parse(value.content) as unknown }
   }
 
@@ -226,6 +234,8 @@ class PersonalSyncRun {
 
   private async mergeDownloaded(kind: PersonalSyncKind, item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> {
     if (kind === 'track') {
+      if (!item.drift && trackHasDrift(decoded)) return true
+      if (item.drift && !isStoredDriftCourse(decoded, item.key)) throw new Error('Invalid cloud Drift track.')
       const outcome = await mergePrivateTrack(this.trackMergeContext, item, decoded)
       if (outcome === 'conflict') {
         this.conflicts++
@@ -266,12 +276,12 @@ class PersonalSyncRun {
     if (conflicted.has(itemKey) || (kind === 'track' && this.protectedLegacyKeys.has(itemKey))) return undefined
     // Editable tracks are rechecked at the write boundary and stay serial.
     // Scores and ghosts are immutable snapshots for this pass.
-    const snapshot = localSyncSnapshot(tracks, kind, entry)
+    const snapshot = localSyncSnapshot(tracks, kind, entry, this.driftTrackSync)
     if (!snapshot) return undefined
     const { content, value } = snapshot
     const hash = await personalHash(content)
     check()
-    if (kind === 'track' && localSyncSnapshot(tracks, kind, entry)?.content !== content) throw new Error('Local track changed during sync; retry.')
+    if (kind === 'track' && localSyncSnapshot(tracks, kind, entry, this.driftTrackSync)?.content !== content) throw new Error('Local track changed during sync; retry.')
     const remote = latest.get(itemKey)
     const upload = remote ? await this.reconcileUpload(remote, kind, { content, hash }, value) : { content, hash }
     check()
@@ -281,11 +291,12 @@ class PersonalSyncRun {
     }
     pending[kind].set(itemKey, upload.hash)
     checkpoint()
-    return this.uploadSnapshot(kind, itemKey, upload, remote)
+    return this.uploadSnapshot(kind, itemKey, upload, { previous: remote, drift: kind === 'track' && trackHasDrift(value) })
   }
 
   private async reconcileUpload(remote: PersonalSyncItem, kind: PersonalSyncKind, local: UploadSnapshot, value: unknown): Promise<UploadSnapshot | undefined> {
     if (remote.hash === local.hash) return undefined
+    if (kind === 'track' && Boolean(remote.drift) !== trackHasDrift(value)) return undefined
     if (kind === 'ghost' && !await this.improvesCloudGhost(remote, value)) return undefined
     // A seen score version can outlive the local bank. Only replace it with
     // the exact merged snapshot, even if another tab wrote during this pass.
@@ -298,11 +309,13 @@ class PersonalSyncRun {
   }
 
   private async uploadSnapshot(
-    kind: PersonalSyncKind, key: string, snapshot: UploadSnapshot, previous: PersonalSyncItem | undefined,
+    kind: PersonalSyncKind, key: string, snapshot: UploadSnapshot, details: { previous?: PersonalSyncItem | undefined; drift: boolean },
   ): Promise<UploadOutcome> {
     const { check, signal } = this.options
+    const baseHash = details.previous?.hash ?? null
+    const write: PersonalSyncWrite = details.drift ? { baseHash, drift: true } : baseHash
     try {
-      const item = await this.uploadPersonal(kind, key, snapshot.content, signal, previous?.hash ?? null)
+      const item = await this.uploadPersonal(kind, key, snapshot.content, signal, write)
       return { type: 'saved', hash: snapshot.hash, item }
     } catch (error) {
       check()
@@ -348,8 +361,8 @@ class PersonalSyncRun {
     emit(0, `Checking ${label}`)
     reconcilePending(kind, latest)
     // Score and ghost destinations depend on the same remote retirement graph as tracks.
-    const remote = await personalHash(JSON.stringify([[...latest.values()].map(({ id, key, hash, createdAt }) => [id, key, hash, createdAt]),
-      this.remoteRetirements]))
+    const remote = await personalHash(JSON.stringify([[...latest.values()].map(({ id, key, hash, createdAt, drift }) => [id, key, hash, createdAt, drift]),
+      this.remoteRetirements, this.driftTrackSync]))
     check()
     const local = kindRevision(kind)
     const candidate = local === undefined ? undefined : { owner, epoch, local, remote }
@@ -359,7 +372,7 @@ class PersonalSyncRun {
       return
     }
     clearKindCheckpoint(kind)
-    const scope = this.options.syncScope(kind)
+    const scope = this.options.syncScope(kind, this.driftTrackSync)
     for (const key of latest.keys()) if (!scope.includes(key)) latest.delete(key)
     const conflicted = new Set<string>()
     if (pruneReconciliationProofs(latest, reconciled[kind], kind === 'track' ? protectedVersions : undefined)) checkpoint()

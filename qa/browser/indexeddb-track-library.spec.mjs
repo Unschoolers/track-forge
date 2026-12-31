@@ -26,7 +26,7 @@ test('stores versioned scenery rows and restores all four environment layers aft
     const track = { ...splitStage(), environmentId: 'kids-room', ...meadow, cityscapeAppearance, desertAppearance, kidsRoomAppearance }
     const success = await repository.save(track)
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('trackforge-track-library', 1)
+      const request = indexedDB.open('trackforge-track-library')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -121,7 +121,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     const absent = !repo.find('aborted')
     const removed = await repo.remove('copy-0')
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('trackforge-track-library', 1)
+      const request = indexedDB.open('trackforge-track-library')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
@@ -285,7 +285,7 @@ test('stores a split course in a versioned row and reopens both arms', async ({ 
     const repo = await IndexedDbTrackRepository.open()
     const saved = await repo.save(course)
     const row = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('trackforge-track-library', 1)
+      const request = indexedDB.open('trackforge-track-library')
       request.onerror = () => reject(request.error)
       request.onsuccess = () => {
         const db = request.result

@@ -1,21 +1,14 @@
 import type Phaser from 'phaser'
 import { describe, expect, it, vi } from 'vitest'
-import { beginDriftDraft } from '@/application/editor/driftDraft'
+import { driftEditorState } from '../fixtures/driftEditor'
 import type { AppSnapshot } from '@/application/appState'
-import { createEditorState, reduceEditor } from '@/domain/editor/editorState'
+import { reduceEditor } from '@/domain/editor/editorState'
 import { street } from '@/domain/race/driftLayouts'
 import { fitEditorCamera } from '@/phaser/camera/editorCamera'
 import { DriftEditorLayer } from '@/phaser/rendering/driftEditorLayer'
 
 function draft(points: readonly { x: number; y: number }[], issue: string | undefined): AppSnapshot {
-  const state = {
-    overlay: { type: 'none' }, mode: 'editor', currentTrack: null, tracks: [], paused: false,
-    editor: createEditorState([], []),
-    editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', grid: false, cameraRequest: null,
-      selectedCrossing: null, selectedPoint: null, terrainBrush: { mode: 'raise', radius: 48 } },
-    scoresByTrack: {}, preferences: {} as AppSnapshot['preferences'], notice: null,
-  } satisfies AppSnapshot
-  const prepared = beginDriftDraft(state, 'home', { routeKind: 'point-to-point', points: street(points), laps: 1, seconds: 100 }, undefined, 'blue')
+  const prepared = driftEditorState({ routeKind: 'point-to-point', points: street(points), laps: 1, seconds: 100 })
   if (!prepared.driftEditor) throw new Error('Expected a Drift draft')
   return { ...prepared, driftEditor: { ...prepared.driftEditor, issue } }
 }
@@ -68,13 +61,12 @@ describe('Drift editor framing', () => {
   })
 
   it('shares a stable closed control array with editor geometry and zone placement for circuits', () => {
-    const { layer } = fixture()
     const state = draft([{ x: 5_300, y: 400 }, { x: 6_200, y: 400 }, { x: 6_200, y: 1_100 }], undefined)
-    const editor = { ...state.editor, routeKind: 'circuit' } as const
-    const controls = layer.geometryPoints(editor)
-    expect(controls.slice(0, -1)).toEqual(editor.points)
-    expect(controls.at(-1)).toBe(editor.points[0])
-    expect(layer.geometryPoints(editor)).toBe(controls)
-    expect(layer.geometryPoints(state.editor)).toBe(state.editor.points)
+    const open = reduceEditor(state.editor, { type: 'set-route-kind', routeKind: 'circuit' })
+    expect(open.points).toEqual(state.editor.points)
+    const editor = reduceEditor(open, { type: 'add-point', point: { x: 5_300, y: 400, surface: 'street' } })
+    expect(editor.points.slice(0, -1)).toEqual(state.editor.points)
+    expect(editor.points.at(-1)).toMatchObject({ x: 5_300, y: 400 })
+    expect(reduceEditor(editor, { type: 'normalize-loop' }).points).toBe(editor.points)
   })
 })

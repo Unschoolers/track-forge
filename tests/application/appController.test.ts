@@ -2039,6 +2039,27 @@ describe('AppController', () => {
   })
 
 
+  it('seeds Race Track with the test car and discards temporary setup changes on Back', () => {
+    const { controller, trackStore, raceSession, preferencesStore } = setup()
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'open-editor-menu' })
+    controller.dispatch({ type: 'select-editor-test-car', car: 'green' })
+    controller.dispatch({ type: 'race-current-track' })
+    expect(raceAgainPreferences(controller.snapshot()).car).toBe('green')
+    controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'yellow' } })
+    expect(raceAgainPreferences(controller.snapshot()).car).toBe('yellow')
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' },
+      editorUi: { testCar: 'green' }, preferences: { car: 'blue' } })
+    expect(controller.snapshot().raceAgainSelection).toBeUndefined()
+    controller.dispatch({ type: 'race-current-track' })
+    controller.dispatch({ type: 'start-race' })
+    expect(raceSession.start).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ car: 'green' }))
+    expect(controller.snapshot().editorUi.testCar).toBeUndefined()
+    expect(trackStore.save).not.toHaveBeenCalled()
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+  })
+
   it('opens race setup from a saved editor track and Back returns to editing', () => {
     const { controller, trackStore, raceSession } = setup()
     controller.dispatch({ type: 'open-editor' })

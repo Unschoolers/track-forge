@@ -11,7 +11,7 @@ import { createMarketToolbar } from './trackMarketToolbar'
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
   importCopy: (request: MarketplaceImportRequest) => Promise<void>, challengeCreator?: (friend: Friend) => void): HTMLElement {
-  const frame = createModalFrame('Discover', 'Community circuits', close,
+  const frame = createModalFrame('Discover', 'Community tracks', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
   const status = statusLine()
@@ -51,12 +51,12 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           await catalog.refresh()
           frame.body.scrollTop = 0
           refreshCatalog()
-          status.textContent = 'Circuit updated. Review the refreshed listing before trying again.'
+          status.textContent = 'Track updated. Review the refreshed listing before trying again.'
           return
         }
         const request = { content: downloaded.content, owner: accountId, epoch, isCurrent: current, shortCode: downloaded.shortCode }
         if (intent === 'race') {
-          const publication = marketClient.snapshot()?.rankedRacingAllowed
+          const publication = !downloaded.drift && marketClient.snapshot()?.rankedRacingAllowed
             ? { trackId: downloaded.trackId, revision: downloaded.revision } : undefined
           await importCopy({ ...request, intent, ...(publication ? { publication } : {}) })
         } else {

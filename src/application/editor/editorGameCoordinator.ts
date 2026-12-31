@@ -1,9 +1,10 @@
+import type { Layout } from '@/domain/race/driftLayouts'
 import { adjustCheckpointTimes, playgroundGates } from '@/application/playground/sections'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
 import type { TrackLibraryService, TrackMutationResult } from '@/application/library/trackLibraryService'
 import type { QuestEvent } from '@/domain/progression/quests'
-import type { RouteKind, Track } from '@/domain/model'
+import { isCarId, type RouteKind, type Track } from '@/domain/model'
 import type { EditorCommand } from '@/domain/editor/editorState'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -15,6 +16,10 @@ import { projectEditorCommand, projectSceneryRotation } from './editorCommandPro
 import { canAuthorPlayground } from '@/application/playground/access'
 
 import type { ArcadeStorage } from './arcadeDraft'
+
+function canSelectTestCar(state: AppSnapshot, car: unknown): boolean {
+  return state.mode === 'editor' && !state.editor.objectives && !isSharedTrack(state.currentTrack) && isCarId(car)
+}
 
 interface EditorGameDependencies extends ArcadeStorage {
   readonly trackStore: TrackStore
@@ -47,7 +52,7 @@ export class EditorGameCoordinator {
 
   isDirty(): boolean { return this.editorExitFlow.isDirty() }
 
-  startDraft(routeKind?: RouteKind): void { this.editorExitFlow.startDraft(routeKind) }
+  startDraft(routeKind?: RouteKind, drift?: Layout): void { this.editorExitFlow.startDraft(routeKind, drift) }
 
   cancelExit(): void { this.editorExitFlow.resolve('cancel') }
 
@@ -58,7 +63,7 @@ export class EditorGameCoordinator {
   private get editorSession(): EditorSession {
     this.editorSessionInstance ??= new EditorSession(this.dependencies.trackStore, this.dependencies.now, this.dependencies.hasCloud
       ? (track, previous) => {
-        if (isSeededTrack(track) || isSharedTrack(track)) return
+        if (track.drift || isSeededTrack(track) || isSharedTrack(track)) return
         const ready = (candidate: Track): boolean => {
           const { path } = this.dependencies.geometry.get(candidate)
           return validateTrack(candidate, path.totalLength, path).ready
@@ -83,6 +88,7 @@ export class EditorGameCoordinator {
       trackStore: this.dependencies.trackStore,
       librarySnapshot: () => this.dependencies.librarySnapshot(),
       creator: () => this.dependencies.creator(),
+      now: this.dependencies.now,
       applyTrackMutation: (result) => this.dependencies.applyTrackMutation(result),
       persist: (result, complete) => this.dependencies.persist(result, complete),
     })
@@ -92,6 +98,7 @@ export class EditorGameCoordinator {
   dispatchEditorUi(command: AppCommand): boolean {
     if (!isEditorUiCommand(command)) return false
     const rules = this.state.editor.objectives
+    if (command.type === 'select-editor-test-car' && !canSelectTestCar(this.state, command.car)) return true
     if (rules && rules.kind !== 'time-bomb' && command.type === 'set-editor-tool' && command.tool === 'tree') {
       this.openArcadeTool({ type: 'arcade-tool', selection: { mode: 'objects', index: -1 } })
       return true
@@ -171,7 +178,7 @@ export class EditorGameCoordinator {
   }
 
   private saveCurrentTrack(): void {
-    const track = this.state.currentTrack
+    const track = this.editorExitFlow.trackForSave()
     if (!track) return
     if (isSharedTrack(track)) {
       if (this.state.mode === 'editor') this.dependencies.dispatch({ type: 'open-track-name', purpose: 'save-as' })
@@ -181,7 +188,7 @@ export class EditorGameCoordinator {
     this.dependencies.persist(this.editorSession.save(track), saved => {
       this.dependencies.update({
         ...this.state,
-        ...(saved ? { ...this.dependencies.librarySnapshot(), overlay: { type: 'none' } as const } : {}),
+        ...(saved ? { ...this.dependencies.librarySnapshot(), currentTrack: track, overlay: { type: 'none' } as const } : {}),
         notice: saved ? 'Track saved.' : this.dependencies.trackStore.failureReason?.() === 'track_conflict'
           ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
           : 'Save unavailable.',

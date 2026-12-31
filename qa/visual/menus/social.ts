@@ -6,6 +6,8 @@ import type { GiftView } from '@/domain/progression/giftWire'
 import { INBOX_RETENTION_MS, type InboxMessage } from '@/domain/progression/inbox'
 import { defaultOutfitSelections } from '@/domain/progression/outfits'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
+import { circuit as driftLoop } from '@/domain/race/driftLayouts'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { classifyGhostDuration } from '@/domain/track/trackDiscovery'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -159,8 +161,8 @@ async function rejectSigning(): Promise<never> {
 const listingData: readonly Omit<PublicTrackListing, 'publishedAt' | 'preview' | 'revision' | 'myVote'>[] = [
   { trackId: 'a'.repeat(digestLength), name: 'The Docks at Dusk', author: challenger.name, isOwner: false,
     score: 48, shortCode: 'D0CKS', ghostTime: timeToBeat, tags: ['technical', 'bridges'] },
-  { trackId: 'b'.repeat(digestLength), name: 'Long Way Home', author: 'Northstar', isOwner: false,
-    score: 26, shortCode: 'LNG90', ghostTime: 51.73, tags: ['high-speed'] },
+  { trackId: 'b'.repeat(digestLength), name: 'Harbor Loop', author: 'Northstar', isOwner: false,
+    score: 26, shortCode: 'LNG90', routeKind: 'circuit', drift: { seconds: 45, laps: 2 }, tags: ['technical'] },
   { trackId: 'c'.repeat(digestLength), name: 'Sandstone Switchback', author: 'Sasha Drift', isOwner: false,
     score: 18, shortCode: 'S4NDS', ghostTime: 184.21, tags: ['off-road', 'jumps'] },
   { trackId: 'd'.repeat(digestLength), name: track.name, author: 'Racing Finch', isOwner: true,
@@ -170,7 +172,7 @@ const listingData: readonly Omit<PublicTrackListing, 'publishedAt' | 'preview' |
 function listings(): PublicTrackListing[] {
   const { tracks } = menuState()
   return listingData.map((item, index) => {
-    const circuit = item.isOwner ? track : tracks[index] ?? track
+    const circuit = item.drift ? trackFromDriftLayout(driftLoop, item.name) : item.isOwner ? track : tracks[index] ?? track
     return {
       ...item, publishedAt: fixtureTime + index, revision: 'e'.repeat(digestLength), myVote: 0,
       preview: createCatalogPreview(geometry.get(circuit).path, circuit.environmentId),
@@ -197,7 +199,8 @@ function discover(): HTMLElement {
     listPublicTracks: async (_cursor, sort, search = '', filters = {}) => {
       const author = filters.creatorOf ? find(filters.creatorOf).author : undefined
       const query = search.trim().toLowerCase()
-      const matches = items.filter(item => matchesQuery(item, query, filters, author))
+      const matches = items.filter(item => filters.kind === 'all' || Boolean(item.drift) === (filters.kind === 'drift'))
+        .filter(item => matchesQuery(item, query, filters, author))
       matches.sort((a, b) => sort === 'new' ? b.publishedAt - a.publishedAt : b.score - a.score)
       return { items: matches }
     },
@@ -275,6 +278,20 @@ export const socialMenus = {
   ...nearbyMenus,
   'friend-challenge': friendChallenge,
   discover,
+  'drift-share': () => {
+    const course = trackFromDriftLayout(driftLoop, 'Harbor Loop')
+    const modal = createTrackShareModal({ track: course, geometry: geometry.get(course), challenge: undefined,
+      sender: undefined, nearby: noop, exportFile: noop, close: noop })
+    return onDispose(modal.element, modal.dispose)
+  },
+  'drift-publication': () => {
+    const course = { ...trackFromDriftLayout(driftLoop, 'Harbor Loop'), id: asTrackId('harbor-loop'), origin: 'local' as const }
+    const path = geometry.get(course).path
+    return createTrackPublicationModal({ track: course, close: noop, ghost: undefined,
+      validation: validateTrack(course, path.totalLength, path),
+      client: { ...menuCloud(account), acceptCommunityPolicy: rejectSigning, findPublicTrack: async () => null,
+        publishPublicTrack: rejectSigning, unpublishPublicTrack: asyncNoop } })
+  },
   'track-share': () => trackShare(),
   'track-share-challenge': () => trackShare(true),
   'track-publication': publication,

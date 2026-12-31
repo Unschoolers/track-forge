@@ -26,6 +26,12 @@ interface DriftProjectionOptions {
 	readonly random?: RandomSource | undefined
 }
 
+export interface DriftTrialInputCapture {
+	reset(): void
+	recover(): void
+	tick(input: Parameters<RaceStep>[1], status: DriftRun['status']): void
+}
+
 export class DriftTrial {
 	private run: DriftRun | undefined
 	private readonly build: DriftBuild
@@ -37,6 +43,7 @@ export class DriftTrial {
 		private readonly seconds: number,
 		build = DEFAULT_DRIFT_BUILD,
 		private readonly autoAccelerate = false,
+		private readonly capture?: DriftTrialInputCapture,
 	) {
 		this.build = build === DEFAULT_DRIFT_BUILD ? build : createDriftBuild(build)
 	}
@@ -51,12 +58,14 @@ export class DriftTrial {
 			this.seconds,
 			{ reversed: state.reversed, build: this.build },
 		)
+		this.capture?.reset()
 		return this.project(state, this.run, state.elapsed)
 	}
 
 	recover(state: RaceState): RaceState {
 		const run = recoverDriftRun(this.read())
 		this.run = run
+		this.capture?.recover()
 		const recovered = this.project(state, run, state.elapsed, {
 			previousCamera: null,
 			effects: createRaceEffectsState(),
@@ -80,6 +89,7 @@ export class DriftTrial {
 		const controls = this.autoAccelerate ? applyDriftAutoThrottle(previous, input) : input
 		const run = stepDriftRun(previous, controls)
 		this.run = run
+		this.capture?.tick(controls, run.status)
 		const elapsed =
 			state.elapsed +
 			(run.status === 'finished'

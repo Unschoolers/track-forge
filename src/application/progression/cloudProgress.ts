@@ -22,6 +22,7 @@ import type { CloudAccountAccess } from './cloudAccountAccess'
 import type { DrivingMinute, DrivingOwner } from './drivingTimeRecorder'
 import { rehearsalPath, type SeasonRehearsal } from './cloudRehearsal'
 import type { ReplayControl } from '@/domain/race/replayContract'
+import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
 import type { InboxPage } from '@/domain/progression/inbox'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
@@ -45,7 +46,7 @@ import type { DialogueMemory } from '@/domain/dialogue/memory.js'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { isPaintConversionBatchCount, PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, PersonalSyncWrite, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, ReceivedReplayReference, LiveEventClaim } from './cloudProgressWire'
 import { buildCloudAccount, decodeAccountResponse, object, decodeLiveEventList, decodeLiveEventClaim } from './cloudProgressWire'
 
 export type { VehicleSkinCatalogItem, CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, PlayerAuthenticationPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort, GiftClaimResult, LiveEventClaim } from './cloudProgressWire'
@@ -642,11 +643,10 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> { return this.marketplace.findPublicTrack(localTrackId) }
-  publishPublicTrack(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing> {
-    return this.marketplace.publishPublicTrack(localTrackId, content, policyVersion)
+  publishPublicTrack(localTrackId: string, content: string, policyVersion: string, driftProof?: DriftPublicationProof): Promise<PublicTrackListing> {
+    return this.marketplace.publishPublicTrack(localTrackId, content, policyVersion, driftProof)
   }
   unpublishPublicTrack(trackId: string): Promise<void> { return this.marketplace.unpublishPublicTrack(trackId) }
-
   issueRankedRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
     return this.ranked.issueRankedRace(input, signal)
   }
@@ -674,8 +674,8 @@ export class CloudProgressClient implements CloudProgressPort {
   listBlockedCreators(): Promise<readonly BlockedCreator[]> { return this.marketplace.listBlockedCreators() }
   downloadPublicTrack(trackId: string): Promise<DownloadedPublicTrack> { return this.marketplace.downloadPublicTrack(trackId) }
 
-  uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
-    return this.storageClient.uploadPersonal(kind, key, content, signal, baseHash)
+  uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, write?: PersonalSyncWrite): Promise<PersonalSyncItem> {
+    return this.storageClient.uploadPersonal(kind, key, content, signal, write)
   }
   downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }> {
     return this.storageClient.downloadPersonal(kind, id, signal, key)

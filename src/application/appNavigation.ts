@@ -330,9 +330,10 @@ export class AppNavigation {
 
   private closeRaceSetupAndOptions(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'race-setup') {
-      if (this.state.raceAgainSelection) return this.dispatchModeNavigation({ type: 'go-home' })
+      if (this.state.raceAgainSelection && this.state.mode !== 'editor') return this.dispatchModeNavigation({ type: 'go-home' })
       this.dependencies.update({
         ...this.state,
+        raceAgainSelection: undefined,
         overlay: this.state.mode === 'editor' ? { type: 'none' }
           : overlay.returnTo ?? { type: 'track-library', purpose: 'race' },
         notice: null,

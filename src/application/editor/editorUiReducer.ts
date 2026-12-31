@@ -7,7 +7,7 @@ import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 
 const editorActions = [
-  'set-split-status', 'request-split-action',
+  'select-editor-test-car', 'set-split-status', 'request-split-action',
   'set-editor-scenery', 'set-editor-scenery-copy', 'select-editor-scenery', 'set-editor-tool', 'select-editor-crossing',
   'select-editor-point', 'set-editor-surface', 'set-editor-decoration', 'set-editor-structure',
   'set-editor-zone', 'set-editor-zone-edit-mode', 'select-editor-zone', 'set-editor-texture', 'set-editor-terrain-mode', 'set-editor-terrain-radius', 'toggle-editor-grid', 'request-editor-camera',
@@ -115,6 +115,8 @@ type ControlCommand = Exclude<EditorUiCommand, {
 
 function reduceEditorControls(state: EditorUiState, command: ControlCommand): EditorUiState {
   switch (command.type) {
+    case 'select-editor-test-car':
+      return { ...state, testCar: command.car }
     case 'set-editor-surface':
       return { ...state, surface: command.surface }
     case 'set-editor-texture':

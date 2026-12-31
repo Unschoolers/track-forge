@@ -1,4 +1,6 @@
-import { createDriftCard, driftEntries, driftEnvironment, type DriftDispatch, type DriftEntry } from './driftLibraryCards'
+import { createRaceIcon } from '@/ui/components/raceIcon'
+import { DRIFT_PRACTICE, driftPractice } from '@/application/race/driftPractice'
+import { describeDrift } from './driftSolo'
 import { createTrackLibraryControls, type LibraryScope, type TrackLibraryViewState } from './trackLibraryFilters'
 export { captureTrackLibraryViewState, type TrackLibraryViewState } from './trackLibraryFilters'
 import { ArcadeRows, type ArcadeLibrary } from '@/ui/editor/arcadeLibrary'
@@ -23,7 +25,8 @@ import { trackTagLabels, classifyGhostDuration, type TrackTagId } from '@/domain
 import { formatRaceTime } from '@/ui/format'
 
 export interface TrackLibraryActions {
-  readonly drift?: DriftDispatch
+  readonly drift?: (command: { type: 'new-drift-course'; route: 'circuit' | 'point-to-point' }) => void
+  readonly canPublishDrift?: (track: Track) => boolean
   readonly arcade?: ArcadeLibrary
   readonly share: (track: Track) => void
   readonly publish?: (track: Track) => void
@@ -71,7 +74,6 @@ interface LibraryTrackFilters {
 }
 
 interface TrackCardContext {
-  readonly drift: readonly DriftEntry[]
   readonly arcade?: ArcadeRows | undefined
   readonly state: AppSnapshot
   readonly actions: TrackLibraryActions
@@ -146,6 +148,7 @@ function appendTrackLibraryFooter(frame: ReturnType<typeof createModalFrame>, mo
 
 function matchesLibraryScope(track: Track, scope: LibraryScope): boolean {
   switch (scope) {
+    case 'practice': return driftPractice(track)
     case 'official': return OFFICIAL_TRACK_IDS.has(track.id)
     case 'mine': return !isSharedTrack(track) && !isSeededTrack(track)
     case 'downloaded': return isSharedTrack(track)
@@ -155,6 +158,7 @@ function matchesLibraryScope(track: Track, scope: LibraryScope): boolean {
 
 function trackAuthor(track: Track): string | undefined {
   // Some official Cup courses still credit an individual designer.
+  if (driftPractice(track)) return 'Practice'
   if (track.creator) return track.creator.id === TRACK_FORGE_CREATOR.id ? GAME_NAME : track.creator.name
   return isSeededTrack(track) ? GAME_NAME : undefined
 }
@@ -245,6 +249,40 @@ function trackCardAction(context: TrackCardContext, readOnly: boolean): string {
   return context.nearbyHosting ? 'Host' : 'Race'
 }
 
+function trackSelect(track: Track, context: TrackCardContext, action: string) {
+  const { actions, race } = context
+  const practice = driftPractice(track)
+  const key = practice ? (track.routeKind === 'circuit' ? 'drift-new-circuit' : 'drift-new-sprint')
+    : `select-${race ? 'race' : 'edit'}-${track.id}`
+  const control = button('', key, () => {
+    if (practice && track.routeKind) actions.drift?.({ type: 'new-drift-course', route: track.routeKind })
+    else if (race) actions.selectForRace(track.id)
+    else actions.selectForEdit(track.id)
+  }, 'track-card-select')
+  control.setAttribute('aria-label', `${action} ${track.name}${track.drift ? ', Drift' : ''}`)
+  return control
+}
+
+function addDriftSummary(card: HTMLElement, copy: HTMLElement, track: Track) {
+  if (!track.drift || !track.routeKind) return
+  card.classList.add('drift-course-card')
+  const badge = element('span', 'drift-card-label', describeDrift({ routeKind: track.routeKind, ...track.drift }))
+  const icon = createRaceIcon('drift', 'library-mode-icon')
+  icon.setAttribute('aria-label', 'Drift')
+  badge.prepend(icon)
+  copy.append(badge)
+}
+
+function cardGhostTime(track: Track, context: TrackCardContext) {
+  return track.drift ? undefined : track.creatorChallenge?.time ?? context.ghostTime(track)
+}
+
+function appendMastery(copy: HTMLElement, track: Track, length: number, context: TrackCardContext) {
+  if (track.drift || !isDriverXpCourseLengthEligible(length)) return
+  const mastery = trackMastery(context.state.career, track)
+  if (mastery) copy.append(createMasteryStrip(masteryStars(mastery)))
+}
+
 function createTrackCard(track: Track, official: boolean, context: TrackCardContext): HTMLElement {
   const readOnly = isSharedTrack(track)
   const path = context.geometry.get(track).path
@@ -252,22 +290,21 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   const selected = track.id === context.state.currentTrack?.id
   const card = createUiSurface('article', `track-card${context.race ? '' : ' edit'}${selected ? ' selected' : ''}`)
   const action = trackCardAction(context, readOnly)
-  const select = button('', context.race ? `select-race-${track.id}` : `select-edit-${track.id}`,
-    () => context.race ? context.actions.selectForRace(track.id) : context.actions.selectForEdit(track.id), 'track-card-select')
-  select.setAttribute('aria-label', `${action} ${track.name}`)
+  const select = trackSelect(track, context, action)
   select.disabled = context.race && !validation.ready
-  const ghostTime = track.creatorChallenge?.time ?? context.ghostTime(track)
+  const ghostTime = cardGhostTime(track, context)
   const summary = createTrackSummary({ path, firstPoint: track.points[0], title: track.name,
     author: trackAuthor(track) ?? 'Unknown creator', environmentId: normalizeTrackEnvironmentId(track.environmentId),
     ...(ghostTime !== undefined ? { ghostTime: `GHOST · ${formatRaceTime(ghostTime)}`, ghostClass: 'track-card-ghost-time' } : {}) })
+  addDriftSummary(card, summary.copy, track)
   const metadata = createTrackMetadata(track, readOnly)
   appendTrackStatus(summary.copy, select, track, { official, validation, context })
-  const mastery = validation.ready && isDriverXpCourseLengthEligible(path.totalLength) ? trackMastery(context.state.career, track) : undefined
-  if (mastery) summary.copy.append(createMasteryStrip(masteryStars(mastery)))
+  if (validation.ready) appendMastery(summary.copy, track, path.totalLength, context)
   select.append(summary.preview, summary.copy)
-  card.append(select, createFavoriteButton(track, context))
+  card.append(select)
+  if (!driftPractice(track)) card.append(createFavoriteButton(track, context))
   if (metadata) card.append(metadata)
-  const menu = createTrackCardMenu(track, official, context)
+  const menu = createTrackCardMenu(track, official || driftPractice(track), context)
   if (menu) card.append(menu)
   appendCreatorNextStep(card, track, official, { validation, ghostTime, context })
   return card
@@ -289,15 +326,22 @@ function createTrackMetadata(track: Track, readOnly: boolean): HTMLElement | und
   return details
 }
 
+function creatorAction(track: Track, context: TrackCardContext, ghostTime?: number) {
+  const { publish } = context.actions
+  const hasTime = ghostTime !== undefined && Number.isFinite(ghostTime) && ghostTime > 0
+  const verified = track.drift ? context.actions.canPublishDrift?.(track) : hasTime
+  const managePublication = Boolean(publish && (verified || track.shortCode))
+  const label = managePublication ? track.shortCode ? 'Manage publication' : 'Publish track' : track.drift ? 'Test Drift' : 'Test race'
+  return { label, managePublication }
+}
+
 /** The card lens remains the sole optical surface; the next action is a native control. */
 function appendCreatorNextStep(card: HTMLElement, track: Track, official: boolean,
   { validation, ghostTime, context }: { validation: ReturnType<typeof validateTrack>; ghostTime: number | undefined; context: TrackCardContext }): void {
   if (context.race || official || isSeededTrack(track) || isSharedTrack(track) || !validation.ready) return
 
   const publish = context.actions.publish
-  const hasTime = ghostTime !== undefined && Number.isFinite(ghostTime) && ghostTime > 0
-  const managePublication = Boolean(publish && (hasTime || track.shortCode))
-  const label = managePublication ? track.shortCode ? 'Manage publication' : 'Publish track' : 'Test race'
+  const { label, managePublication } = creatorAction(track, context, ghostTime)
   const next = button(label, `creator-next-${track.id}`, () => {
     if (managePublication && publish) publish(track)
     else context.actions.selectForRace(track.id)
@@ -335,6 +379,13 @@ function createFavoriteButton(track: Track, context: TrackCardContext): HTMLButt
   return control
 }
 
+function libraryCourses(state: AppSnapshot, { race, racePicker }: LibraryMode, actions: TrackLibraryActions) {
+  const drift = Boolean(state.driftAvailable && actions.drift && (racePicker || !race))
+  const regular = race ? [...state.tracks, ...OFFICIAL_TRACKS] : state.tracks
+  const libraryTracks = drift ? [...regular, ...DRIFT_PRACTICE] : regular.filter(track => !track.drift)
+  return { drift, libraryTracks }
+}
+
 export function createTrackLibraryModal(
   state: AppSnapshot,
   actions: TrackLibraryActions,
@@ -354,11 +405,9 @@ export function createTrackLibraryModal(
   const libraryContent = element('div', 'track-library-content')
   const list = element('div', 'track-list')
   list.setAttribute('aria-live', 'polite')
-  const drift = driftEntries(state, actions.drift)
-  const libraryTracks = race ? [...state.tracks, ...OFFICIAL_TRACKS] : state.tracks
+  const { drift, libraryTracks } = libraryCourses(state, mode, actions)
   const environments = new Set(libraryTracks.map(track => normalizeTrackEnvironmentId(track.environmentId)))
-  for (const entry of drift) environments.add(driftEnvironment(entry))
-  const controls = createTrackLibraryControls(state, initialViewState, { drift: !!drift.length, environments }, () => {
+  const controls = createTrackLibraryControls(state, initialViewState, { drift, environments }, () => {
     renderTracks()
     // An explicit filter or page change starts a new result view. Reset the
     // previous scroll offset before comparing populated and empty layouts.
@@ -375,7 +424,7 @@ export function createTrackLibraryModal(
   }
   const arcade = !race && state.playgroundAuthor && actions.arcade ? new ArcadeRows(actions.arcade) : undefined
   const cardContext: TrackCardContext = {
-    arcade, drift,
+    arcade,
     state, actions, geometry, race, racePicker, choosingNearby, cupSelection, nearbyHosting, favorites, list, ghostTime: ghostTimeFor,
   }
   const renderTracks = () => {
@@ -384,9 +433,7 @@ export function createTrackLibraryModal(
     const visible = discipline === 'all' && arcade ? arcade.tracks(libraryTracks, scope === 'published') : libraryTracks
     renderLibraryTracks(cardContext, controls, visible, renderTracks)
     if (discipline === 'all') arcade?.showProblem(list)
-    if (drift.length && discipline !== 'race' && state.driftLibrary?.problem) {
-      list.prepend(element('p', 'empty-state', state.driftLibrary.problem))
-    }
+    if (discipline !== 'race' && state.driftProblem) list.prepend(element('p', 'empty-state', state.driftProblem))
   }
   renderTracks()
   if (arcade) void arcade.fill(renderTracks)
@@ -397,24 +444,13 @@ export function createTrackLibraryModal(
   return frame.overlay
 }
 
-function matchesDrift(entry: DriftEntry, filters: LibraryTrackFilters) {
-  if (filters.favoriteOnly || filters.tags.size || filters.duration !== 'all') return false
-  if (filters.scope !== 'all' && filters.scope !== (entry.course ? 'mine' : 'practice')) return false
-  if (filters.environment !== 'all' && filters.environment !== driftEnvironment(entry)) return false
-  return entry.name.toLocaleLowerCase().includes(filters.query)
-}
-
-function matchingEntries(tracks: readonly Track[], entries: readonly DriftEntry[], discipline: TrackLibraryViewState['discipline'],
-  filters: LibraryTrackFilters): readonly (Track | DriftEntry)[] {
-  const courses = discipline === 'race' ? [] : entries.filter(entry => matchesDrift(entry, filters))
-  if (discipline === 'drift') return courses
-  const races = orderLibraryTracks(tracks.filter(track => matchesTrackLibraryFilters(track, filters)), filters.favorites)
-  if (!courses.length) return races
-  // Private courses have no edit timestamp. Keep favorites first and practice layouts last.
-  const split = races.findIndex(track => !filters.favorites.has(track.id))
-  const index = split < 0 ? races.length : split
-  return [...races.slice(0, index), ...courses.filter(entry => entry.course), ...races.slice(index),
-    ...courses.filter(entry => !entry.course)]
+function matchingEntries(tracks: readonly Track[], discipline: TrackLibraryViewState['discipline'], filters: LibraryTrackFilters) {
+  const matches = tracks.filter(track => {
+    if (discipline === 'drift' && !track.drift) return false
+    if (discipline === 'race' && track.drift) return false
+    return matchesTrackLibraryFilters(track, filters)
+  })
+  return orderLibraryTracks(matches, filters.favorites)
 }
 
 function renderLibraryTracks(cardContext: TrackCardContext, controls: ReturnType<typeof createTrackLibraryControls>, libraryTracks: readonly Track[], refresh: () => void): void {
@@ -431,7 +467,7 @@ function renderLibraryTracks(cardContext: TrackCardContext, controls: ReturnType
     duration: view.ghostDuration,
     ghostTime: ghostTimeFor,
   }
-  const filteredTracks = matchingEntries(libraryTracks, cardContext.drift, view.discipline, filters)
+  const filteredTracks = matchingEntries(libraryTracks, view.discipline, filters)
   const pageSize = 32
   const pageCount = Math.max(1, Math.ceil(filteredTracks.length / pageSize))
   view.page = Math.min(view.page, pageCount - 1)
@@ -446,14 +482,10 @@ function renderLibraryTracks(cardContext: TrackCardContext, controls: ReturnType
   pageLabel.textContent = `${view.page + 1} / ${pageCount}`
   pager.hidden = filteredTracks.length <= pageSize
   if (tracks.length === 0) {
-    list.append(element('p', 'empty-state', libraryTracks.length || cardContext.drift.length ? 'No tracks match these filters.' : 'No tracks saved yet.'))
+    list.append(element('p', 'empty-state', libraryTracks.length ? 'No tracks match these filters.' : 'No tracks saved yet.'))
     return
   }
   for (const track of tracks) {
-    if ('layout' in track) {
-      if (cardContext.actions.drift) list.append(createDriftCard(track, cardContext.actions.drift, cardContext.race))
-      continue
-    }
     const item = cardContext.arcade?.card(track, cardContext.geometry, refresh)
     list.append(item ?? createTrackCard(track, OFFICIAL_TRACK_IDS.has(track.id), cardContext))
   }

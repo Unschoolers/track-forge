@@ -17,6 +17,7 @@ export interface TrackPublicationOptions {
   readonly track: Track
   readonly close: () => void
   readonly ghost: CreatorGhostChallenge | undefined
+  readonly driftProof?: import('@/domain/race/driftPublicationProof').DriftPublicationProof | undefined
   readonly validation: TrackValidationResult
   readonly onPublishedCode?: ((shortCode: string) => void | Promise<void>) | undefined
 }
@@ -54,13 +55,22 @@ type PublicationAccess = TrackPublicationOptions & {
   readonly owner: string
 }
 
+function publicationRequirement({ track, validation, driftProof, ghost }: TrackPublicationOptions) {
+  if (!validation.ready) return validation.message
+  if (track.drift) return driftProof ? '' : 'Finish a Drift run on this saved track before publishing.'
+  return ghost ? '' : 'Complete a race on this track to save a creator ghost before publishing.'
+}
+
 function mountPublication(frame: ModalFrame, status: HTMLParagraphElement, options: PublicationAccess): void {
-  const { client, track, close, ghost, validation, onPublishedCode, owner } = options
+  const { client, track, close, ghost, driftProof, onPublishedCode, owner } = options
   const { findPublicTrack, publishPublicTrack, unpublishPublicTrack } = options
   const info = createUiSurface('section', 'market-publication-info')
   const state = element('h3', 'market-track-title', 'Publication status')
-  info.append(state, element('p', 'modal-subtitle', 'Publishing makes a signed read-only copy of this track and its creator ghost available to the community.'))
-  const requirement = !validation.ready ? validation.message : !ghost ? 'Complete a race on this track to save a creator ghost before publishing.' : ''
+  const message = track.drift
+    ? 'We verify your Drift finish before publishing a read-only copy of this track.'
+    : 'Publishing makes a signed read-only copy of this track and its creator ghost available to the community.'
+  info.append(state, element('p', 'modal-subtitle', message))
+  const requirement = publicationRequirement(options)
   if (requirement) info.append(element('p', 'market-requirement', requirement))
   const consent = createCommunityConsent(client, 'publication-accept-rules', render)
   info.append(consent.element)
@@ -78,12 +88,14 @@ function mountPublication(frame: ModalFrame, status: HTMLParagraphElement, optio
   }
   const refresh = createMenuAction('Retry status', 'publication-refresh', () => run(load))
   const publish = createMenuAction('Publish track', 'publication-publish', () => run(async () => {
-    if (!loaded || requirement || !ghost || !consent.allowsSubmit()) return
+    if (!loaded || requirement || !consent.allowsSubmit()) return
     await rememberCommunityPolicy(client)
     if (!current()) throw new Error('Account or screen changed.')
     const content = await serializeSharedTrack(track, ghost)
     if (!current()) throw new Error('Account or screen changed.')
-    const listing = await publishPublicTrack(track.id, content, COMMUNITY_POLICY_VERSION)
+    const listing = driftProof
+      ? await publishPublicTrack(track.id, content, COMMUNITY_POLICY_VERSION, driftProof)
+      : await publishPublicTrack(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
     if (listing.shortCode) status.textContent = `Published · #${listing.shortCode}`
     if (listing.shortCode) await onPublishedCode?.(listing.shortCode)

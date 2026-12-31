@@ -34,6 +34,9 @@ import { activeSceneryZones, activeTexturePaint, appearanceLayerKey, nestedAppea
 import { MAX_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
 import { normalizeEditorZones } from '@/domain/track/sceneryZonesCodec'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
+import { MIN_SPACING } from '@/domain/race/driftLayouts'
+import { validDriftRules } from '@/domain/race/driftRules'
+import { driftRoutePoints, driftStreetPoint, isDriftEditorCommand, validDriftPosition, validDriftRoad } from '@/domain/editor/driftEditorRules'
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import { materializeEditorRoadSections, splitSectionsChanged } from '@/domain/editor/editorRoadSplits'
@@ -61,6 +64,7 @@ import {
 } from '@/domain/editor/editorConstraints'
 
 export interface EditorSnapshot extends NestedAppearanceLayers {
+  readonly drift?: Track['drift']
   readonly objectives?: PlaygroundRules
   readonly routeKind: RouteKind
   readonly recoveryCheckpoints: readonly number[]
@@ -86,6 +90,7 @@ export interface EditorState extends EditorSnapshot {
 export type EditorCommand =
   | { readonly type: 'set-objectives'; readonly rules: PlaygroundRules }
   | { readonly type: 'set-route-kind'; readonly routeKind: RouteKind }
+  | { readonly type: 'set-drift-rules'; readonly seconds: number; readonly laps: number }
   | { readonly type: 'toggle-recovery-checkpoint'; readonly ratio: number }
   | { readonly type: 'move-recovery-checkpoint'; readonly from: number; readonly to: number }
   | { readonly type: 'begin-gesture' }
@@ -181,10 +186,11 @@ export function createEditorState(
   trees: readonly Tree[] = [],
   start: TrackStart = { ratio: 0, reversed: false },
   terrain: TerrainMap = EMPTY_TERRAIN,
-  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint' | 'sceneryZones'> & NestedAppearanceLayers = {},
+  appearance: Pick<Track, 'environmentId' | 'scenery' | 'routeKind' | 'recoveryCheckpoints' | 'autoCheckpoints' | 'splits' | 'texturePaint' | 'sceneryZones' | 'drift'> & NestedAppearanceLayers = {},
 ): EditorState {
   return {
     routeKind: normalizeRouteKind(appearance.routeKind),
+    ...initialDrift(appearance.drift),
     recoveryCheckpoints: appearance.recoveryCheckpoints ?? [],
     autoCheckpoints: appearance.autoCheckpoints === true,
     environmentId: appearance.environmentId ?? DEFAULT_TRACK_ENVIRONMENT_ID,
@@ -204,10 +210,14 @@ export function createEditorState(
   }
 }
 
+function initialDrift(drift: Track['drift']): Pick<EditorState, 'drift'> | Record<string, never> {
+  return drift ? { drift } : {}
+}
 function snapshot(state: EditorState): EditorSnapshot {
   return {
     ...(state.objectives ? { objectives: state.objectives } : {}),
     routeKind: state.routeKind,
+    ...(state.drift ? { drift: state.drift } : {}),
     recoveryCheckpoints: state.recoveryCheckpoints,
     autoCheckpoints: state.autoCheckpoints,
     environmentId: state.environmentId,
@@ -425,20 +435,34 @@ export function applyEditorCommand(
   state: EditorState,
   command: EditorCommand,
 ): EditorCommandResult {
+  if (state.drift && (!isDriftEditorCommand(command.type) || !validDriftPositionCommand(command))) {
+    return { state, rejection: null }
+  }
   const sceneryResult = validateSceneryCommand(state, command)
   if (sceneryResult) return sceneryResult
+  let result: EditorCommandResult
   if (command.type === 'paint-terrain') {
-    return applyTerrainPaint(state, command)
-  }
-  if (command.type === 'expand') return applyExpansion(state, command)
-  if (command.type === 'set-scenery-zones') return applySceneryZones(state, command.zones)
-  return validateEditorChange(state, reduceEditorUnchecked(state, command), command.type)
+    result = applyTerrainPaint(state, command)
+  } else if (command.type === 'expand') result = applyExpansion(state, command)
+  else if (command.type === 'set-scenery-zones') result = applySceneryZones(state, command.zones)
+  else result = validateEditorChange(state, reduceEditorUnchecked(state, command), command.type)
+  const geometryChanged = result.state.points !== state.points || result.state.routeKind !== state.routeKind
+  return state.drift && geometryChanged && !validDriftRoad(result.state.routeKind, result.state.points)
+    ? { state, rejection: null }
+    : result
 }
 
 // Save As must check the new endpoints against split junctions without editing the original or its undo stack.
 export function copyTrackRoute(state: EditorState, track: Track, routeKind?: RouteKind): Track | EditorCommandRejection {
   if (!routeKind || routeKind === state.routeKind) return track
-  const route = { routeKind, start: { ratio: 0, reversed: false } }
+  const route = {
+    routeKind,
+    start: { ratio: 0, reversed: false },
+    ...(track.drift ? {
+      points: driftRoutePoints(track.points, routeKind),
+      drift: { ...track.drift, laps: routeKind === 'circuit' ? track.drift.laps : 1 },
+    } : {}),
+  }
   const { rejection } = validateEditorChange(state, { ...state, ...route }, 'set-route-kind')
   return rejection ?? { ...track, ...route }
 }
@@ -457,7 +481,6 @@ const uncheckedSplitEdits = new Set<EditorCommand['type']>([
 function rejectSplitEdit(state: EditorState, message: string): EditorCommandResult {
   return { state, rejection: { code: 'invalid-split', message } }
 }
-
 function needsSplitValidation(previous: EditorState, next: EditorState, kind: EditorCommand['type']): boolean {
   return next.splits.length > 0 && !uncheckedSplitEdits.has(kind) && splitInputsChanged(previous, next)
 }
@@ -484,7 +507,6 @@ function splitInputsChanged(previous: EditorState, next: EditorState): boolean {
   return next.points !== previous.points || next.routeKind !== previous.routeKind || next.terrain !== previous.terrain ||
     next.start !== previous.start || next.recoveryCheckpoints !== previous.recoveryCheckpoints || next.splits !== previous.splits
 }
-
 function changedAnchorSections(previous: EditorState, next: EditorState, path: ReturnType<typeof buildRoadPath>): string | undefined {
   if (!previous.splits.length || (previous.points === next.points && previous.routeKind === next.routeKind)) return undefined
   const before = buildRoadPath(previous.points, previous.terrain, undefined, previous.routeKind, previous.start?.reversed)
@@ -495,6 +517,14 @@ function changedAnchorSections(previous: EditorState, next: EditorState, path: R
 
 function assignRoadSectionIds(state: EditorState, points: readonly TrackPoint[]): readonly TrackPoint[] {
   return state.splits.length ? materializeEditorRoadSections(points) : points
+}
+function reverseDriftPoints(points: readonly TrackPoint[], routeKind: RouteKind): readonly TrackPoint[] {
+  const first = points[0]
+  const last = points.at(-1)
+  const hasSeam = Boolean(first && last && first.x === last.x && first.y === last.y)
+  if (routeKind !== 'circuit' || !hasSeam || !first) return [...points].reverse()
+  const unique = points.slice(0, -1)
+  return [first, ...unique.slice(1).reverse(), first]
 }
 
 function invalidRoadLength(previous: EditorState, next: EditorState, kind: EditorCommand['type']): boolean {
@@ -512,6 +542,19 @@ export function reduceEditor(
   return applyEditorCommand(state, command).state
 }
 
+function validDriftPositionCommand(command: EditorCommand): boolean {
+  switch (command.type) {
+    case 'move-point': return validDriftPosition(command.point)
+    case 'move-scenery-prop':
+    case 'move-tree': return validDriftPosition(command.position)
+    case 'add-point':
+    case 'insert-point': return validDriftPosition(command.point)
+    case 'add-scenery-prop': return validDriftPosition(command.prop)
+    case 'add-tree': return validDriftPosition(command.tree)
+    default: return true
+  }
+}
+
 type UncheckedCommandType = Exclude<EditorCommand['type'], 'expand' | 'set-scenery-zones'>
 type CommandsByType = { [Kind in UncheckedCommandType]: Extract<EditorCommand, { type: Kind }> }
 type EditorCommandHandlers = {
@@ -523,7 +566,20 @@ const editorCommandHandlers: EditorCommandHandlers = {
     return state.objectives?.kind === rules.kind && rules !== state.objectives ? patchEditorState(state, { objectives: rules }) : state
   },
   'set-route-kind'(state, command) {
-    return state.objectives || state.routeKind === command.routeKind ? state : patchEditorState(state, { routeKind: command.routeKind })
+    if (state.objectives || state.routeKind === command.routeKind) return state
+    return patchEditorState(state, {
+      routeKind: command.routeKind,
+      ...(state.drift && command.routeKind === 'point-to-point' ? { points: driftRoutePoints(state.points, command.routeKind) } : {}),
+      ...(state.drift && command.routeKind === 'point-to-point' && state.drift.laps !== 1
+        ? { drift: { ...state.drift, laps: 1 } }
+        : {}),
+    })
+  },
+  'set-drift-rules'(state, command) {
+    if (!state.drift || !validDriftRules({ seconds: command.seconds, laps: command.laps }, state.routeKind)) return state
+    return command.seconds === state.drift.seconds && command.laps === state.drift.laps
+      ? state
+      : patchEditorState(state, { drift: { seconds: command.seconds, laps: command.laps } })
   },
   'toggle-recovery-checkpoint'(state, command) {
     const updated = toggleAuthoredCheckpoint(state.recoveryCheckpoints, command.ratio)
@@ -543,7 +599,8 @@ const editorCommandHandlers: EditorCommandHandlers = {
         }
   },
   'add-point'(state, command) {
-    const points = assignRoadSectionIds(state, [...state.points, command.point])
+    const point = state.drift ? driftStreetPoint(command.point) : command.point
+    const points = assignRoadSectionIds(state, [...state.points, point])
     return patchEditorState(state, {
       points,
       ...(state.autoCheckpoints ? {
@@ -583,10 +640,13 @@ const editorCommandHandlers: EditorCommandHandlers = {
     const current = state.points[command.index]
     if (!current) return state
     const points = [...state.points]
-    points[command.index] = { ...current, ...command.point }
+    points[command.index] = state.drift
+      ? driftStreetPoint({ ...current, ...command.point })
+      : { ...current, ...command.point }
     return patchEditorState(state, { points })
   },
   'paint-point'(state, command) {
+    if (state.drift) return state
     const current = state.points[command.index]
     if (!current) return state
     const points = [...state.points]
@@ -657,10 +717,11 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'insert-point'(state, command) {
     const index = Math.max(0, Math.min(state.points.length, command.index))
+    const point = state.drift ? driftStreetPoint(command.point) : command.point
     return patchEditorState(state, {
       points: assignRoadSectionIds(state, [
         ...state.points.slice(0, index),
-        command.point,
+        point,
         ...state.points.slice(index),
       ]),
     })
@@ -771,6 +832,10 @@ const editorCommandHandlers: EditorCommandHandlers = {
       : state
   },
   'reverse-track-direction'(state) {
+    if (state.drift) {
+      const points = reverseDriftPoints(state.points, state.routeKind)
+      return points.length > 1 ? patchEditorState(state, { points }) : state
+    }
     if (state.routeKind !== 'circuit') return state
     return patchEditorState(state, {
       start: {
@@ -840,11 +905,13 @@ const editorCommandHandlers: EditorCommandHandlers = {
     })
   },
   'finalize-draw'(state, command) {
-    const points = finalizeDrawGesture(
+    const drawn = finalizeDrawGesture(
       state.points,
       command.startIndex,
       command.zoom,
+      state.drift ? MIN_SPACING : 0,
     )
+    const points = state.drift ? drawn.map(driftStreetPoint) : drawn
     return points === state.points
       ? state
       : patchEditorState(state, {
@@ -854,6 +921,10 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'normalize-loop'(state) {
     if (state.routeKind !== 'circuit') return state
+    if (state.drift) {
+      const points = driftRoutePoints(state.points, state.routeKind)
+      return points === state.points ? state : patchEditorState(state, { points })
+    }
     const points = normalizeClosedLoop(state.points)
     return points === state.points
       ? state

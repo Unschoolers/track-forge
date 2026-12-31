@@ -2,7 +2,11 @@
 
 Track libraries and cloud backups stay private unless a player explicitly publishes a track. Signed-in players can browse published tracks and download them through the same validated import path as file and Nearby sharing. Downloads are separate, read-only originals; Save as creates an editable copy. The library filters personal tracks and imported tracks, including existing shared imports.
 
-Publication uses the same signed export format and creator-ghost package as sharing. A published track must pass the game's race-readiness validation and contain a valid signed creator ghost. The publisher's saved ghost is selected using the current race setup when available, then another saved setup for the same track revision. A completed saved ghost remains eligible even if the driver respawned (manually or automatically); recovery cuts and the recorded time are preserved in the signed replay. A track edit changes its race revision, so an old ghost does not satisfy this requirement. The server independently validates the signed import, ghost, and race readiness before making it public.
+All publications use the signed sharing format and pass race-readiness validation. Discover requests both race types by default. Its race type filter applies before pagination. Clients without a `kind` parameter receive only standard races.
+
+Drift tracks carry the lap count and deadline. The publisher must include the input recording from a valid finish as a separate request field. An isolated worker replays the recording against the signed course and rejects incomplete runs, timeouts and invalid inputs. The public copy contains only the signed course. Selecting **Drift** opens Solo setup. These listings are excluded from ranked time trials.
+
+Standard races require a valid signed creator ghost. The publisher's saved ghost is selected using the current race setup when available, then another saved setup for the same track revision. A completed saved ghost remains eligible even if the driver respawned (manually or automatically); recovery cuts and the recorded time are preserved in the signed replay. A track edit changes its race revision, so an old ghost does not satisfy this requirement. The server independently validates the signed import, ghost, and race readiness before making it public.
 
 The API authenticates each request and derives publication ownership from the account, not the creator ID in the file. Only that account can unpublish its listing. The credited creator name in a shared track is attribution, not proof of authorship; the signature proves package integrity, not the author's account identity or that a ghost was driven by a human. Republishing replaces the public snapshot; previously downloaded copies remain in players' libraries. Unpublishing removes the public listing and prevents new downloads without deleting those copies.
 
@@ -48,7 +52,7 @@ library metadata without changing the signed source.
 
 The marketplace and local library can filter by environment, up to three shared
 track tags and ghost duration. Selected tags must all match; a track can have
-up to three preset tags. Drift is a separate local course type. Older tracks and listings with the retired “Drifting” tag remain readable. The editor, filters and track details show only current tags. Editing tags frees the retired slot without rewriting saved tracks during browsing.
+up to three preset tags. Drift is a race type, so it has its own filter and uses the same tags. Older tracks and listings with the retired “Drifting” tag remain readable. The editor, filters and track details show only current tags. Editing tags frees the retired slot without rewriting saved tracks during browsing.
 Duration uses an actual saved ghost: Short is under 60 seconds, Medium is
 60 through 180 seconds, and Long is over 180 seconds. Tracks with no saved
 ghost do not match a duration filter. The marketplace applies filters before
@@ -72,9 +76,9 @@ Other players' published circuits expose Race as the primary action and Save to 
 
 ## Unified track browsing
 
-Guests and registered players can switch between **All**, **Races** and **Drift**. The star filters favorites. **More filters** groups My tracks, Downloaded and Official with environment, ghost duration and race tags. The Drift view keeps environment and offers My tracks and Practice. Starting a Drift run, opening Workshop or changing a filter never queries the public catalog.
+Guests and registered players can switch between **All**, **Races** and **Drift**. The star filters favorites. **More filters** groups My tracks, Downloaded and Official with environment, ghost duration and race tags. The Drift view offers My tracks, Downloaded and Practice alongside environment and tags. It hides ghost duration. Starting a Drift run, opening Workshop or changing a filter never queries the public catalog.
 
-**Discover** opens the server-backed race catalog from All or Races. Back restores the local browser and its filters. Race Setup keeps the Discover origin for its own Back action. Cup and Nearby pickers stay limited to their supported race tracks.
+**Discover** opens the public catalog from the track picker. Its All, Races and Drift filters apply to published tracks. Back restores the local browser and its filters. Race Setup keeps the Discover origin for its own Back action. Cup and Nearby pickers stay limited to their supported race tracks.
 
 ## Creator browsing
 

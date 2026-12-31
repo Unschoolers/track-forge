@@ -12,18 +12,36 @@ import { decodeContent } from '../infrastructure/compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
 import { readReceivedReplay } from '../verification/receivedReplay.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
+import { hasStoredDriftRoad, isStoredDriftCourse } from '../../../../src/domain/track/splitStorage.js'
 
-async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
+type SyncSaveBody = { key: string; content: string; payload: unknown; driftRequest: boolean; baseHash?: string | null }
+type SyncSaveWire = { key?: unknown; content?: unknown; driftContent?: unknown; baseHash?: unknown }
+
+async function readSaveBody(request: HttpRequest, maximum: number): Promise<SyncSaveBody> {
   const raw = await request.text()
   if (Buffer.byteLength(raw) > maximum * 6 + 4096) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Sync request too large.')
-  let body: { key?: unknown; content?: unknown; baseHash?: unknown }
+  let body: SyncSaveWire
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync JSON.') }
+  return decodeSyncSaveBody(body, maximum)
+}
+
+function decodeSyncSaveBody(body: SyncSaveWire, maximum: number): SyncSaveBody {
   if (!body || typeof body.key !== 'string' || !body.key || body.key.length > 512 ||
-      typeof body.content !== 'string' || !body.content ||
       (body.baseHash !== undefined && body.baseHash !== null && !isDigest(body.baseHash))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync item.')
-  if (Buffer.byteLength(body.content) > maximum) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Sync item too large.')
-  try { JSON.parse(body.content) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync content.') }
-  return { key: body.key, content: body.content, ...(body.baseHash === undefined ? {} : { baseHash: body.baseHash as string | null }) }
+  return { key: body.key, ...readSyncPayload(body, maximum),
+    ...(body.baseHash === undefined ? {} : { baseHash: body.baseHash }) }
+}
+
+function readSyncPayload({ content: legacyContent, driftContent }: SyncSaveWire, maximum: number) {
+  const driftRequest = driftContent !== undefined
+  const content = driftRequest ? driftContent : legacyContent
+  if (typeof content !== 'string' || !content || (driftRequest && legacyContent !== undefined)) {
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync item.')
+  }
+  if (Buffer.byteLength(content) > maximum) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Sync item too large.')
+  let payload: unknown
+  try { payload = JSON.parse(content) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync content.') }
+  return { content, payload, driftRequest }
 }
 
 async function findVersion(store: SyncStore, id: string, key: string | null) {
@@ -55,7 +73,7 @@ async function findVersion(store: SyncStore, id: string, key: string | null) {
 export async function readPersonalSyncItem(store: SyncStore, id: string, key: string | null) {
   const { userId, kind, maximum } = store
   const row = await findVersion(store, id, key)
-  if (!row || row.retirement) throw new HttpError(HTTP_STATUS.notFound, 'Sync item not found.')
+  if (!row || row.retirement || (row.drift && !store.driftTrackSync)) throw new HttpError(HTTP_STATUS.notFound, 'Sync item not found.')
   const info = metadata(row, userId, kind)
   if (info.id !== id || (key !== null && info.key !== key)) throw new HttpError(HTTP_STATUS.notFound, 'Sync version changed; retry synchronization.')
   const content = decodeContent(row.payload, maximum)
@@ -187,6 +205,7 @@ export async function listPersonalSyncItems(store: SyncStore, cursor: string | n
     legacyLookups: merged.legacyLookups, retrievedRows: metrics.retrievedRows, returnedKeys: merged.rows.length,
     queryCount: metrics.queryCount, requestCharge: metrics.requestCharge, durationMs: Math.round(performance.now() - started) })
   return { items, ...(retirements.length ? { retirements } : {}),
+    ...(store.driftTrackSync ? { driftTrackSync: 1 as const } : {}),
     ...(merged.more && merged.after ? { cursor: encodeListingCursor(merged.after) } : {}) }
 }
 
@@ -216,20 +235,41 @@ async function protectPreviousTrack(store: SyncStore, current: SyncDocument | nu
   protectLegacyChallenge(source, store.maximum)
 }
 
-async function saveItem(store: SyncStore, request: HttpRequest, origin: string | undefined) {
-  const { maximum, kind, readCurrent, latestLegacy, userId, partition, container } = store
-  const body = await readSaveBody(request, maximum)
-  const key = body.key
-  const hash = digest(body.content)
-  const current = await readCurrent(key)
+function readDriftDiscipline(store: SyncStore, { payload, key, driftRequest }: SyncSaveBody): true | undefined {
+  const driftPayload = store.kind === 'track' && payload && typeof payload === 'object' &&
+    (Object.hasOwn(payload, 'drift') || hasStoredDriftRoad(payload))
+  if (!driftRequest && !driftPayload) return undefined
+  if (!driftRequest || !store.driftTrackSync || !isStoredDriftCourse(payload, key)) {
+    throw new HttpError(HTTP_STATUS.badRequest, 'Unsupported Drift track backup.')
+  }
+  return true
+}
+
+async function prepareSyncSave(store: SyncStore, request: HttpRequest) {
+  const body = await readSaveBody(request, store.maximum)
+  const drift = readDriftDiscipline(store, body)
+  const { key, content } = body
+  const hash = digest(content)
+  const current = await store.readCurrent(key)
   if (current?.retirement) throw new HttpError(HTTP_STATUS.conflict, 'Track ID retired; synchronize using an updated game.')
-  if (current?.hash === hash) return response(HTTP_STATUS.ok, metadata(current, userId, kind), origin)
-  const previous = current ?? await latestLegacy(key)
+  const previous = current ?? await store.latestLegacy(key)
+  if (previous && previous.drift !== drift) throw new HttpError(HTTP_STATUS.conflict, 'Cloud track discipline changed; keep both tracks under distinct IDs.')
   validateSyncWrite(current, previous, body.baseHash, hash)
   await protectPreviousTrack(store, current, previous, hash)
-  const etag = current?._etag
-  if (current && !etag) throw new Error('Current sync document has no ETag.')
-  const document = currentSyncDocument(store, key, body.content, hash, previous)
+  return { current, previous, key, content, hash, drift }
+}
+
+async function saveItem(store: SyncStore, request: HttpRequest, origin: string | undefined) {
+  const { kind, userId } = store
+  const { current, previous, key, content, hash, drift } = await prepareSyncSave(store, request)
+  if (current?.hash === hash) return response(HTTP_STATUS.ok, metadata(current, userId, kind), origin)
+  const document = currentSyncDocument(store, key, content, hash, { previous, drift })
+  const saved = await commitSyncSave(store, document, current?._etag)
+  return response(HTTP_STATUS.ok, metadata(saved, userId, kind), origin)
+}
+
+async function commitSyncSave(store: SyncStore, document: SyncDocument, etag?: string): Promise<SyncDocument> {
+  const { readCurrent, partition, container } = store
   try {
     if (etag) await withCosmosRetry(() => container.item(document.id, partition).replace(document, {
       accessCondition: { type: 'IfMatch', condition: etag },
@@ -237,11 +277,11 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
     else await withCosmosRetry(() => container.items.create(document))
   } catch (error) {
     if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
-    const committed = await readCurrent(key)
-    if (committed?.hash === hash) return response(HTTP_STATUS.ok, metadata(committed, userId, kind), origin)
+    const committed = await readCurrent(document.key)
+    if (committed?.hash === document.hash && committed.drift === document.drift) return committed
     throw new HttpError(HTTP_STATUS.conflict, 'Cloud snapshot changed; synchronize before saving.')
   }
-  return response(HTTP_STATUS.ok, metadata(document, userId, kind), origin)
+  return document
 }
 
 
@@ -268,7 +308,8 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     const rawKind = request.query.get('kind')
     if (!rawKind || !Object.hasOwn(kinds, rawKind)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync kind.')
     const kind = rawKind as Kind
-    const store = createSyncStore(cosmosContainer(config, kinds[kind][0]), userId, kind)
+    const driftTrackSync = kind === 'track' && request.query.get('driftTrackSync') === '1'
+    const store = createSyncStore(cosmosContainer(config, kinds[kind][0]), userId, kind, driftTrackSync)
     if (request.method === 'GET') {
       return await readSyncRequest(request, store, origin, context)
     }

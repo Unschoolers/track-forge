@@ -86,7 +86,14 @@ export interface RoadSplit {
   readonly interior: readonly TrackPoint[]
 }
 
+export interface DriftRules {
+  readonly seconds: number
+  readonly laps: number
+}
+
 export interface Track extends NestedAppearanceLayers {
+  /** Omitted for standard races. The road and scenery always belong to this track. */
+  readonly drift?: DriftRules
   readonly splits?: readonly RoadSplit[]
   readonly id: TrackId
   readonly name: string
