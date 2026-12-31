@@ -2,14 +2,22 @@
 
 ## Solo Drift
 
-Sign in with the configured owner account and open **Home → Solo → Drift** or **Choose track → Drift**. Pick a saved course, S-bend or Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. **Edit course** opens the full Track Editor with the selected car.
+Sign in with the configured owner account and open **Home → Solo → Drift** or **Choose track → Drift**. Pick a saved course, S-bend or Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. The **Edit course** icon opens the full Track Editor with the selected car.
 
 - The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
 - The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
 - **Retry** restarts the same course and car with a fresh score and clock. **Setup** returns to car selection. Back returns to the course list. **Pause → Back to course** leaves without a result.
-- Results last only for this run. Solo and editor test drives use the same isolated race session. Neither writes race history, personal bests, ghosts, rewards or progression. Guests and other accounts have no entry point. Live owner checks cover selection, launch and driving.
+- Solo and editor test drives use the same isolated race session. Only a valid Solo finish can set a local personal best. Neither mode writes regular race history, ghosts, rewards or progression. Guests and other accounts have no entry point. Live owner checks cover selection, launch, driving and the return from a run.
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. The parking texture repeats across the camera view. Course paint is baked on launch and released when the scene closes.
+
+## Local Solo personal bests
+
+The score under the selected car is the target for that Drift setup on this device. A higher banked score wins. For equal scores, the earlier finish wins using the unrounded crossing time. An exact tie keeps the existing record. The finish screen shows the improvement in points or time. A timeout, quit, restart or editor Play session never sets a record.
+
+The key includes the owner, Drift scoring revision, preset or saved course ID, route geometry and direction, lap count, time limit, car and four Drift settings. A rename keeps the best. Saving a copy starts fresh. Restoring the previous route, rules or tune brings its best back. Pedal mode, regular garage settings and cosmetic choices do not split records.
+
+Only score and elapsed time are stored with a format version. No replay or cloud sync is involved. Setup loads the current four targets and launch captures the active one. The result compares with storage again before writing. If a read or write fails, the run still finishes and the old record stays untouched. Clearing app or site data removes these local records.
 
 ## Private courses
 
@@ -64,7 +72,7 @@ These are curve endpoints. Yellow typically runs below the upper end, so it keep
 Run the following from the repository root.
 
 ```sh
-npm run test:fast -- tests/application/driftPreview.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts tests/infrastructure/driftCourseRepository.test.ts tests/ui/driftCourses.test.ts tests/ui/playground.test.ts
+npm run test:fast -- tests/application/driftPreview.test.ts tests/application/driftBests.test.ts tests/infrastructure/driftBestRepository.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts tests/infrastructure/driftCourseRepository.test.ts tests/ui/driftCourses.test.ts tests/ui/playground.test.ts
 AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts qa/lanes/driftGarage.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
 npm run qa:garage
 npm run qa:menus -- --screens drift-new,drift-library,drift-blank,drift-drawing,drift,drift-solo,drift-finish,drift-timeout,drift-pause
@@ -92,4 +100,4 @@ The opt-in handling benchmark also logs a powered switch, partial steering and a
 
 Before opening the mode to players, compare matched normal and Drift runs on Galaxy S25 at Medium. Record cold load, p95 and p99 frame times, memory and sustained frame rate after thermal warmup. Check touch input and minimap clearance in both orientations. For isolated handling experiments, run `npm run dev` and open [/qa/visual/drift/](/qa/visual/drift/). That standalone Canvas 2D lab cannot predict Phaser performance.
 
-Shared tracks, records, ghosts, Nearby, verified Weekly Drift Cups and any verifier revision need separate review.
+Shared tracks, public records, ghosts, Nearby, verified Weekly Drift Cups and any verifier revision need separate review.

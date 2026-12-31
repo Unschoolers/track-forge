@@ -9,15 +9,16 @@ import { createTuningRow, updateTuningPoints } from '@/ui/components/tuningRow'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
+import { DRIFT_LABELS } from '@/ui/components/tuningStatPresentation'
 import { createModalFrame } from './modalFrame'
 
 type DriftGarage = Extract<AppOverlay, { type: 'drift-garage' }>
 const panels = new WeakMap<DriftGarage, HTMLElement>()
 const settings = {
-  steering: { label: 'Steering lock', help: 'Raise it to turn tighter at full steering.' },
-  rearGrip: { label: 'Rear grip', help: 'Lower it to slide longer. Raise it to straighten sooner.' },
-  power: { label: 'Power', help: 'Raise it to accelerate harder through a slide.' },
-  braking: { label: 'Brake bite', help: 'Lower it to lose less speed when you tap the brake.' },
+  steering: { label: DRIFT_LABELS.steering, help: 'Raise it to turn tighter at full steering.' },
+  rearGrip: { label: DRIFT_LABELS.rearGrip, help: 'Lower it to slide longer. Raise it to straighten sooner.' },
+  power: { label: DRIFT_LABELS.power, help: 'Raise it to accelerate harder through a slide.' },
+  braking: { label: DRIFT_LABELS.braking, help: 'Lower it to lose less speed when you tap the brake.' },
 } satisfies Record<DriftAttribute, { label: string; help: string }>
 
 function carArtwork(car: CarId) {

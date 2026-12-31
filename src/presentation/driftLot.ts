@@ -13,7 +13,8 @@ import yellow from '@/assets/vehicles/yellow.webp'
 const CONE = { stampOffset: 34, radius: 12, size: 24, density: 2, stride: 5 }
 const HEX = { radix: 16, digits: 6 }
 const GATE = { offset: 61, width: 10, length: 12, stroke: 2, square: 8, pairs: 2 }
-const ARROW = { stride: 30, first: 14, halfWidth: 12, tail: 6, tip: 5 }
+const EDGE = { overview: 5, world: 1.6 }
+const ARROW = { mapScale: 2, stride: 30, first: 14, halfWidth: 12, tail: 6, tip: 5 }
 
 export const paints = { blue, red, green, yellow }
 
@@ -96,11 +97,12 @@ function offset(point: RoadRibbonSample, distance: number) {
   return { x: point.center.x + point.normal.x * distance, y: point.center.y + point.normal.y * distance }
 }
 
-function drawArrow(ctx: CanvasRenderingContext2D, point: RoadRibbonSample) {
+function drawArrow(ctx: CanvasRenderingContext2D, point: RoadRibbonSample, overview: boolean) {
   ctx.save()
   ctx.translate(point.center.x, point.center.y)
   ctx.rotate(Math.atan2(point.tangent.y, point.tangent.x))
-  ctx.strokeStyle = '#fff6d387'
+  if (overview) ctx.scale(ARROW.mapScale, ARROW.mapScale)
+  ctx.strokeStyle = overview ? '#fff6d3dc' : '#fff6d387'
   ctx.lineWidth = 4
   ctx.beginPath()
   ctx.moveTo(-ARROW.tail, -ARROW.halfWidth)
@@ -110,7 +112,8 @@ function drawArrow(ctx: CanvasRenderingContext2D, point: RoadRibbonSample) {
   ctx.restore()
 }
 
-export function lot(path: RoadPath, course: DriftCourse, surface?: CanvasPattern) {
+/** Only the Solo overview supplies its parking texture. Race and editor paint at world scale. */
+export function lot(path: RoadPath, course: DriftCourse, overview?: CanvasPattern) {
   const samples = buildRoadRibbon(path)
   if (!samples[0]) throw new Error('Missing ribbon')
   const sprite = coneSprite(samples[0])
@@ -121,17 +124,19 @@ export function lot(path: RoadPath, course: DriftCourse, surface?: CanvasPattern
   const lane = trace(path.points, path.closed)
   const arrows = samples.filter((_, i) => i % ARROW.stride === ARROW.first)
   return (ctx: CanvasRenderingContext2D, center: Vector2, radius: number) => {
-    if (surface) {
-      ctx.fillStyle = surface
+    if (overview) {
+      ctx.fillStyle = overview
+      ctx.fillRect(center.x - radius, center.y - radius, radius + radius, radius + radius)
+      ctx.fillStyle = '#05172a66'
       ctx.fillRect(center.x - radius, center.y - radius, radius + radius, radius + radius)
     }
-    ctx.strokeStyle = '#080d1a4d'
+    ctx.strokeStyle = overview ? '#030a17a6' : '#080d1a4d'
     ctx.lineWidth = DRIFT_HALF_WIDTH + DRIFT_HALF_WIDTH
     ctx.stroke(lane)
-    for (const point of arrows) drawArrow(ctx, point)
+    for (const point of arrows) drawArrow(ctx, point, !!overview)
     for (const gate of course.gates) paintGate(ctx, gate)
-    ctx.strokeStyle = '#ffc95dad'
-    ctx.lineWidth = 1.6
+    ctx.strokeStyle = overview ? '#ffb15e' : '#ffc95dad'
+    ctx.lineWidth = overview ? EDGE.overview : EDGE.world
     for (const edge of border) {
       ctx.stroke(edge.line)
       for (const cone of edge.cones) {

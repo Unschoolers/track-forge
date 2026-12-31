@@ -5,6 +5,7 @@ import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { raceAgainTrackFields } from '@/application/appState'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
+import { type DriftAttempt, driftBestTargets, returnToDrift, withDriftBests } from './driftBests'
 import { DriftCourseFlow } from './driftCourseFlow'
 import { createDriftBuild, DEFAULT_DRIFT_BUILDS, type DriftBuild } from '@/domain/race/driftBuild'
 import { isCarId, type CarId, type Track } from '@/domain/model'
@@ -40,6 +41,7 @@ import type { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
 import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
 interface RaceGameDependencies {
+  readonly driftBests: import('../ports/driftBestStore').DriftBestStore | undefined
   readonly driftCourses: import('../ports/driftCourseStore').DriftCourseStore | undefined
   readonly createDriftId: () => string
   readonly preferencesStore: PreferencesStore
@@ -72,8 +74,7 @@ const DRIVE_TIME_DECIMALS = 2
 type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
 type DriftCommand = Extract<AppCommand, { type: 'start-drift' }>
 type DriftEditorCommand = Extract<AppCommand, { type: 'open-drift' | 'start-drift' | 'tune-drift' | 'save-drift-build' }>
-type DriftReturn = Pick<import('../appState').DriftOverlay, 'source' | 'course' | 'solo'> & Pick<DriftCommand, 'layout' | 'car'> & Pick<AppSnapshot, 'currentTrack'> & {
-  readonly owner: string
+type DriftReturn = DriftAttempt & Pick<AppSnapshot, 'currentTrack'> & {
   readonly epoch: number | undefined
 }
 type ArcadeReturn = Pick<AppSnapshot, 'currentTrack'> & { readonly card: ArcadeCard; readonly proof: () => unknown }
@@ -106,6 +107,7 @@ export class RaceGameCoordinator {
         if (owner) void this.launchDrift(state.overlay, { owner, epoch: dependencies.challengeEpoch?.(),
           layout: driftLayout(state, draft), car: draft.car, currentTrack: state.currentTrack })
       },
+      bests: dependencies.driftBests,
       store: dependencies.driftCourses, createId: dependencies.createDriftId,
       owner: () => dependencies.driftOwner?.(), epoch: () => dependencies.challengeEpoch?.(),
       available: () => !!this.driftEditorOwner(this.state),
@@ -190,7 +192,7 @@ export class RaceGameCoordinator {
     if (command.type === 'open-drift') {
       if (state.overlay.type === 'none') this.courses.openEditor(state, owner)
     } else if (command.type === 'save-drift-build') {
-      this.saveDriftBuild(command.build)
+      this.saveDriftBuild(command.build, owner)
     } else if (state.overlay.type === 'drift' && isCarId(command.car)) {
       if (command.type === 'tune-drift') {
         this.dependencies.update({ ...state, overlay: { type: 'drift-garage', car: command.car, editor: state.overlay }, notice: null })
@@ -209,7 +211,7 @@ export class RaceGameCoordinator {
       layout, car, currentTrack: this.state.currentTrack })
   }
 
-  private saveDriftBuild(build: DriftBuild): void {
+  private saveDriftBuild(build: DriftBuild, owner: string): void {
     const state = this.state
     const { overlay } = state
     if (overlay.type !== 'drift-garage') return
@@ -226,7 +228,9 @@ export class RaceGameCoordinator {
       this.dependencies.update({ ...state, notice: 'Could not save this Drift setup. Try again.' })
       return
     }
-    this.dependencies.update({ ...state, preferences, overlay: overlay.editor, notice: 'Drift setup saved.' })
+    const selection = overlay.editor.solo ? { ...overlay.editor, car: overlay.car } : overlay.editor
+    const editor = withDriftBests(selection, owner, preferences, this.dependencies.driftBests)
+    this.dependencies.update({ ...state, preferences, overlay: editor, notice: 'Drift setup saved.' })
   }
 
   private sameDriftOwner(context: DriftReturn): boolean {
@@ -246,8 +250,10 @@ export class RaceGameCoordinator {
       if (driftEditor && (driftEditor !== this.state.driftEditor || editor !== this.state.editor)) return
       if (!this.canLaunchDrift(overlay, context)) return
       const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences)
+      const attempt = context.solo && this.dependencies.driftBests
+        ? { ...context, bestTarget: driftBestTargets(context, this.state.preferences)(context.car) } : context
       if (!this.startEditorTestDriveSession(track, setup)) throw new Error('Drift preview unavailable')
-      this.driftReturn = context
+      this.driftReturn = attempt
       this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, editorTestDrive: true,
         overlay: { type: 'none' }, notice: null })
     } catch {
@@ -260,16 +266,14 @@ export class RaceGameCoordinator {
   private leaveDrift(state: AppSnapshot, context: DriftReturn): AppSnapshot {
     this.driftReturn = undefined
     const result = driftResult(this.dependencies.raceSession.snapshot())
-    const { layout, car, currentTrack } = context
+    const { currentTrack } = context
     if (state.driftEditor) {
       const restored: AppSnapshot = { ...state, currentTrack, mode: 'editor', editorTestDrive: undefined,
         paused: false, overlay: { type: 'none' }, notice: driftTestResult(result) }
       return this.sameDriftOwner(context) ? restored : exitDriftDraft(restored, state.driftEditor)
     }
-    const overlay: AppSnapshot['overlay'] = this.sameDriftOwner(context) ? { type: 'drift', layout, car,
-      ...(context.source ? { source: context.source } : {}), ...(context.course ? { course: context.course } : {}),
-      ...(context.solo ? { solo: true } : {}), ...(result ? { result } : {}),
-    } : { type: 'none' }
+    const overlay: AppSnapshot['overlay'] = this.sameDriftOwner(context)
+      ? returnToDrift(context, result, this.dependencies.driftBests) : { type: 'none' }
     return { ...state, currentTrack, mode: 'home', editorTestDrive: undefined, paused: false, overlay, notice: null }
   }
 

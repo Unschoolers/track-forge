@@ -113,7 +113,12 @@ export interface DriftOverlay {
   readonly layout?: import('@/domain/race/driftLayouts').Layout
   readonly car?: CarId
   readonly solo?: true
+  /** Missing means no finish yet, null means a read failed for this build. */
+  readonly bests?: Readonly<Partial<Record<CarId, import('./ports/driftBestStore').DriftBest | null>>>
   readonly result?: {
+    readonly newBest?: true
+    readonly previousBest?: import('./ports/driftBestStore').DriftBest
+    readonly bestUnavailable?: true
     readonly finished: boolean
     readonly score: number
     readonly bestSlide: number
