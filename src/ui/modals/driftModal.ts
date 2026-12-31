@@ -1,3 +1,6 @@
+import { CAR_SPECS } from '@/domain/config'
+import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import type { DriftOverlay } from '@/application/appState'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
@@ -7,7 +10,7 @@ import { createModalFrame } from './modalFrame'
 import '@/styles/drift.css'
 
 const panels = new WeakMap<DriftOverlay, HTMLElement>()
-const cars = CAR_IDS.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))
+const cars = CAR_IDS.map(value => ({ value, label: CAR_SPECS[value].name }))
 
 function summary(result: DriftOverlay['result']): string {
   if (!result) return 'Tap the brake as you turn. Link corners to multiply your points.'
@@ -29,9 +32,20 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
   const route = createMenuChoices('Course', [
     { value: 'sprint', label: 'Point to point' }, { value: 'circuit', label: 'Circuit · 2 laps' },
   ] as const, (overlay.layout?.laps ?? 1) > 1 ? 'circuit' : 'sprint', value => draft?.select(value))
-  const vehicles = createMenuChoices('Car', cars, car, value => { car = value })
+  const tune = createMenuAction('', 'drift-tune', () => controller.dispatch({ type: 'tune-drift', car }))
+  const image = element('img')
+  image.alt = ''
+  const caption = element('span')
+  tune.append(image, caption, createRaceIcon('back', 'drift-tune-chevron'))
+  function selectCar(value: CarId) {
+    car = value
+    image.src = vehicleBitmapUrl(car)
+    caption.textContent = `Tune ${CAR_SPECS[car].name}`
+  }
+  selectCar(car)
+  const vehicles = createMenuChoices('Car', cars, car, selectCar)
   const options = element('div', 'drift-options')
-  options.append(route.element, vehicles.element)
+  options.append(route.element, vehicles.element, tune)
   const reset = createMenuAction('Reset course', 'drift-reset', () => draft?.reset())
   const drive = createMenuAction('Test drive', 'drift-start', () => {
     if (draft) controller.dispatch({ type: 'start-drift', layout: draft.layout(), car })

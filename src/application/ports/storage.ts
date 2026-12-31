@@ -3,6 +3,7 @@ import type { TouchLayouts } from '@/application/touchLayouts'
 import type { RaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
+import type { DriftBuilds } from '@/domain/race/driftBuild'
 import type { CarId, DifficultyId, Track, TrackId } from '@/domain/model'
 import type { CupProgress } from '@/application/race/circuitCup'
 import type { RaceSetup } from '@/application/race/raceSessionTypes'
@@ -56,6 +57,8 @@ export interface Preferences {
   readonly reactionLoadout?: import('@/domain/progression/reactionLoadout').ReactionLoadoutPreference
   /** Saved player-only garage builds. */
   readonly playerBuilds?: PlayerBuilds
+  /** Device-local Drift allocations, independent of race garage builds. */
+  readonly driftBuilds?: DriftBuilds
   readonly car: CarId
   readonly difficulty: DifficultyId
   readonly audioEnabled: boolean

@@ -343,10 +343,15 @@ export class AppNavigation {
   }
 
   private setPreferences(
-    preferences: Preferences,
+    requested: Preferences,
     ghostOpponent?: 'personal' | 'creator',
     raceDifficulty?: true,
   ): boolean {
+    // Only the owner-gated Drift garage can replace saved Drift setups.
+    const { driftBuilds: ignored, ...general } = requested
+    void ignored
+    const { driftBuilds } = this.state.preferences
+    const preferences = driftBuilds ? { ...general, driftBuilds } : general
     const selection = this.state.raceAgainSelection
     if (selection && this.state.overlay.type === 'race-setup' && selection.trackId === this.state.currentTrack?.id) {
       const { car, difficulty, raceLaps, raceMode } = preferences
@@ -357,9 +362,7 @@ export class AppNavigation {
     if (!this.persistPreferences(preferences)) return false
     this.dependencies.nearby?.setIdentity(preferences.playerIdentity)
     this.dependencies.nearby?.setDisplayName(preferences.displayName)
-    const rematch = selection && selection.trackId === this.state.currentTrack?.id &&
-      this.state.overlay.type === 'options' && this.state.overlay.returnTo === 'race-setup' && raceDifficulty
-      ? updateRaceAgainSelection(selection, { ...selection.choices, difficulty: preferences.difficulty }) : selection
+    const rematch = rematchAfterPreferences(this.state, preferences.difficulty, raceDifficulty)
     this.dependencies.update({ ...this.state, preferences, raceAgainSelection: rematch })
     return true
   }
@@ -376,6 +379,13 @@ export class AppNavigation {
     this.dependencies.update({ ...this.state, notice: 'Preferences could not be saved on this device.' })
     return false
   }
+}
+
+function rematchAfterPreferences(state: AppSnapshot, difficulty: Preferences['difficulty'], raceDifficulty?: true) {
+  const selection = state.raceAgainSelection
+  return selection && selection.trackId === state.currentTrack?.id &&
+      state.overlay.type === 'options' && state.overlay.returnTo === 'race-setup' && raceDifficulty
+      ? updateRaceAgainSelection(selection, { ...selection.choices, difficulty }) : selection
 }
 
 function garageReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>): AppSnapshot['overlay'] {

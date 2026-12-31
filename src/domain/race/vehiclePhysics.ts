@@ -9,6 +9,7 @@ import type { SurfaceId } from '@/domain/model'
 import type { VehicleStepContext } from '@/domain/race/trackContext'
 import type { DriverInput, RaceVehicle } from '@/domain/race/raceState'
 import { stepVehicleDynamics } from '@/domain/race/vehicleDynamics'
+import type { DriftCalibration } from './driftCalibration'
 import { DRIFT_BRAKE_TAP } from './driftTuning'
 import { driftDynamics, driftBrakePressure, driftParameters, rearTraction, type DriftVehicle } from './driftTraction'
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
@@ -371,13 +372,14 @@ export function stepPlayer(
 /** Isolated flat-lot test drive. No boost phases, yaw target or assist clock. */
 export function stepDriftVehicle(
   vehicle: DriftVehicle, input: DriverInput, context: VehicleStepContext, deltaSeconds: number,
+  calibration: DriftCalibration,
 ): DriftVehicle {
   if (!vehicle.player || vehicle.finishedAt !== null) return vehicle
   const base = resolveVehicleMotion(vehicle, input, context, deltaSeconds, { speedLimit: Infinity })
   const { contact, traction, release, forward } = driftTireContact(vehicle, input, context, base)
   const motion = release ? { ...base, driverPressure: 0, brakePressure: 0 } : base
   const tapping = input.braking && contact.heldSeconds <= DRIFT_BRAKE_TAP.maximumTapSeconds
-  const brakePressure = tapping ? driftBrakePressure(motion.brakePressure) : motion.brakePressure
+  const brakePressure = tapping ? driftBrakePressure(motion.brakePressure, calibration.initialPressureScale) : motion.brakePressure
   const prepared = { motion, drift: NO_DRIFT, surfaceGrip: resolveSurfaceGrip(vehicle, context, motion),
     speedAssist: undefined, boost: undefined }
   const stock = buildDynamicsParameters(vehicle, input, context, prepared)
@@ -385,7 +387,7 @@ export function stepDriftVehicle(
     vehicle,
     { steering: input.steering, throttle: motion.braking ? 0 : input.throttle * (1 - motion.driverPressure),
       braking: motion.braking, brakePressure },
-    driftParameters(stock, vehicle, forward, traction),
+    driftParameters(stock, vehicle, forward, traction, calibration),
     { grade: context.grade, roadTangent: context.tangent, contactLoad: vehicle.contactLoad },
     { deltaSeconds: motion.dt, tuning: driftDynamics() },
   )

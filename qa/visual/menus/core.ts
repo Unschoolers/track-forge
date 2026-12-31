@@ -1,3 +1,4 @@
+import { createDriftGarageModal } from '@/ui/modals/driftGarageModal'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
 import { arcadePreview } from './arcade'
@@ -128,6 +129,8 @@ export const coreMenus = {
   }),
   arcade: () => arcadePreview(),
   'arcade-standings': () => arcadePreview('standings'),
+  'drift-garage': () => createDriftGarageModal({ type: 'drift-garage', car: 'green', editor: { type: 'drift' } },
+    { snapshot: menuState, dispatch: noop }, noop),
   drift: () => createDriftModal({ type: 'drift' }, { snapshot: menuState, dispatch: noop }, noop),
   'arcade-loading': () => arcadePreview('loading'),
   'arcade-empty': () => arcadePreview('empty'),

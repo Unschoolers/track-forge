@@ -6,7 +6,20 @@ Sign in with the configured owner account, then open **Home → Solo → Drift**
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. The parking texture repeats across the camera view. Course paint is baked on launch and released when the scene closes.
 
-Drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its stock chassis with a fixed Drift profile. The race garage allocation stays untouched. Edits are temporary. Returning from a drive restores the active course and car. Closing the editor clears the draft.
+Drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its own Drift setup. The race garage allocation stays untouched. Course edits are temporary. Returning from a drive restores the active course and car. Closing the editor clears the draft.
+
+## Drift garage
+
+Pick a car and tap **Tune**. Each car has its own 20 points, with 1–10 per setting. Lower a setting to free points. **Save setup** commits the selected car and returns to the same course. **Reset** changes the draft to 5/5/5/5. Back discards unsaved changes. Saving fewer than 20 points is allowed.
+
+The setup lives in the same device-local, atomic player preferences as the race garage, under a separate optional key. Missing or invalid data leaves the stock profiles available. A failed save keeps the draft open. Each test drive takes a validated copy at launch, including for recoveries and retries.
+
+| Setting | Effect of one extra point relative to 5 |
+| --- | --- |
+| Steering lock | 3% more normal wheel lock. Maximum countersteer stays 60°. |
+| Rear grip | 8% more grip recovery as slip builds. |
+| Power | 2.5% more acceleration, retaining Yellow’s low-speed torque curve. |
+| Brake bite | Adds 0.05 to the initial pressure scale on a turning tap. Full braking is unchanged. |
 
 ## Driving
 
@@ -25,11 +38,11 @@ Run the following from the repository root.
 
 ```sh
 npm run test:fast -- tests/application/driftPreview.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts
-AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
+AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts qa/lanes/driftGarage.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
 npm run qa:garage
 ```
 
-Steering lock, tap recognition, drive retention, rear grip recovery and yaw damping live in `src/domain/race/driftTuning.ts`. The test drive accepts a car ID and has no garage or Boost Practice overrides. The underlying tire solver and stock chassis remain shared.
+Steering lock, tap recognition, drive retention, rear grip recovery and yaw damping live in `src/domain/race/driftTuning.ts`. The test drive resolves the car and Drift build once in `driftCalibration.ts`. The garage benchmark applies identical fixed inputs and separately reports adaptive steering policies. Only finishes with no boundary or attachment losses qualify. The best score per setup may use different inputs. Compare the matched deltas for a given driving policy before attributing gains to a setup. The underlying tire solver and stock chassis remain shared.
 
 The reference turn starts at speed 200 on flat street with six ticks of braking and full steering. After release, hold steering and full throttle for two seconds. The table shows absolute body slip at that point. Wheel lock and body slip are different measurements.
 

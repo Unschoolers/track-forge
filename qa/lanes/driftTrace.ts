@@ -5,6 +5,7 @@ import { createRace } from '@/domain/race/raceFactory'
 import { raceVehicleContext } from '@/domain/race/raceVehicleStepper'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
+import { resolveDriftCalibration } from '@/domain/race/driftCalibration'
 import { stepDriftVehicle, stepVehicle } from '@/domain/race/vehiclePhysics'
 import type { DriftVehicle } from '@/domain/race/driftTraction'
 import type { DriverInput, RaceVehicle } from '@/domain/race/raceState'
@@ -52,9 +53,10 @@ export function drive(steering: number, braking = false, throttle = 1): DriverIn
 
 export function simulate(start: RaceVehicle, context: Context, inputs: readonly DriverInput[], drift: boolean): DriftVehicle[] {
   let vehicle: DriftVehicle = start
-  const step = drift ? stepDriftVehicle : stepVehicle
+  const calibration = drift ? resolveDriftCalibration(start.car) : undefined
   return inputs.map(input => {
-    vehicle = step(vehicle, input, context, RACE_TICK_SECONDS)
+    vehicle = calibration ? stepDriftVehicle(vehicle, input, context, RACE_TICK_SECONDS, calibration)
+      : stepVehicle(vehicle, input, context, RACE_TICK_SECONDS)
     return vehicle
   })
 }
