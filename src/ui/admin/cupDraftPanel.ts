@@ -13,6 +13,7 @@ import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupEventIdSuffix, cupEventId } from './cupEventId'
 import { createStudioNavigation } from './studioNavigation'
+import { createCupRaceLineCheck } from './cupRaceLineCheck'
 import { createDriftCupStudio } from './driftCupStudio'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
@@ -496,7 +497,9 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
     if (JSON.stringify(row.definition.racerReward ?? null) !== JSON.stringify(selectedRacer ? racerRef(selectedRacer) : null)) throw new Error('The racer reward could not be verified.')
     if (!sameRewardResponse(row.definition.extraReward ?? null, draft.extraReward ?? null)) throw new Error('The vehicle reward could not be verified.')
     state.prepared = { row, draft }
-    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'))
+    const lines = createCupRaceLineCheck({ ...rounds, car: draft.car }, row.tracks.map(track => track.name),
+      () => current() && state.prepared?.row === row)
+    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'), lines)
     save.hidden = false
     status.textContent = 'Review the exact schedule, track order and rewards before saving.'
   })

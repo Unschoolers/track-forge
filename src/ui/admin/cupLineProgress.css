@@ -1,0 +1,7 @@
+.admin-line-progress { min-width: 0; padding-block: .5rem; gap: .85rem; }
+.admin-line-meter { display: grid; align-items: baseline; grid-template-columns: minmax(0, 1fr) auto; gap: .18rem .6rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-line-meter > progress, .admin-line-meter > small { grid-column: 1 / -1; }
+.admin-line-meter > progress { width: 100%; height: .65rem; accent-color: var(--tf-accent); }
+.admin-line-meter:first-child > progress { height: 1rem; }
+.admin-line-meter:first-child { font-size: 1.12rem; }
+.admin-line-percent { font-variant-numeric: tabular-nums; color: var(--tf-accent); }

@@ -34,6 +34,22 @@ describe('Drift line calibration preflight', () => {
     expect(readDriftCupStudioFile(JSON.stringify(draft))).toEqual({ title: 'Drift Masters', calibration: report })
   })
 
+  it('normalizes tiny cross-engine fractional drift and rejects material or malformed differences', () => {
+    function imported(finishTicks: unknown) {
+      const manual = { ...course.manual, best: { ...witness, finishTicks } }
+      return validateDriftCupCalibration({ ...report, courses: [{ ...course, manual }] })
+    }
+    expect(imported(witness.finishTicks + 3e-12)).toEqual(report)
+    for (const value of [witness.finishTicks + 1e-6, String(witness.finishTicks), NaN])
+      expect(() => imported(value)).toThrow('witness')
+  })
+
+  it('reports replay progress for each checked pedal mode', () => {
+    const events: string[] = []
+    readDriftCupStudioFile(JSON.stringify(report), (names, index, step) => events.push(`${names[index]}/${step}`))
+    expect(events).toEqual([`${course.name}/manual`, `${course.name}/auto`])
+  })
+
   it('derives preview paths from the solver rather than uploaded coordinates', () => {
     const preview = requireFixture(previewDriftCalibration(report)[0])
     expect(preview.manual.length).toBeGreaterThan(2)

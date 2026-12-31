@@ -12,6 +12,9 @@ import { evaluateDriftLineHoldout } from './driftLineHoldout'
 import { validCupDisplayTitle } from './weeklyCupConfiguration'
 import { DRIFT_DRAFT_KIND, MAX_DRIFT_CALIBRATION_BYTES } from './driftCupPrivateDraft'
 
+type VerificationStep = 'manual' | 'auto'
+type Notify = (names: readonly string[], index: number, step: VerificationStep) => void
+
 type Scope = Pick<DriftCupCalibrationReport, 'car' | 'build' | 'budget'> & { layout: Layout }
 
 function record(value: unknown): Record<string, unknown> {
@@ -35,13 +38,21 @@ function scoreList(value: unknown, count: number): number[] {
   return value.map(point => integer(point, 0))
 }
 
+// Offline reports cross JS engines. The fractional crossing can differ by
+// a few floating-point units. Never relax score, gates or whole tick count.
+const FRACTION_TOLERANCE = 1e-9
+function sameFinish(expected: unknown, observed: number) {
+  return typeof expected === 'number' && Math.ceil(expected) === Math.ceil(observed) &&
+    Math.abs(expected - observed) <= FRACTION_TOLERANCE
+}
+
 function readWitness(value: unknown, scope: Scope, pedals: DriftLinePedals): DriftLineWitness | null {
   if (value === null) return null
   const { points, finishTicks, gates, inputs } = record(value)
   if (!Array.isArray(inputs) || inputs.length > MAX_DRIFT_LINE_INPUTS ||
       !inputs.every(input => validDriftLineInput(input, pedals))) throw new Error('Invalid Drift control witness.')
   const observed = replayDriftLine(scope.layout, scope.car, scope.build, pedals, inputs)
-  if (!observed || observed.points !== points || observed.finishTicks !== finishTicks || observed.gates !== gates ||
+  if (!observed || observed.points !== points || !sameFinish(finishTicks, observed.finishTicks) || observed.gates !== gates ||
       inputs.length !== Math.ceil(observed.finishTicks)) throw new Error('Drift witness does not reproduce its claimed clean finish.')
   return { ...observed, inputs }
 }
@@ -72,19 +83,23 @@ function readMode(value: unknown, scope: Scope, pedals: DriftLinePedals): DriftC
   return { attempts, bestSeedPoints, convergence, best, holdout }
 }
 
-function readCourse(value: unknown, scope: Pick<Scope, 'car' | 'build' | 'budget'>): DriftCupCalibrationCourse {
+function readCourse(value: unknown, scope: Pick<Scope, 'car' | 'build' | 'budget'>, checked: (step: VerificationStep) => void): DriftCupCalibrationCourse {
   const row = record(value)
   const layout = normalizeDriftLayout(row.layout)
   const courseKey = driftLineCourseKey(layout)
   if (row.courseKey !== courseKey) throw new Error('Drift course geometry or rules changed.')
   const context = { ...scope, layout }
+  const manual = readMode(row.manual, context, 'manual')
+  checked('manual')
+  const auto = readMode(row.auto, context, 'auto')
+  checked('auto')
   return { id: nonempty(row.id, 120), name: nonempty(row.name, 120), layout, courseKey,
-    manual: readMode(row.manual, context, 'manual'), auto: readMode(row.auto, context, 'auto') }
+    manual, auto }
 }
 
 /** Heavy import preflight. Run offline or in the Studio's worker, never during a race.
  * This validates reproducible evidence, not completeness of the search or live Cup eligibility. */
-export function validateDriftCupCalibration(value: unknown): DriftCupCalibrationReport {
+export function validateDriftCupCalibration(value: unknown, notify?: Notify): DriftCupCalibrationReport {
   const row = record(value)
   if (row.version !== 1 || row.rules !== DRIFT_LINE_RULES || !isCarId(row.car))
     throw new Error('Unsupported Drift calibration version or car.')
@@ -94,16 +109,17 @@ export function validateDriftCupCalibration(value: unknown): DriftCupCalibration
   const budget = integer(row.budget, 1, MAX_DRIFT_LINE_BUDGET)
   if (!Array.isArray(row.courses) || row.courses.length < 1 || row.courses.length > MAX_CUP_ROUNDS)
     throw new Error('Drift calibration must contain 1–12 rounds.')
-  const courses = row.courses.map(course => readCourse(course, { car, build, budget }))
+  const names = row.courses.map(course => nonempty(record(course).name, 120))
+  const courses = row.courses.map((course, index) => readCourse(course, { car, build, budget }, step => notify?.(names, index, step)))
   if (new Set(courses.map(course => course.id)).size !== courses.length) throw new Error('Duplicate Drift course identifier.')
   return { version: 1, rules: DRIFT_LINE_RULES, revision, car, build, budget, courses }
 }
 
-export function readDriftCupStudioFile(raw: string): { title: string; calibration: DriftCupCalibrationReport } {
+export function readDriftCupStudioFile(raw: string, notify?: Notify): { title: string; calibration: DriftCupCalibrationReport } {
   if (raw.length > MAX_DRIFT_CALIBRATION_BYTES) throw new Error('Drift calibration file is too large.')
   const value = record(JSON.parse(raw))
-  if (value.kind !== DRIFT_DRAFT_KIND) return { title: '', calibration: validateDriftCupCalibration(value) }
+  if (value.kind !== DRIFT_DRAFT_KIND) return { title: '', calibration: validateDriftCupCalibration(value, notify) }
   if (value.version !== 1 || !validCupDisplayTitle(value.title)) throw new Error('Invalid private Drift Cup title or version.')
-  return { title: value.title, calibration: validateDriftCupCalibration(value.calibration) }
+  return { title: value.title, calibration: validateDriftCupCalibration(value.calibration, notify) }
 }
 
