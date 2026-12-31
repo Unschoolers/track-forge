@@ -195,12 +195,16 @@ const DRIFT_CHECKPOINTS = Array.from({ length: DRIFT_CHECKPOINT_COUNT }, (_, i) 
 /** Create a temporary test-drive track from the course coordinates and route. */
 export function driftTrack(layout: Layout): Track {
   const clean = normalizeDriftLayout(layout)
-  const { routeKind } = clean
+  return driftDraftTrack({ ...clean, points: pathPoints(clean) }, 'Drift')
+}
+
+/** The editor accepts incomplete drafts. Only driftTrack validates and closes a playable lap. */
+export function driftDraftTrack({ routeKind, points }: Layout, name: string): Track {
   const id = asTrackId(`drift-${routeKind}`)
   return {
-    id, name: 'Drift', version: PREVIEW_VERSION, createdAt: 0, updatedAt: 0, raceRevision: 1,
+    id, name, version: PREVIEW_VERSION, createdAt: 0, updatedAt: 0, raceRevision: 1,
     origin: 'seeded', routeKind, lighting: 'day', environmentId: 'cityscape',
-    points: pathPoints(clean).map((point, index) => ({ ...point, id: `${id}-${index}` })),
+    points: points.map((point, index) => ({ ...point, id: `${id}-${index}` })),
     start: { ratio: 0, reversed: false }, recoveryCheckpoints: DRIFT_CHECKPOINTS,
     trees: [], terrain: EMPTY_TERRAIN,
   }

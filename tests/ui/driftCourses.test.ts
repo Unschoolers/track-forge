@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { beginDriftDraft } from '@/application/editor/driftDraft'
+import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
+import { editDriftRoad } from '@/domain/editor/driftRoadEdit'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
@@ -104,4 +107,39 @@ it.each([
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'start-drift', car: 'yellow', layout: course.layout })
   click('drift-prepare')
   expect(dispatch).toHaveBeenLastCalledWith({ type: 'prepare-drift' })
+})
+
+it('uses the Track Editor controls and shared clock for Drift, with no drawing overlay', () => {
+  const editor = requireFixture(menus.get('drift-drawing'))()
+  expect(editor.matches('[data-screen="editor"][data-editor-game="drift"]')).toBe(true)
+  expect(editor.querySelector('canvas, .modal-card')).toBeNull()
+  expect(editor.querySelector('.editor-game-name')?.textContent).toBe('Drift')
+  for (const action of ['undo', 'redo', 'zoom-in', 'fit-track', 'drift-reverse', 'save-track', 'load-track', 'editor-test-drive']) {
+    expect(editor.querySelector(`[data-action="${action}"]`), action).not.toBeNull()
+  }
+  expect(Array.from(editor.querySelectorAll('[data-tool]'), item => item.getAttribute('data-tool')))
+    .toEqual(['draw', 'select', 'insert', 'pan', 'erase'])
+  expect(editor.querySelector<HTMLInputElement>('#play-seconds')?.valueAsNumber).toBe(circuit.seconds)
+  expect(editor.querySelector<HTMLInputElement>('#drift-laps')?.valueAsNumber).toBe(circuit.laps)
+  expect(editor.querySelector('[data-action="expand-track"]')).toBeNull()
+  disposeMenu(editor)
+})
+
+it('keeps the toolbar in place during a stroke and refreshes it on release', () => {
+  const state = beginDriftDraft(menuState(), 'edit', { ...circuit, points: [] })
+  const before = { ...state, editor: editDriftRoad(state.editor, { type: 'begin-gesture' }) }
+  const sampling = { ...before, editor: editDriftRoad(before.editor, { type: 'add-point', point: requireFixture(circuit.points[0]) }) }
+  const released = { ...sampling, editor: editDriftRoad(sampling.editor, { type: 'end-gesture' }) }
+  expect(deferEditorDragChrome(before, sampling)).toBe(true)
+  expect(deferEditorDragChrome(sampling, released)).toBe(false)
+  expect(deferEditorDragChrome(before, { ...sampling, overlay: { type: 'drift-save' } })).toBe(false)
+})
+
+it('keeps Play disabled until the draft is valid', () => {
+  for (const key of ['drift-blank', 'drift-drawing']) {
+    const editor = requireFixture(menus.get(key))()
+    const play = requireFixture(editor.querySelector<HTMLButtonElement>('[data-action="editor-test-drive"]'))
+    expect(play.disabled).toBe(key === 'drift-blank')
+    disposeMenu(editor)
+  }
 })

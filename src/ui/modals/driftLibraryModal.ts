@@ -9,6 +9,7 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { createDriftGarageModal } from './driftGarageModal'
 import { describeDrift, presetTitle } from './driftSolo'
+import { createDriftRules, createDriftTools } from './driftEditorMenus'
 import { createDriftModal } from './driftModal'
 import { createModalFrame } from './modalFrame'
 
@@ -18,6 +19,8 @@ export function renderDriftOverlay(state: AppSnapshot, controller: UiControllerP
   if (!state.playgroundAuthor) return undefined
   const { overlay } = state
   switch (overlay.type) {
+    case 'drift-save': return state.driftEditor && createDriftRules(state, state.driftEditor, controller, close)
+    case 'drift-tools': return state.driftEditor && createDriftTools(state.driftEditor, controller, close)
     case 'drift': return createDriftModal(overlay, controller, close)
     case 'drift-garage': return createDriftGarageModal(overlay, controller, close)
     case 'drift-library': return createDriftLibraryModal(overlay, command => controller.dispatch(command), close)

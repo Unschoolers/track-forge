@@ -1,3 +1,4 @@
+import { driftDock, driftStatus } from '@/ui/editor/driftDock'
 import { arcadeDock, objectLabel } from '@/ui/editor/arcadeDock'
 import type { ArcadeTool } from '@/application/appState'
 import type { ZoneBrush } from '@/domain/editor/zoneBrush'
@@ -34,6 +35,8 @@ import { createEditorToolPalette } from '@/ui/editor/editorToolPalette'
 import { element } from '@/ui/dom'
 
 export interface EditorChromeActions extends EditorFrameActions {
+  readonly reverseDrift: () => void
+  readonly driftRules: (seconds: number, laps: number) => void
   readonly arcadeTool?: (selection?: ArcadeTool) => void
   readonly copyScenery: (copy: Tree | SceneryProp | null) => void
   readonly editorViewport: UiRuntime['editorViewport']
@@ -58,7 +61,7 @@ export interface EditorChromeActions extends EditorFrameActions {
 export function createEditorChrome(
   state: AppSnapshot,
   actions: EditorChromeActions,
-  geometry: TrackGeometry,
+  getGeometry: () => TrackGeometry,
   diagnosticsMemo?: EditorDiagnosticsMemo,
 ): HTMLElement {
   const screen = element('section', 'screen editor-screen')
@@ -67,17 +70,21 @@ export function createEditorChrome(
   const readOnly = isSharedTrack(state.currentTrack)
   screen.append(createEditorTopbar(state, actions))
   if (!readOnly) screen.append(createEditorToolPalette(state, actions))
-  screen.append(
-    createEditorHistoryActions(state, actions, readOnly),
-    createEditorStatus(state, geometry, actions.camera),
-  )
-  const drawers = [...screen.querySelectorAll<HTMLDetailsElement>('.editor-toolbox-drawer, .editor-view-drawer')]
-  for (const drawer of drawers) {
-    drawer.querySelector('summary')?.addEventListener('click', () => {
-      if (drawer.open) return
-      for (const other of drawers) if (other !== drawer) other.open = false
-    })
+  const draft = state.driftEditor
+  screen.append(createEditorHistoryActions(state, actions, readOnly))
+  connectDrawers(screen)
+  if (draft) {
+    screen.append(driftStatus(state, draft))
+    screen.dataset.editorGame = 'drift'
+    const dock = driftDock(state.editor.routeKind, draft, actions.driftRules)
+    screen.dataset.editorDockLayout = dock.dataset.layout
+    screen.append(dock, createEditorTrackActions(actions, false, !draft.issue, {
+      label: 'Flip', icon: 'reverse', action: 'drift-reverse', playLabel: 'Play Drift', open: actions.reverseDrift,
+    }))
+    return screen
   }
+  const geometry = getGeometry()
+  screen.append(createEditorStatus(state, geometry, actions.camera))
   if (readOnly) {
     screen.append(createEditorTrackActions(actions, true, false))
     return screen
@@ -105,8 +112,21 @@ function addEditableTools(screen: HTMLElement, state: AppSnapshot, actions: Edit
   const dock = buildEditorDock(state, actions, geometry)
   const game = state.editor.objectives
   if (game) screen.dataset.editorGame = game.kind
-  const shortcut = game && { label: objectLabel(game), open: () => actions.arcadeTool?.(game.kind === 'time-bomb'
-    ? { mode: 'times', index: 0 } : { mode: 'objects', index: -1 }) }
+  const shortcut = game && {
+    icon: 'arcade' as const, action: 'game-objects', label: objectLabel(game), playLabel: 'Play mini-game',
+    open: () => actions.arcadeTool?.(game.kind === 'time-bomb'
+      ? { mode: 'times', index: 0 } : { mode: 'objects', index: -1 }),
+  }
   screen.dataset.editorDockLayout = dock.dataset.layout
   screen.append(dock, createEditorTrackActions(actions, false, state.editor.points.length > 1 || game?.kind === 'coin-rush', shortcut), ...createEditorSelectionPanels(state, actions, geometry))
+}
+
+function connectDrawers(screen: HTMLElement) {
+  const drawers = [...screen.querySelectorAll<HTMLDetailsElement>('.editor-toolbox-drawer, .editor-view-drawer')]
+  for (const drawer of drawers) {
+    drawer.querySelector('summary')?.addEventListener('click', () => {
+      if (drawer.open) return
+      for (const other of drawers) if (other !== drawer) other.open = false
+    })
+  }
 }

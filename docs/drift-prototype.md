@@ -2,7 +2,7 @@
 
 ## Solo Drift
 
-Sign in with the configured owner account and open **Home → Solo → Drift** or **Choose track → Drift**. Pick a saved course, S-bend or Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. **Edit course** opens the draft tools.
+Sign in with the configured owner account and open **Home → Solo → Drift** or **Choose track → Drift**. Pick a saved course, S-bend or Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. **Edit course** opens the full Track Editor with the selected car.
 
 - The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
 - The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
@@ -11,16 +11,14 @@ Sign in with the configured owner account and open **Home → Solo → Drift** o
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. The parking texture repeats across the camera view. Course paint is baked on launch and released when the scene closes.
 
-In the editor, drag a point to move the cone corridor. The orange point marks the start. Switch between a 25-second sprint with an S-bend and a tightening hairpin, or two laps in 45 seconds. Reset restores just the selected layout. Both permit all four cars and manual or automatic acceleration. Each car uses its own Drift setup. The race garage allocation stays untouched. Returning from a drive restores the active course and car. Closing the editor clears unsaved edits.
-
 ## Private courses
 
-From Home, choose **New track → Circuit / Point to point → Drift → Create track**. You can also open **Solo → Drift** and choose **Draw sprint** or **Draw circuit**. The race picker and Creator Workshop link to the same private library. Selecting a course from Creator Workshop or from inside the editor opens the editable preview. Tap **Edit track** to draw. Test drives return to that preview.
+Choose **New track → Circuit / Point to point → Drift → Create track** or **Solo → Drift → Draw sprint / Draw circuit**. The Creator Workshop opens saved courses directly in the Track Editor. In Solo, choose a course and tap **Edit course**.
 
-- **Draw** a line with your finger or tap individual points. The editor smooths strokes and spaces out the controls. Orange marks the start and green marks the sprint finish. A circuit joins back to its start automatically.
-- **Move** a point by dragging it. Tap a segment to insert a point. Zoom for detail and drag empty space in Move to pan. **Erase** removes a point. You can undo, redo, reverse direction, clear the route and fit the lot back on screen.
-- A sprint needs two distinct points and a circuit needs three. There is no point budget. The flat lot, minimum spacing and room for the cone corridors determine what fits. Invalid strokes stay editable. The editor checks geometry when a stroke ends and draws the same gates and cones as the test drive.
-- Set a whole number of seconds from 10 to 300. Circuits also take a lap count from 1 to 10. **Done** applies the drawing and rules to the draft. Choose **Test drive** to try it immediately or **Save & rules** to name and save it.
+- **Road** accepts a finger stroke or individual taps. Choose **Select** to move points, **Add point** to insert one on a segment, or **Erase** to remove one. The shared editor handles pan, zoom, Fit, undo and redo. Clear can be undone. Tap **Flip** to reverse direction.
+- A sprint needs two distinct points and a circuit needs three. There is no point budget. The flat Cityscape parking lot, minimum spacing and room for the cone corridors determine what fits. Circuits close automatically. Invalid strokes stay editable. The editor validates on release and uses the same cones and gates as the test drive.
+- Set the time limit directly in the editor from 10 to 300 seconds. Circuits also take a lap count from 1 to 10. Choose your test car in the menu and tap **Play** to try the current draft. Finishing or quitting returns to the editor with the drawing and undo history intact. All four cars use their own Drift setups and the regular pedal preference.
+- **Save** opens the private course form. Leaving with unsaved edits offers save, discard or cancel. The regular track and its editor state are restored when you leave Drift.
 
 **Apply** changes the current draft. **Save course** stores it under a unique name on this device. Use a different name with **Save a copy** to preserve the original. **Delete** requires a second confirmation. The local library holds up to 64 courses per owner in a dedicated versioned entry. Existing courses keep their coordinates and version 1 storage format. The same point array accepts a variable number of controls. Only the route type, coordinates, time, laps, name, ID and revision are stored. Reads validate the entire collection before permitting a write. Stale revisions, invalid data and storage errors leave the previous data intact. Courses are excluded from regular track export, cloud sync, publishing, matchmaking and verified play.
 

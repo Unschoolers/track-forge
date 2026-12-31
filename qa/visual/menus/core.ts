@@ -1,3 +1,6 @@
+import { beginDriftDraft } from '@/application/editor/driftDraft'
+import { createDriftRules, createDriftTools } from '@/ui/modals/driftEditorMenus'
+import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
 import { circuit } from '@/domain/race/driftLayouts'
 import { createDriftGarageModal } from '@/ui/modals/driftGarageModal'
@@ -35,6 +38,19 @@ const solo = { type: 'drift', solo: true, car: 'green', layout: circuit } as con
 const finished = { finished: true, score: 1366, bestSlide: 517, elapsed: 22.258, scoringSeconds: 8.24 }
 const timeout = { ...finished, finished: false, score: 639, elapsed: circuit.seconds }
 const geometry = new TrackGeometryService()
+
+function driftPreview(mode: 'save' | 'tools' | 'drawing' | 'blank') {
+  const state = beginDriftDraft(menuState(), 'edit', mode === 'blank' ? { ...circuit, points: [] } : circuit)
+  const draft = state.driftEditor
+  if (!draft) throw new Error('Missing Drift editor')
+  if (mode === 'save') return createDriftRules(state, draft, { dispatch: noop }, noop)
+  if (mode === 'tools') return createDriftTools(draft, { dispatch: noop }, noop)
+  return createEditorChrome(state, {
+    reverseDrift: noop, driftRules: noop, camera: noop, copyScenery: noop, dismissScenery: noop, editorViewport: undefined, tool: noop,
+    surface: noop, texture: noop, zone: noop, decoration: noop, structure: noop, terrainMode: noop, terrainRadius: noop,
+    scenery: noop, home: noop, race: noop, testDrive: noop, menu: noop, save: noop, load: noop, toggleGrid: noop, edit: noop,
+  }, () => geometry.get(track))
+}
 
 function title() {
   const screen = new DOMParser().parseFromString(template, 'text/html').getElementById('title-screen')
@@ -143,10 +159,11 @@ export const coreMenus = {
     courses: [{ id: 'green', revision: 1, name: 'Harbor Loop', layout: circuit }] }, noop, noop),
   'drift-garage': () => createDriftGarageModal({ type: 'drift-garage', car: 'green', editor: { type: 'drift' } },
     { snapshot: menuState, dispatch: noop }, noop),
-  'drift-drawing': () => createDriftModal({ type: 'drift', layout: circuit }, { snapshot: menuState, dispatch: noop }, noop),
-  'drift-blank': () => createDriftModal({ type: 'drift', layout: { ...circuit, points: [] } }, { snapshot: menuState, dispatch: noop }, noop),
+  'drift-drawing': () => driftPreview('drawing'),
+  'drift-blank': () => driftPreview('blank'),
   'drift-new': () => createTrackKindModal(noop, noop, true, noop),
-  'drift-settings': () => createDriftModal({ type: 'drift', layout: circuit }, { snapshot: menuState, dispatch: noop }, noop),
+  'drift-settings': () => driftPreview('save'),
+  'drift-tools': () => driftPreview('tools'),
   drift: () => createDriftModal({ type: 'drift' }, { snapshot: menuState, dispatch: noop }, noop),
   'arcade-loading': () => arcadePreview('loading'),
   'arcade-empty': () => arcadePreview('empty'),

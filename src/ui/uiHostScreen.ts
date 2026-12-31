@@ -191,7 +191,7 @@ function setSelectedZoneDensity(controller: ScreenContext['controller'], density
 }
 
 function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home: () => void, openLibrary: (purpose: 'edit' | 'race') => void): HTMLElement {
-  const geometry = currentEditorGeometry(context.runtime.geometry, state.editor)
+  const geometry = () => currentEditorGeometry(context.runtime.geometry, state.editor)
   return createEditorChrome(state, {
           home,
           race: () => openLibrary('race'),
@@ -205,6 +205,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'save-current-track',
             }),
           load: () => openLibrary('edit'),
+          reverseDrift: () => context.controller.dispatch({ type: 'reverse-drift' }),
+          driftRules: (seconds, laps) => context.controller.dispatch({ type: 'set-drift-rules', seconds, laps }),
           arcadeTool: selection => context.controller.dispatch({ type: 'arcade-tool', ...(selection ? { selection } : {}) }),
           tool: (tool) =>
             context.controller.dispatch({

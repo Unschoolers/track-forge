@@ -32,7 +32,7 @@ function isGame(id: string): id is GameKind {
   return Object.hasOwn(GAMES, id)
 }
 
-export function secondsControl(change: (seconds: number) => void) {
+export function secondsControl(change: (seconds: number) => void, limits: { min: number; max: number } = PLAYGROUND_TIME_LIMIT) {
   const row = element('div', 'play-clock')
   const label = element('label')
   const field = element('input', 'name-input')
@@ -44,8 +44,8 @@ export function secondsControl(change: (seconds: number) => void) {
   const slider = element('input')
   slider.type = 'range'
   for (const input of [field, slider]) {
-    input.min = String(PLAYGROUND_TIME_LIMIT.min)
-    input.max = String(PLAYGROUND_TIME_LIMIT.max)
+    input.min = String(limits.min)
+    input.max = String(limits.max)
     input.step = '1'
   }
   field.addEventListener('focus', () => field.select())
@@ -68,7 +68,7 @@ export function secondsControl(change: (seconds: number) => void) {
   function set(name: string, value: number) {
     label.textContent = name
     field.setAttribute('aria-label', name)
-    field.setAttribute('aria-description', '1 to 300 seconds')
+    field.setAttribute('aria-description', `${limits.min} to ${limits.max} seconds`)
     slider.setAttribute('aria-label', `${name} in seconds`)
     field.value = slider.value = String(value)
   }

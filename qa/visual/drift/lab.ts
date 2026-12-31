@@ -10,7 +10,7 @@ import { bindRaceHudControls, createRaceHudControls } from '@/ui/screens/raceHud
 import { setTextIfChanged } from '@/ui/screens/raceHudDom'
 import { stage } from './camera'
 import { driveClock } from './clock'
-import { editor } from '@/ui/driftEditor'
+import { editor } from './labLayout'
 import { road } from '@/domain/race/driftLayouts'
 import { loadImage, paints, parking } from '@/presentation/driftLot'
 

@@ -37,13 +37,13 @@ export function driftRuleFields() {
   return { rules, time, laps, show }
 }
 
-export function driftCourseSettings(course: SavedDriftCourse | undefined, actions: SettingsActions) {
+export function driftCourseSettings(course: SavedDriftCourse | undefined, actions: SettingsActions, asCopy = false) {
   const form = element('form', 'drift-course-settings name-form')
   const title = element('label', 'name-label', 'Course name')
   const name = element('input', 'name-input')
   name.maxLength = NAME_LENGTH
   name.placeholder = 'Name your course'
-  name.value = course?.name ?? ''
+  name.value = asCopy ? '' : course?.name ?? ''
   name.addEventListener('input', () => name.setCustomValidity(''))
   title.append(name)
   const { rules, time, laps, show } = driftRuleFields()
@@ -57,8 +57,8 @@ export function driftCourseSettings(course: SavedDriftCourse | undefined, action
     apply()
     actions.save(name.value, copy)
   }
-  form.addEventListener('submit', event => { event.preventDefault(); save(false) })
-  const store = createMenuAction('Save course', 'drift-save', () => save(false), 'primary')
+  form.addEventListener('submit', event => { event.preventDefault(); save(asCopy) })
+  const store = createMenuAction(asCopy ? 'Save a copy' : 'Save course', 'drift-save', () => save(asCopy), 'primary')
   const done = createMenuAction('Apply', 'drift-apply', () => {
     name.setCustomValidity('')
     if (!form.reportValidity()) return
@@ -67,7 +67,7 @@ export function driftCourseSettings(course: SavedDriftCourse | undefined, action
   })
   const options = element('div', 'drift-course-rules')
   options.append(reset)
-  if (course) options.append(createMenuAction('Save a copy', 'drift-save-copy', () => save(true)))
+  if (course && !asCopy) options.append(createMenuAction('Save a copy', 'drift-save-copy', () => save(true)))
   form.append(title, rules, options)
   return { form, done, store, show }
 }
