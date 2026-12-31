@@ -30,12 +30,20 @@ function indexBoards(actions: readonly RoomAction[]) {
  * of its section of track is several chunks beyond the camera. */
 export function* prepareRoom(scene: ZoneScene, key: string, items: readonly ZoneItem[], actions: readonly RoomAction[], night: boolean) {
   const tiles = indexBoards(actions)
-  const { plans, canvas } = yield* roomAtlas([...items, ...actions], night)
+  const subjects = [...items, ...actions]
+  const { plans, canvas } = yield* roomAtlas(subjects, night)
   const layer = new ProjectedScenery<Subject>(scene, key, canvas, item => {
     const plan = plans.get(roomKey(item))
     if (!plan) throw new Error('Unregistered room appearance')
     return new RoomGeometry(item, plan)
   }, elevation)
+  let complete = false
+  try {
+    yield* layer.prepare(subjects)
+    complete = true
+  } finally {
+    if (!complete) layer.destroy()
+  }
   return {
     layer,
     bind(wanted: ReadonlySet<ZoneItem>, keys: Iterable<string>) {

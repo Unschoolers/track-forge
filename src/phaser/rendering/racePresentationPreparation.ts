@@ -22,6 +22,9 @@ import { prepareBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
 import { ensureGroundTexture, prepareRaceGround, type GroundAtlasTextures, type GroundTextureManager } from '@/phaser/rendering/environmentRenderer'
 import { buildLampLights, prepareLampPosts } from '@/phaser/rendering/lampPostRenderer'
 import { visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
+import { prepareNightBeamTexture, prepareNightLampTextures } from './nightRenderer'
+import { prepareVehicleLightTextures } from './vehicleLightRenderer'
+import { prepareVehicleShadowTextures } from './vehicleShadowRenderer'
 
 const SLICE_BUDGET_MS = 3
 
@@ -58,6 +61,17 @@ export function raceGroundPreparation(game: Phaser.Game, track: Track, geometry:
 export function releaseGroundPreparation(ground?: GroundPreparation): void {
   ground?.zonePreview?.cancel()
   if (ground?.atlasTextures) discardGroundPreview(ground.atlasTextures)
+}
+
+/** Shared, track-independent materials should not cost a race launch or frame. */
+export function* prependStartupRaceEffects(textures: Phaser.Textures.TextureManager, webgl: boolean, work: RaceLoadWork): RaceLoadWork {
+  for (const _step of prepareVehicleShadowTextures(textures)) yield 0
+  prepareVehicleLightTextures(textures)
+  yield 0
+  prepareNightBeamTexture(textures)
+  yield 0
+  for (const _step of prepareNightLampTextures(textures, webgl)) yield 0
+  yield* work
 }
 
 export function* prepareStartupAtlas(textures: GroundAtlasTextures, track: Track, geometry: TrackGeometry,

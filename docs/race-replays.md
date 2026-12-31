@@ -55,6 +55,15 @@ and primitive counts, lamp batches, and needed/visible/resident tile counts by
 layer. Primitive counts are workload proxies, not draw calls or GPU timings.
 `longTasks` records browser main-thread tasks over 50 ms when supported, with
 monotonic start/duration timestamps; support is identified in device metadata.
+The optional `motionFrames` split the legacy lighting duration into vehicle
+lighting, scenery/terrain motion and weather. The `stutter` summary measures
+every recorded frame, even when the replay export is downsampled. It reports
+p50/p95/p99/p99.9, intervals above the 120 Hz budget and above 12 ms, and up
+to 32 worst intervals with current and preceding CPU samples, bitmap work
+after the preceding sample, and overlapping long tasks. Completion ranges
+use the monotonic CPU clock. These observations identify suspects; browser
+and GPU scheduling, GC and other work may overlap without causing the stall.
+Dropped samples are still reported in the outer timing object.
 Build run/attempt and renderer type/initial canvas dimensions identify the
 capture. None of these measurements waits for GPU completion. This is a
 passive diagnostic: no layer toggles, quality changes or forced synchronous

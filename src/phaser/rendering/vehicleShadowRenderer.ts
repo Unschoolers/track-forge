@@ -18,13 +18,15 @@ const WIDTH_SCALE = MASK.height / (MASK.height - MASK.inset * EDGES_PER_AXIS)
 // Bake the real chassis silhouette once, including a soft penumbra and a
 // compact contact core. A single tiny texture per car replaces the generic
 // rectangular shadow without adding per-frame passes or filtering.
-function stageShadow(scene: Phaser.Scene, car: CarId): void {
+type ShadowTextures = Pick<Phaser.Textures.TextureManager, 'exists' | 'createCanvas'>
+
+function stageShadow(textures: ShadowTextures, car: CarId): void {
   const key = shadowKey(car)
-  if (scene.textures.exists(key)) return
+  if (textures.exists(key)) return
   const bitmap = getVehicleBitmap(car)
   if (!bitmap) throw new Error(`Missing vehicle shadow artwork for ${car}`)
   const { width, height, inset } = MASK
-  const texture = scene.textures.createCanvas(key, width, height)
+  const texture = textures.createCanvas(key, width, height)
   if (!texture) throw new Error('Could not create vehicle shadow texture')
   const ctx = texture.context
   const innerWidth = width - EDGES_PER_AXIS * inset
@@ -45,10 +47,23 @@ function stageShadow(scene: Phaser.Scene, car: CarId): void {
   texture.refresh()
 }
 
+export function* prepareVehicleShadowTextures(textures: ShadowTextures): Generator<void> {
+  for (const car of CAR_IDS) {
+    stageShadow(textures, car)
+    yield
+  }
+}
+
+const DAY_SHADOWS_PER_VEHICLE = 2
+
 export class VehicleShadowRenderer extends VehicleEffectSprites {
   constructor(scene: Phaser.Scene) {
     super(scene)
-    for (const car of CAR_IDS) stageShadow(scene, car)
+    for (const car of CAR_IDS) stageShadow(scene.textures, car)
+  }
+
+  reserveVehicles(count: number, night: boolean): void {
+    this.reserve(count * (night ? 1 : DAY_SHADOWS_PER_VEHICLE), shadowKey(CAR_IDS[0]))
   }
 
   draw(shadow: VehicleShadow, raised: boolean, viewport?: WorldBounds): void {
