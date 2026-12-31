@@ -1,3 +1,4 @@
+import { createDriftBuild, DEFAULT_DRIFT_BUILD, type DriftBuild } from '@/domain/race/driftBuild'
 import {
 	type DriftRun,
 	recoverDriftRun,
@@ -26,11 +27,14 @@ interface DriftProjectionOptions {
 
 export class DriftTrial {
 	private run: DriftRun | undefined
+	private readonly build: DriftBuild
 
 	readonly step: RaceStep = (state, input, _deltaSeconds, random) =>
 		this.advance(state, input, random)
 
-	constructor(private readonly seconds: number) {}
+	constructor(private readonly seconds: number, build = DEFAULT_DRIFT_BUILD) {
+		this.build = build === DEFAULT_DRIFT_BUILD ? build : createDriftBuild(build)
+	}
 
 	initialize(state: RaceState): RaceState {
 		const player = state.vehicles.find((vehicle) => vehicle.player)
@@ -40,7 +44,7 @@ export class DriftTrial {
 			player.car,
 			state.totalLaps,
 			this.seconds,
-			state.reversed,
+			{ reversed: state.reversed, build: this.build },
 		)
 		return this.project(state, this.run, state.elapsed)
 	}

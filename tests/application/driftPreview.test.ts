@@ -7,6 +7,8 @@ import type { CloudAccount, CloudProgressPort } from '@/application/progression/
 import { RaceSession } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { DEFAULT_DRIFT_BUILD, DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
+import { resolveDriftCalibration } from '@/domain/race/driftCalibration'
 import { sprint } from '@/domain/race/driftLayouts'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
@@ -58,7 +60,7 @@ function fixture(owner = true, saved: Preferences = preferences) {
   onTestFinished(() => app.destroy())
   const writes = [trackStore.save, scores.record, ghosts.record, drivingTicks, flushDrivingTime, preferencesStore.save,
     lastRaceStore.save, cloud.startCareerRace, cloud.finishCareerRace, cloud.recordActivity, storage.set, storage.remove]
-  return { app, race, writes, ghosts, revokeOwner: () => { account = ordinary } }
+  return { app, race, writes, ghosts, preferencesStore, revokeOwner: () => { account = ordinary } }
 }
 
 async function launch(app: AppController): Promise<void> {
@@ -203,5 +205,79 @@ describe('owner Drift preview', () => {
     expect(app.snapshot().currentTrack).toBe(originalTrack)
     expect(race.snapshot().state).toBeNull()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+})
+
+describe('owner Drift garage', () => {
+  const build = { steering: 1, rearGrip: 8, power: 10, braking: 1 }
+  const tune = { type: 'tune-drift', car: 'green' } satisfies AppCommand
+  const save = { type: 'save-drift-build', build } satisfies AppCommand
+
+  it('saves only the selected car, restores the same editor and uses that setup on the next run', async () => {
+    const { app, race, preferencesStore, writes } = fixture(true, { ...preferences, playerBuilds: DEFAULT_PLAYER_BUILDS })
+    app.dispatch(openDrift)
+    const editor = app.snapshot().overlay
+    app.dispatch(tune)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift-garage', car: 'green' })
+    app.dispatch(save)
+    const expected = { ...preferences, playerBuilds: DEFAULT_PLAYER_BUILDS, driftBuilds: { ...DEFAULT_DRIFT_BUILDS, green: build } }
+    expect(preferencesStore.save).toHaveBeenCalledExactlyOnceWith(expected)
+    expect(app.snapshot().overlay).toBe(editor)
+    expect(app.snapshot().preferences).toEqual(expected)
+    app.dispatch({ ...startDrift, car: 'green' })
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    expect(race.snapshot().setup?.driftTrial?.read().calibration).toEqual(resolveDriftCalibration('green', build))
+    expect(race.snapshot().setup?.playerTuning).toBeUndefined()
+    for (const write of writes) if (write !== preferencesStore.save) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid builds and keeps the draft open after a failed commit until retry or back', () => {
+    const { app, preferencesStore } = fixture()
+    app.dispatch(openDrift)
+    const editor = app.snapshot().overlay
+    app.dispatch(tune)
+    const garage = app.snapshot().overlay
+    app.dispatch({ ...save, build: { ...DEFAULT_DRIFT_BUILD, power: 6 } })
+    expect(app.snapshot().notice).toContain('Invalid Drift')
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    preferencesStore.save.mockReturnValueOnce(false)
+    app.dispatch(save)
+    expect(app.snapshot().overlay).toBe(garage)
+    expect(app.snapshot().notice).toContain('Could not save')
+    expect(app.snapshot().preferences.driftBuilds).toBeUndefined()
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toBe(editor)
+    expect(app.snapshot().preferences.driftBuilds).toBeUndefined()
+    expect(preferencesStore.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('denies direct writes, guests and a revoked session', () => {
+    for (const owner of [false, true]) {
+      const { app, preferencesStore, revokeOwner } = fixture(owner)
+      app.dispatch(tune)
+      app.dispatch(save)
+      expect(app.snapshot().overlay.type).toBe('none')
+      app.dispatch(openDrift)
+      app.dispatch(save)
+      app.dispatch(tune)
+      expect(app.snapshot().overlay.type).toBe(owner ? 'drift-garage' : 'none')
+      revokeOwner()
+      app.dispatch(save)
+      app.dispatch({ type: 'close-overlay' })
+      expect(app.snapshot().overlay.type).toBe('none')
+      expect(preferencesStore.save).not.toHaveBeenCalled()
+    }
+  })
+
+  it('prevents general settings from creating or replacing Drift setups', () => {
+    const { app } = fixture()
+    app.dispatch({ type: 'set-preferences', preferences: { ...preferences, driftBuilds: DEFAULT_DRIFT_BUILDS } })
+    expect(app.snapshot().preferences.driftBuilds).toBeUndefined()
+    app.dispatch(openDrift)
+    app.dispatch(tune)
+    app.dispatch(save)
+    app.dispatch({ type: 'close-overlay' })
+    app.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'blue' } })
+    expect(app.snapshot().preferences).toMatchObject({ car: 'blue', driftBuilds: { green: build } })
   })
 })

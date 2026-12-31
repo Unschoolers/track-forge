@@ -1,5 +1,6 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
 import { describe, expect, it } from 'vitest'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -169,6 +170,41 @@ describe('durable preferences snapshot', () => {
     store.failed.add(STORAGE_KEYS.preferencesSnapshot)
     expect(repo.save({ ...repo.load(), playerBuilds: DEFAULT_PLAYER_BUILDS })).toBe(false)
     expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
+  })
+
+  it('persists optional Drift builds independently and recovers old or malformed snapshots', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.save({ ...repo.load(), car: 'red' })).toBe(true)
+    const raw = store.get(STORAGE_KEYS.preferencesSnapshot)
+    if (!raw) throw new Error('Missing snapshot')
+    const old = JSON.parse(raw) as { values: Record<string, string> }
+    delete old.values[STORAGE_KEYS.driftBuilds]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(old))
+    store.values.set(STORAGE_KEYS.car, 'yellow')
+    expect(repo.load()).toMatchObject({ car: 'red' })
+    expect(repo.load().driftBuilds).toBeUndefined()
+
+    const preferences = { ...repo.load(), driftBuilds: DEFAULT_DRIFT_BUILDS }
+    expect(repo.save(preferences)).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().driftBuilds).toEqual(DEFAULT_DRIFT_BUILDS)
+    expect(store.get(STORAGE_KEYS.driftBuilds)).toContain('steering')
+
+    const saved = JSON.parse(requireFixture(store.get(STORAGE_KEYS.preferencesSnapshot))) as { values: Record<string, string> }
+    saved.values[STORAGE_KEYS.driftBuilds] = 'x'.repeat(4097)
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(saved))
+    store.values.set(STORAGE_KEYS.car, 'blue')
+    expect(repo.load().car).toBe('red')
+    expect(repo.load().driftBuilds).toBeUndefined()
+    saved.values[STORAGE_KEYS.driftBuilds] = '{invalid'
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(saved))
+    expect(new BrowserPreferencesRepository(store).load().driftBuilds).toBeUndefined()
+    expect(repo.save(repo.load())).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().driftBuilds).toBeUndefined()
+    expect(STORAGE_KEYS.driftBuilds in (JSON.parse(requireFixture(store.get(STORAGE_KEYS.preferencesSnapshot))) as { values: Record<string, string> }).values).toBe(false)
+    store.failed.add(STORAGE_KEYS.preferencesSnapshot)
+    expect(repo.save({ ...preferences, driftBuilds: DEFAULT_DRIFT_BUILDS })).toBe(false)
+    expect(new BrowserPreferencesRepository(store).load().driftBuilds).toBeUndefined()
   })
 
   it('migrates legacy garage preferences to the 25-point cap and saves the result', () => {

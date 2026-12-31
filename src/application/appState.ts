@@ -90,6 +90,7 @@ export interface DriftOverlay {
 
 export type AppOverlay =
   | DriftOverlay
+  | { readonly type: 'drift-garage'; readonly car: CarId; readonly editor: DriftOverlay }
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'profile-topper'; readonly returnTo: OptionsOverlay }
@@ -238,6 +239,8 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-drift' }
+  | { readonly type: 'tune-drift'; readonly car: CarId }
+  | { readonly type: 'save-drift-build'; readonly build: import('@/domain/race/driftBuild').DriftBuild }
   | { readonly type: 'start-drift'; readonly layout: import('@/domain/race/driftLayouts').Layout; readonly car: CarId }
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly exchange?: boolean }
   | { readonly type: 'open-garage-appearance'; readonly car: CarId }

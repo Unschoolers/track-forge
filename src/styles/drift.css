@@ -19,3 +19,6 @@
   .drift-modal .modal-header, .drift-modal .modal-footer { padding-block: .25rem; }
   .drift-options { gap: .35rem; }
 }
+.drift-options [data-action='drift-tune'] { min-height: 44px; gap: .6rem; }
+.drift-options [data-action='drift-tune'] img { width: 3rem; height: 1.65rem; object-fit: contain; }
+.drift-tune-chevron { width: 1rem; height: 1rem; transform: rotate(180deg); }

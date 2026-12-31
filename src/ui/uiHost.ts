@@ -67,6 +67,7 @@ import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
+import { createDriftGarageModal } from './modals/driftGarageModal'
 import { createDriftModal } from './modals/driftModal'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupActions, createRaceSetupModal } from '@/ui/modals/raceSetupModal'
@@ -564,7 +565,8 @@ export class DomUiHost implements UiHost {
 
   private renderPlayOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     switch (state.overlay.type) {
-      case 'drift': return state.playgroundAuthor ? createDriftModal(state.overlay, this.controller, close) : undefined
+      case 'drift-garage':
+      case 'drift': return this.renderDriftOverlay(state.overlay, state.playgroundAuthor, close)
       case 'arcade': return this.renderArcadeOverlay(state.overlay, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
@@ -575,6 +577,13 @@ export class DomUiHost implements UiHost {
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
     }
+  }
+
+  private renderDriftOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'drift' | 'drift-garage' }>,
+    author: AppSnapshot['playgroundAuthor'], close: () => void): HTMLElement | undefined {
+    if (!author) return undefined
+    return overlay.type === 'drift' ? createDriftModal(overlay, this.controller, close)
+      : createDriftGarageModal(overlay, this.controller, close)
   }
 
   private renderArcadeOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'arcade' }>, close: () => void) {

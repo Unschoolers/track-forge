@@ -1,6 +1,6 @@
 import type { CarId } from '@/domain/model'
 
-/** Fixed test-drive profiles. Garage allocations and Boost Practice have separate owners. */
+/** Stock Drift profiles. The race garage and Boost Practice have separate owners. */
 interface DriftProfile {
   readonly lockRadians: number
   readonly lowSpeedLockRadians: number

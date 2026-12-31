@@ -1,6 +1,7 @@
 import { clamp } from '@/domain/geometry/math'
 import type { CarId } from '@/domain/model'
-import { DRIFT_BRAKE_TAP, DRIFT_PROFILES, DRIFT_TRACTION } from './driftTuning'
+import type { DriftCalibration } from './driftCalibration'
+import { DRIFT_PROFILES, DRIFT_TRACTION } from './driftTuning'
 import type { DriverInput, RaceVehicle } from './raceState'
 import type { VehicleDynamicsParameters } from './vehicleDynamics'
 import { steeringLimitAtSpeed, VEHICLE_DYNAMICS_TUNING, type CarPhysicsSpec, type VehicleDynamicsTuning } from './vehiclePhysicsConfig'
@@ -30,13 +31,15 @@ export function driftDynamics(): VehicleDynamicsTuning {
 }
 
 /** Soften the initial bite while preserving full brake pressure on a hold. */
-export function driftBrakePressure(pressure: number): number {
-  return pressure * (DRIFT_BRAKE_TAP.initialPressureScale + (1 - DRIFT_BRAKE_TAP.initialPressureScale) * pressure ** SQUARED)
+export function driftBrakePressure(pressure: number, initialPressureScale: number): number {
+  return pressure * (initialPressureScale + (1 - initialPressureScale) * pressure ** SQUARED)
 }
 
 /** Apply the Drift steering curve once, then blend into opposite lock. */
-export function driftSteeringLimit(car: CarId, speedRatio: number, counter: number): number {
-  const { lockRadians, lowSpeedLockRadians } = DRIFT_PROFILES[car]
+export function driftSteeringLimit(
+  car: CarId, speedRatio: number, counter: number,
+  { lockRadians, lowSpeedLockRadians }: Pick<DriftCalibration, 'lockRadians' | 'lowSpeedLockRadians'> = DRIFT_PROFILES[car],
+): number {
   const normal = steeringLimitAtSpeed(lockRadians, speedRatio, DRIFT_TRACTION.highSpeedReduction, lowSpeedLockRadians)
   return normal + (DRIFT_TRACTION.counterLockRadians - normal) * counter
 }
@@ -85,21 +88,23 @@ export function driftDriveScale(car: CarId, speedRatio: number): number {
 
 export function driftParameters(
   stock: VehicleDynamicsParameters, vehicle: DriftVehicle, forward: number, traction: ReturnType<typeof rearTraction>,
+  calibration: DriftCalibration,
 ): VehicleDynamicsParameters {
   const speedRatio = Math.abs(forward) / stock.maxSpeed
-  const lock = driftSteeringLimit(vehicle.car, speedRatio, traction?.counter ?? 0)
-  if (!traction) return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock }
+  const lock = driftSteeringLimit(vehicle.car, speedRatio, traction?.counter ?? 0, calibration)
+  const engineAcceleration = stock.engineAcceleration * calibration.powerScale
+  if (!traction) return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock, engineAcceleration }
   const { load, slip, transfer } = traction
   const profile = DRIFT_PROFILES[vehicle.car]
   // Increasing tire slip restores rear authority. Fast entries need more yaw
   // damping, while throttle and steering continuously control the tire load.
   const slipLoad = Math.min(1, slip / DRIFT_TRACTION.peakSlipRadians)
-  const rearGripScale = 1 - load * (DRIFT_TRACTION.initialGripLoss - profile.gripRecovery * slipLoad ** CUBED)
+  const rearGripScale = 1 - load * (DRIFT_TRACTION.initialGripLoss - calibration.gripRecovery * slipLoad ** CUBED)
   const speedLoad = Math.max(1, (vehicle.speed / DRIFT_TRACTION.dampingSpeed) ** SQUARED)
   const recovery = stock.recovery * (1 + (profile.yawDamping - 1) * load * speedLoad)
   const release = (stock.lateralStability ?? 1) * (1 - transfer) + DRIFT_TRACTION.releaseStability * transfer
   return { ...stock, maxSteerAngle: lock, lowSpeedSteerAngle: lock, recovery,
-    engineAcceleration: stock.engineAcceleration * driftDriveScale(vehicle.car, speedRatio),
+    engineAcceleration: engineAcceleration * driftDriveScale(vehicle.car, speedRatio),
     lateralStability: release * (1 - load) + DRIFT_TRACTION.slidingStability * load,
     driftAssist: { rearGripScale, yawRate: 0 } }
 }

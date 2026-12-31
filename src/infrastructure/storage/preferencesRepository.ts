@@ -4,6 +4,7 @@ import { normalizeAvatarPlacements, type AvatarPlacements } from '@/application/
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor } from '@/domain/progression/carPaint'
 import { createPlayerBuilds, migrateLegacyPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { createDriftBuilds, type DriftBuilds } from '@/domain/race/driftBuild'
 import {
   DEFAULT_FRAME_RATE_LIMIT,
   FRAME_RATE_LIMITS,
@@ -156,8 +157,8 @@ function isSnapshotValue(value: unknown): value is string {
 }
 
 function validateSnapshotRecord(record: Record<string, unknown>): Record<string, string> | null {
-  // An invalid optional layout must never discard unrelated settings in the commit.
-  const { [STORAGE_KEYS.touchLayouts]: touchLayouts, ...values } = record
+  // An invalid optional layout or Drift setup must never discard unrelated settings.
+  const { [STORAGE_KEYS.touchLayouts]: touchLayouts, [STORAGE_KEYS.driftBuilds]: driftBuilds, ...values } = record
   const legacy = !Object.hasOwn(values, STORAGE_KEYS.pedalMode) && Object.hasOwn(values, LEGACY_HANDLING_KEY)
   const presentKeys = SNAPSHOT_KEYS.filter(key =>
     !OPTIONAL_SNAPSHOT_KEYS.includes(key) || Object.hasOwn(values, key))
@@ -171,6 +172,7 @@ function validateSnapshotRecord(record: Record<string, unknown>): Record<string,
     if (!Object.hasOwn(values, key) || !isSnapshotValue(value)) return null
     valid[key] = value
   }
+  if (isSnapshotValue(driftBuilds)) valid[STORAGE_KEYS.driftBuilds] = driftBuilds
   if (isSnapshotValue(touchLayouts)) valid[STORAGE_KEYS.touchLayouts] = touchLayouts
   // The old atomic snapshot remains authoritative even if its mirrors failed.
   if (legacy) valid[STORAGE_KEYS.pedalMode] = valid[LEGACY_HANDLING_KEY] === 'simulation' ? 'manual' : 'auto'
@@ -272,6 +274,15 @@ function parsePlayerBuilds(raw: string | null): PlayerBuilds | undefined {
   }
 }
 
+function parseDriftBuilds(raw: string | null): DriftBuilds | undefined {
+  if (!raw || raw === 'null' || raw.length > MAX_SNAPSHOT_VALUE_LENGTH) return undefined
+  try {
+    return createDriftBuilds(JSON.parse(raw))
+  } catch {
+    return undefined
+  }
+}
+
 function parseAvatarPlacements(raw: string | null): AvatarPlacements {
   if (!raw || raw.length > 4096) return normalizeAvatarPlacements(undefined)
   try {
@@ -292,6 +303,30 @@ function encodeLocalAvatar(id: string | null | undefined): string {
   return isStarterAvatarId(id) ? id : ''
 }
 
+function readDrivingPreferences(read: (key: string) => string | null): Pick<Preferences,
+  'car' | 'difficulty' | 'raceLaps' | 'raceMode' | 'playerBuilds' | 'driftBuilds' | 'graphicsQuality' | 'frameRateLimit'> {
+  const car = read(STORAGE_KEYS.car)
+  const difficulty = read(STORAGE_KEYS.difficulty)
+  const graphicsQuality = read(STORAGE_KEYS.graphicsQuality)
+  const storedLaps = read(STORAGE_KEYS.raceLaps)
+  const raceLaps = Number(storedLaps)
+  const raceMode = read(STORAGE_KEYS.raceMode)
+  const playerBuilds = parsePlayerBuilds(read(STORAGE_KEYS.playerBuilds))
+  const driftBuilds = parseDriftBuilds(read(STORAGE_KEYS.driftBuilds))
+  return {
+    ...(playerBuilds ? { playerBuilds } : {}),
+    ...(driftBuilds ? { driftBuilds } : {}),
+    car: isCarId(car) ? car : DEFAULT_PREFERENCES.car,
+    difficulty: isDifficultyId(difficulty)
+      ? difficulty
+      : DEFAULT_PREFERENCES.difficulty,
+    raceLaps: isRaceLapCount(raceLaps) && String(raceLaps) === storedLaps ? raceLaps : 2,
+    raceMode: raceMode === 'ghost' || raceMode === 'time-trial' || raceMode === 'boost-practice' ? raceMode : 'normal',
+    graphicsQuality: graphicsQuality === 'low' || graphicsQuality === 'high' ? graphicsQuality : 'medium',
+    frameRateLimit: readFrameRateLimit(read(STORAGE_KEYS.frameRateLimit)),
+  }
+}
+
 export class BrowserPreferencesRepository implements PreferencesStore {
   private firstIdentity: PlayerIdentity | undefined
 
@@ -304,13 +339,6 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const committed = snapshotValues(this.storage.get(STORAGE_KEYS.preferencesSnapshot))
     const read = (key: string): string | null => committed
       ? committed[key] ?? null : this.storage.get(key)
-    const car = read(STORAGE_KEYS.car)
-    const difficulty = read(STORAGE_KEYS.difficulty)
-    const graphicsQuality = read(STORAGE_KEYS.graphicsQuality)
-    const neonColor = read(STORAGE_KEYS.neonColor)
-    const storedLaps = read(STORAGE_KEYS.raceLaps)
-    const raceLaps = Number(storedLaps)
-    const raceMode = read(STORAGE_KEYS.raceMode)
     const playerIdentity = this.loadIdentity(read(STORAGE_KEYS.playerIdentity))
     const displayName = normalizeDisplayName(read(STORAGE_KEYS.displayName))
     const localAvatar = read(STORAGE_KEYS.profileAvatarId)
@@ -319,20 +347,14 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const legacyAudio = boolean(read(STORAGE_KEYS.audio), DEFAULT_PREFERENCES.audioEnabled)
     const musicVolume = volume(read(STORAGE_KEYS.musicVolume), legacyAudio ? DEFAULT_MUSIC_VOLUME : 0)
     const soundEffectsVolume = volume(read(STORAGE_KEYS.soundEffectsVolume), legacyAudio ? DEFAULT_SOUND_EFFECTS_VOLUME : 0)
-    const playerBuilds = parsePlayerBuilds(read(STORAGE_KEYS.playerBuilds))
+    const neonColor = read(STORAGE_KEYS.neonColor)
     const reactionLoadout = parseReactionLoadout(read(STORAGE_KEYS.reactionLoadout))
     return {
+      ...(isPaintColor(neonColor) ? { neonColor } : {}),
       ...(reactionLoadout ? { reactionLoadout } : {}),
       avatarPlacements: parseAvatarPlacements(read(STORAGE_KEYS.avatarPlacements)),
-      ...(playerBuilds ? { playerBuilds } : {}),
-      ...(isPaintColor(neonColor) ? { neonColor } : {}),
       ...readControls(read),
-      car: isCarId(car) ? car : DEFAULT_PREFERENCES.car,
-      difficulty: isDifficultyId(difficulty)
-        ? difficulty
-        : DEFAULT_PREFERENCES.difficulty,
-      raceLaps: isRaceLapCount(raceLaps) && String(raceLaps) === storedLaps ? raceLaps : 2,
-      raceMode: raceMode === 'ghost' || raceMode === 'time-trial' || raceMode === 'boost-practice' ? raceMode : 'normal',
+      ...readDrivingPreferences(read),
       playerIdentity,
       favoriteTrackIds: parseFavoriteTrackIds(read(STORAGE_KEYS.favoriteTrackIds)),
       ...(displayName ? { displayName } : {}),
@@ -346,8 +368,6 @@ export class BrowserPreferencesRepository implements PreferencesStore {
         read(STORAGE_KEYS.haptics),
         DEFAULT_PREFERENCES.hapticsEnabled,
       ),
-      graphicsQuality: graphicsQuality === 'low' || graphicsQuality === 'high' ? graphicsQuality : 'medium',
-      frameRateLimit: readFrameRateLimit(read(STORAGE_KEYS.frameRateLimit)),
       showFps: boolean(read(STORAGE_KEYS.showFps), DEFAULT_PREFERENCES.showFps ?? false),
       showGhost: boolean(read(STORAGE_KEYS.showGhost), DEFAULT_PREFERENCES.showGhost ?? true),
       comfortCameraEnabled: read(STORAGE_KEYS.comfortCamera) === '1',
@@ -389,6 +409,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.reactionLoadout]: JSON.stringify(decodeReactionLoadout(preferences.reactionLoadout) ?? null),
       [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
       [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? { version: 3, builds: createPlayerBuilds(preferences.playerBuilds) } : null),
+      ...(preferences.driftBuilds ? { [STORAGE_KEYS.driftBuilds]: JSON.stringify(createDriftBuilds(preferences.driftBuilds)) } : {}),
     }
     // A failed authoritative commit leaves every visible preference unchanged.
     if (!this.storage.set(STORAGE_KEYS.preferencesSnapshot,
