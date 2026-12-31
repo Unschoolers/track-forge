@@ -577,3 +577,22 @@ it('promotes the tuned Cup floor only for compatible published native clients', 
   expect(play).toContain("grep -Fxq 'export const CUP_TUNED_CLIENT_CONTRACT = 1'")
   expect(play.indexOf('contract=cup-tuned-v1')).toBeGreaterThan(play.indexOf('contract=cup-verified-v2'))
 })
+
+it('automatically builds a signed Play artifact only for a verified official release', () => {
+  const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  const automatic = frontend.split('\n  play-aab:\n')[1]?.split('\n  promote-client-version:')[0] ?? ''
+  expect(automatic).toContain('needs: [web-build, sign-and-release]')
+  expect(automatic).toContain("github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.sign-and-release.result == 'success'")
+  expect(automatic).toContain('uses: ./.github/workflows/play-aab.yml')
+  expect(automatic).toContain(`version_code: \${{ needs.web-build.outputs.play_version_code }}`)
+  expect(automatic).toContain(`version_name: \${{ needs.web-build.outputs.version_name }}`)
+  expect(automatic).not.toMatch(/secrets:|: write/)
+  expect(play).toContain('workflow_call:')
+  const [bundle, sign] = play.split('\n  sign:\n')
+  expect(bundle).not.toContain('secrets.')
+  expect(sign).toContain('environment: play-signing')
+  expect(sign).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'")
+  expect(sign).toContain('path: trackforge-play.aab')
+  expect(sign).toContain('retention-days: 7')
+})

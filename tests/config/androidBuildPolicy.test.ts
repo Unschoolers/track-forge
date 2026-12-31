@@ -42,6 +42,16 @@ describe('Android build identity', () => {
 		expect(next.TRACKFORGE_VERSION_NAME).toBe('2.0.117.1')
 	})
 
+	it('reserves a higher, monotonic Play version code without changing the APK identity', () => {
+		const first = version('5618', '1')
+		const rerun = version('5618', '2')
+		const next = version('5619', '1')
+		expect(first.TRACKFORGE_VERSION_CODE).toBe('1561801')
+		expect(first.TRACKFORGE_PLAY_VERSION_CODE).toBe('2561801')
+		expect(rerun.TRACKFORGE_PLAY_VERSION_CODE).toBe('2561802')
+		expect(next.TRACKFORGE_PLAY_VERSION_CODE).toBe('2561901')
+	})
+
 	it.each([
 		['0', '1'],
 		['1', '0'],

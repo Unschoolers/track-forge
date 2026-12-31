@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       aab_run_id:
-        description: 'Successful Google Play AAB workflow run ID for the uploaded version'
+        description: 'Successful Google Play AAB or Frontend release workflow run ID'
         type: string
         required: true
       published:
@@ -51,7 +51,8 @@ jobs:
           [[ "$AAB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AAB_RUN_ID" > "$RUNNER_TEMP/play-build.json"
-          source=$(node scripts/verify-play-promotion.mjs "$RUNNER_TEMP/play-build.json" "$VERSION_CODE" "$GITHUB_REPOSITORY")
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AAB_RUN_ID/jobs?filter=all&per_page=100" --paginate --slurp > "$RUNNER_TEMP/play-jobs.json"
+          source=$(node scripts/verify-play-promotion.mjs "$RUNNER_TEMP/play-build.json" "$VERSION_CODE" "$GITHUB_REPOSITORY" "$RUNNER_TEMP/play-jobs.json")
           git merge-base --is-ancestor "$source" HEAD
           git merge-base --is-ancestor e3fd45ba8eea8514050a37004d1851cc36151826 "$source"
           git show "$source:src/domain/race/cupEarlyAdvance.ts" | grep -Fx 'export const CUP_ADVANCE_CLIENT_CONTRACT = 2'
