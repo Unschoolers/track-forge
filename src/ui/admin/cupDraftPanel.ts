@@ -13,6 +13,7 @@ import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupEventIdSuffix, cupEventId } from './cupEventId'
 import { createStudioNavigation } from './studioNavigation'
+import { createDriftCupStudio } from './driftCupStudio'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
 import { createCupVerificationRecovery } from './operations/cupVerificationRecovery'
@@ -132,9 +133,12 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     artworkClient: cupArtworkClient(racerClient), ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
   create.append(draftArtwork(title, car), form)
-  const views = [create, ...(calendar ? [calendar.element] : []), historySection]
-  const labels = ['Create Cup', ...(calendar ? ['Schedule'] : []), 'Saved drafts']
-  const navigation = createStudioNavigation(views, labels, calendar ? 1 : 0, 'cup')
+  const drift = element('div', 'admin-cup-view')
+  const views = [create, ...(calendar ? [calendar.element] : []), historySection, drift]
+  const labels = ['Create Cup', ...(calendar ? ['Schedule'] : []), 'Saved drafts', 'Drift Studio']
+  const navigation = createStudioNavigation(views, labels, calendar ? 1 : 0, 'cup', index => {
+    if (views[index] === drift && !drift.firstChild) drift.append(createDriftCupStudio(current, download))
+  })
   panel.append(navigation.element, skins.status, ...views, status)
   function setBusy(value: boolean): void {
     state.busy = value
@@ -158,7 +162,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   }
   const context: CupDraftContext = { state, request, current, status, review, composer, run, load, showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh(), recoveryRequest }
   function showView(view: 'schedule' | 'create' | 'drafts') {
-    navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.length - 1 : calendar ? 1 : 0)
+    navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.indexOf(historySection) : calendar ? 1 : 0)
   }
   return { element: panel, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
     refresh: async () => {

@@ -271,6 +271,24 @@ it('opens on the schedule when a calendar is available and keeps creation one ta
   expect(panel.querySelector('[aria-pressed="true"]')?.textContent).toBe('Create Cup')
 })
 
+it('opens Drift Studio without moving the existing saved drafts destination', () => {
+  const studio = createCupDraftPanel(vi.fn(), () => true, vi.fn())
+  const { element: panel } = studio
+  const openDrift = panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-view-3"]')
+  expect(panel.querySelector('.admin-drift-studio')).toBeNull()
+  openDrift?.click()
+  const file = panel.querySelector('.admin-drift-studio input[type=file]')
+  expect(file).not.toBeNull()
+  expect(panel.querySelector('[aria-pressed="true"]')?.textContent).toBe('Drift Studio')
+  expect(file?.closest('[hidden]')).toBeNull()
+  studio.showView('drafts')
+  expect(panel.querySelector('[aria-pressed="true"]')?.textContent).toBe('Saved drafts')
+  expect(file?.closest('[hidden]')).not.toBeNull()
+  openDrift?.click()
+  expect(panel.querySelector('.admin-drift-studio input[type=file]')).toBe(file)
+  expect(panel.querySelectorAll('.admin-drift-studio')).toHaveLength(1)
+})
+
 it('offers published racers independently of the vehicle and previews the Common card', async () => {
   const revision = 'a'.repeat(64)
   const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'nova-card', revision } },
