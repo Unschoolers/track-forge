@@ -19,8 +19,8 @@ const request = (method: string, query: Record<string, string>, body?: unknown) 
 }) as unknown as HttpRequest
 type Kind = 'track' | 'score' | 'ghost'
 type Row = { id: string; key: string; hash: string; userId: string; kind: string; createdAt: number;
-  versionId?: string; sequence?: number; schemaVersion?: number; _etag?: string; payload: ReturnType<typeof encodeContent> }
-type Item = { id: string; key: string; hash: string; createdAt: number }
+  versionId?: string; sequence?: number; schemaVersion?: number; _etag?: string; drift?: true; payload: ReturnType<typeof encodeContent> }
+type Item = { id: string; key: string; hash: string; createdAt: number; drift?: true }
 type Page = { items: Item[]; cursor?: string }
 
 function fixture(kind: Kind = 'track') {
@@ -46,6 +46,7 @@ function fixture(kind: Kind = 'track') {
     const params = Object.fromEntries(spec.parameters.map(p => [p.name, p.value]))
     const all = [...rows.entries()].filter(([address, row]) =>
       address.startsWith(`${options.partitionKey}:`) && row.kind === params['@kind'] && row.userId === params['@user'] &&
+      (!spec.query.includes('NOT IS_DEFINED(c.drift)') || row.drift === undefined) &&
       (params['@key'] === undefined || row.key === params['@key']) &&
       (params['@createdAt'] === undefined || row.createdAt === Number(params['@createdAt'])) &&
       (params['@after'] === undefined || row.key > params['@after']) &&
@@ -98,6 +99,32 @@ it('fails closed without touching identity or Cosmos', async () => {
   expect((await personalSyncHandler(request('GET', { kind: 'track' }), context)).status).toBe(503)
   expect(gameUser).not.toHaveBeenCalled()
   expect(cosmosContainer).not.toHaveBeenCalled()
+})
+
+it('negotiates Drift listings and protects scoped payloads and existing race backups', async () => {
+  const f = fixture()
+  const drift = { id: 'drift', drift: { seconds: 25, laps: 1 }, roadLayout: { version: 2, points: [] } }
+  const opts = { kind: 'track', driftTrackSync: '1' }
+  const post = (content: typeof drift) =>
+    personalSyncHandler(request('POST', opts, { key: content.id, driftContent: JSON.stringify(content) }), context)
+  const race = (await f.post('race', '{"value":1}', null)).jsonBody as Item
+  expect((await f.post('drift', JSON.stringify(drift))).status).toBe(400)
+  expect((await post({ ...drift, id: 'race' })).status).toBe(409)
+  expect((await post({ ...drift, roadLayout: { version: 1, points: [] } })).status).toBe(400)
+  const result = await post(drift)
+  expect(result.status).toBe(200)
+  const stored = result.jsonBody as Item
+  expect(stored.drift).toBe(true)
+  expect(await f.list()).toMatchObject({ jsonBody: { items: [race] } })
+  expect((await f.get(stored.id)).status).toBe(404)
+  expect((await personalSyncHandler(request('GET', { kind: 'track', id: stored.id, key: stored.key }), context)).status).toBe(404)
+  expect((await f.post('drift', '{"value":2}')).status).toBe(409)
+  const modernPage = await personalSyncHandler(request('GET', opts), context)
+  expect(modernPage.jsonBody).toEqual({ items: [stored, race], driftTrackSync: 1 })
+  const get = () => personalSyncHandler(request('GET', { ...opts, id: stored.id, key: stored.key }), context)
+  expect((await get()).jsonBody).toEqual({ ...stored, content: JSON.stringify(drift) })
+  vi.mocked(gameUser).mockResolvedValue('222')
+  expect((await get()).status).toBe(404)
 })
 
 it.each(['track', 'score', 'ghost'] as const)('keeps one current %s document and gives each changed save a new public version ID', async kind => {
@@ -253,7 +280,7 @@ it('pages canonical and DISTINCT legacy keys without materializing repeated lega
   expect(first.items).toHaveLength(25)
   expect(first.cursor).toBe('latest:key-23')
   expect(f.query.mock.calls.map(([spec]) => spec.query)).toContain(
-    'SELECT DISTINCT VALUE c.key FROM c WHERE c.kind = @kind AND c.userId = @user AND NOT IS_DEFINED(c.schemaVersion) ORDER BY c.key ASC',
+    'SELECT DISTINCT VALUE c.key FROM c WHERE c.kind = @kind AND c.userId = @user AND NOT IS_DEFINED(c.drift) AND NOT IS_DEFINED(c.schemaVersion) ORDER BY c.key ASC',
   )
   expect(f.query.mock.calls.some(([spec]) => spec.query.includes('SELECT TOP 2') && spec.query.includes('ORDER BY c.createdAt DESC'))).toBe(true)
   expect(context.log).toHaveBeenCalledWith('Personal sync listing metrics', expect.objectContaining({

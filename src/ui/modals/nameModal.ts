@@ -19,7 +19,7 @@ function titleFor(state: AppSnapshot, renaming: boolean): string {
 }
 
 function descriptionFor(state: AppSnapshot, game?: GameKind): string {
-  if (!state.playgroundAuthor || state.overlay.type !== 'track-name' || state.overlay.purpose !== 'save-as') return nameHint(game)
+  if (state.currentTrack?.drift || !state.playgroundAuthor || state.overlay.type !== 'track-name' || state.overlay.purpose !== 'save-as') return nameHint(game)
   return game ? 'Changing games resets objectives on the point-to-point copy.' : 'Choose Point to point for mini-games.'
 }
 
@@ -30,7 +30,7 @@ function nameValue(state: AppSnapshot, renaming: boolean): string {
 }
 
 function copyOptions(state: AppSnapshot) {
-  if (!state.playgroundAuthor || state.overlay.type !== 'track-name' || state.overlay.purpose !== 'save-as') return
+  if (state.currentTrack?.drift || !state.playgroundAuthor || state.overlay.type !== 'track-name' || state.overlay.purpose !== 'save-as') return
   return trackPicker(true, state.editor.routeKind, state.editor.objectives?.kind)
 }
 
@@ -94,7 +94,7 @@ export function createNameModal(
   if (state.overlay.purpose === 'create') {
     if (!actions.choose) throw new Error('Track kind picker requires a selection callback')
     return createTrackKindModal(actions.choose, actions.close, state.playgroundAuthor === true,
-      state.mode === 'home' && state.driftAvailable ? actions.drawDrift : undefined)
+      state.driftAvailable ? actions.drawDrift : undefined)
   }
   return createNameForm(state, actions)
 }

@@ -93,7 +93,7 @@ export class MarketSafety {
   private creatorActions(item: PublicTrackListing, group: HTMLElement): void {
     if (this.canUseFriends()) this.appendFriendActions(item, group)
     if (!this.options.isCreatorScoped()) {
-      const more = createMenuAction('More circuits by creator', `market-more-creator-${item.trackId}`, () => this.options.changeCreator(item))
+      const more = createMenuAction('More tracks by creator', `market-more-creator-${item.trackId}`, () => this.options.changeCreator(item))
       more.disabled = this.options.isBusy()
       group.append(more)
     }

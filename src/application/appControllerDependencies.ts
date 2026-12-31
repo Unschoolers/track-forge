@@ -12,7 +12,7 @@ import type { TrackId } from '@/domain/model'
 
 export interface AppControllerDependencies {
   readonly driftBests?: import('./ports/driftBestStore').DriftBestStore
-  readonly driftCourses?: import('./ports/driftCourseStore').DriftCourseStore
+  readonly driftProofs?: import('./ports/driftPublicationProofStore').DriftPublicationProofStore
   readonly arcadeStore?: () => Promise<import('./ports/playgroundStore').PlaygroundStore>
   readonly feedback?: Pick<FeedbackPort, 'handle'> | undefined
   readonly nearby?: NearbyRace | undefined

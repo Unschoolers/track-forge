@@ -249,6 +249,19 @@ it('applies discovery filters and exact hash-prefixed codes before pagination', 
   expect(options).toEqual({ maxItemCount: 25 })
 })
 
+it('filters course disciplines before pagination and binds cursors to the selected discipline', async () => {
+  const query = vi.fn((_spec: { query: string }) => ({ hasMoreResults: () => false,
+    fetchNext: async () => ({ resources: [], continuationToken: 'next' }) }))
+  const container = { items: { query } } as unknown as Container
+  const drift = await listPublicTrackRows(container, undefined, 'new', '', { kind: 'drift' })
+  expect(query.mock.calls[0]?.[0].query).toContain('AND IS_DEFINED(c.drift) ORDER BY')
+  await expect(listPublicTrackRows(container, drift.cursor, 'new', '', { kind: 'all' })).rejects.toMatchObject({ status: 400 })
+  await listPublicTrackRows(container, undefined, 'new')
+  expect(query.mock.calls[1]?.[0].query).toContain('AND NOT IS_DEFINED(c.drift) ORDER BY')
+  await listPublicTrackRows(container, undefined, 'new', '', { kind: 'all' })
+  expect(query.mock.calls[2]?.[0].query).not.toContain('IS_DEFINED(c.drift)')
+})
+
 function codeIndexContainer() {
   const documents = new Map<string, Record<string, unknown>>()
   const address = (partition: string, id: string) => `${partition}:${id}`

@@ -19,7 +19,7 @@ export function createMarketSearch(onSearch: (query: string) => void, isBusy: ()
   search.maxLength = 128
   search.hidden = true
   const apply = () => onSearch(normalizeMarketSearch(search.value))
-  const toggle = iconAction('Search circuits', 'search', 'market-search-toggle', () => {
+  const toggle = iconAction('Search tracks', 'search', 'market-search-toggle', () => {
     if (isBusy()) return
     search.hidden = !search.hidden
     updateToggle()
@@ -35,7 +35,7 @@ export function createMarketSearch(onSearch: (query: string) => void, isBusy: ()
   const row = element('div', 'market-search-row')
   row.append(search, submit)
   const updateToggle = () => {
-    const label = search.hidden ? 'Search circuits' : 'Close search'
+    const label = search.hidden ? 'Search tracks' : 'Close search'
     toggle.setAttribute('aria-expanded', String(!search.hidden))
     row.hidden = search.hidden
     toggle.setAttribute('aria-label', label)
@@ -120,6 +120,8 @@ export function createMarketFilters(onChange: (filters: PublicTrackFilters) => v
   }, 'track-library-search-toggle market-filter-toggle')
   toggle.setAttribute('aria-controls', root.id)
   toggle.setAttribute('aria-expanded', 'false')
+  const discipline = createFilterSelect('market-filter-kind', 'Race type',
+    [['all', 'All tracks'], ['race', 'Races'], ['drift', 'Drift']])
   const environment = createFilterSelect('market-filter-environment', 'Filter by environment',
     [['', 'All environments'], ['grass', 'Grass'], ['cityscape', 'Cityscape'], ['desert', 'Desert'], ['kids-room', 'Kids’ Room']])
   const durationFilter = createFilterSelect('market-filter-duration', 'Filter by creator ghost time',
@@ -127,20 +129,27 @@ export function createMarketFilters(onChange: (filters: PublicTrackFilters) => v
   const apply = () => {
     const duration = durationFilter.value
     const tags = tagFilter.values()
+    const kind = discipline.value
     onChange({
+      ...(kind === 'drift' || kind === 'race' ? { kind } : {}),
       ...(environment.value ? { environment: environment.value } : {}),
       ...(duration === 'short' || duration === 'medium' || duration === 'long' ? { duration } : {}),
       ...(tags.length ? { tag: tags } : {}),
     })
   }
   const tagFilter = createTagFilter(isBusy, apply)
+  discipline.addEventListener('change', () => {
+    if (discipline.value === 'drift') durationFilter.value = ''
+    apply()
+  })
   environment.addEventListener('change', apply)
   durationFilter.addEventListener('change', apply)
-  root.append(environment, durationFilter, tagFilter.root)
+  root.append(discipline, environment, durationFilter, tagFilter.root)
   return {
     root, toggle,
     update(busy: boolean, active: boolean) {
-      toggle.disabled = environment.disabled = durationFilter.disabled = busy
+      toggle.disabled = discipline.disabled = environment.disabled = busy
+      durationFilter.disabled = busy || discipline.value === 'drift'
       toggle.classList.toggle('active', active)
       toggle.setAttribute('aria-label', active ? 'Filters active' : 'Filters')
       tagFilter.update(busy)

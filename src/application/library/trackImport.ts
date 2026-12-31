@@ -9,9 +9,11 @@ import { isRecoveryCheckpointRatio, MAX_RECOVERY_CHECKPOINTS } from '@/domain/tr
 import { MAX_SCENERY_PROPS, normalizeSceneryProps } from '@/domain/track/trackEnvironment'
 import { decodeRaceTrack, withTrackAppearance, MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
+import { mixedDriftGeometry } from '@/domain/race/mixedDriftLayout'
 import { roadSplitValidationMessage } from '@/domain/track/roadSplits'
 import {
   SIGNED_TRACK_FORMAT_VERSION,
+  SIGNED_DRIFT_TRACK_FORMAT_VERSION,
   SIGNED_JUMP_TRACK_FORMAT_VERSION,
   SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION,
   SIGNED_SPLIT_TRACK_FORMAT_VERSION,
@@ -28,6 +30,8 @@ export type TrackImportResult =
 const MAX_POINTS = 2_000
 const MAX_TREES = 5_000
 export const MAX_CROSSING_PAIR_CHECKS = 100_000
+const SIGNED_TRACK_VERSIONS: readonly unknown[] = [SIGNED_TRACK_FORMAT_VERSION, SIGNED_DRIFT_TRACK_FORMAT_VERSION,
+  SIGNED_JUMP_TRACK_FORMAT_VERSION, SIGNED_SPLIT_TRACK_FORMAT_VERSION, SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION]
 
 function coordinatesInBounds(point: Vector2): boolean {
   return Math.abs(point.x) <= 10_000_000 && Math.abs(point.y) <= 10_000_000
@@ -113,10 +117,7 @@ async function parseSharedTrackImport(content: string): Promise<TrackImportResul
       envelope.formatVersion === SIGNED_TRACK_REPLY_FORMAT_VERSION) {
     return parseSignedReply(envelope, content)
   }
-  if (envelope.formatVersion !== SIGNED_TRACK_FORMAT_VERSION &&
-      envelope.formatVersion !== SIGNED_JUMP_TRACK_FORMAT_VERSION &&
-      envelope.formatVersion !== SIGNED_SPLIT_TRACK_FORMAT_VERSION &&
-      envelope.formatVersion !== SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION) return decodeTrackExport(envelope)
+  if (!SIGNED_TRACK_VERSIONS.includes(envelope.formatVersion)) return decodeTrackExport(envelope)
   if (!globalThis.crypto?.subtle) return { ok: false, message: 'Track signature verification is unavailable on this device.' }
   if (!await verifyTrackSignature(envelope)) {
     return { ok: false, message: 'Invalid track signature. The original file is required.' }
@@ -134,7 +135,7 @@ async function parseSignedReply(envelope: Record<string, unknown>, content: stri
   if (typeof signedOriginal !== 'string') return { ok: false, message: 'The signed track reply is invalid or incomplete.' }
   const original = await parseSharedTrackImport(signedOriginal)
   const challenge = decodeCreatorGhostChallenge(envelope.creatorChallenge)
-  if (!original.ok || !original.signedSource || !challenge) {
+  if (!original.ok || !original.signedSource || !challenge || original.track.drift) {
     return { ok: false, message: 'The signed track reply is invalid or incomplete.' }
   }
   if (original.track.routeKind === 'point-to-point' && challenge.laps !== 1) {
@@ -230,6 +231,7 @@ function validSharedCoordinates(track: Track): boolean {
 }
 
 function preflightSharedTrack(track: Track): TrackImportResult {
+  if (track.drift) return preflightSharedDrift(track, track.drift)
   const previewPoints = roadPointsForPreview(track)
   if (previewPoints.length === 0 && track.points.length > 0) {
     return { ok: false, message: 'The shared track is too long to import safely.' }
@@ -246,6 +248,16 @@ function preflightSharedTrack(track: Track): TrackImportResult {
     return { ok: false, message: 'The shared track has too many overlapping road segments.' }
   }
   return { ok: true, track }
+}
+
+function preflightSharedDrift(track: Track, { laps, seconds }: NonNullable<Track['drift']>): TrackImportResult {
+  try {
+    mixedDriftGeometry(track, laps, seconds)
+    return { ok: true, track }
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return { ok: false, message: 'Invalid Drift course layout.' }
+  }
 }
 
 function withAppearance(result: TrackImportResult, envelope: unknown): TrackImportResult {
@@ -266,9 +278,15 @@ async function parseAuthoredImport(content: string): Promise<TrackImportResult> 
   return withAppearance(result, JSON.parse(result.signedSource ?? content) as unknown)
 }
 
+async function parseReplayTrackImport(content: string): Promise<TrackImportResult> {
+  const result = await parseSharedTrackImport(content)
+  return result.ok && result.track.drift
+    ? { ok: false, message: 'Race replays require a Race course.' } : result
+}
+
 export {
   decodeAuthoredExport as decodeTrackExport,
   parseAuthoredImport as parseSharedTrackImport,
   decodeTrackExport as decodeReplayTrackExport,
-  parseSharedTrackImport as parseReplayTrackImport,
+  parseReplayTrackImport,
 }

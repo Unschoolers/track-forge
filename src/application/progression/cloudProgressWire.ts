@@ -22,6 +22,8 @@ import { decodeDriverProgress, type DriverProgressSnapshot } from '@/domain/prog
 import { validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
+import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
+import { validDriftRules } from '@/domain/race/driftRules'
 import type { InboxPage } from '@/domain/progression/inbox'
 import { decodeLiveEvents, decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
 export { decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
@@ -38,7 +40,7 @@ import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCu
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { isTrackShortCode, normalizeTrackTags, type TrackTagId } from '@/domain/track/trackDiscovery'
 import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progression/rewards'
-import type { CarId, DifficultyId } from '@/domain/model'
+import type { CarId, DifficultyId, DriftRules, RouteKind } from '@/domain/model'
 import { isCarId } from '@/domain/carId'
 import type { ChampionshipRoster, ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, CupSubmission, SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
@@ -172,9 +174,12 @@ export interface PublicTrackListing {
   readonly shortCode?: string
   /** Creator ghost duration in seconds. */
   readonly ghostTime?: number
+  readonly routeKind?: RouteKind
+  readonly drift?: DriftRules
   readonly tags?: readonly TrackTagId[]
 }
 export interface PublicTrackFilters {
+  readonly kind?: 'all' | 'race' | 'drift'
   readonly creatorOf?: string
   readonly environment?: string
   readonly duration?: 'short' | 'medium' | 'long'
@@ -193,10 +198,16 @@ export interface CasualActivity {
 }
 
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
-export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
+export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number; readonly drift?: true }
+export type PersonalSyncWrite = string | null | { readonly baseHash: string | null; readonly drift: true }
 export interface ReceivedReplayReference { readonly messageId: string; readonly hash: string }
 export interface PersonalSyncRetirement { readonly key: string; readonly sourceHash: string; readonly retirement: InboxTrackRetirement; readonly migrated?: true; readonly replay?: ReceivedReplayReference }
-export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly retirements?: readonly PersonalSyncRetirement[] }
+export interface PersonalSyncPage {
+  readonly items: readonly PersonalSyncItem[]
+  readonly cursor?: string
+  readonly retirements?: readonly PersonalSyncRetirement[]
+  readonly driftTrackSync?: 1
+}
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
 export type PersonalSyncDownloadReason = 'newVersion' | 'pendingWrite' | 'explicitRecovery' | 'reconciliationMissing' | 'reconciliationChanged' | 'ghostComparison'
@@ -289,7 +300,8 @@ export interface CloudProgressPort {
   issueRankedRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
   submitRankedRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
-  publishPublicTrack?(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing>
+  publishPublicTrack?(localTrackId: string, content: string, policyVersion: string,
+    driftProof?: DriftPublicationProof): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
   listPublicTracks?(cursor?: string, sort?: PublicTrackSort, search?: string, filters?: PublicTrackFilters): Promise<PublicTrackPage>
   votePublicTrack?(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing>
@@ -344,7 +356,7 @@ export interface CloudProgressPort {
   reconnect?(): Promise<CloudAccount>
   connectionDiagnostics?(): CloudConnectionDiagnostics
   listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
-  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
+  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, write?: PersonalSyncWrite): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }>
   downloadReceivedReplay?(reference: ReceivedReplayReference, signal?: AbortSignal): Promise<string>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
@@ -592,18 +604,30 @@ function decodePublicTrackTags(value: unknown): readonly TrackTagId[] | undefine
   return tags
 }
 
+function decodePublicTrackDiscipline({ routeKind, drift }: PublicTrackWire): Pick<PublicTrackListing, 'routeKind' | 'drift'> {
+  if (routeKind === undefined && drift === undefined) return {}
+  if (routeKind !== 'circuit' && routeKind !== 'point-to-point') throw new Error('Invalid public track route.')
+  if (drift === undefined) return { routeKind }
+  if (!object(drift) || typeof drift.seconds !== 'number' || typeof drift.laps !== 'number') throw new Error('Invalid public Drift rules.')
+  const rules = { seconds: drift.seconds, laps: drift.laps }
+  if (!validDriftRules(rules, routeKind)) throw new Error('Invalid public Drift rules.')
+  return { routeKind, drift: rules }
+}
+
 export function decodePublicTrack(value: unknown): PublicTrackListing {
   if (!isPublicTrackWire(value)) throw new Error('Invalid public track listing.')
   const { score, myVote } = decodePublicVoteData(value)
   const preview = decodeCatalogPreview(value.preview)
   const discovery = decodePublicTrackDiscovery(value)
   return { trackId: value.trackId, revision: value.revision, name: value.name, author: value.author,
-    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}), ...discovery }
+    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}), ...discovery,
+    ...decodePublicTrackDiscipline(value) }
 }
 export function decodePersonalItem(value: unknown): PersonalSyncItem {
   if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||
       !value.key || value.key.length > 512 || typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt)) throw new Error('Invalid sync item.')
-  return { id: value.id, key: value.key, hash: value.hash, createdAt: value.createdAt }
+  if (value.drift !== undefined && value.drift !== true) throw new Error('Invalid private sync track type.')
+  return { id: value.id, key: value.key, hash: value.hash, createdAt: value.createdAt, ...(value.drift ? { drift: true } : {}) }
 }
 export function isDigest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 

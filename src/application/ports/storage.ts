@@ -39,6 +39,10 @@ export interface TrackStore {
   remove(id: TrackId): Persistence<boolean>
   /** Bounded, non-sensitive error code for the most recent write. */
   failureReason?(): string | null
+  /** Reports unreadable device-local Drift data for the current player. */
+  driftProblem?(): string | undefined
+  /** Checks whether the active player's course still comes from legacy local storage. */
+  isLegacyDrift?(id: TrackId): boolean
 }
 
 export type { ScoreCategory, ScoreEntry, ScoreStore } from './scoreStorage'

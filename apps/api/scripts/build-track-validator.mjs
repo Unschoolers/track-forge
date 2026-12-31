@@ -5,6 +5,7 @@ const entries = {
   'track-validator': ['validateTrack'],
   'race-verifier': ['simulateReplay', 'simulateCupDriftReplay'],
   'arcade-verifier': ['validateArcadeLevel', 'verifyArcadeProof'],
+  'drift-publication-verifier': ['verifyDriftPublicationProof'],
 }
 for (const [name, exports] of Object.entries(entries)) {
   const output = new URL(`../dist/apps/api/src/${name}.mjs`, import.meta.url)

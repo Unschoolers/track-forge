@@ -3,7 +3,6 @@ import { ArcadeLauncher } from './screens/arcadeLauncher'
 import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
 import { garageDriftOptions, garageLaunchActions, garageRematchMode } from './garageLaunchActions'
 import { refreshCupGhost, showPreviewGhost } from './modals/racePreparation'
-import { GAME_NAME } from '@/domain/gameBrand'
 import { accountWelcomeOptions } from './guestAccountActions'
 import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
@@ -25,9 +24,7 @@ import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
 import { exportTrack, saveJsonFile, shareTrack } from '@/infrastructure/export/trackExport'
 import { raceDiagnosticsFilename } from '@/infrastructure/export/raceExportName'
-import { formatRaceTime } from '@/ui/format'
 import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track } from '@/domain/model'
-import { CAR_SPECS } from '@/domain/config'
 import type { AppSnapshot, GarageDriftDraft } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { UpdateGate } from './updateGate'
@@ -41,7 +38,7 @@ import { createQuestsModal } from '@/ui/modals/questsModal'
 import type { HomeMode } from './screens/homeActions'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createHostInboxOverlay } from './uiHostInbox'
-import { createTrackShareModal } from '@/ui/modals/trackShareModal'
+import { createTrackShareModal, trackShareMessage } from '@/ui/modals/trackShareModal'
 import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
 import { profileAvatarContext } from '@/application/progression/profileAvatarContext'
 import { isProfileCollectionOverlay, ProfileCollectionPresenter } from './profileCollectionPresenter'
@@ -264,6 +261,7 @@ export class DomUiHost implements UiHost {
   }
 
   private creatorGhostForTrack(track: Track, preferred?: { car: CarId; difficulty: DifficultyId; laps: number }): CreatorGhostChallenge | undefined {
+    if (track.drift) return undefined
     const preferences = this.controller.snapshot().preferences
     const first = preferred ?? { car: preferences.car, difficulty: preferences.difficulty,
       laps: track.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2 }
@@ -280,9 +278,7 @@ export class DomUiHost implements UiHost {
   private async shareTrackChallenge(track: Track, creatorChallenge?: CreatorGhostChallenge): Promise<void> {
     const generation = this.noticeGeneration
     const best = this.controller.snapshot().scoresByTrack[track.id]?.[0]
-    const challenge = creatorChallenge
-      ? `Race "${track.name}" in ${GAME_NAME}: ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}, Ghost Race against my ${CAR_SPECS[creatorChallenge.car].name} ghost (${formatRaceTime(creatorChallenge.time)}). Import the attached track file to play.`
-      : `Race "${track.name}" in ${GAME_NAME}. ${best ? `Beat my ${formatRaceTime(best.time)}!` : 'Can you win?'} Import the attached track file to play.`
+    const challenge = trackShareMessage(track, creatorChallenge, best?.time)
     try {
       if (await shareTrack(track, challenge, creatorChallenge)) return
     } catch (error) {
@@ -767,7 +763,8 @@ export class DomUiHost implements UiHost {
     const track = overlay.track
     const path = this.runtime.geometry.get(track).path
     return createTrackPublicationModal({
-      client: this.runtime.cloudProgress, track, close, ghost: this.creatorGhostForTrack(track),
+      client: this.runtime.cloudProgress, track, close, ghost: track.drift ? undefined : this.creatorGhostForTrack(track),
+      driftProof: this.controller.driftProof?.(track),
       validation: validateTrack(track, path.totalLength, path),
       onPublishedCode: shortCode => this.controller.persistPublishedShortCode?.(track.id, shortCode),
     })
@@ -810,6 +807,7 @@ export class DomUiHost implements UiHost {
     return createTrackLibraryModal(state, {
       close,
       drift: command => this.controller.dispatch(command),
+      canPublishDrift: track => Boolean(this.controller.driftProof?.(track)),
       create: () => this.controller.dispatch({ type: 'open-track-name', purpose: 'create' }),
       ...(state.playgroundAuthor ? { arcade: editorLibrary(this.controller, this.runtime.cloudProgress) } : {}),
       ...(this.runtime.nearby ? { receiveNearby: () => this.controller.dispatch({ type: 'scan-nearby-track' }) } : {}),
@@ -817,6 +815,7 @@ export class DomUiHost implements UiHost {
       toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
       setTags: (id, tags) => this.controller.dispatch({ type: 'set-track-tags', id, tags }),
       ghostTime: track => {
+        if (track.drift) return undefined
         const preferred = { car: state.preferences.car, laps: track.routeKind === 'point-to-point' ? 1 : state.preferences.raceLaps ?? 2 }
         const setups = [preferred, ...(this.runtime.raceSession.ghostSetups?.(track) ?? [])]
         for (const setup of setups) {

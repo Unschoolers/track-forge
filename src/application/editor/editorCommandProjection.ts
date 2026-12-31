@@ -1,3 +1,4 @@
+import { driftTool } from './driftDraft'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { editorToolAvailable } from '@/domain/editor/editorGeometry'
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot, type EditorUiState } from '@/application/appState'
@@ -92,7 +93,7 @@ export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSna
   if (readOnly && editorUi.tool !== 'pan') {
     editorUi = { ...editorUi, tool: 'pan' }
   } else if ((leavingPreview && editorUi.tool === 'pan') ||
-    !editorToolAvailable(editorUi.tool, state.editor)) {
+    (state.driftEditor && !driftTool(editorUi.tool)) || !editorToolAvailable(editorUi.tool, state.editor)) {
     editorUi = { ...editorUi, tool: 'draw' }
   }
   if (sceneryContextChanged(previous, state, editorUi.tool, readOnly)) {

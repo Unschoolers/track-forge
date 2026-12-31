@@ -151,18 +151,13 @@
 }
 .track-library-modal .track-library-tag-filter:disabled { opacity: .5; cursor: not-allowed; }
 .track-library-modal .drift-card-label {
-  position: absolute;
-  top: .3rem;
-  left: .75rem;
-  min-height: 44px;
   display: inline-flex;
   align-items: center;
-  gap: .3rem;
-  color: #ffb17c;
-  font: italic 800 1rem/1 'Track Forge Title', var(--menu-control-font);
-  text-transform: uppercase;
+  gap: .25rem;
+  color: var(--menu-accent);
+  font: 650 .7rem/1.2 var(--menu-mono);
 }
-.track-library-modal .drift-card-label .library-mode-icon { width: 1.45rem; height: 1.45rem; }
+.track-library-modal .drift-card-label .library-mode-icon { width: 1.1rem; height: 1.1rem; flex: none; }
 .track-library-modal .track-library-pager { display: flex; justify-content: center; align-items: center; gap: .65rem; padding: .7rem; }
 .track-library-modal .track-library-pager[hidden] { display: none; }
 .track-library-modal .track-library-pager .button { min-height: 44px; min-width: 5rem; }
@@ -363,7 +358,6 @@
   .track-library-modal:not(.track-market-modal) .track-card-select { align-items: center; padding: .45rem; }
   .track-library-modal:not(.track-market-modal) .track-preview { padding: .25rem; }
   .track-library-modal:not(.track-market-modal) .track-card-copy { padding: .25rem; }
-  .track-library-modal .drift-course-card .track-card-select { padding-top: 2.75rem; }
   .track-library-modal .track-card:has(.track-card-overflow) .track-card-name { padding-right: 2.2rem; }
 }
 @media (orientation: landscape) and (max-height: 540px) {

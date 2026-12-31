@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
-import { beginDriftDraft } from '@/application/editor/driftDraft'
+import { driftEditorState, savedDrift } from '../fixtures/driftEditor'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
-import { editDriftRoad } from '../fixtures/editDriftRoad'
+import { reduceEditor } from '@/domain/editor/editorState'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { createTrackLibraryModal, captureTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
@@ -10,32 +10,27 @@ import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { createTrackKindModal } from '@/ui/editor/trackKind'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import type { TrackLibraryPurpose } from '@/application/appState'
-import { driftCourseSettings } from '@/ui/modals/driftCourseSettings'
 import { menus } from '../../qa/visual/menus/registry'
 import { disposeMenu, menuState } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const course = { id: 'loop', name: 'Harbor Loop', revision: 1, layout: { ...circuit, laps: 1 } }
 
-function setup(saved = false) {
-  const actions = { save: vi.fn(), apply: vi.fn(), reset: vi.fn(), close: vi.fn() }
-  const settings = driftCourseSettings(saved ? course : undefined, actions)
-  const [name, seconds, laps] = settings.form.querySelectorAll('input')
-  return { ...settings, ...actions, name: requireFixture(name), seconds: requireFixture(seconds), laps: requireFixture(laps) }
-}
+const savedTrack = savedDrift(course.layout)
 
 function library(purpose: TrackLibraryPurpose = 'race', initial?: TrackLibraryViewState) {
   const drift = vi.fn()
   const ghostTime = vi.fn()
+  const select = vi.fn()
+  const shared = { share: vi.fn(), toggleFavorite: vi.fn(), publish: vi.fn(), delete: vi.fn() }
   const state = menuState()
   const track = { ...requireFixture(state.tracks[0]), name: 'Slalom', tags: ['technical', 'drifting'] as const }
   const modal = createTrackLibraryModal({
-    ...state, tracks: [track], driftAvailable: true, driftLibrary: { courses: [course] }, overlay: { type: 'track-library', purpose },
-  }, { drift, ghostTime, selectForEdit: vi.fn(), selectForRace: vi.fn(), share: vi.fn(), toggleFavorite: vi.fn(),
-    importFile: vi.fn(), delete: vi.fn(), close: vi.fn(), create: vi.fn() }, new TrackGeometryService(), initial)
+    ...state, tracks: [track, savedTrack], driftAvailable: true, overlay: { type: 'track-library', purpose },
+  }, { drift, ghostTime, selectForEdit: select, selectForRace: select, ...shared, importFile: vi.fn(), close: vi.fn(), create: vi.fn() }, new TrackGeometryService(), initial)
   const action = (key: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${key}"]`))
   const click = (key: string) => action(key).click()
-  return { modal, drift, ghostTime, track, action, click }
+  return { modal, select, shared, drift, ghostTime, track, action, click }
 }
 
 it('offers Drift to players in the race and workshop pickers', () => {
@@ -47,22 +42,14 @@ it('offers Drift to players in the race and workshop pickers', () => {
   }
 })
 
-it('requires confirmation for a named delete and restores Open on cancel', () => {
-  const { modal, drift: dispatch } = library()
-  const find = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
-  const click = (name: string) => requireFixture(find(name)).click()
-  expect(find('drift-confirm-delete')).toBeNull()
-  expect(find('drift-open-loop')?.ariaLabel).toContain('Harbor Loop, 1 lap')
-  click('drift-remove-loop')
-  expect(modal.textContent).toContain('Delete “Harbor Loop” from this device?')
-  expect(find('drift-open-loop')).toBeNull()
-  click('drift-cancel-delete')
-  expect(dispatch).not.toHaveBeenCalled()
-  click('drift-open-loop')
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'choose-drift-course', id: 'loop' })
-  click('drift-remove-loop')
-  click('drift-confirm-delete')
-  expect(dispatch).toHaveBeenLastCalledWith({ type: 'delete-drift-course', id: 'loop' })
+it('uses the standard favorite, share, publish and delete actions for Drift tracks', () => {
+  const { click, shared } = library('edit')
+  click('favorite-loop')
+  expect(shared.toggleFavorite).toHaveBeenCalledWith(savedTrack.id)
+  for (const action of ['share', 'publish', 'delete'] as const) {
+    click(`${action}-loop`)
+    expect(shared[action]).toHaveBeenCalledWith(savedTrack)
+  }
 })
 
 it('dispatches the selected route when drawing a new Drift course', () => {
@@ -79,11 +66,11 @@ it('dispatches the selected route when drawing a new Drift course', () => {
 })
 
 it.each(['race', 'edit'] as const)('distinguishes Drift from ordinary tracks, including legacy tags, in %s', purpose => {
-  const { modal, action, click, drift, ghostTime } = library(purpose)
+  const { modal, action, click, drift, ghostTime, select } = library(purpose)
   expect(modal.querySelector('.drift-course-card .drift-card-label svg')).not.toBeNull()
   expect(modal.querySelector('[data-action="library-tag-drifting"]')).toBeNull()
   expect(modal.querySelector('.track-card-tags')?.textContent).toBe('Technical')
-  expect(action('drift-open-loop').ariaLabel).toContain(purpose === 'race' ? 'Open Harbor Loop' : 'Edit Harbor Loop')
+  expect(action(`select-${purpose}-loop`).ariaLabel).toContain(purpose === 'race' ? 'Race Harbor Loop, Drift' : 'Edit Harbor Loop, Drift')
   click('library-mode-race')
   expect(modal.querySelector('.drift-course-card')).toBeNull()
   expect(modal.textContent).toContain('Slalom')
@@ -94,17 +81,19 @@ it.each(['race', 'edit'] as const)('distinguishes Drift from ordinary tracks, in
   click('library-mode-drift')
   expect(modal.dataset.discipline).toBe('drift')
   expect(ghostTime).not.toHaveBeenCalled()
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(0)
+  click('library-reset-filters')
   expect(modal.querySelectorAll('.track-card')).toHaveLength(3)
   expect(modal.textContent).not.toContain('Slalom')
-  expect(modal.querySelector<HTMLElement>('.track-library-tags')?.hidden).toBe(true)
+  expect(modal.querySelector<HTMLElement>('.track-library-tags')?.hidden).toBe(false)
   click('library-filter-practice')
   expect(modal.querySelectorAll('.track-card')).toHaveLength(2)
   click('drift-new-sprint')
   expect(drift).toHaveBeenCalledWith({ type: 'new-drift-course', route: 'point-to-point' })
   click('library-filter-mine')
   expect(modal.querySelectorAll('.track-card')).toHaveLength(1)
-  click('drift-open-loop')
-  expect(drift).toHaveBeenCalledWith({ type: 'choose-drift-course', id: course.id })
+  click(`select-${purpose}-loop`)
+  expect(select).toHaveBeenCalledWith(course.id)
   click('library-reset-filters')
   expect(modal.querySelectorAll('.track-card')).toHaveLength(3)
   click('library-filter-all')
@@ -146,36 +135,20 @@ it('frees the retired tag slot without changing a saved track when opening its e
   expect(save).toHaveBeenCalledWith(['technical'])
 })
 
-it('allows an unnamed temporary sprint but blocks invalid limits and blank saves', () => {
-  const ui = setup()
-  ui.show(sprint)
-  expect(ui.laps.parentElement?.hidden).toBe(true)
-  ui.store.click()
-  expect(ui.save).not.toHaveBeenCalled()
-  ui.seconds.value = '301'
-  ui.done.click()
-  expect(ui.apply).not.toHaveBeenCalled()
-  ui.seconds.value = '10'
-  ui.done.click()
-  expect(ui.apply).toHaveBeenCalledExactlyOnceWith(10, 1)
-  expect(ui.close).toHaveBeenCalledOnce()
-})
-
-it('keeps one-lap circuits editable and requires a distinct name to save a copy', () => {
-  const ui = setup(true)
-  ui.show(course.layout)
-  expect(ui.laps.parentElement?.hidden).toBe(false)
-  const copy = requireFixture(ui.form.querySelector<HTMLButtonElement>('[data-action="drift-save-copy"]'))
-  copy.click()
-  expect(ui.save).not.toHaveBeenCalled()
-  ui.name.value = 'East Lot'
-  ui.laps.value = '11'
-  copy.click()
-  expect(ui.apply).not.toHaveBeenCalled()
-  ui.laps.value = '10'
-  copy.click()
-  expect(ui.apply).toHaveBeenCalledExactlyOnceWith(circuit.seconds, 10)
-  expect(ui.save).toHaveBeenCalledExactlyOnceWith('East Lot', true)
+it('uses the regular editor menu and name dialog with Drift settings', () => {
+  const menu = requireFixture(menus.get('drift-tools'))()
+  for (const action of ['menu-save', 'menu-save-as', 'menu-rename', 'menu-share', 'menu-race', 'editor-review',
+    'menu-publish', 'menu-environment', 'menu-route-kind', 'drift-export-cup', 'editor-home']) {
+    expect(menu.querySelector(`[data-action="${action}"]`), action).not.toBeNull()
+  }
+  expect(menu.textContent).toContain('Test car')
+  expect(menu.textContent).toContain('Edit tags')
+  disposeMenu(menu)
+  const save = requireFixture(menus.get('drift-settings'))()
+  expect(save.querySelector('#track-name-input')).not.toBeNull()
+  expect(save.querySelector('[data-action="save-name"]')).not.toBeNull()
+  expect(save.querySelector('[data-action^="first-save-tag"]')).not.toBeNull()
+  disposeMenu(save)
 })
 
 it.each([
@@ -216,13 +189,13 @@ it('uses the Track Editor controls and shared clock for Drift, with no drawing o
 })
 
 it('keeps the toolbar in place during a stroke and refreshes it on release', () => {
-  const state = beginDriftDraft(menuState(), 'edit', { ...circuit, points: [] })
-  const before = { ...state, editor: editDriftRoad(state.editor, { type: 'begin-gesture' }) }
-  const sampling = { ...before, editor: editDriftRoad(before.editor, { type: 'add-point', point: requireFixture(circuit.points[0]) }) }
-  const released = { ...sampling, editor: editDriftRoad(sampling.editor, { type: 'end-gesture' }) }
+  const state = driftEditorState({ ...circuit, points: [] })
+  const before = { ...state, editor: reduceEditor(state.editor, { type: 'begin-gesture' }) }
+  const sampling = { ...before, editor: reduceEditor(before.editor, { type: 'add-point', point: requireFixture(circuit.points[0]) }) }
+  const released = { ...sampling, editor: reduceEditor(sampling.editor, { type: 'end-gesture' }) }
   expect(deferEditorDragChrome(before, sampling)).toBe(true)
   expect(deferEditorDragChrome(sampling, released)).toBe(false)
-  expect(deferEditorDragChrome(before, { ...sampling, overlay: { type: 'drift-save' } })).toBe(false)
+  expect(deferEditorDragChrome(before, { ...sampling, overlay: { type: 'editor-menu' } })).toBe(false)
 })
 
 it('keeps Play disabled until the draft is valid', () => {

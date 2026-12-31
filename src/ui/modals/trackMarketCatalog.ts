@@ -15,7 +15,7 @@ export class MarketCatalog {
     private readonly current: () => boolean, private readonly status: HTMLElement) {}
 
   async load(next?: string): Promise<void> {
-    const page = await this.listPublicTracks(next, this.sort, this.searchQuery, { ...this.filters, ...(this.creator ? { creatorOf: this.creator.trackId } : {}) })
+    const page = await this.listPublicTracks(next, this.sort, this.searchQuery, { kind: 'all', ...this.filters, ...(this.creator ? { creatorOf: this.creator.trackId } : {}) })
     if (!this.current()) throw new Error('Account or screen changed.')
     this.items.splice(0, this.items.length, ...page.items)
     this.cursor = page.cursor
@@ -24,7 +24,7 @@ export class MarketCatalog {
 
   private emptyMessage(): string {
     if (this.cursor) return 'No tracks on this page. Tap Next to continue.'
-    return this.searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
+    return this.searchQuery ? 'No tracks or creators match your search.' : 'No public tracks yet.'
   }
 
   resetCatalog(): void {

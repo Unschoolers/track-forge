@@ -1,5 +1,5 @@
 import type { Track } from '@/domain/model'
-import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasJumpRamps, trackHasLevelTwoHills, trackHasRoadSplits } from '@/domain/track/trackCodec'
+import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasDrift, trackHasJumpRamps, trackHasLevelTwoHills, trackHasRoadSplits } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { encodeTrackZones } from '@/domain/track/sceneryZonesCodec'
 
@@ -7,6 +7,7 @@ export const SIGNED_TRACK_FORMAT_VERSION = 2
 export const SIGNED_JUMP_TRACK_FORMAT_VERSION = 4
 export const SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION = 6
 export const SIGNED_SPLIT_TRACK_FORMAT_VERSION = 8
+export const SIGNED_DRIFT_TRACK_FORMAT_VERSION = 10
 export const SIGNED_TRACK_REPLY_FORMAT = 'trackforge-track-reply'
 export const SIGNED_TRACK_REPLY_FORMAT_VERSION = 1
 const ALGORITHM = 'ECDSA-P256-SHA256'
@@ -19,7 +20,7 @@ export function createTrackSigningKey(): Promise<CryptoKeyPair> {
 }
 
 function trackEnvelope(track: unknown) {
-  const formatVersion = trackHasRoadSplits(track)
+  const formatVersion = trackHasDrift(track) ? SIGNED_DRIFT_TRACK_FORMAT_VERSION : trackHasRoadSplits(track)
     ? SIGNED_SPLIT_TRACK_FORMAT_VERSION : trackHasLevelTwoHills(track)
     ? SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION
     : trackHasJumpRamps(track) ? SIGNED_JUMP_TRACK_FORMAT_VERSION : SIGNED_TRACK_FORMAT_VERSION

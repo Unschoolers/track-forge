@@ -3,6 +3,7 @@ import { asTrackId, type RouteKind, type Track, type TrackPoint, type Vector2 } 
 import { DEFAULT_DRIFT_ENVIRONMENT, driftAppearance, normalizeDriftAppearance, type DriftAppearance } from '@/domain/race/driftAppearance'
 import { DRIFT_CHECKPOINT_COUNT, DRIFT_HALF_WIDTH } from '@/domain/race/driftCourse'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
+import { MAX_DRIFT_SECONDS, MIN_DRIFT_SECONDS } from '@/domain/race/driftRules'
 import { CrossingWorkLimitError } from '@/domain/track/crossings'
 import { buildRoadPath, type RoadPath } from '@/domain/track/pathBuilder'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadLength'
@@ -10,8 +11,7 @@ import { MAX_ROAD_CONTROL_LENGTH, roadControlLength } from '@/domain/track/roadL
 // Legacy preview dimensions and QA framing.
 export const LOT = { width: 1600, height: 1100, margin: 90 }
 export const HALF = 0.5
-export const MIN_DRIFT_SECONDS = 10
-export const MAX_DRIFT_SECONDS = 300
+export { MAX_DRIFT_SECONDS, MIN_DRIFT_SECONDS } from '@/domain/race/driftRules'
 export const MIN_DRIFT_POINTS = 2
 const MAX_DRIFT_COORDINATE = 10_000_000
 const MAX_DRIFT_CROSSING_PAIR_CHECKS = 100_000

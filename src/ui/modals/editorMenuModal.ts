@@ -84,6 +84,7 @@ export function createEditorMenuModal(
     readonly close: () => void
     readonly share: () => void
     readonly game?: GameKind
+    readonly drift?: { readonly settings: HTMLElement; readonly ready: boolean }
     readonly review?: () => void
     readonly publish?: (() => void) | undefined
     readonly save: () => void
@@ -104,8 +105,12 @@ export function createEditorMenuModal(
   const secondary = element('div', 'editor-menu-secondary')
   const saveAs = button('SAVE AS NEW TRACK', 'menu-save-as', actions.saveAs, readOnly ? 'button button-primary' : 'button')
   if (!readOnly) secondary.append(saveAs)
-  secondary.append(button(actions.game ? 'PLAY' : 'RACE TRACK', 'menu-race', actions.race))
+  const label = actions.drift ? 'TEST DRIFT' : actions.game ? 'PLAY' : 'RACE TRACK'
+  const drive = button(label, 'menu-race', actions.race)
+  drive.disabled = actions.drift?.ready === false
+  secondary.append(drive)
   const settings = createSettings(environmentId, routeKind, actions)
+  if (actions.drift) settings.append(actions.drift.settings)
   frame.body.classList.add('editor-menu-content')
   frame.body.append(
     identity,

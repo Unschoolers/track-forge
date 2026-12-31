@@ -36,12 +36,15 @@ export interface ControllerWiring {
   readonly publishPreview: (state: AppSnapshot) => void
   readonly cupFlow: () => CupFlow
   readonly nearbyFlow: () => NearbyGameCoordinator
+  readonly selectDrift: (track: Track) => void
 }
 
 /** Library persistence, editing and cloud coordination share one library and transaction owner. */
 export function createLibraryCoordinators(dependencies: AppControllerDependencies, wiring: ControllerWiring, ranked: RankedGameCoordinator) {
   const { now, stateAccess } = wiring
   const library = new TrackLibraryService({
+    driftProofs: dependencies.driftProofs,
+    driftOwner: () => driftPlayerId(dependencies.cloudProgress?.snapshot()),
     trackStore: dependencies.trackStore,
     scoreStore: dependencies.scoreStore,
     createId:
@@ -98,6 +101,7 @@ export function createLibraryCoordinators(dependencies: AppControllerDependencie
     recordQuestActivity: event => cloud.recordQuestActivity(event),
   })
   const trackFlow: TrackLibraryFlow = new TrackLibraryFlow({
+    selectDrift: wiring.selectDrift,
     library,
     transactions,
     editor,
@@ -138,9 +142,10 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     persist: (result, complete) => transactions.completePersistence(result, complete),
   })
   const race = new RaceGameCoordinator({
-    driftCourses: dependencies.driftCourses,
+    driftProofs: dependencies.driftProofs,
+    startDriftDraft: layout => editor.startDraft(layout.routeKind, layout),
+    editDriftTrack: track => wiring.dispatch({ type: 'select-track-for-edit', id: track.id }),
     driftBests: dependencies.driftBests,
-    createDriftId: dependencies.createTrackId ?? (() => crypto.randomUUID()),
     raceSession: dependencies.raceSession,
     driftOwner: () => driftPlayerId(dependencies.cloudProgress?.snapshot()),
     challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
@@ -190,7 +195,7 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
   const tracks = library.list()
   const account = dependencies.cloudProgress?.snapshot()
   // New installations can race a built-in without persisting a legacy starter.
-  const currentTrack = tracks[0] ?? OFFICIAL_COURSES[0]?.track ?? null
+  const currentTrack = tracks.find(track => !track.drift) ?? OFFICIAL_COURSES[0]?.track ?? null
   return {
     mode: 'home',
     quests: cloud.gameplayQuests(),

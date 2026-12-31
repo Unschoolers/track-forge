@@ -1,3 +1,4 @@
+import { validDriftRules } from '../race/driftRules'
 import { isRoadDecoration } from './roadDecoration'
 import { isTreeSeason } from '@/domain/track/treeSeason'
 import { authoredSceneryFacing, isSceneryVariant, normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
@@ -34,6 +35,7 @@ export const TRACK_EXPORT_FORMAT_VERSION = 1
 export const JUMP_TRACK_EXPORT_FORMAT_VERSION = 3
 export const LEVEL_TWO_TERRAIN_EXPORT_FORMAT_VERSION = 5
 export const SPLIT_TRACK_EXPORT_FORMAT_VERSION = 7
+export const DRIFT_TRACK_EXPORT_FORMAT_VERSION = 9
 export const MAX_TRACK_EXPORT_CHARS = 2_000_000
 const MAX_POINT_ID_LENGTH = 64
 
@@ -55,7 +57,12 @@ export function trackHasJumpRamps(value: unknown): boolean {
   return Array.isArray(points) && points.some(point => object(point)?.structure === 'jump')
 }
 
+export function trackHasDrift(track: unknown): boolean {
+  return object(track)?.drift !== undefined
+}
+
 export function trackExportFormatVersion(track: unknown): number {
+  if (trackHasDrift(track)) return DRIFT_TRACK_EXPORT_FORMAT_VERSION
   if (trackHasRoadSplits(track)) return SPLIT_TRACK_EXPORT_FORMAT_VERSION
   return trackHasLevelTwoHills(track)
     ? LEVEL_TWO_TERRAIN_EXPORT_FORMAT_VERSION
@@ -343,6 +350,22 @@ function decodeTrackMetadata(item: Record<string, unknown>): DecodedTrackMetadat
   return { tags, shortCode, creator, creatorChallenge }
 }
 
+function withDriftRules(track: Track, item: Record<string, unknown>): Track | undefined {
+  if (item.drift === undefined) return track
+  const route = item.routeKind
+  if (route !== 'circuit' && route !== 'point-to-point') return undefined
+  if (!validDriftRules(item.drift, route) || !flatDriftRoad(track)) return undefined
+  const { seconds, laps } = item.drift
+  return { ...track, drift: { seconds, laps } }
+}
+
+function flatDriftRoad(track: Track): boolean {
+  if (track.splits?.length || track.terrain.cells.length || track.start?.ratio || track.start?.reversed ||
+      track.creatorChallenge || track.lighting !== 'day') return false
+  return track.points.every(point => point.surface === 'street' && (!point.structure || point.structure === 'surface') &&
+    (point.curve ?? 'smooth') === 'smooth' && (point.tension ?? 0.5) === 0.5)
+}
+
 function decodeTrack(value: unknown, now: number): Track | undefined {
   const item = object(unpackStoredCourse(value))
   if (!item || typeof item.id !== 'string' || !item.id.trim() || !Array.isArray(item.points)) return undefined
@@ -353,7 +376,7 @@ function decodeTrack(value: unknown, now: number): Track | undefined {
   if (!name || !points || !metadata || trees.some(tree => tree === undefined)) return undefined
   const splits = decodeSplits(item, points)
   if (!splits) return undefined
-  return buildTrack(
+  return withDriftRules(buildTrack(
     item,
     item.id,
     now,
@@ -364,7 +387,7 @@ function decodeTrack(value: unknown, now: number): Track | undefined {
       splits,
       ...metadata,
     },
-  )
+  ), item)
 }
 
 /** Apply only whitelisted cosmetics after the core decoder has validated every

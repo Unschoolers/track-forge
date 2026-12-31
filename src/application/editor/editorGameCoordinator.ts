@@ -1,3 +1,4 @@
+import type { Layout } from '@/domain/race/driftLayouts'
 import { adjustCheckpointTimes, playgroundGates } from '@/application/playground/sections'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Persistence, TrackStore } from '@/application/ports/storage'
@@ -47,7 +48,7 @@ export class EditorGameCoordinator {
 
   isDirty(): boolean { return this.editorExitFlow.isDirty() }
 
-  startDraft(routeKind?: RouteKind): void { this.editorExitFlow.startDraft(routeKind) }
+  startDraft(routeKind?: RouteKind, drift?: Layout): void { this.editorExitFlow.startDraft(routeKind, drift) }
 
   cancelExit(): void { this.editorExitFlow.resolve('cancel') }
 
@@ -58,7 +59,7 @@ export class EditorGameCoordinator {
   private get editorSession(): EditorSession {
     this.editorSessionInstance ??= new EditorSession(this.dependencies.trackStore, this.dependencies.now, this.dependencies.hasCloud
       ? (track, previous) => {
-        if (isSeededTrack(track) || isSharedTrack(track)) return
+        if (track.drift || isSeededTrack(track) || isSharedTrack(track)) return
         const ready = (candidate: Track): boolean => {
           const { path } = this.dependencies.geometry.get(candidate)
           return validateTrack(candidate, path.totalLength, path).ready
@@ -83,6 +84,7 @@ export class EditorGameCoordinator {
       trackStore: this.dependencies.trackStore,
       librarySnapshot: () => this.dependencies.librarySnapshot(),
       creator: () => this.dependencies.creator(),
+      now: this.dependencies.now,
       applyTrackMutation: (result) => this.dependencies.applyTrackMutation(result),
       persist: (result, complete) => this.dependencies.persist(result, complete),
     })
@@ -171,7 +173,7 @@ export class EditorGameCoordinator {
   }
 
   private saveCurrentTrack(): void {
-    const track = this.state.currentTrack
+    const track = this.editorExitFlow.trackForSave()
     if (!track) return
     if (isSharedTrack(track)) {
       if (this.state.mode === 'editor') this.dependencies.dispatch({ type: 'open-track-name', purpose: 'save-as' })
@@ -181,7 +183,7 @@ export class EditorGameCoordinator {
     this.dependencies.persist(this.editorSession.save(track), saved => {
       this.dependencies.update({
         ...this.state,
-        ...(saved ? { ...this.dependencies.librarySnapshot(), overlay: { type: 'none' } as const } : {}),
+        ...(saved ? { ...this.dependencies.librarySnapshot(), currentTrack: track, overlay: { type: 'none' } as const } : {}),
         notice: saved ? 'Track saved.' : this.dependencies.trackStore.failureReason?.() === 'track_conflict'
           ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
           : 'Save unavailable.',

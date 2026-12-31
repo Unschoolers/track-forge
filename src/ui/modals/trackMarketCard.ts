@@ -3,6 +3,7 @@ import { classifyGhostDuration, trackTagLabels } from '@/domain/track/trackDisco
 import { button, createUiSurface, element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { describeDrift } from './driftSolo'
 import { formatRaceTime } from '@/ui/format'
 import { createTrackSummary } from '@/ui/components/trackSummary'
 
@@ -20,24 +21,29 @@ function formatGhostTime(seconds: number): string {
   return durationClass === 'unknown' ? 'Time unavailable' : `${formatRaceTime(seconds)} · ${durationClass}`
 }
 
+function appendCourseDetails(copy: HTMLElement, item: PublicTrackListing) {
+  const identityMeta = element('span', 'market-identity-meta')
+  if (item.drift) identityMeta.append(element('span', 'market-ghost-time', `Drift · ${describeDrift({ routeKind: item.routeKind ?? 'circuit', ...item.drift })}`))
+  const ghost = copy.querySelector('.market-ghost-time')
+  if (item.shortCode) identityMeta.append(element('span', 'market-track-code', `#${item.shortCode}`))
+  if (ghost) {
+    ghost.textContent = ghost.textContent?.replace(/^Ghost · /, '') ?? ''
+    identityMeta.append(ghost)
+  }
+  if (identityMeta.childElementCount) copy.append(identityMeta)
+}
+
 function createMarketSummary(item: PublicTrackListing, options: MarketCardOptions): HTMLElement {
   const creatorAction = options.changeCreator ? button(item.author, `market-creator-${item.trackId}`, () => options.changeCreator?.(item), 'market-creator-link') : undefined
   if (creatorAction) {
-    creatorAction.setAttribute('aria-label', `More circuits by ${item.author}`)
+    creatorAction.setAttribute('aria-label', `More tracks by ${item.author}`)
     creatorAction.disabled = options.busy
     creatorAction.title = item.author
   }
   const summary = createTrackSummary({ ...(item.preview ? { path: item.preview, environmentId: item.preview.environmentId } : {}), title: item.name, author: item.author,
     ...(item.ghostTime !== undefined ? { ghostTime: `Ghost · ${formatGhostTime(item.ghostTime)}`, ghostClass: 'market-ghost-time' } : {}),
     ...(creatorAction ? { authorAction: creatorAction } : {}) })
-  const identityMeta = element('span', 'market-identity-meta')
-  const ghost = summary.copy.querySelector('.market-ghost-time')
-  if (item.shortCode) identityMeta.append(element('span', 'market-track-code', `#${item.shortCode}`))
-  if (ghost) {
-    ghost.textContent = ghost.textContent?.replace(/^Ghost · /, '') ?? ''
-    identityMeta.append(ghost)
-  }
-  if (identityMeta.childElementCount) summary.copy.append(identityMeta)
+  appendCourseDetails(summary.copy, item)
   const tags = trackTagLabels(item.tags)
   if (tags) {
     const metadata = element('details', 'market-track-metadata')
@@ -53,10 +59,10 @@ function createMarketSummary(item: PublicTrackListing, options: MarketCardOption
 function createImportAction(item: PublicTrackListing, intent: 'race' | 'save', options: MarketCardOptions): HTMLButtonElement {
   const invoke = () => options.download(item, intent)
   const action = intent === 'race'
-    ? createMenuAction('Race', `market-race-${item.trackId}`, invoke, 'primary')
+    ? createMenuAction(item.drift ? 'Drift' : 'Race', `market-race-${item.trackId}`, invoke, 'primary')
     : iconAction('Save to library', 'bookmark', `market-download-${item.trackId}`, invoke, 'market-card-save')
   action.disabled = options.busy
-  action.setAttribute('aria-label', `${intent === 'race' ? 'Race ' : 'Save to library: '}${item.name}`)
+  action.setAttribute('aria-label', `${intent === 'race' ? item.drift ? 'Drift ' : 'Race ' : 'Save to library: '}${item.name}`)
   return action
 }
 

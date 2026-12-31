@@ -19,6 +19,7 @@ import type { TrackLibraryService, TrackMutationResult } from './trackLibrarySer
 import type { TrackLibraryTransactions } from './trackLibraryTransactions'
 
 interface TrackSelectionDependencies {
+  readonly selectDrift?: ((track: Track) => void) | undefined
   readonly library: Pick<TrackLibraryService, 'select' | 'forkSeededForEdit'>
   readonly transactions: Pick<TrackLibraryTransactions, 'completePersistence'>
   readonly editor: Pick<EditorGameCoordinator, 'discardPendingSave'>
@@ -91,6 +92,16 @@ export class TrackSelectionFlow {
   selectTrackForRace(id: TrackId): void {
     const track = OFFICIAL_COURSES.find((entry) => entry.track.id === id)?.track ?? this.library.select(id)
     if (!track) return
+    if (track.drift) {
+      const overlay = this.state.overlay
+      if (overlay.type === 'track-library' && overlay.purpose !== 'race' && overlay.purpose !== 'edit') return
+      this.dependencies.selectDrift?.(track)
+      return
+    }
+    this.selectStandardRace(track)
+  }
+
+  private selectStandardRace(track: Track) {
     const { path } = this.dependencies.geometry.get(track)
     const validation = validateTrack(track, path.totalLength, path)
     const overlay = this.state.overlay
@@ -143,6 +154,10 @@ export class TrackSelectionFlow {
   }
 
   selectSoloRaceTrack(track: Track, preferences = this.state.preferences): void {
+    if (track.drift) {
+      this.dependencies.selectDrift?.(track)
+      return
+    }
     const locked = friendChallengeSetup(track)
     this.dependencies.editor.discardPendingSave()
     this.dependencies.update({

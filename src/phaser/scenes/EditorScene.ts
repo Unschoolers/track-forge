@@ -214,20 +214,11 @@ export class EditorScene extends Phaser.Scene {
       zoneEditMode: () => Boolean(this.currentSnapshot?.editorUi.zoneEditMode),
       onZoneSelected: target => this.controller.dispatch({ type: 'select-editor-zone', target }),
       textureBrush: () => this.currentSnapshot?.editorUi.textureBrush ?? DEFAULT_TEXTURE_BRUSH,
-      terrainBrush: () =>
-        this.currentSnapshot
-          ? {
-              kind: terrainBrushKindForMode(
-                this.currentSnapshot.editorUi.terrainBrush.mode,
-              ),
-              radius: this.currentSnapshot.editorUi.terrainBrush.radius,
-            }
-          : {
-              kind: 'hill' as const,
-              radius: DEFAULT_TERRAIN_BRUSH_RADIUS,
-            },
-      editor: () =>
-        this.currentSnapshot?.editor ?? this.controller.snapshot().editor,
+      terrainBrush: () => this.currentSnapshot
+        ? { kind: terrainBrushKindForMode(this.currentSnapshot.editorUi.terrainBrush.mode),
+            radius: this.currentSnapshot.editorUi.terrainBrush.radius }
+        : { kind: 'hill' as const, radius: DEFAULT_TERRAIN_BRUSH_RADIUS },
+      editor: () => this.currentSnapshot?.editor ?? this.controller.snapshot().editor,
       arcade: () => arcadeInputFor(this.controller, () => this.trackGeometry()),
       path: () => this.trackGeometry().path,
       polygonContains: (point, polygon) => Phaser.Geom.Polygon.Contains(
@@ -264,7 +255,12 @@ export class EditorScene extends Phaser.Scene {
     this.unsubscribe = this.controller.subscribe(snapshot => {
       // A transient race has its own track identity. Never reframe the editor for it.
       this.setDrivePreview(Boolean(snapshot.editorTestDrive))
-      if (snapshot.mode === 'editor') this.renderSnapshot(snapshot)
+      if (snapshot.mode !== 'editor') return
+      // Opening a different race type replaces the scene's road renderer and its caches.
+      if (Boolean(snapshot.driftEditor) !== Boolean(this.driftLayer)) {
+        this.cameraTrackId = undefined
+        this.scene.restart()
+      } else this.renderSnapshot(snapshot)
     })
 
     this.pointerListeners = new AbortController()
@@ -897,7 +893,7 @@ export class EditorScene extends Phaser.Scene {
     const snapshot = this.currentSnapshot ?? this.controller.snapshot()
     return this.geometry.get({
       routeKind: snapshot.editor.routeKind,
-      points: this.driftLayer?.geometryPoints(snapshot.editor) ?? snapshot.editor.points,
+      points: snapshot.editor.points,
       splits: snapshot.editor.splits,
       terrain: snapshot.editor.terrain,
       ...(snapshot.editor.start ? { start: snapshot.editor.start } : {}),

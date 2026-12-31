@@ -1,4 +1,3 @@
-import { createDriftRules, createDriftTools } from './driftEditorMenus'
 import type { AppSnapshot, DriftOverlay } from '@/application/appState'
 import { sprint } from '@/domain/race/driftLayouts'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
@@ -18,10 +17,6 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
 export function renderDriftOverlay(state: AppSnapshot, controller: UiControllerPort, close: () => void) {
   if (!state.driftAvailable) return undefined
   const { overlay } = state
-  switch (overlay.type) {
-    case 'drift-save': return state.driftEditor && createDriftRules(state, state.driftEditor, controller, close)
-    case 'drift-tools': return state.driftEditor && createDriftTools(state, state.driftEditor, controller, close)
-    case 'drift': return createDriftModal(overlay, controller, close)
-    default: return undefined
-  }
+  if (overlay.type === 'drift') return createDriftModal(overlay, controller, close)
+  return undefined
 }

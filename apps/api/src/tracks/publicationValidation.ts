@@ -1,4 +1,6 @@
 import type { TrackCatalogPreview } from '../../../../src/domain/track/catalogPreview.js'
+import type { DriftPublicationLayout } from '../../../../src/domain/race/driftPublicationProof.js'
+import type { RouteKind } from '../../../../src/domain/model.js'
 interface ValidatedTrackMetadata {
   readonly id: string
   readonly name: string
@@ -11,7 +13,7 @@ import { digest } from './trackBackup.js'
 
 export type PublicationValidation =
   | { readonly valid: false; readonly reason: string }
-  | { readonly valid: true; readonly track: ValidatedTrackMetadata; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean; readonly preview?: TrackCatalogPreview; readonly course: string; readonly length: number }
+  | { readonly valid: true; readonly track: ValidatedTrackMetadata; readonly name: string; readonly routeKind: RouteKind; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean; readonly preview?: TrackCatalogPreview; readonly course: string; readonly length: number; readonly driftLayout?: DriftPublicationLayout }
 
 export interface InboxRetirementProof {
   readonly owner: string
@@ -70,6 +72,7 @@ export async function validatePublication(content: string) {
 
 export async function validateCareerTrack(content: string) {
   const result = await (await validator()).validateTrack(content)
+  if (result.valid && result.driftLayout) return { valid: false as const, reason: 'Career challenges require a Race course.' }
   return result.valid ? { valid: true as const, course: result.course, length: result.length, routeKind: result.routeKind }
     : result
 }

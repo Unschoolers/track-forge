@@ -7,6 +7,7 @@ import { createInboxRetirement, INBOX_RETIREMENTS_KEY } from '@/application/libr
 import type { ReceivedChallengeGhost, ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { personalHash, type CloudProgressPort, type PersonalSyncItem, type PersonalSyncKind, type PersonalSyncPage } from '@/application/progression/cloudProgress'
+import type { PersonalSyncWrite } from '@/application/progression/cloudProgressWire'
 import type { ScoreEntry } from '@/application/ports/storage'
 import { ghostRaceKey, type GhostRun } from '@/application/race/ghostReplay'
 import type { SyncGhostStore } from '@/application/progression/personalSyncReconciliation'
@@ -16,6 +17,9 @@ import type { SyncScoreStore } from '@/application/progression/personalSyncRun'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
+import { sprint } from '@/domain/race/driftLayouts'
+import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { splitStage } from '../fixtures/splitStage'
 import { zoneLayer } from '../fixtures/sceneryZoneLayers'
@@ -28,6 +32,8 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
   let epoch = 1
   let owner = 'player'
   let writable = true
+  let driftTrackSync = false
+  const legacyDrift = new Set<Track['id']>()
   let sequence = 0
   let remoteRetirements: NonNullable<PersonalSyncPage['retirements']> = []
   let trackRevision = 0, scoreRevision = 0, ghostRevision = 0
@@ -43,6 +49,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
   const remote = new Map<string, PersonalSyncItem & { content: string } & { kind: PersonalSyncKind }>()
   const tracks = {
     syncRevision: () => trackRevision,
+    isLegacyDrift: (trackId: Track['id']) => legacyDrift.has(trackId),
     list: vi.fn(() => [...(local ? [structuredClone(local)] : []), ...structuredClone(additional)]),
     find: (trackId: Track['id']) => {
       const found = local?.id === trackId ? local : additional.find(track => track.id === trackId)
@@ -61,21 +68,23 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
     }),
     remove: () => { local = undefined; trackRevision++; return true },
   }
-  const put = async (content: string, kind: PersonalSyncKind = 'track', key: string = id) => {
+  const put = async (content: string, kind: PersonalSyncKind = 'track', key: string = id, drift?: true) => {
     const hash = await personalHash(content)
     const version = ++sequence
-    const item = { id: await personalHash(hash + version), key, hash, createdAt: version, content, kind }
+    const item = { id: await personalHash(hash + version), key, hash, createdAt: version, content, kind, ...(drift ? { drift } : {}) }
     remote.set(`${kind}:${key}`, item)
     return item
   }
-  const uploadPersonal = vi.fn(async (kind: PersonalSyncKind, key: string, content: string) => put(content, kind, key))
+  const uploadPersonal = vi.fn(async (kind: PersonalSyncKind, key: string, content: string, _signal?: AbortSignal, write?: PersonalSyncWrite) =>
+    put(content, kind, key, write && typeof write === 'object' ? true : undefined))
   const downloadPersonal = vi.fn(async (kind: PersonalSyncKind, key: string) => {
     const item = [...remote.values()].find(row => row.kind === kind && row.id === key)
     if (!item) throw new Error('Cloud version changed')
     return item
   })
   const listPersonal = vi.fn(async (kind: PersonalSyncKind, _cursor?: string): Promise<PersonalSyncPage> => ({
-    items: [...remote.values()].filter(row => row.kind === kind),
+    items: [...remote.values()].filter(row => row.kind === kind && (!row.drift || driftTrackSync)),
+    ...(kind === 'track' && driftTrackSync ? { driftTrackSync: 1 } : {}),
     ...(kind === 'track' && remoteRetirements.length ? { retirements: remoteRetirements } : {}),
   }))
   const downloadReceivedReplay = vi.fn<NonNullable<CloudProgressPort['downloadReceivedReplay']>>(async () => { throw new Error('Unexpected received replay download') })
@@ -92,6 +101,8 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
   const reopen = (ghostStore: SyncGhostStore = ghosts, scoreStore: SyncScoreStore = scores) => new PersonalSync(cloud, storage, tracks, { scores: scoreStore, ghosts: ghostStore, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
   return { reopen, storage, tracks, put, uploadPersonal, downloadPersonal, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
+    enableDriftBackup: () => { driftTrackSync = true },
+    markLegacyDrift: (trackId: Track['id']) => { legacyDrift.add(trackId) },
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
     touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ },
@@ -99,6 +110,64 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
 }
 
 const ghostSetup = { car: 'blue' as const, laps: 1 }
+
+it('keeps Drift courses and their records out of private backup until the server negotiates support', async () => {
+  const drift: Track = { ...base, drift: { laps: 1, seconds: 25 } }
+  const f = fixture(drift, 'both')
+  const remoteDrift = { ...drift, id: asTrackId('another-drift') }
+  await f.put(JSON.stringify(remoteDrift), 'track', remoteDrift.id)
+  await f.put(JSON.stringify(base), 'track', id)
+  await f.reopen().sync(true)
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+  expect(f.tracks.save).not.toHaveBeenCalled()
+  expect(f.current()).toEqual(drift)
+})
+
+it('backs up deliberately saved Drift after capability negotiation and restores it as Drift', async () => {
+  const track: Track = { ...trackFromDriftLayout(sprint, 'Saved Drift'), id, origin: 'local', updatedAt: 200 }
+  const f = fixture(track)
+  const oldId = asTrackId('legacy-drift')
+  f.addTrack({ ...track, id: oldId })
+  f.markLegacyDrift(oldId)
+  const sync = f.reopen()
+  await sync.sync(true)
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+
+  f.enableDriftBackup()
+  await sync.sync(true)
+  expect(f.uploadPersonal).toHaveBeenCalledOnce()
+  const [, key, content] = requireFixture(f.uploadPersonal.mock.calls[0])
+  expect(key).toBe(track.id)
+  expect(JSON.parse(content)).toMatchObject({ drift: track.drift, roadLayout: { version: 2 } })
+  expect(JSON.parse(content)).not.toHaveProperty('points')
+
+  const recovered = fixture()
+  recovered.enableDriftBackup()
+  await recovered.put(content, 'track', key, true)
+  await recovered.reopen().sync(true, true)
+  expect(recovered.current()).toMatchObject({ id: track.id, drift: track.drift, name: track.name })
+})
+
+it.each([false, true])('preserves a conflicting legacy/regular course when restoring Drift (legacy: %s)', async legacy => {
+  const drift: Track = { ...trackFromDriftLayout(sprint, 'Remote Drift'), id, origin: 'local' }
+  const local = legacy ? { ...drift, name: 'Unpromoted' } : base
+  const f = fixture(local)
+  f.enableDriftBackup()
+  if (legacy) f.markLegacyDrift(id)
+  await f.put(JSON.stringify(encodeStoredCourse(drift)), 'track', id, true)
+  expect(await f.reopen().sync(true, true)).toContain('1 track conflict')
+  expect(f.current()).toEqual(local)
+  expect(f.tracks.save).not.toHaveBeenCalled()
+})
+
+it('restores a backed-up unfinished Drift draft for editing', async () => {
+  const drift: Track = { ...trackFromDriftLayout(sprint, 'Unfinished'), id, origin: 'local', points: [] }
+  const f = fixture()
+  f.enableDriftBackup()
+  await f.put(JSON.stringify(encodeStoredCourse(drift)), 'track', id, true)
+  await f.reopen().sync(true, true)
+  expect(f.current()).toMatchObject({ id, drift: drift.drift, points: [], name: 'Unfinished' })
+})
 
 it('merges previously seen cloud records before replacing them after local score loss', async () => {
   const f = fixture(base, 'score')

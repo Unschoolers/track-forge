@@ -116,7 +116,7 @@ export class TrackLibraryTransactions {
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
     if (race) {
-      this.dependencies.setRankedCandidate(publication && epoch !== undefined && cloud?.snapshot()?.rankedRacingAllowed
+      this.dependencies.setRankedCandidate(!result.track.drift && publication && epoch !== undefined && cloud?.snapshot()?.rankedRacingAllowed
         ? { publication, localId: result.track.id, owner, epoch } : undefined)
       this.dependencies.selectSoloRaceTrack(result.track, this.state.preferences)
     } else this.dependencies.update({ ...this.state, ...this.dependencies.librarySnapshot() })
@@ -141,14 +141,19 @@ export class TrackLibraryTransactions {
     this.dependencies.selectSoloRaceTrack(result.track, preferences)
   }
 
+  private publishedTrack(id: TrackId, shortCode: string) {
+    const track = this.dependencies.library.select(id)
+    if (!track || isSeededTrack(track) || isSharedTrack(track) || this.dependencies.trackStore.isLegacyDrift?.(id)) return
+    return track.shortCode !== shortCode ? track : undefined
+  }
+
   async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
     if (!isTrackShortCode(shortCode)) return
     await this.waitForImportAvailability()
     if (this.dependencies.isDestroyed()) throw new Error('Track code save was canceled.')
     if (this.persistencePending || this.state.cupPublishing) return this.persistPublishedShortCode(id, shortCode)
-    const track = this.dependencies.library.select(id)
-    if (!track || isSeededTrack(track) || isSharedTrack(track)) return
-    if (track.shortCode === shortCode) return
+    const track = this.publishedTrack(id, shortCode)
+    if (!track) return
     const finishPersistence = this.beginPersistence()
     try {
       if (!await this.dependencies.trackStore.save({ ...track, shortCode })) {
@@ -260,22 +265,22 @@ export class TrackLibraryTransactions {
 
   importTrack(content: string, keepUi: boolean | (() => boolean) = false): Promise<void> {
     if (this.dependencies.isDestroyed()) return Promise.resolve()
+    const sameAccount = this.accountGuard()
     let keepCurrentUi = typeof keepUi === 'boolean' ? keepUi : false
     let overlay: AppSnapshot['overlay'] | undefined
-    return this.importSharedTrack(content, { onStart: () => {
+    return this.importSharedTrack(content, { isCurrent: sameAccount, onStart: () => {
       overlay = this.state.overlay
       keepCurrentUi = typeof keepUi === 'function' ? keepUi() : keepUi
       this.dependencies.update({ ...this.state, notice: keepCurrentUi ? 'Opening track file…' : 'Saving track library…' })
     } }).then(result => {
-      if (this.dependencies.isDestroyed()) return
+      if (this.dependencies.isDestroyed() || !sameAccount()) return
       if (keepCurrentUi) {
         this.dependencies.update({
           ...this.state,
           ...(result.ok ? this.dependencies.librarySnapshot() : {}),
           notice: result.ok ? `Imported "${result.track.name}" to your library.` : result.message,
         })
-      } else if (result.ok && result.track.creatorChallenge && overlay !== undefined && this.state.overlay === overlay &&
-          overlay.type === 'track-library' && overlay.purpose === 'race') {
+      } else if (result.ok && this.raceImport(result.track, overlay)) {
         this.dependencies.selectTrackForRace(result.track.id)
       } else {
         this.dependencies.applyTrackMutation(result)
@@ -284,6 +289,11 @@ export class TrackLibraryTransactions {
       console.error('Incoming track import transaction failed unexpectedly.', error)
       if (!this.dependencies.isDestroyed()) this.dependencies.update({ ...this.state, notice: 'Track import failed. Try opening the file again from Files.' })
     })
+  }
+
+  private raceImport(track: Track, overlay: AppSnapshot['overlay'] | undefined) {
+    return (track.creatorChallenge || track.drift) && overlay === this.state.overlay &&
+      overlay.type === 'track-library' && overlay.purpose === 'race'
   }
 
   private shouldPreserveNativeImportUi(): boolean {
@@ -310,16 +320,24 @@ export class TrackLibraryTransactions {
     return 'Could not open the track file. Try opening it again from Files.'
   }
 
+  private accountGuard() {
+    const cloud = this.dependencies.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    const epoch = cloud?.accountEpoch?.()
+    return () => owner === cloud?.snapshot()?.userId && epoch === cloud?.accountEpoch?.()
+  }
+
   completePersistence<T>(result: Persistence<T>, complete: (value: T) => void): void {
     if (!(result instanceof Promise)) {
       complete(result)
       return
     }
     const finishPersistence = this.beginPersistence()
+    const sameAccount = this.accountGuard()
     this.dependencies.update({ ...this.state, notice: 'Saving track library…' })
     void result.then(value => {
       finishPersistence()
-      if (!this.dependencies.isDestroyed()) complete(value)
+      if (!this.dependencies.isDestroyed() && sameAccount()) complete(value)
     }, (error: unknown) => {
       finishPersistence()
       console.error('Track library transaction failed unexpectedly.', error)

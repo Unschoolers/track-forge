@@ -73,6 +73,10 @@ export function createEditorChrome(
   const draft = state.driftEditor
   screen.append(createEditorHistoryActions(state, actions, readOnly))
   connectDrawers(screen)
+  if (draft && readOnly) {
+    screen.append(driftStatus(state, draft), createEditorTrackActions(actions, true, false))
+    return screen
+  }
   if (draft) {
     screen.append(driftStatus(state, draft))
     screen.dataset.editorGame = 'drift'

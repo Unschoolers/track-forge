@@ -12,7 +12,8 @@
 .market-filters { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
 .market-filter { width: 100%; min-width: 0; min-height: 44px; padding: .35rem .5rem; border: 1px solid rgb(224 234 241 / 24%); border-radius: .8rem; background: rgb(12 19 28 / 58%); color: #f3f6f8; font: 600 .76rem/1.2 system-ui, sans-serif; }
 .market-filter:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-.market-tag-filter { grid-column: 1 / -1; min-width: 0; color: #f3f6f8; font: 600 .76rem/1.2 system-ui, sans-serif; }
+.market-tag-filter { min-width: 0; color: #f3f6f8; font: 600 .76rem/1.2 system-ui, sans-serif; }
+.market-tag-filter[open] { grid-column: 1 / -1; }
 .market-tag-filter > summary { display: flex; align-items: center; min-height: 44px; padding: .35rem .5rem; border: 1px solid rgb(224 234 241 / 24%); border-radius: .8rem; background: rgb(12 19 28 / 58%); cursor: pointer; }
 .market-tag-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .15rem .6rem; padding: .4rem; }
 .market-tag-option { display: flex; align-items: center; gap: .45rem; min-width: 0; min-height: 44px; font-size: .78rem; }
@@ -51,7 +52,6 @@
 .track-market-modal .market-score { min-width: 0; flex: 1; }
 @media (max-width: 380px) {
   .market-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .market-tag-filter { grid-column: 1 / -1; }
   .track-market-modal .market-votes .setup-choice { padding-inline: 0; }
   .market-filter { font-size: .72rem; }
   .market-tag-option { font-size: .72rem; }

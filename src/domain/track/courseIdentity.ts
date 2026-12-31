@@ -14,11 +14,10 @@ function canonicalSplits(track: Track) {
   ])).sort()
 }
 
-/** Versioned, deterministic race-affecting content; metadata and authoring IDs are excluded. */
-export function courseIdentity(track: Track): string {
+function standardCourse(track: Track) {
   const splitCourse = Boolean(track.splits?.length)
   const environment = normalizeTrackEnvironmentId(track.environmentId)
-  const canonical = JSON.stringify([2,
+  return JSON.stringify([2,
     track.points.map(physicalControl),
     track.trees.map((tree) => [tree.x, tree.y]),
     [track.terrain.cellSize, [...track.terrain.cells].sort((a, b) => a.column - b.column || a.row - b.row || a.kind.localeCompare(b.kind)).map((cell) =>
@@ -33,6 +32,13 @@ export function courseIdentity(track: Track): string {
     ] : []),
     ...(splitCourse ? [canonicalSplits(track)] : []),
   ])
+}
+
+/** Versioned, deterministic race-affecting content; metadata and authoring IDs are excluded. */
+export function courseIdentity(track: Track): string {
+  const canonical = track.drift
+    ? JSON.stringify(['drift', track.drift.seconds, track.drift.laps, track.points.map(physicalControl)])
+    : standardCourse(track)
   // Two independently seeded 32-bit FNV-1a streams yield a compact 64-bit digest.
   let first = 0x811c9dc5
   let second = 0x9e3779b9

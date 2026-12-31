@@ -40,7 +40,7 @@ export function createMarketToolbar({ frame, catalog, run, isBusy, current }: To
   const top = button('Top', 'market-sort-top', () => changeSort('top'), 'setup-choice')
   const latest = button('New', 'market-sort-new', () => changeSort('new'), 'setup-choice')
   tabs.append(top, latest)
-  const refresh = iconAction('Refresh circuits', 'refresh', 'market-list', () => run(async () => {
+  const refresh = iconAction('Refresh tracks', 'refresh', 'market-list', () => run(async () => {
     await catalog.refresh()
   }), 'track-library-search-toggle')
   const pageLabel = element('span', 'market-page-label')
@@ -68,7 +68,7 @@ export function createMarketToolbar({ frame, catalog, run, isBusy, current }: To
   toolbar.append(tabs, refresh, search.toggle, filterControls.toggle, search.row, filterControls.root)
   function update(): void {
     creatorScope.hidden = !catalog.creator
-    creatorLabel.textContent = catalog.creator ? `Circuits by ${catalog.creator.author}` : ''
+    creatorLabel.textContent = catalog.creator ? `Tracks by ${catalog.creator.author}` : ''
     clearCreator.disabled = isBusy()
     search.update(isBusy())
     filterControls.update(isBusy(), Object.keys(catalog.filters).length > 0)

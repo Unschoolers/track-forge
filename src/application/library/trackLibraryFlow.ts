@@ -16,6 +16,7 @@ import { TrackSelectionFlow } from './trackSelectionFlow'
 import { TrackLibraryMutations } from './trackLibraryMutations'
 
 interface TrackLibraryFlowDependencies {
+  readonly selectDrift?: (track: Track) => void
   readonly library: TrackLibraryService
   readonly transactions: Pick<TrackLibraryTransactions, 'completePersistence' | 'importTrack'>
   readonly editor: Pick<EditorGameCoordinator, 'isDirty' | 'startDraft' | 'discardPendingSave'>
@@ -23,7 +24,7 @@ interface TrackLibraryFlowDependencies {
   readonly nearbyFlow: () => Pick<NearbyGameCoordinator, 'selectNearbyRematch' | 'selectNearbyHost'>
   readonly nearby: NearbyRace | undefined
   readonly preferencesStore: PreferencesStore
-  readonly trackStore: Pick<TrackStore, 'failureReason'>
+  readonly trackStore: Pick<TrackStore, 'failureReason' | 'driftProblem' | 'isLegacyDrift'>
   readonly scoreStore: ScoreStore
   readonly geometry: TrackGeometryService
   readonly snapshot: () => AppSnapshot
@@ -51,6 +52,7 @@ export class TrackLibraryFlow {
       scoresForTracks: tracks => this.scoresForTracks(tracks),
     })
     this.selection = new TrackSelectionFlow({
+      selectDrift: dependencies.selectDrift,
       library: dependencies.library,
       transactions: dependencies.transactions,
       editor: dependencies.editor,
@@ -94,6 +96,10 @@ export class TrackLibraryFlow {
     if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu') return
     const track = returnTo.type === 'editor-menu' ? this.state.currentTrack : this.library.list().find(item => item.id === command.track.id)
     if (!track || isSeededTrack(track) || isSharedTrack(track)) return
+    if (this.dependencies.trackStore.isLegacyDrift?.(track.id)) {
+      this.dependencies.update({ ...this.state, notice: 'Save this Drift track in the editor, then finish a run to publish it.' })
+      return
+    }
     if (returnTo.type === 'editor-menu' && this.dependencies.editor.isDirty()) {
       this.dependencies.update({ ...this.state, notice: 'Save your track before publishing.' })
       return
@@ -116,21 +122,9 @@ export class TrackLibraryFlow {
       case 'select-track':
         this.selection.selectTrack(command.id)
         break
-      case 'open-track-library': {
-        if (command.purpose === 'nearby-host' &&
-            (this.state.overlay.type !== 'nearby' || this.dependencies.nearby?.snapshot().phase !== 'idle')) break
-        const library = this.librarySnapshot()
-        this.dependencies.update({
-          ...this.state,
-          ...(this.state.mode === 'race' ? { mode: 'home' as const, paused: false, cup: null } : {}),
-          overlay: {
-            type: 'track-library',
-            purpose: command.purpose,
-          },
-          ...library,
-        })
+      case 'open-track-library':
+        this.openLibrary(command)
         break
-      }
       case 'open-track-name':
         if (command.purpose === 'rename' && isSharedTrack(this.state.currentTrack)) {
           this.dependencies.update({ ...this.state, notice: SHARED_TRACK_READ_ONLY_MESSAGE })
@@ -149,14 +143,9 @@ export class TrackLibraryFlow {
       case 'toggle-track-favorite':
         this.toggleFavorite(command.id)
         break
-      case 'delete-track': {
-        const returnTo = this.state.overlay
-        if (returnTo.type !== 'track-library' || !['edit', 'race'].includes(returnTo.purpose)) break
-        const track = this.library.list().find(candidate => candidate.id === command.id)
-        if (!track || isSeededTrack(track)) break
-        this.dependencies.update({ ...this.state, overlay: { type: 'track-delete', track, returnTo }, notice: null })
+      case 'delete-track':
+        this.requestDelete(command)
         break
-      }
       case 'confirm-track-delete': {
         const overlay = this.state.overlay
         if (overlay.type !== 'track-delete' || overlay.track.id !== command.id) break
@@ -168,6 +157,30 @@ export class TrackLibraryFlow {
         return false
     }
     return true
+  }
+
+  private openLibrary(command: Extract<AppCommand, { type: 'open-track-library' }>): void {
+    if (command.purpose === 'nearby-host' &&
+        (this.state.overlay.type !== 'nearby' || this.dependencies.nearby?.snapshot().phase !== 'idle')) return
+    const library = this.librarySnapshot()
+    this.dependencies.update({
+      ...this.state,
+      ...(this.state.mode === 'race' ? { mode: 'home' as const, paused: false, cup: null } : {}),
+      overlay: {
+        type: 'track-library',
+        purpose: command.purpose,
+      },
+      ...library,
+      driftProblem: this.dependencies.trackStore.driftProblem?.(),
+    })
+  }
+
+  private requestDelete(command: Extract<AppCommand, { type: 'delete-track' }>): void {
+    const returnTo = this.state.overlay
+    if (returnTo.type !== 'track-library' || !['edit', 'race'].includes(returnTo.purpose)) return
+    const track = this.library.list().find(candidate => candidate.id === command.id)
+    if (!track || isSeededTrack(track)) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'track-delete', track, returnTo }, notice: null })
   }
 
   private toggleFavorite(id: Extract<AppCommand, { type: 'toggle-track-favorite' }>['id']): void {

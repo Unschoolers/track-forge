@@ -1,5 +1,6 @@
 import { BrowserDriftBestRepository } from './infrastructure/storage/driftBestRepository'
-import { BrowserDriftCourseRepository } from './infrastructure/storage/driftCourseRepository'
+import { BrowserDriftPublicationProofRepository } from './infrastructure/storage/driftPublicationProofRepository'
+import { driftPlayerId } from './application/race/driftAccess'
 import { weatherDefinition } from '@/domain/race/weather'
 import { PushTapNavigation } from '@/application/progression/pushTapNavigation'
 import { consumeNativePushTap } from '@/infrastructure/auth/nativePushDevice'
@@ -203,6 +204,7 @@ const bindings = {
 const raceControls = new RaceInputController(bindings.read)
 await initializeAndroidRelease()
 const cloudProgress = createNativeCloudProgress(storage) ?? createBrowserCloudProgress(storage)
+trackStore.setDriftOwner(() => driftPlayerId(cloudProgress?.snapshot()))
 const updateProvider = createInstalledUpdateProvider(TRACKFORGE_API_BASE)
 const playOnline = playOnlineAction(window.location.origin, window.open.bind(window))
 let canApplyPersonalSync = () => false
@@ -215,7 +217,7 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
   await inboxMigration.consolidate(merges, owner)
 } }) : undefined
 const controller = new AppController({
-  driftCourses: new BrowserDriftCourseRepository(storage),
+  driftProofs: new BrowserDriftPublicationProofRepository(storage),
   driftBests: new BrowserDriftBestRepository(storage),
   arcadeStore: async () => new (await import('./infrastructure/storage/indexedDbPlaygroundStore')).IndexedDbPlaygroundStore(),
   feedback,

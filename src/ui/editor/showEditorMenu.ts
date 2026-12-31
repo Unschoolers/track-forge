@@ -1,3 +1,4 @@
+import { driftSettings } from '@/ui/modals/driftEditorMenus'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -6,7 +7,7 @@ import type { AppSnapshot } from '@/application/appState'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import type { Track } from '@/domain/model'
 
-export function showEditorMenu(state: AppSnapshot, controller: UiControllerPort, actions: {
+export function showEditorMenu(state: AppSnapshot, controller: Pick<UiControllerPort, 'dispatch' | 'snapshot'>, actions: {
   close(): void
   share(track: Track): void
 }) {
@@ -14,6 +15,9 @@ export function showEditorMenu(state: AppSnapshot, controller: UiControllerPort,
   const saved = track && !isSharedTrack(track) && !isSeededTrack(track) && state.tracks.some(item => item.id === track.id)
   return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
     close: actions.close,
+    ...(state.driftEditor ? { drift: {
+      settings: driftSettings(state, state.driftEditor, controller), ready: !state.driftEditor.issue,
+    } } : {}),
     ...(state.editor.objectives ? { game: state.editor.objectives.kind } : {}),
     review: () => controller.dispatch({ type: 'open-editor-menu', section: 'review' }),
     setRouteKind: (routeKind) => controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
@@ -29,7 +33,7 @@ export function showEditorMenu(state: AppSnapshot, controller: UiControllerPort,
     save: () =>
       controller.dispatch({ type: 'save-current-track' }),
     race: () =>
-      controller.dispatch(state.editor.objectives ? { type: 'test-drive-editor' } : { type: 'race-current-track' }),
+      controller.dispatch(state.editor.objectives || state.driftEditor ? { type: 'test-drive-editor' } : { type: 'race-current-track' }),
     saveAs: () =>
       controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
     tagEditor: saved ? createSavedTagEditor(track, tags =>

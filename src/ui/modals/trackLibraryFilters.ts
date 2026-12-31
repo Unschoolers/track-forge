@@ -115,14 +115,11 @@ function group(label: string, className: string) {
 }
 
 function clearIncompatible(view: MutableLibraryView) {
+  if (view.discipline !== 'drift' && view.scope === 'practice') view.scope = 'all'
+  if (view.discipline !== 'all' && view.scope === 'published') view.scope = 'all'
   if (view.discipline === 'drift') {
-    if (view.scope !== 'mine' && view.scope !== 'practice') view.scope = 'all'
-    view.filter = 'all'
-    view.tags.clear()
+    if (view.scope === 'official') view.scope = 'all'
     view.ghostDuration = 'all'
-  } else {
-    if (view.scope === 'practice') view.scope = 'all'
-    if (view.discipline === 'race' && view.scope === 'published') view.scope = 'all'
   }
 }
 
@@ -171,7 +168,7 @@ function modeControls(view: MutableLibraryView, drift: boolean, change: () => vo
 }
 
 function visibleSource(key: Source, discipline: Discipline) {
-  if (key === 'mine') return true
+  if (key === 'mine' || key === 'downloaded') return true
   if (key === 'practice') return discipline === 'drift'
   if (key === 'published') return discipline === 'all'
   return discipline !== 'drift'
@@ -278,7 +275,7 @@ function discoveryControls(state: AppSnapshot, view: MutableLibraryView, drift: 
     reset.disabled = !active && view.filter === 'all'
     environment.value = view.environment
     duration.value = view.ghostDuration
-    duration.hidden = tagLabel.hidden = tags.row.hidden = view.discipline === 'drift'
+    duration.hidden = view.discipline === 'drift'
     sources.sync()
     tags.sync()
   }
@@ -313,7 +310,7 @@ export function createTrackLibraryControls(state: AppSnapshot, initial: TrackLib
   function sync() {
     modes.sync()
     filters.sync()
-    favorites.hidden = view.discipline === 'drift' || view.scope === 'published'
+    favorites.hidden = view.scope === 'published'
     pressed(favorites, view.filter === 'favorites')
   }
   function change() {

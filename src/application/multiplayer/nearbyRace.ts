@@ -268,7 +268,7 @@ export class NearbyRace {
   /** All selected tracks run in order in the same room; no saved multiplayer presets. */
   hostCup(tracks: readonly Track[], car: CarId, laps: number): void {
     if (this.phase !== 'idle' || !isRaceLapCount(laps) || tracks.length < 1 || tracks.length > 12 ||
-        !tracks.every(track => this.validateTrack(track))) return
+        !tracks.every(track => this.canRaceTrack(track))) return
     const first = tracks[0]
     if (!first) return
     this.cup.reset(tracks, laps)
@@ -312,7 +312,7 @@ export class NearbyRace {
   }
 
   private openHost(course: Course, purpose: Purpose): void {
-    if (this.phase !== 'idle') return
+    if (this.phase !== 'idle' || (purpose === 'race' && course.track.drift)) return
     this.purpose = purpose
     this.lightingOverride = null
     this.role = 'host'
@@ -340,7 +340,7 @@ export class NearbyRace {
 
   /** The host can select the next circuit without releasing any peer connection. */
   selectNextTrack(track: Track): boolean {
-    if (!this.canRematch() || this.cup.total > 0 || !this.course || !this.validateTrack(track)) return false
+    if (!this.canRematch() || this.cup.total > 0 || !this.course || !this.canRaceTrack(track)) return false
     this.archiveRace()
     this.course = {
       ...this.course, track, lighting: this.lightingOverride ?? track.lighting,
@@ -349,6 +349,8 @@ export class NearbyRace {
     this.changed()
     return true
   }
+
+  private canRaceTrack(track: Track): boolean { return !track.drift && this.validateTrack(track) }
 
   private canRematch(): boolean {
     return this.role === 'host' && this.purpose === 'race' && this.phase === 'racing' &&
@@ -664,7 +666,7 @@ export class NearbyRace {
           return
         }
         if (!this.prepared) throw new Error('Nearby race was not prepared.')
-        if (!this.validateTrack(track)) throw new Error('The nearby track is not ready to race.')
+        if (!this.canRaceTrack(track)) throw new Error('The nearby track is not ready to race.')
         this.course = { ...this.prepared, track, car: this.localCar }
         this.clearTimeout()
         this.setPhase('lobby')

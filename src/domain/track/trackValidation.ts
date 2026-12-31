@@ -1,3 +1,4 @@
+import { driftRoadIssue } from './driftTrack'
 import { isTreeSeason } from '@/domain/track/treeSeason'
 import { normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY, TRACK_CLOSE_DISTANCE } from '@/domain/config'
@@ -150,6 +151,10 @@ export function validateEditorTestDrive(track: Track, path: RoadPath): TrackVali
 
 function validateWithMinimumLength(track: Track, totalLength: number, minimumLength: number, path?: RoadPath): TrackValidationResult {
   if (trackDataIssue(track)) return { ready: false, code: 'invalid-data', message: 'Track data is invalid' }
+  if (track.drift) {
+    const message = driftRoadIssue(track, track.drift)
+    return message ? { ready: false, code: 'invalid-data', message } : { ready: true, code: 'ready', message: 'Track ready' }
+  }
   const layoutError = validateTrackLayout(track)
   if (layoutError) return layoutError
 
@@ -204,6 +209,10 @@ function uniqueTrackIssues(issues: readonly TrackIssue[]): readonly TrackIssue[]
 export function trackIssues(track: Track, path: RoadPath): readonly TrackIssue[] {
   const dataIssue = trackDataIssue(track)
   if (dataIssue) return [dataIssue]
+  if (track.drift) {
+    const message = driftRoadIssue(track, track.drift)
+    return message ? [{ message }] : []
+  }
   const layout = validateTrackLayout(track)
   const issues: TrackIssue[] = layout ? [trackLayoutIssue(track, layout)] : []
   if (layout && layout.code !== 'open-loop') return issues

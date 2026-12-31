@@ -205,8 +205,8 @@ function createHostEditorScreen(state: AppSnapshot, context: ScreenContext, home
               type: 'save-current-track',
             }),
           load: () => openLibrary('edit'),
-          reverseDrift: () => context.controller.dispatch({ type: 'reverse-drift' }),
-          driftRules: (seconds, laps) => context.controller.dispatch({ type: 'set-drift-rules', seconds, laps }),
+          reverseDrift: () => context.controller.dispatch({ type: 'editor', command: { type: 'reverse-track-direction' } }),
+          driftRules: (seconds, laps) => context.controller.dispatch({ type: 'editor', command: { type: 'set-drift-rules', seconds, laps } }),
           arcadeTool: selection => context.controller.dispatch({ type: 'arcade-tool', ...(selection ? { selection } : {}) }),
           tool: (tool) =>
             context.controller.dispatch({

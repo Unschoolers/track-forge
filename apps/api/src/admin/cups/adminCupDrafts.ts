@@ -56,6 +56,7 @@ async function prepareTracks(value: readonly string[], validate: Validator, sett
   for (const content of value) {
     const result = await validate(content)
     if (!result.valid) throw new HttpError(HTTP_STATUS.badRequest, `Round ${tracks.length + 1}: ${result.reason}`)
+    if (result.driftLayout) throw new HttpError(HTTP_STATUS.badRequest, `Round ${tracks.length + 1}: use a Race track file or the Drift Studio importer.`)
     const round = settings?.[tracks.length]
     if (result.routeKind === 'point-to-point' && round && round.laps !== 1)
       throw new HttpError(HTTP_STATUS.badRequest, `Round ${tracks.length + 1}: point-to-point tracks require one lap.`)

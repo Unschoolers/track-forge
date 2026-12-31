@@ -4,9 +4,12 @@ import { assert, describe, expect, it, vi } from 'vitest'
 import { LOBBY_DELIVERY_TIMEOUT_MS, NearbyRace, type NearbyEvent, type NearbyStart, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import { decodePoseBatch, Packet, POSE_BYTES } from '@/application/multiplayer/raceWire'
 import { decodeControl, encodeControl } from '@/application/multiplayer/controlProtocol'
+import { packTrack } from '@/application/multiplayer/trackTransfer'
 import { RaceSession } from '@/application/race/raceSession'
 import { createRace } from '@/domain/race/raceFactory'
 import { gridPositionsForPlayer } from '@/domain/race/startGrid'
+import { sprint } from '@/domain/race/driftLayouts'
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
 import { nearbyCar as makeCar, nearbyPath as path, nearbyTrack as track, nearbyTestSigner } from '../fixtures/nearbyRace'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
 
@@ -1248,6 +1251,47 @@ describe('Nearby Arcade', () => {
 })
 
 describe('Nearby track sharing and rematches', () => {
+  it('shares a Drift course while keeping it out of Nearby race and Cup hosting', async () => {
+    const network = new NearbyNetwork()
+    const host = new NearbyRace(network.endpoint('host'), () => true, undefined, nearbyTestSigner())
+    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const drift = trackFromDriftLayout(sprint, 'Nearby Drift course')
+    try {
+      host.host({ track: drift, laps: 1, lighting: 'day', car: 'blue' })
+      host.hostCup([track, drift], 'blue', 1)
+      expect(host.snapshot().phase).toBe('idle')
+
+      host.hostShare(drift)
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      guest.scan('red', 'share')
+      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+      guest.connect('host')
+      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('share-review'), { interval: 5 })
+      expect(guest.pendingSharedTrack()?.drift).toEqual(drift.drift)
+    } finally {
+      host.destroy(); guest.destroy()
+    }
+  })
+
+  it('rejects a Drift course received for a Nearby race lobby', async () => {
+    const drift = trackFromDriftLayout(sprint, 'Nearby Drift course')
+    const driftPacket = requireFixture((await packTrack(drift))[0])
+    const network = new NearbyNetwork((sender, _guest, bytes) =>
+      sender === 'host' && bytes[0] === Packet.Track ? driftPacket : bytes)
+    const host = new NearbyRace(network.endpoint('host'), () => true)
+    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    try {
+      await hostRaceRoom(host)
+      await joinRaceRoom(guest)
+      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      host.start()
+      await vi.waitFor(() => expect(guest.snapshot()).toMatchObject({ phase: 'idle',
+        error: 'The nearby track is not ready to race.' }), { interval: 5 })
+    } finally {
+      host.destroy(); guest.destroy()
+    }
+  })
+
   it('keeps sharing capped at three connected guests when racing supports eight', async () => {
     const network = new NearbyNetwork()
     const host = new NearbyRace(network.endpoint('host'), () => true, undefined, nearbyTestSigner())
