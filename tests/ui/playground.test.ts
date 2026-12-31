@@ -82,6 +82,43 @@ describe('one track editor', () => {
     expect(choose).toHaveBeenCalledWith('point-to-point', undefined)
   })
 
+  it.each(['circuit', 'point-to-point'] as const)('draws a new Drift %s from the home creator', route => {
+    const choose = vi.fn()
+    const drawDrift = vi.fn()
+    const view = createNameModal({ ...owner, mode: 'home', overlay },
+      { drawDrift, choose, close: noop, submit: noop })
+    action(view, `kind-${route}`).click()
+    action(view, 'kind-drift').click()
+    expect(action(view, 'kind-drift').getAttribute('aria-pressed')).toBe('true')
+    action(view, 'create-draft').click()
+    expect(drawDrift).toHaveBeenCalledExactlyOnceWith(route)
+    expect(choose).not.toHaveBeenCalled()
+  })
+
+  it('returns to a standard race when Drift is toggled off', () => {
+    const choose = vi.fn()
+    const drawDrift = vi.fn()
+    const view = createNameModal({ ...owner, mode: 'home', overlay },
+      { drawDrift, choose, close: noop, submit: noop })
+    action(view, 'kind-point-to-point').click()
+    action(view, 'kind-drift').click()
+    action(view, 'kind-race').click()
+    expect(action(view, 'kind-race').getAttribute('aria-pressed')).toBe('true')
+    action(view, 'create-draft').click()
+    expect(choose).toHaveBeenCalledExactlyOnceWith('point-to-point', undefined)
+    expect(drawDrift).not.toHaveBeenCalled()
+  })
+
+  it('does not offer Drift to regular creators or while saving a copy', () => {
+    const regular = createNameModal({ ...menuState(), mode: 'home', overlay },
+      { drawDrift: vi.fn(), choose: vi.fn(), close: noop, submit: noop })
+    expect(regular.querySelector('[data-action="kind-drift"]')).toBeNull()
+
+    const saveAs = createNameModal({ ...owner, mode: 'home', editor: createEditorState(),
+      overlay: { ...overlay, purpose: 'save-as' } }, { drawDrift: vi.fn(), submit: noop, close: noop })
+    expect(saveAs.querySelector('[data-action="kind-drift"]')).toBeNull()
+  })
+
   it('offers games only on a point-to-point copy of an ordinary circuit', () => {
     const submit = vi.fn()
     const view = createNameModal({

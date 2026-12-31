@@ -87,6 +87,34 @@ describe('saved Drift layouts', () => {
     expect(normalizeDriftLayout({ ...circuit, laps: 10, seconds })).toMatchObject({ laps: 10, seconds })
   })
 
+  it('accepts the minimum controls for both routes and starts a two-control sprint', () => {
+    const sprintLayout = normalizeDriftLayout({ ...sprint, points: sprint.points.slice(0, 2) })
+    const circuitLayout = normalizeDriftLayout({
+      ...circuit, points: [{ x: 800, y: 150 }, { x: 1300, y: 900 }, { x: 300, y: 900 }], laps: 1,
+    })
+    expect(sprintLayout.points).toHaveLength(2)
+    expect(circuitLayout.points).toHaveLength(3)
+    const track = driftTrack(sprintLayout)
+    expect(track.points).toHaveLength(2)
+    expect(startDriftRun(road(sprintLayout), 'blue', 1, sprintLayout.seconds).status).toBe('driving')
+  })
+
+  it('accepts arbitrary control counts above the legacy presets', () => {
+    const points = Array.from({ length: 45 }, (_, index) => {
+      const row = Math.floor(index / 9)
+      const column = index % 9
+      return { x: 200 + (row % 2 ? 8 - column : column) * 145, y: 130 + row * 205 }
+    })
+    expect(normalizeDriftLayout({ ...sprint, points }).points).toHaveLength(45)
+  })
+
+  it.each([
+    { layout: { ...sprint, points: [sprint.points[0]] }, message: 'sprint' },
+    { layout: { ...circuit, points: circuit.points.slice(0, 2) }, message: 'circuit' },
+  ])('rejects too few $message controls', ({ layout }) => {
+    expect(() => normalizeDriftLayout(layout)).toThrow('Invalid drift point count')
+  })
+
   it.each([
     { routeKind: 'sprint' }, { routeKind: undefined }, { routeKind: 'circuit' }, { laps: 2 },
     { seconds: MIN_DRIFT_SECONDS - 1 }, { seconds: MAX_DRIFT_SECONDS + 1 }, { seconds: 20.5 }, { seconds: '20' },
@@ -104,6 +132,19 @@ describe('saved Drift layouts', () => {
       expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Invalid drift')
     },
   )
+
+  it('rejects a collapsed three-point loop and a sprint folded onto its start gate', () => {
+    const a = { x: 180, y: 230 }
+    const b = { x: 280, y: 230 }
+    const c = { x: 380, y: 230 }
+    expect(() => normalizeDriftLayout({ ...circuit, points: [a, b, c] })).toThrow('Drift sections overlap')
+    expect(() => normalizeDriftLayout({ ...sprint, points: [a, b, a] })).toThrow('Invalid drift point placement')
+  })
+
+  it('rejects a long retraced stroke without expanding it into a sampled road', () => {
+    const points = Array.from({ length: 4000 }, (_, i) => i % 2 ? { x: 1370, y: 800 } : { x: 210, y: 185 })
+    expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Drift sections overlap')
+  })
 
   it('checks spacing between the last and first controls on a one-lap circuit', () => {
     const points = [...circuit.points.slice(0, -1), { x: 575, y: 860 }]

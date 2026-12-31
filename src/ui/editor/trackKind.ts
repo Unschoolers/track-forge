@@ -41,23 +41,36 @@ function routeLabel(allowGames: boolean, kind: RouteKind, control: HTMLButtonEle
   control.append(editorIcon(kind), element('strong', '', name), element('small', '', detail))
 }
 
-function gameLabel(kind: GameKind | 'race', control: HTMLButtonElement) {
+type TrackMode = GameKind | 'race' | 'drift'
+
+function gameLabel(kind: TrackMode, control: HTMLButtonElement) {
+  if (kind === 'drift') {
+    control.append(editorIcon('circuit'), element('strong', '', 'Drift'))
+    return
+  }
   const icon = editorIcon('start')
   if (kind !== 'race') icon.firstElementChild?.setAttribute('d', GAMES[kind].icon)
   control.append(icon, element('strong', '', kind === 'race' ? 'Standard race' : GAMES[kind].name))
 }
 
-export function trackPicker(allowGames: boolean, initialRoute: RouteKind, initialGame?: GameKind) {
+export function trackPicker(allowGames: boolean, initialRoute: RouteKind, initialGame?: GameKind, allowDrift = false) {
+  let drift = false
   let game = initialGame
   let routeKind: RouteKind = game ? 'point-to-point' : initialRoute
   const picker = createUiSurface('div', 'track-picker', 'dense')
   const modes = createUiSurface('div', 'track-modes', 'dense')
   const showModes = () => {
     modes.replaceChildren()
-    if (!allowGames || routeKind !== 'point-to-point') return
-    modes.append(element('span', 'name-label', 'Game'),
-      choices('Game', ['race', ...ARCADE_KINDS] as const, game ?? 'race', gameLabel, next => {
-        game = next === 'race' ? undefined : next
+    if (!allowGames) return
+    const options: TrackMode[] = ['race']
+    if (allowDrift) options.push('drift')
+    if (routeKind === 'point-to-point') options.push(...ARCADE_KINDS)
+    if (options.length === 1) return
+    const label = allowDrift ? 'Race type' : 'Game'
+    modes.append(element('span', 'name-label', label),
+      choices(label, options, game ?? 'race', gameLabel, next => {
+        drift = next === 'drift'
+        game = next === 'race' || next === 'drift' ? undefined : next
       }))
   }
   const label = (kind: RouteKind, control: HTMLButtonElement) => routeLabel(allowGames, kind, control)
@@ -65,20 +78,23 @@ export function trackPicker(allowGames: boolean, initialRoute: RouteKind, initia
     if (routeKind === next) return
     routeKind = next
     game = undefined
+    drift = false
     showModes()
   }))
   showModes()
   picker.append(modes)
-  return { picker, read: () => ({ routeKind, game }) }
+  return { picker, read: () => ({ routeKind, game, drift }) }
 }
 
-export function createTrackKindModal(choose: PickTrack, close: () => void, allowGames: boolean) {
+export function createTrackKindModal(choose: PickTrack, close: () => void, allowGames: boolean,
+  drawDrift?: (route: RouteKind) => void) {
   const frame = createModalFrame('New track', 'Choose a route.', close, 'track-kind-modal', 'dismiss')
-  const options = trackPicker(allowGames, 'circuit')
+  const options = trackPicker(allowGames, 'circuit', undefined, !!drawDrift)
   frame.body.append(options.picker)
   frame.footer.append(button('Create track', 'create-draft', () => {
-    const { routeKind, game } = options.read()
-    choose(routeKind, game)
+    const { routeKind, game, drift } = options.read()
+    if (drift && drawDrift) drawDrift(routeKind)
+    else choose(routeKind, game)
   }, 'button button-primary'))
   return frame.overlay
 }

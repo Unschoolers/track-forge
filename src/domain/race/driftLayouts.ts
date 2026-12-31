@@ -8,6 +8,7 @@ export const LOT = { width: 1600, height: 1100, margin: 90 }
 export const HALF = 0.5
 export const MIN_DRIFT_SECONDS = 10
 export const MAX_DRIFT_SECONDS = 300
+export const MIN_DRIFT_POINTS = 2
 
 export interface Layout {
   readonly routeKind: RouteKind
@@ -16,7 +17,7 @@ export interface Layout {
   readonly seconds: number
 }
 
-function street(points: readonly Vector2[]): TrackPoint[] {
+export function street(points: readonly Vector2[]): TrackPoint[] {
   return points.map(({ x, y }) => ({ x, y, surface: 'street', curve: 'smooth', tension: 0.5 }))
 }
 
@@ -73,66 +74,118 @@ export function road(layout: Layout): RoadPath {
   return buildRoadPath(pathPoints(layout), EMPTY_TERRAIN, Infinity, layout.routeKind)
 }
 
+const CORRIDOR_WIDTH = DRIFT_HALF_WIDTH + DRIFT_HALF_WIDTH
+const HALF_TURN = CORRIDOR_WIDTH * Math.PI * HALF
+
 // The prototype is flat. Non-neighbouring sections must have separate corridors.
 // Evaluate only when the editor changes, never in the race loop.
 export function overlaps(path: RoadPath): boolean {
-  const width = DRIFT_HALF_WIDTH + DRIFT_HALF_WIDTH
-  return path.points.some((a, i) => path.points.some((b, j) => {
-    if (j <= i) return false
-    const along = b.distance - a.distance
-    const separation = path.closed ? Math.min(along, path.totalLength - along) : along
-    return separation > width * Math.PI * HALF && distance(a, b) < width
-  }))
+  // A shorter loop cannot fit the inside row of cones, and no pair of
+  // samples would ever be far enough apart for the separation test below.
+  if (path.closed && path.totalLength <= HALF_TURN + HALF_TURN) return true
+  const width = CORRIDOR_WIDTH
+  const cells = new Map<string, number[]>()
+  for (const [index, point] of path.points.entries()) {
+    const key = overlapCellKey(Math.floor(point.x / width), Math.floor(point.y / width))
+    const bucket = cells.get(key)
+    if (bucket) bucket.push(index)
+    else cells.set(key, [index])
+  }
+  return path.points.some((point, index) => {
+    const x = Math.floor(point.x / width)
+    const y = Math.floor(point.y / width)
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = cells.get(overlapCellKey(x + dx, y + dy))
+        if (bucket?.some(candidate => candidate > index && separatedOverlap(path, point, candidate, width))) return true
+      }
+    }
+    return false
+  })
+}
+
+function overlapCellKey(x: number, y: number): string {
+  return `${x}:${y}`
+}
+
+function separatedOverlap(path: RoadPath, point: RoadPath['points'][number], index: number, width: number): boolean {
+  const candidate = path.points[index]
+  if (!candidate) return false
+  const along = candidate.distance - point.distance
+  const separation = path.closed ? Math.min(along, path.totalLength - along) : along
+  return separation > HALF_TURN && distance(point, candidate) < width
 }
 
 export function distance(a: Vector2, b: Vector2): number {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
-const MIN_SPACING = 95
+export const MIN_SPACING = 95
 
 export function validLayout(layout: Layout): boolean {
   const first = layout.points[0]
   return first !== undefined && layout.points.every((point, i) => {
     if (!insideLot(point)) return false
-    const next = layout.points[i + 1] ?? (layout.routeKind === 'circuit' ? first : undefined)
-    return !next || distance(point, next) > MIN_SPACING
+    // Sprints need distinct start and finish gates too.
+    const next = layout.points[i + 1] ?? first
+    return distance(point, next) > MIN_SPACING
   })
 }
 
-function insideLot({ x, y }: Vector2) {
+export function insideLot({ x, y }: Vector2) {
   return x >= LOT.margin && x <= LOT.width - LOT.margin && y >= LOT.margin && y <= LOT.height - LOT.margin
+}
+
+// Reject repeated strokes before building a potentially huge sampled road.
+// Two controls in the same half-width square are less than a lane apart.
+// Their index gap gives a lower bound on distance along either direction.
+function retracesLane({ points, routeKind }: Layout): boolean {
+  const firstVisit = new Map<string, number>()
+  for (const [i, point] of points.entries()) {
+    const cell = overlapCellKey(Math.floor(point.x / DRIFT_HALF_WIDTH), Math.floor(point.y / DRIFT_HALF_WIDTH))
+    const first = firstVisit.get(cell)
+    if (first === undefined) {
+      firstVisit.set(cell, i)
+      continue
+    }
+    const gap = i - first
+    const steps = routeKind === 'circuit' ? Math.min(gap, points.length - gap) : gap
+    if (steps * MIN_SPACING > HALF_TURN) return true
+  }
+  return false
 }
 
 function validDriftSeconds(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= MIN_DRIFT_SECONDS && value <= MAX_DRIFT_SECONDS
 }
 
+function driftRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 function readDriftPoint(raw: unknown): Vector2 {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw) || !('x' in raw) || !('y' in raw)) {
-    throw new TypeError('Invalid drift coordinates')
-  }
+  if (!driftRecord(raw)) throw new TypeError('Invalid drift coordinates')
   const { x, y } = raw
   if (typeof x !== 'number' || typeof y !== 'number') throw new TypeError('Invalid drift coordinates')
   return { x, y }
 }
 
 function readDriftPoints(raw: unknown, routeKind: RouteKind): readonly TrackPoint[] {
-  const preset = routeKind === 'circuit' ? circuit : sprint
-  if (!Array.isArray(raw) || raw.length !== preset.points.length) throw new RangeError('Invalid drift point count')
+  const minimum = routeKind === 'circuit' ? MIN_DRIFT_POINTS + 1 : MIN_DRIFT_POINTS
+  if (!Array.isArray(raw) || raw.length < minimum) throw new RangeError('Invalid drift point count')
   return street(Array.from(raw, readDriftPoint))
 }
 
 /** Rebuild flat street controls from coordinates supplied by the editor or storage. */
 export function normalizeDriftLayout(raw: unknown): Layout {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new TypeError('Invalid drift layout')
-  const { routeKind, laps, seconds, points } = raw as Record<string, unknown>
+  if (!driftRecord(raw)) throw new TypeError('Invalid drift layout')
+  const { routeKind, laps, seconds, points } = raw
   if (routeKind !== 'point-to-point' && routeKind !== 'circuit') throw new TypeError('Invalid drift route')
   if (!isRaceLapCount(laps) || (routeKind === 'point-to-point' && laps !== 1)) throw new RangeError('Invalid drift lap count')
   if (!validDriftSeconds(seconds)) throw new RangeError('Invalid drift time limit')
   const clean = { routeKind, laps, seconds, points: readDriftPoints(points, routeKind) } satisfies Layout
   if (!validLayout(clean)) throw new RangeError('Invalid drift point placement')
-  if (overlaps(road(clean))) throw new RangeError('Drift sections overlap')
+  if (retracesLane(clean) || overlaps(road(clean))) throw new RangeError('Drift sections overlap')
   return clean
 }
 

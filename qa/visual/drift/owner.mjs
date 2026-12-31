@@ -5,7 +5,34 @@ import { expect } from '@playwright/test'
 const driveTimeout = 45_000
 const base = 5
 const stock = [base, base, base, base]
+const loop = { left: 0.25, right: 0.72, top: 0.24, bottom: 0.76, entry: 0.14, exit: 0.84, middle: 0.5 }
 const powered = [base, base, base + 1, base - 1]
+
+async function drawCircuit(page, out, tap) {
+  await tap('drift-courses')
+  await tap('drift-draw-circuit')
+  const board = page.locator('.drift-board canvas')
+  await expect(board).toBeVisible({ timeout: driveTimeout })
+  const box = await board.boundingBox()
+  assert.ok(box)
+  const done = page.locator('[data-action="drift-drawing-done"]')
+  await expect(done).toBeDisabled()
+  const { left, right, top, bottom, entry, exit, middle } = loop
+  const points = [[left, bottom], [right, bottom], [exit, middle], [right, top], [left, top], [entry, middle]]
+  for (const [x, y] of points) await board.tap({ position: { x: x * box.width, y: y * box.height } })
+  await expect(done).toBeEnabled()
+  await tap('drift-clear')
+  await expect(done).toBeDisabled()
+  await tap('drift-undo')
+  await expect(done).toBeEnabled()
+  await page.getByLabel('Time limit (s)', { exact: true }).fill('38')
+  await page.screenshot({ path: join(out, 'drawing.png') })
+  await done.tap()
+  await expect(page.locator('.drift-hint')).toContainText('2 laps · 38 s')
+  await tap('drift-edit-track')
+  await expect(page.getByLabel('Time limit (s)', { exact: true })).toHaveValue('38')
+  await done.tap()
+}
 
 export async function checkDrift(page, out) {
   const action = name => page.locator(`[data-action="${name}"]:visible`)
@@ -13,8 +40,9 @@ export async function checkDrift(page, out) {
   const choice = name => page.locator('.drift-options').getByText(name, { exact: true })
   await tap('home-drift')
   await expect(action('drift-start')).toBeEnabled({ timeout: driveTimeout })
-  await choice('Green').tap()
   await choice('Circuit').tap()
+  await drawCircuit(page, out, tap)
+  await choice('Green').tap()
   const map = () => page.locator('.drift-map canvas').evaluate(canvas => canvas.toDataURL())
   const before = await map()
   await tap('drift-tune')
@@ -51,10 +79,11 @@ export async function checkDrift(page, out) {
   await open.tap()
   await expect(title).toHaveText('Harbor Loop')
   await expect(page.locator('.drift-hint')).toContainText('1 lap · 28 s')
+  assert.equal((await map()) === before, true, 'Reopening must preserve the drawn course')
   await choice('Green').tap()
   await page.screenshot({ path: join(out, 'editor.png') })
   await tap('drift-start')
   await page.locator('.drift-score:visible').first().waitFor({ timeout: driveTimeout })
   await page.screenshot({ path: join(out, 'drive.png') })
-  console.log('Drift passed. Saved Green, discarded reset, reopened one-lap course, launched test drive.')
+  console.log('Drift passed. Drew a circuit, saved Green, discarded reset, reopened one-lap course, launched test drive.')
 }

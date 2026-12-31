@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KeyValueStore } from '@/application/ports/storage'
-import { circuit, type Layout, sprint } from '@/domain/race/driftLayouts'
+import { circuit, normalizeDriftLayout, type Layout, sprint } from '@/domain/race/driftLayouts'
 import { BrowserDriftCourseRepository } from '@/infrastructure/storage/driftCourseRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
@@ -67,6 +67,48 @@ describe('BrowserDriftCourseRepository', () => {
     })
     expect(updated.revision).toBe(2)
     expect(repository.list('admin-a')).toEqual([updated])
+  })
+
+  it('round-trips legacy and variable-count layouts without changing saved coordinates', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const shortSprint = normalizeDriftLayout({ ...sprint, points: sprint.points.slice(0, 2) })
+    const shortCircuit = normalizeDriftLayout({
+      ...circuit, points: [{ x: 800, y: 150 }, { x: 1300, y: 900 }, { x: 300, y: 900 }], laps: 1,
+    })
+    const savedLegacy = repository.save('admin-a', course('legacy-course', 'Legacy', sprint))
+    const savedSprint = repository.save('admin-a', course('short-sprint', 'Short Sprint', shortSprint))
+    const savedCircuit = repository.save('admin-a', course('short-circuit', 'Short Circuit', shortCircuit))
+
+    expect(repository.list('admin-a')).toEqual([savedLegacy, savedSprint, savedCircuit])
+    expect(repository.list('admin-a').map((item) => item.layout.points.length)).toEqual([
+      sprint.points.length, 2, 3,
+    ])
+  })
+
+  it('leaves the previous library readable when another long course exceeds the storage budget', () => {
+    const storage = new MemoryStore()
+    const repository = new BrowserDriftCourseRepository(storage)
+    const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
+    const points = Array.from({ length: 45 }, (_, i) => {
+      const row = Math.floor(i / 9)
+      const x = 200 + (row % 2 ? 8 - i % 9 : i % 9) * 145
+      return { x: x + Math.PI, y: 130 + row * 205 + Math.E }
+    })
+    const layout = { ...sprint, points }
+    const courses: { id: string; name: string; revision: number; layout: typeof layout }[] = []
+    const encode = () => JSON.stringify({ version: 1, courses })
+    while (encode().length <= 128_000) {
+      const id = `large-${courses.length}`
+      courses.push({ id, name: id, revision: 1, layout })
+    }
+    courses.pop()
+    expect(courses.length).toBeLessThan(64)
+    const before = encode()
+    storage.set(key, before)
+    const extra = course('extra-long-course', 'Another long course', normalizeDriftLayout(layout))
+    expect(() => repository.save('admin-a', extra)).toThrow(/Could not save/u)
+    expect(storage.get(key)).toEqual(before)
   })
 
   it('rejects duplicate names and stale updates or removals without changing saved data', () => {

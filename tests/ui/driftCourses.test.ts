@@ -43,6 +43,16 @@ it('requires confirmation for a named delete and restores Open on cancel', () =>
   expect(dispatch).toHaveBeenLastCalledWith({ type: 'delete-drift-course', id: 'loop' })
 })
 
+it('dispatches the selected route when drawing a new Drift course', () => {
+  const dispatch = vi.fn()
+  const modal = createDriftLibraryModal({ type: 'drift-library', source: 'race', courses: [] }, dispatch, vi.fn())
+  const click = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)).click()
+  click('drift-draw-sprint')
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'draw-drift-course', route: 'point-to-point' })
+  click('drift-draw-circuit')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'draw-drift-course', route: 'circuit' })
+})
+
 it('allows an unnamed temporary sprint but blocks invalid limits and blank saves', () => {
   const ui = setup()
   ui.show(sprint)

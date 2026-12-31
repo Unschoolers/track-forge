@@ -1,11 +1,13 @@
-import { TAU } from '@/domain/config'
+import { showDriftWorkspace } from '@/ui/editor/driftWorkspace'
+import type { ModalFrame } from '@/ui/modals/modalFrame'
+import { drawPins } from '@/ui/editor/driftBoard'
 import type { Vector2 } from '@/domain/model'
 import { createDriftCourse } from '@/domain/race/driftCourse'
 import { HALF, LOT, circuit, distance, overlaps, validLayout, road, sprint, type Layout } from '@/domain/race/driftLayouts'
 import { context, lot } from '@/presentation/driftLot'
 
 const { width: WIDTH, height: HEIGHT, margin } = LOT
-const HANDLE = { radius: 26, grabRadius: 86 }
+const GRAB_RADIUS = 86
 
 function pointAt(canvas: HTMLCanvasElement, event: PointerEvent) {
   const area = canvas.getBoundingClientRect()
@@ -13,23 +15,11 @@ function pointAt(canvas: HTMLCanvasElement, event: PointerEvent) {
     y: Math.max(margin, Math.min(HEIGHT - margin, (event.clientY - area.top) * HEIGHT / area.height)) }
 }
 
-function handles(ctx: CanvasRenderingContext2D, layout: Layout) {
-  ctx.lineWidth = 8
-  for (const [index, point] of layout.points.entries()) {
-    ctx.beginPath()
-    ctx.arc(point.x, point.y, HANDLE.radius, 0, TAU)
-    ctx.fillStyle = index === 0 ? '#ff7439' : '#122236'
-    ctx.strokeStyle = '#fff'
-    ctx.fill()
-    ctx.stroke()
-  }
-}
-
 function preview(ctx: CanvasRenderingContext2D, surface: CanvasPattern, layout: Layout) {
   const path = road(layout)
   const course = createDriftCourse(path, layout.laps)
   lot(path, course, surface)(ctx, { x: WIDTH * HALF, y: HEIGHT * HALF }, WIDTH * HALF)
-  handles(ctx, layout)
+  drawPins(ctx, layout, 1)
   return course
 }
 
@@ -44,9 +34,10 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
 
   function show() {
     const current = layouts[key]
+    if (!current.points.length) return
     const course = preview(ctx, surface, current)
     const format = current.routeKind === 'circuit' ? `${current.laps} lap${current.laps === 1 ? '' : 's'}` : `${course.bendCount} bends`
-    hint.textContent = `${format}  ·  ${current.seconds} s  ·  Drag a dot to edit`
+    hint.textContent = `${format}  ·  ${current.seconds} s`
   }
 
   function move(position: Vector2) {
@@ -64,7 +55,7 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
   canvas.onpointerdown = event => {
     if (selected !== -1) return
     const pos = pointAt(canvas, event)
-    let nearest = HANDLE.grabRadius
+    let nearest = GRAB_RADIUS
     for (const [i, point] of layouts[key].points.entries()) {
       const gap = distance(pos, point)
       if (gap >= nearest) continue
@@ -80,6 +71,13 @@ export function editor(canvas: HTMLCanvasElement, surface: CanvasPattern, hint: 
   show()
   return {
     layout: () => layouts[key],
+    draw(frame: ModalFrame, finish: () => void) {
+      showDriftWorkspace(frame, surface, layouts[key], next => {
+        layouts[key] = next
+        show()
+        finish()
+      })
+    },
     setRules(seconds: number, laps: number) {
       layouts[key] = { ...layouts[key], seconds, laps }
       show()

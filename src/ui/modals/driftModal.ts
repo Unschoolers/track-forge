@@ -1,3 +1,4 @@
+import { editorIcon } from '@/ui/editor/editorIcons'
 import { CAR_SPECS } from '@/domain/config'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createRaceIcon } from '@/ui/components/raceIcon'
@@ -19,21 +20,30 @@ function summary(result: DriftOverlay['result']): string {
   return `${result.score} pts  ·  Best slide +${result.bestSlide}`
 }
 
+function driftPreview(draw: () => void) {
+  const map = createUiSurface('div', 'drift-map', 'artwork')
+  const canvas = element('canvas')
+  canvas.setAttribute('aria-label', 'Drift course. Drag the dots to move turns.')
+  const hint = element('span', 'drift-hint', 'Loading the parking lot…')
+  const edit = createMenuAction('Edit track', 'drift-edit-track', draw)
+  edit.prepend(editorIcon('draw'))
+  const layoutActions = element('div', 'drift-layout-actions')
+  layoutActions.append(hint, edit)
+  map.append(canvas, layoutActions)
+  return { map, canvas, hint, edit }
+}
+
 export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>, close: () => void) {
   const previous = panels.get(overlay)
   if (previous) return previous
   const title = overlay.course?.name ?? 'Drift'
   const frame = createModalFrame(title, summary(overlay.result), () => {
-    if (frame.overlay.classList.contains('editing-rules')) showEditor()
+    if (frame.overlay.classList.contains('editing-rules') || (frame.overlay.classList.contains('drawing-drift') && draft?.layout().points.length)) showEditor()
     else close()
   }, 'drift-modal')
   const courses = createMenuAction('Courses', 'drift-courses', () => controller.dispatch({ type: 'open-drift-library' }))
   frame.header.append(courses)
-  const map = createUiSurface('div', 'drift-map', 'artwork')
-  const canvas = element('canvas')
-  canvas.setAttribute('aria-label', 'Drift course. Drag the dots to move turns.')
-  const hint = element('span', 'drift-hint', 'Loading the parking lot…')
-  map.append(canvas, hint)
+  const { map, canvas, hint, edit } = driftPreview(draw)
   let draft: ReturnType<typeof import('@/ui/driftEditor').editor> | undefined
   let car: CarId = overlay.car ?? controller.snapshot().preferences.car
   const route = createMenuChoices('Course', [
@@ -54,7 +64,7 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
   const options = element('div', 'drift-options')
   if (!overlay.course) options.append(route.element)
   options.append(vehicles.element, tune)
-  const setup = createMenuAction('Course setup', 'drift-settings', () => {
+  const setup = createMenuAction('Save & rules', 'drift-settings', () => {
     if (!draft) return
     settings.show(draft.layout())
     frame.overlay.classList.add('editing-rules')
@@ -77,20 +87,25 @@ export function createDriftModal(overlay: DriftOverlay, controller: Pick<UiContr
   const drive = createMenuAction('Test drive', 'drift-start', () => {
     if (draft) controller.dispatch({ type: 'start-drift', layout: draft.layout(), car })
   }, 'primary')
+  function draw() {
+    courses.hidden = true
+    draft?.draw(frame, showEditor)
+  }
   function showEditor() {
-    frame.overlay.classList.remove('editing-rules')
+    frame.overlay.classList.remove('editing-rules', 'drawing-drift')
     courses.hidden = false
     setModalTitle(frame, title)
     subtitle.textContent = summary(overlay.result)
     frame.body.replaceChildren(map, options)
     frame.footer.replaceChildren(setup, drive)
   }
-  route.element.disabled = setup.disabled = drive.disabled = true
+  route.element.disabled = edit.disabled = setup.disabled = drive.disabled = true
   showEditor()
   panels.set(overlay, frame.overlay)
   void import('@/ui/driftEditor').then(async ({ editor, parking }) => {
     draft = editor(canvas, await parking(), hint, overlay.layout)
-    route.element.disabled = setup.disabled = drive.disabled = false
+    route.element.disabled = edit.disabled = setup.disabled = drive.disabled = false
+    if (!draft.layout().points.length) draw()
   }).catch(() => { hint.textContent = 'Could not load Drift. Close and reopen to retry.' })
   return frame.overlay
 }

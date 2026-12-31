@@ -1,6 +1,6 @@
 import type { AppCommand, AppOverlay, AppSnapshot, DriftLibraryOverlay, DriftOverlay } from '../appState'
 import type { DriftCourseStore, SavedDriftCourse } from '../ports/driftCourseStore'
-import { isCarId } from '@/domain/model'
+import { isCarId, type RouteKind } from '@/domain/model'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
 
 interface Dependencies {
@@ -13,11 +13,11 @@ interface Dependencies {
 }
 
 type CourseCommand = Extract<AppCommand, {
-  type: 'open-drift-library' | 'save-drift-course' | 'choose-drift-course' | 'new-drift-course' | 'delete-drift-course'
+  type: 'open-drift-library' | 'draw-drift-course' | 'save-drift-course' | 'choose-drift-course' | 'new-drift-course' | 'delete-drift-course'
 }>
 
 function courseAction(command: AppCommand): command is CourseCommand {
-  return command.type === 'open-drift-library' || command.type === 'save-drift-course' ||
+  return command.type === 'open-drift-library' || command.type === 'draw-drift-course' || command.type === 'save-drift-course' ||
     command.type === 'choose-drift-course' || command.type === 'new-drift-course' || command.type === 'delete-drift-course'
 }
 
@@ -25,6 +25,11 @@ function librarySource(overlay: AppOverlay): DriftLibraryOverlay['source'] | und
   if (overlay.type === 'drift') return overlay.source ?? 'home'
   if (overlay.type === 'track-library' && (overlay.purpose === 'edit' || overlay.purpose === 'race')) return overlay.purpose
   return undefined
+}
+
+function drawingSource(overlay: AppOverlay) {
+  if (overlay.type === 'drift-library') return overlay.source
+  return overlay.type === 'track-name' && overlay.purpose === 'create' ? 'edit' : undefined
 }
 
 /** Only the preview owns these courses. No regular race, catalog or sync code handles their IDs. */
@@ -87,11 +92,21 @@ export class DriftCourseFlow {
     this.show(state, { type: 'drift-library', source, courses, ...(editor ? { editor } : {}) })
   }
 
+  private draw(state: AppSnapshot, owner: string, route: RouteKind): void {
+    const source = drawingSource(state.overlay)
+    if (!source) return
+    const template = route === 'circuit' ? circuit : sprint
+    this.session = { owner, epoch: this.deps.epoch() }
+    this.show(state, { type: 'drift', source, layout: { ...template, points: [] } })
+  }
+
   private route(state: AppSnapshot, owner: string, command: CourseCommand): void {
     const { overlay } = state
     if (command.type === 'open-drift-library') {
       const source = librarySource(overlay)
       if (source) this.library(state, owner, source, overlay.type === 'drift' ? overlay : undefined)
+    } else if (command.type === 'draw-drift-course') {
+      this.draw(state, owner, command.route)
     } else if (command.type === 'save-drift-course') {
       if (overlay.type === 'drift' && isCarId(command.car)) this.save(state, owner, overlay, command)
     } else if (overlay.type === 'drift-library') {

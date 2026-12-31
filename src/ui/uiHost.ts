@@ -843,6 +843,7 @@ export class DomUiHost implements UiHost {
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
       close,
+      drawDrift: route => this.controller.dispatch({ type: 'draw-drift-course', route }),
       choose: (routeKind, game) => this.controller.dispatch({ type: 'start-track-draft', routeKind, ...(game ? { game } : {}) }),
       submit: (name, tags, game, routeKind) => {
         if (overlay.purpose === 'first-save') {

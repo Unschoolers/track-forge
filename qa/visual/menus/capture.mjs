@@ -24,6 +24,8 @@ async function settle(page, name) {
     await settings.waitFor({ state: 'visible', timeout })
     if (name === 'drift-settings') await settings.click({ timeout })
   }
+  if (name === 'drift-drawing') await page.locator('[data-action="drift-edit-track"]:enabled').click({ timeout })
+  if (name === 'drift-blank' || name === 'drift-drawing') await page.locator('.drift-board canvas').waitFor({ timeout })
   if (name.startsWith('editor-review')) {
     if (name === 'editor-review-detail') await page.locator('[data-action="review-zoom"]').click({ timeout })
     await page.locator('.review-preview[data-ready="true"] canvas').waitFor({ state: 'visible', timeout })

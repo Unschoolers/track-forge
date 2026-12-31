@@ -251,6 +251,7 @@ export interface EditorUiState {
 export type AppCommand =
   | { readonly type: 'open-drift' }
   | { readonly type: 'open-drift-library' }
+  | { readonly type: 'draw-drift-course'; readonly route: RouteKind }
   | { readonly type: 'choose-drift-course'; readonly id: string }
   | { readonly type: 'new-drift-course'; readonly route: 'circuit' | 'point-to-point' }
   | { readonly type: 'save-drift-course'; readonly name: string; readonly copy: boolean; readonly car: CarId

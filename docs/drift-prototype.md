@@ -10,9 +10,14 @@ Drag a point to move the cone corridor. The orange point marks the start. Switch
 
 ## Private courses
 
-Choose **Drift** in the race picker or Creator Workshop, or **Courses** inside Drift. Select a saved course or start from S-bend or Parking loop. Move the existing points to reshape the course. Flat corridors must stay separated. **Course setup** accepts whole seconds from 10 to 300, and 1–10 laps for a circuit. A single lap still closes the loop. A point-to-point course always finishes at the last gate.
+From Home, choose **New track → Circuit / Point to point → Drift → Create track**. You can also open **Solo → Drift → Courses** and choose **Draw sprint** or **Draw circuit**. The race picker and Creator Workshop link to the same private library. To modify a saved course, S-bend or Parking loop, select it and tap **Edit track**.
 
-**Apply** changes the current draft. **Save course** stores it under a unique name on this device. Use a different name with **Save a copy** to preserve the original. **Delete** requires a second confirmation. The local library holds up to 64 courses per owner in a dedicated versioned entry. Only the route type, coordinates, time, laps, name, ID and revision are stored. Reads validate the entire collection before permitting a write. Stale revisions, invalid data and storage errors leave the previous data intact. Courses are excluded from regular track export, cloud sync, publishing, matchmaking and verified play.
+- **Draw** a line with your finger or tap individual points. The editor smooths strokes and spaces out the controls. Orange marks the start and green marks the sprint finish. A circuit joins back to its start automatically.
+- **Move** a point by dragging it. Tap a segment to insert a point. Zoom for detail and drag empty space in Move to pan. **Erase** removes a point. You can undo, redo, reverse direction, clear the route and fit the lot back on screen.
+- A sprint needs two distinct points and a circuit needs three. There is no point budget. The flat lot, minimum spacing and room for the cone corridors determine what fits. Invalid strokes stay editable. The editor checks geometry when a stroke ends and draws the same gates and cones as the test drive.
+- Set a whole number of seconds from 10 to 300. Circuits also take a lap count from 1 to 10. **Done** applies the drawing and rules to the draft. Choose **Test drive** to try it immediately or **Save & rules** to name and save it.
+
+**Apply** changes the current draft. **Save course** stores it under a unique name on this device. Use a different name with **Save a copy** to preserve the original. **Delete** requires a second confirmation. The local library holds up to 64 courses per owner in a dedicated versioned entry. Existing courses keep their coordinates and version 1 storage format. The same point array accepts a variable number of controls. Only the route type, coordinates, time, laps, name, ID and revision are stored. Reads validate the entire collection before permitting a write. Stale revisions, invalid data and storage errors leave the previous data intact. Courses are excluded from regular track export, cloud sync, publishing, matchmaking and verified play.
 
 ## Drift garage
 
@@ -56,9 +61,10 @@ These are curve endpoints. Yellow typically runs below the upper end, so it keep
 Run the following from the repository root.
 
 ```sh
-npm run test:fast -- tests/application/driftPreview.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts
+npm run test:fast -- tests/application/driftPreview.test.ts tests/domain/drift*.test.ts tests/domain/brakeTapDrift.test.ts tests/domain/vehiclePhysics.test.ts tests/infrastructure/driftCourseRepository.test.ts tests/ui/driftCourses.test.ts tests/ui/playground.test.ts
 AI_BENCHMARK=1 npx vitest run qa/lanes/driftHandling.benchmark.ts qa/lanes/driftGarage.benchmark.ts --maxWorkers=1 --disableConsoleIntercept
 npm run qa:garage
+npm run qa:menus -- --screens drift-new,drift-library,drift-blank,drift-drawing,drift
 npm run qa:owner -- --drift
 ```
 

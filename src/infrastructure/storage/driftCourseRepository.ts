@@ -161,7 +161,8 @@ function writeCourses(
   message: string,
 ): void {
   try {
-    if (storage.set(key, encode(courses))) return
+    const raw = encode(courses)
+    if (raw.length <= MAX_STORAGE_LENGTH && storage.set(key, raw)) return
   } catch {
     throw new Error(message)
   }
