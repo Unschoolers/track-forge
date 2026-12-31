@@ -69,3 +69,26 @@
   border-radius: var(--menu-control-rounding);
   box-shadow: var(--menu-control-rim);
 }
+
+/* The gamepad pointer never receives a hit or adds a lens over a menu. */
+.gamepad-cursor {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2147483647;
+  width: 42px;
+  height: 42px;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  border: 3px solid white;
+  outline: 2px solid var(--color-bg);
+  border-radius: 50%;
+}
+.gamepad-cursor::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--menu-control-accent);
+  outline: 2px solid var(--color-bg);
+}

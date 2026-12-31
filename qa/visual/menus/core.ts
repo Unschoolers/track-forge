@@ -1,3 +1,4 @@
+import { DEFAULT_BINDINGS, type DriverBindings } from '@/application/controls/driverBindings'
 import { beginDriftDraft } from '@/application/editor/driftDraft'
 import { createDriftRules, createDriftTools } from '@/ui/modals/driftEditorMenus'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
@@ -83,7 +84,9 @@ function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapsh
   const state: AppSnapshot = {
     ...base, preferences: { ...base.preferences, ...controls }, overlay: { type: 'options', returnTo: 'home' },
   }
+  let draft = DEFAULT_BINDINGS
   const actions = { close: noop, editAvatar: noop, editTopper: noop, editPlayerName: noop, preferences: noop,
+    bindings: { read: () => draft, save: (value: DriverBindings) => { draft = value; return true } },
     setDifficulty: noop, setVolume: noop, previewVolume: noop }
   if (tab === 'updates') return createOptionsModal(state, actions, {
     requiredUpdate: true, availableUpdate: { version: 'preview', url: '', store: 'play' },
@@ -189,6 +192,8 @@ export const coreMenus = {
   'track-delete': () => createTrackDeleteModal(track.name, noop, noop),
   'options-race': () => options('race'), 'options-audio': () => options('audio'),
   'options-display': () => options('display'), 'options-controls': () => options('controls'),
+  'options-keyboard': () => activate(options('controls'), 'map-keyboard'),
+  'options-gamepad': () => activate(options('controls'), 'map-gamepad'),
   'hud-wheel': () => activate(options('controls'), 'controlSize-custom'),
   'hud-buttons': () => activate(options('controls', false, { steeringLayout: 'buttons', pedalMode: 'manual' }), 'controlSize-custom'),
   'options-profile': () => options('profile'), 'update-required': () => options('updates'),

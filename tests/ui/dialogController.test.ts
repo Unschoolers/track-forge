@@ -32,6 +32,21 @@ it('focuses the dialog itself when all controls require explicit entry and prese
   } finally { cleanup() }
 })
 
+it('routes Escape only to the mounted dialog and resumes once from pause', () => {
+  const old = setup('<section role="dialog"><button>Back</button></section>')
+  old.root.remove()
+  const active = setup('<section role="dialog"><button data-action="resume-race">Resume</button></section>')
+  const resume = vi.fn()
+  active.root.querySelector('button')?.addEventListener('click', resume)
+  try {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(resume).toHaveBeenCalledTimes(1)
+  } finally {
+    active.cleanup()
+    old.cleanup()
+  }
+})
+
 it('includes sibling notification buttons in the modal tab cycle', () => {
   const { root, cleanup } = setup(
     '<section role="dialog"><button>Resume</button></section>' +

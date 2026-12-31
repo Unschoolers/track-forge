@@ -1,3 +1,4 @@
+import type { DriverBindings } from '@/application/controls/driverBindings'
 import type { UpdateInfo } from '@/application/updates/updateProvider'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { AppSnapshot } from '@/application/appState'
@@ -5,7 +6,13 @@ import type { AudioVolumeSetting } from '@/application/audioVolume'
 
 export type OptionsTab = 'profile' | 'race' | 'audio' | 'controls' | 'display' | 'updates'
 
+export interface BindingSettings {
+  read(): DriverBindings
+  save(bindings: DriverBindings): boolean
+}
+
 export interface OptionsActions {
+  readonly bindings?: BindingSettings | undefined
   readonly close: () => void
   readonly editAvatar?: () => void
   readonly editTopper?: () => void

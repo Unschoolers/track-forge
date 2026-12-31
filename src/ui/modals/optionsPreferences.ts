@@ -14,6 +14,7 @@ import { createTopperMarker } from '@/ui/components/playerTopperPicker'
 import { createGhostToggle } from './ghostVisibilityToggle'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsActions } from './optionsContracts'
+import { createButtonMapping } from './buttonMapping'
 import { openTouchLayoutEditor } from './touchLayoutEditor'
 import { optionsTabIcon } from './optionsTabs'
 
@@ -110,15 +111,21 @@ export function appendAudioOptions(frame: ModalFrame, state: AppSnapshot, action
 
 type PreferenceChoice<T> = { readonly value: T; readonly label: string; readonly action: string }
 
-function createPreferenceChoices<T>(options: {
+type PreferenceChoices<T> = {
   readonly title: string
   readonly ariaLabel?: string
   readonly selected: T
   readonly choices: readonly PreferenceChoice<T>[]
   readonly select: (value: T) => void
-}): HTMLElement {
+}
+
+function createPreferenceChoices<T>(options: PreferenceChoices<T>): HTMLElement {
   const section = createUiSurface('section', 'setup-section')
-  section.append(element('h3', 'setup-label', options.title))
+  section.append(element('h3', 'setup-label', options.title), preferenceRow(options))
+  return section
+}
+
+function preferenceRow<T>(options: PreferenceChoices<T>): HTMLElement {
   const row = element('div', 'choice-row')
   row.setAttribute('role', 'group')
   row.setAttribute('aria-label', options.ariaLabel ?? options.title)
@@ -128,8 +135,7 @@ function createPreferenceChoices<T>(options: {
     choice.setAttribute('aria-pressed', String(selected))
     row.append(choice)
   }
-  section.append(row)
-  return section
+  return row
 }
 
 export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
@@ -203,29 +209,45 @@ export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, acti
   frame.body.append(quality, frameRate)
 }
 
+function touchSetting<T>(options: PreferenceChoices<T>): HTMLElement {
+  const setting = element('div', 'touch-setting')
+  setting.append(element('h4', 'setup-label', options.title), preferenceRow(options))
+  return setting
+}
+
 export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
-  const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'pedalMode'>(
+  const driving = element('div', 'driving-options')
+  driving.append(createPreferenceChoices({
+    title: 'Pedals',
+    selected: state.preferences.pedalMode ?? 'auto',
+    choices: [
+      { value: 'auto', label: 'Auto-accelerate', action: 'pedalMode-auto' },
+      { value: 'manual', label: 'Manual pedals', action: 'pedalMode-manual' },
+    ] as const,
+    select: pedalMode => actions.preferences({ ...state.preferences, pedalMode }),
+  }), createButtonMapping(frame, actions.bindings))
+  const touch = createUiSurface('section', 'setup-section touch-options')
+  touch.append(element('h3', 'setup-label', 'Touch controls'))
+  const controlChoices = <K extends 'steeringLayout' | 'steeringHand'>(
     title: string, key: K, values: readonly NonNullable<AppSnapshot['preferences'][K]>[], fallback: NonNullable<AppSnapshot['preferences'][K]>,
   ): void => {
-    frame.body.append(createPreferenceChoices({
+    touch.append(touchSetting({
       title,
       selected: state.preferences[key] ?? fallback,
       choices: values.map(value => ({
         value,
-        label: key === 'pedalMode' ? value === 'auto' ? 'AUTO-ACCELERATE' : 'MANUAL PEDALS' : value.toUpperCase(),
+        label: value.charAt(0).toUpperCase() + value.slice(1),
         action: `${key}-${value}`,
       })),
       select: value => actions.preferences({ ...state.preferences, [key]: value }),
     }))
   }
-  controlChoices('Pedals', 'pedalMode', ['auto', 'manual'], 'auto')
   controlChoices('Steering layout', 'steeringLayout', ['drag', 'buttons'], 'drag')
-  controlChoices('Steering hand', 'steeringHand', ['left', 'right'], 'left')
-  const sizes = createPreferenceChoices({
+  const sizes = touchSetting({
     title: 'Control size',
     selected: state.preferences.controlSize ?? 'standard',
     choices: (['standard', 'large', 'custom'] as const).map(value => ({
-      value, label: value.toUpperCase(), action: `controlSize-${value}`,
+      value, label: value.charAt(0).toUpperCase() + value.slice(1), action: `controlSize-${value}`,
     })),
     select: controlSize => {
       if (controlSize === 'custom') openTouchLayoutEditor(frame, state.preferences, actions.preferences)
@@ -233,8 +255,7 @@ export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, acti
     },
   })
   sizes.classList.add('control-sizes')
-  frame.body.append(sizes)
-  const steering = createPreferenceChoices({
+  const steering = touchSetting({
     title: 'Steering sensitivity',
     selected: state.preferences.steeringSensitivity ?? 1,
     choices: ([['Low', 0.75], ['Normal', 1], ['High', 1.5]] as const).map(([label, value]) => ({
@@ -242,5 +263,8 @@ export function appendControlOptions(frame: ModalFrame, state: AppSnapshot, acti
     })),
     select: steeringSensitivity => actions.preferences({ ...state.preferences, steeringSensitivity }),
   })
-  if (state.preferences.steeringLayout !== 'buttons') frame.body.append(steering)
+  if (state.preferences.steeringLayout !== 'buttons') touch.append(steering)
+  controlChoices('Steering hand', 'steeringHand', ['left', 'right'], 'left')
+  touch.append(sizes)
+  frame.body.append(driving, touch)
 }

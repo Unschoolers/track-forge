@@ -4,7 +4,7 @@ function isOpen(overlay: AppOverlay): boolean {
   return overlay.type !== 'none'
 }
 
-function focusable(dialog: Element): HTMLElement[] {
+export function focusable(dialog: Element): HTMLElement[] {
   return [
     ...dialog.querySelectorAll<HTMLElement>(
       'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
@@ -65,6 +65,7 @@ export class DialogController {
   private restoreAction: string | undefined
   private dialogAction: string | undefined
   private dialogScroll = 0
+  private dialog: HTMLElement | null = null
   private close: (() => void) | undefined
 
   beforeRender(root: HTMLElement, next: AppOverlay): void {
@@ -100,6 +101,7 @@ export class DialogController {
     this.close = close
     document.removeEventListener('keydown', this.onKeyDown)
     const dialog = root.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
+    this.dialog = dialog
     if (dialog) {
       document.addEventListener('keydown', this.onKeyDown)
       focusDialog(dialog, this.dialogAction)
@@ -117,18 +119,23 @@ export class DialogController {
 
   destroy(): void {
     document.removeEventListener('keydown', this.onKeyDown)
+    this.dialog = null
     this.close = undefined
     this.restoreAction = undefined
     this.previousOverlay = { type: 'none' }
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
-    if (!dialog) return
+    const dialog = this.dialog
+    if (!dialog?.isConnected || event.defaultPrevented) return
     const paint = document.querySelector<HTMLElement>('.paint-reward-reveal')
     if (paint && handleEscape(event, paint, () => rewardBackControl(document)?.click())) return
     if (handleEscape(event, dialog, this.close)) return
     if (event.key !== 'Tab' || dialog.matches('[data-navigation-screen]')) return
+    this.cycleFocus(event, dialog, paint)
+  }
+
+  private cycleFocus(event: KeyboardEvent, dialog: HTMLElement, paint: Element | null): void {
     const controls = dialogControls(dialog, paint)
     if (controls.length === 0) return
     const first = controls[0]
@@ -158,12 +165,17 @@ export function rewardBackControl(root: ParentNode): HTMLButtonElement | null {
   return root.querySelector<HTMLButtonElement>('.paint-reward-reveal [data-action="dismiss-paint-reward"]') ??
     root.querySelector<HTMLButtonElement>('.racer-reward-modal [data-action="racer-reveal-skip"]:not([hidden]), .racer-reward-modal [data-action="racer-reveal-flip"]:not([hidden])') ??
     root.querySelector<HTMLButtonElement>('.results-splits-open [data-action="close-race-splits"], .result-sheet:not([hidden]) .result-sheet-back') ??
-    root.querySelector<HTMLButtonElement>('.forge-pass .modal-back, [data-navigation-screen] .modal-back, .editing-touch-layout [data-action="cancel-touch-layout"]')
+    root.querySelector<HTMLButtonElement>('.forge-pass .modal-back, [data-navigation-screen] .modal-back, .editing-touch-layout [data-action="cancel-touch-layout"], .binding-editor [data-action="cancel-bindings"], .release-notes-card [data-action="back-release-notes"]')
 }
 
 function handleEscape(event: KeyboardEvent, dialog: HTMLElement, close: (() => void) | undefined): boolean {
   if (event.key !== 'Escape') return false
-  if (dialog.getAttribute('aria-label') === 'Race paused') return true
+  const resume = dialog.querySelector<HTMLButtonElement>('[data-action="resume-race"]')
+  if (resume) {
+    event.preventDefault()
+    resume.click()
+    return true
+  }
   event.preventDefault()
   const back = rewardBackControl(dialog.closest('.modal-overlay') ?? dialog)
   if (back) back.click()
