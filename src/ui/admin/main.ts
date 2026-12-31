@@ -308,6 +308,7 @@ function clearOwnerViews() {
   notificationsWorkspace = undefined
   arcadeStudio?.suspend()
   arcadeStudio = undefined
+  cupPanel?.dispose()
   cupPanel = undefined
   contentStudioPanel?.dispose()
   contentStudioPanel = undefined
@@ -463,7 +464,11 @@ function suspendStudio() {
 function prepareWorkspace() {
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
-    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups', live.readCalendar, body => request(body, 'cup-advance'), { recoveryRequest: body => request(body, 'operations/cup-verification'), racerClient: createRacerClient(request) })
+    const sessionCurrent = () => session === epoch && authenticated && !authBusy
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => sessionCurrent() && tab === 'cups',
+      live.readCalendar, body => request(body, 'cup-advance'), {
+        sessionCurrent, recoveryRequest: body => request(body, 'operations/cup-verification'), racerClient: createRacerClient(request),
+      })
   }
   if (tab === 'announcements' && !notificationsWorkspace) {
     const session = epoch

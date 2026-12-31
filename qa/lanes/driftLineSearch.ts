@@ -3,7 +3,7 @@ import type { DriftBuild } from '@/domain/race/driftBuild'
 import { type DriftLinePedals, type DriftLineWitness, MAX_DRIFT_LINE_BUDGET, replayDriftLine } from '@/domain/race/driftLineEvidence'
 import { type Layout, normalizeDriftLayout, road } from '@/domain/race/driftLayouts'
 import { startDriftRun } from '@/domain/race/driftRun'
-import { replayRandom } from '@/domain/race/replayContract'
+import { chooseLineOption, searchDrivingLines } from '@/application/calibration/lineSearch'
 import { adaptiveDriftControls, type DriftControls } from './driftGarageInputs'
 import {
   type DriftLineTrace, emptyTrace, finishResult, runLineCandidate,
@@ -24,14 +24,10 @@ export interface DriftLineSearchOptions {
   readonly seeds: readonly DriftControls[]
 }
 
-// Every car, build and pedal gets the same deterministic random edit schedule.
-const SEARCH_SEED = 0x2f598c43
-const EXPLORE_EVERY = 5
-
-function betterFinish(candidate: DriftLineTrace, best: DriftLineTrace | null): boolean {
+function betterFinish(candidate: DriftLineTrace, best: DriftLineTrace): boolean {
   const result = finishResult(candidate)
   if (!result) return false
-  const incumbent = best && finishResult(best)
+  const incumbent = finishResult(best)
   if (!incumbent || result.points !== incumbent.points) return result.points > (incumbent?.points ?? 0)
   return result.finishTicks < incumbent.finishTicks
 }
@@ -58,23 +54,24 @@ function validateOptions(pedals: DriftLinePedals, budget: number) {
 
 function searchTrajectories(initial: DriftLineTrace, pedals: DriftLinePedals, { budget, seeds }: DriftLineSearchOptions) {
   const portfolio = seeds.length ? seeds : adaptiveDriftControls
-  const random = replayRandom(SEARCH_SEED)
-  let frontier = initial
-  let best: DriftLineTrace | null = null
-  let bestSeedPoints: number | null = null
-  const convergence: number[] = []
-  for (let attempt = 0; attempt < budget; attempt++) {
-    const seed = portfolio[attempt]
-    const base: DriftLineTrace = (attempt % EXPLORE_EVERY === 0 ? frontier : best) ?? frontier
-    const candidate: DriftLineTrace = seed
-      ? runLineCandidate(initial, pedals, seedInput(seed, pedals))
-      : proposeLineEdit(base, pedals, { random, attempt, seeds: portfolio })
-    frontier = selectFrontier(frontier, candidate)
-    if (betterFinish(candidate, best)) best = candidate
-    if (seed) bestSeedPoints = best?.run.score.banked ?? null
-    convergence.push(best?.run.score.banked ?? 0)
+  const drivers = [...adaptiveDriftControls, ...portfolio]
+  const outcome = searchDrivingLines<DriftLineTrace>({
+    initial, seedCount: portfolio.length, allowPowerEdit: pedals === 'manual',
+    seed(index) {
+      const seed = portfolio[index]
+      if (!seed) throw new Error('Missing Drift driver')
+      return runLineCandidate(initial, pedals, seedInput(seed, pedals))
+    },
+    ticks: trace => trace.inputs.length,
+    finished: trace => trace.run.status === 'finished',
+    value: trace => finishResult(trace)?.points ?? null,
+    better: betterFinish, frontier: selectFrontier,
+    vary: (base, edit, random) => proposeLineEdit(base, pedals, edit, chooseLineOption(random, drivers)),
+  }, budget)
+  return {
+    attempts: outcome.attempts, best: finishWitness(outcome.best),
+    bestSeedPoints: outcome.seedBest?.run.score.banked ?? null, convergence: outcome.convergence.map(value => value ?? 0),
   }
-  return { attempts: budget, best: finishWitness(best), bestSeedPoints, convergence }
 }
 
 /** Offline anytime local search. Seed drivers provide incumbents, not a score ceiling.

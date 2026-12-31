@@ -3,8 +3,7 @@ import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack, TRACK_EXPORT_FORMAT } from '@/domain/track/trackCodec'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { validateTrack } from '@/domain/track/trackValidation'
+import { prepareLinePath } from '@/application/calibration/prepareLinePath'
 
 export const SCENARIO_IDS = ['starter', 'hairpin', 'bridge'] as const
 
@@ -14,34 +13,8 @@ export function authoredCheckpointsForPath(path: RoadPath): readonly number[] {
   return markersByPath.get(path) ?? []
 }
 
-/** Bound compilation work before expanding externally supplied geometry. */
 export function prepareLanePath(track: Track): RoadPath {
-	if (track.points.length > 2000)
-		throw new Error(`${track.name}: QA control-point budget exceeded (2000)`)
-	// Matched physics runs this harness against both engines. Zero length stops
-	// validation after authored controls, before expanding any road samples.
-	const preliminary = validateTrack(track, 0)
-	if (preliminary.code !== 'too-short')
-		throw new Error(`${track.name}: ${preliminary.code}: ${preliminary.message}`)
-	const controls = track.points.slice(0, -1)
-	let estimatedSamples = 0
-	for (const [index, point] of controls.entries()) {
-		const next = controls[(index + 1) % controls.length]
-		if (!next) continue
-		estimatedSamples += Math.max(
-			4,
-			Math.ceil(Math.hypot(next.x - point.x, next.y - point.y) / 9),
-		)
-		if (estimatedSamples > 10000)
-			throw new Error(
-				`${track.name}: QA geometry-sample budget exceeded (10000)`,
-			)
-	}
-	const { path } = buildTrackGeometry(track)
-	if (path.splits && path.splits.reduce((count, arm) => count + arm.path.points.length, path.points.length) > 10000)
-		throw new Error(`${track.name}: QA geometry-sample budget exceeded (10000)`)
-	const validation = validateTrack(track, path.totalLength, path)
-	if (!validation.ready) throw new Error(`${track.name}: ${validation.message}`)
+	const path = prepareLinePath(track)
 	markersByPath.set(path, track.recoveryCheckpoints ?? [])
 	return path
 }

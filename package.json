@@ -32,6 +32,7 @@
     "qa:race": "node qa/race-analysis/cli.mjs",
     "qa:race:test": "node --test qa/race-analysis/*.check.mjs",
     "qa:drift:reference": "node qa/optimization/driftReference.mjs",
+    "qa:race:lines": "node qa/optimization/raceLines.mjs",
     "qa:drift:calibrate": "node qa/optimization/driftLineCalibration.mjs",
     "qa:garage": "node qa/optimization/garagePhysics.mjs",
     "qa:optimize": "node qa/optimization/cli.mjs",

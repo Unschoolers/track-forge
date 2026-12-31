@@ -343,3 +343,35 @@ it('previews bundled Common card and its Common avatar variant without requestin
   expect(defaultPreview?.hidden).toBe(false)
   expect(panel.element.querySelector<HTMLElement>('.admin-cup-racer-preview')?.hidden).toBe(true)
 })
+
+it('launches verification only after the confirmed draft is saved and opens its immutable exports', async () => {
+  const id = 'a'.repeat(64)
+  const row = { id, definition: { title: 'Sprint', date: '2027-01-04', id: 'sprint', car: 'blue',
+    roundSettings: Array.from({ length: 2 }, () => ({ laps: 1, lighting: 'day', weather: 'clear' })) },
+    tracks: ['A', 'B'].map(name => ({ name, revision: id })) }
+  const request = vi.fn(async (body?: Record<string, unknown>) => {
+    if (body?.action === 'preview' || body?.action === 'save') return row
+    if (body?.action === 'open') return { ...row, files: ['one', 'two'] }
+    if (body?.action === 'publication-preview') throw new Error('Server unavailable')
+    return { items: [row] }
+  })
+  const panel = createCupDraftPanel(request, () => true)
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-round-remove-2]')?.click()
+    for (const field of panel.element.querySelectorAll('input[type=file]')) {
+      Object.defineProperty(field, 'files', { value: [{ size: 2, text: async () => '{}' }] })
+    }
+    const save = panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-save]')
+    panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-preview]')?.click()
+    await vi.waitFor(() => expect(save?.hidden).toBe(false))
+    expect(request).toHaveBeenCalledOnce()
+    save?.click()
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Server unavailable'))
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'save', confirmed: id }))
+    expect(request).toHaveBeenCalledWith({ action: 'publication-preview', id })
+    expect(request).toHaveBeenCalledWith({ action: 'open', id })
+    expect(panel.element.querySelector('[data-action=admin-cup-publish]')).toBeNull()
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Verify and optimize'))
+  } finally { panel.dispose(); confirmation.mockRestore() }
+})
