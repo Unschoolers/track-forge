@@ -47,13 +47,16 @@ function heroAccountCurrent({ cloud, owner, epoch }: Pick<HeroRankRequest, 'clou
     (epoch === undefined || cloud.accountEpoch?.() === epoch) && !cloud.requiresReconnect?.()
 }
 
-async function readHeroRank({ cloud, owner, epoch, week, signal, podium }: HeroRankRequest, show: (value: string, detail: string) => void): Promise<void> {
+function requestHeroRank({ cloud, week, signal, podium }: HeroRankRequest) {
+  if (podium && cloud.cupLeaderboard) return cloud.cupLeaderboard(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, signal, week)
+  if (cloud.cupRank) return cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, signal, week)
+  return cloud.cupLeaderboard?.(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, signal, week)
+}
+
+async function readHeroRank(request: HeroRankRequest, show: (value: string, detail: string) => void): Promise<void> {
+  const { cloud, owner, epoch, signal, podium } = request
   try {
-    const result = podium && cloud.cupLeaderboard
-      ? await cloud.cupLeaderboard(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, signal, week)
-      : cloud.cupRank
-      ? await cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, signal, week)
-      : await cloud.cupLeaderboard?.(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, signal, week)
+    const result = await requestHeroRank(request)
     if (signal.aborted) return
     if (!heroAccountCurrent({ cloud, owner, epoch })) {
       show('—', 'Connect to rank')

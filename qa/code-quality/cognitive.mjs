@@ -21,14 +21,8 @@ const strictCognitivePaths = [
   'src/application/**',
   'src/domain/**',
   'src/migrations/**',
-  'src/ui/modals/trackMarketCard.ts',
-  'src/ui/modals/trackMarketCatalog.ts',
-  'src/ui/modals/trackMarketFilters.ts',
-  'src/ui/modals/trackMarketModal.ts',
-  'src/ui/modals/trackMarketOperations.ts',
-  'src/ui/modals/trackMarketSafety.ts',
-  'src/ui/modals/trackMarketToolbar.ts',
-  'src/ui/modals/trackPublicationModal.ts',
+  'src/ui/**',
+  'apps/admin/**',
 ]
 
 const parserOptions = plugins => ({
@@ -66,7 +60,7 @@ if (!check?.messages.some(message => message.ruleId === 'sonarjs/cognitive-compl
   throw new Error('Cognitive complexity detector self-check failed.')
 }
 for (const scope of strictCognitivePaths) {
-  const filePath = scope.replace('**', 'quality-probe.ts')
+  const filePath = scope.replace('**', 'nested/quality-probe.ts')
   const [strictCheck] = await checker.lintText(probe, { filePath })
   if (!strictCheck?.messages.some(message => message.ruleId === 'sonarjs/cognitive-complexity' && message.severity === 2) ||
       strictCheck.messages.some(message => message.fatal)) {

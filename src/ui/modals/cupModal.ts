@@ -524,28 +524,27 @@ function cupRacerRewardNote(week: number, selected: boolean): string {
 
 function appendWeeklyReward(context: CupDetailContext): void {
   const { frame, view, weekly, rewardContext, actions, extraReward } = context
-  if (view === 'weekly' && weekly) {
-    const selected = selectedCupRacer(context)
-    const reward = createUiSurface('section', 'cup-weekly-reward cup-collectible-reward', 'artwork')
-    reward.dataset.featuredCar = weekly.car
-    const unread = rewardContext?.account?.progress?.racerCards?.filter(card => !card.revealed).length ?? 0
-    const copy = element('div', 'cup-reward-copy')
-    const portrait = element('img', 'cup-racer-preview racer-preview')
-    if (selected) setCupRacerImage(portrait, cupRacerArtwork(selected.ref, selected.week, 'Legendary'))
-    else portrait.src = racerArtwork(weekly.car, 'Legendary')
-    portrait.alt = `${selected?.ref.label ?? capitalize(weekly.car)} racer card`
-    copy.append(element('span', 'cup-eyebrow', selected ? 'Racer cards' : 'Season 1 cards'),
-      element('h3', 'cup-reward-title', selected?.ref.label ?? `${capitalize(weekly.car)} World Cup racer`),
-      element('p', 'cup-format-note', cupRacerRewardNote(weekly.week, Boolean(selected))))
-    reward.append(copy)
-    if (weekly.week >= PODIUM_CUP_START) reward.append(portrait, createCupRewardTiers(weekly.car, weeklyCupXpEligible(weekly.week), selected))
-    if (weekly.week >= PODIUM_CUP_START) {
-      reward.append(createMenuAction('View racer cards', 'cup-racer-cards', () => context.racerPreview(weekly.car, weekly.week, selected?.ref)))
-      if (unread && actions.racerCards) reward.append(createMenuAction(`Reveal earned cards · ${unread}`, 'cup-earned-racer-cards', actions.racerCards))
-    }
-    if (extraReward) frame.body.append(createSpecialCupReward(extraReward))
-    frame.body.append(reward)
+  if (view !== 'weekly' || !weekly) return
+  const selected = selectedCupRacer(context)
+  const reward = createUiSurface('section', 'cup-weekly-reward cup-collectible-reward', 'artwork')
+  reward.dataset.featuredCar = weekly.car
+  const unread = rewardContext?.account?.progress?.racerCards?.filter(card => !card.revealed).length ?? 0
+  const copy = element('div', 'cup-reward-copy')
+  const portrait = element('img', 'cup-racer-preview racer-preview')
+  if (selected) setCupRacerImage(portrait, cupRacerArtwork(selected.ref, selected.week, 'Legendary'))
+  else portrait.src = racerArtwork(weekly.car, 'Legendary')
+  portrait.alt = `${selected?.ref.label ?? capitalize(weekly.car)} racer card`
+  copy.append(element('span', 'cup-eyebrow', selected ? 'Racer cards' : 'Season 1 cards'),
+    element('h3', 'cup-reward-title', selected?.ref.label ?? `${capitalize(weekly.car)} World Cup racer`),
+    element('p', 'cup-format-note', cupRacerRewardNote(weekly.week, Boolean(selected))))
+  reward.append(copy)
+  if (weekly.week >= PODIUM_CUP_START) {
+    reward.append(portrait, createCupRewardTiers(weekly.car, weeklyCupXpEligible(weekly.week), selected))
+    reward.append(createMenuAction('View racer cards', 'cup-racer-cards', () => context.racerPreview(weekly.car, weekly.week, selected?.ref)))
+    if (unread && actions.racerCards) reward.append(createMenuAction(`Reveal earned cards · ${unread}`, 'cup-earned-racer-cards', actions.racerCards))
   }
+  if (extraReward) frame.body.append(createSpecialCupReward(extraReward))
+  frame.body.append(reward)
 }
 
 function appendWeeklyStatus(context: CupDetailContext): void {
