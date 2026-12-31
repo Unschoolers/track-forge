@@ -24,15 +24,18 @@ APK builds and their signing flow are unchanged.
 ## Automatic release build and manual submission
 
 1. In repository Settings → Environments, create **play-signing**, restrict it
-   to the exact `main` branch (no tag rules), and require approval for access
-   to the signing environment where supported. Add the Play upload keystore in
+   to the exact `main` branch (no tag rules), and leave **Required reviewers**
+   unchecked for automatic signing. Save the protection rules. Keep the Play
+   upload keystore in
    `TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64`, and its passwords in
    `TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD` and
    `TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD` (environment **secrets**). Add the key
    alias in `TRACKFORGE_PLAY_UPLOAD_KEY_ALIAS` and the registered **upload**
    certificate's SHA-256 in `TRACKFORGE_PLAY_UPLOAD_CERT_SHA256` (environment
    **variables**). Never commit keys or post passwords to chat.
-2. Every official **Frontend** release on `main` automatically runs the same Play bundle workflow after publishing the APK and Windows release. It uses the verified web build's version name and a Play version code equal to the GitHub Android code plus 1,000,000 (e.g. APK 1561801 → Play 2561801). This preserves the original release identity when retrying downstream jobs. Open the Frontend run's Artifacts and download the signed bundle; signing protections and seven-day retention are unchanged. If the signing environment requires approval, approve the signing job. No Play submission or promotion is automatic. For a standalone rebuild, run the **Google Play AAB** workflow manually on main. Enter a positive
+   Frontend must pass all three secrets by name to the reusable workflow,
+   even when they exist only in the environment. Only the signing job uses them.
+2. Every official **Frontend** release on `main` automatically runs the same Play bundle workflow after publishing the APK and Windows release. It uses the verified web build's version name and a Play version code equal to the GitHub Android code plus 1,000,000 (e.g. APK 1561801 → Play 2561801). This preserves the original release identity when retrying downstream jobs. Open the Frontend run's Artifacts and download the signed bundle; the signed artifact expires after seven days. No Play submission or promotion is automatic. For a standalone rebuild, run the **Google Play AAB** workflow manually on main. Enter a positive
    `version_code` greater than any TrackForge version code uploaded to Play;
    if an in-place migration from GitHub builds is intended, also exceed the
    version codes testers currently have installed. Enter the visible version

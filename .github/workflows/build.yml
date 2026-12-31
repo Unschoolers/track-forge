@@ -851,6 +851,11 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/play-aab.yml
+    # The reusable workflow needs named mappings even for environment secrets.
+    secrets:
+      TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+      TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD }}
+      TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD }}
     with:
       version_code: ${{ needs.web-build.outputs.play_version_code }}
       version_name: ${{ needs.web-build.outputs.version_name }}

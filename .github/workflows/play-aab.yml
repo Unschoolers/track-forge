@@ -30,6 +30,13 @@ on:
         required: true
 
   workflow_call:
+    secrets:
+      TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64:
+        required: true
+      TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD:
+        required: true
+      TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD:
+        required: true
     inputs:
       version_code:
         type: string

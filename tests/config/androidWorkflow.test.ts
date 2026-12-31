@@ -587,8 +587,20 @@ it('automatically builds a signed Play artifact only for a verified official rel
   expect(automatic).toContain('uses: ./.github/workflows/play-aab.yml')
   expect(automatic).toContain(`version_code: \${{ needs.web-build.outputs.play_version_code }}`)
   expect(automatic).toContain(`version_name: \${{ needs.web-build.outputs.version_name }}`)
-  expect(automatic).not.toMatch(/secrets:|: write/)
-  expect(play).toContain('workflow_call:')
+  expect(automatic).not.toMatch(/secrets:\s*inherit|: write/)
+  const signingSecrets = [
+    'TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64',
+    'TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD',
+    'TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD',
+  ]
+  const mappings = automatic.split('\n    secrets:\n')[1]?.split(/\n {4}\S/)[0]?.trim().split('\n')
+  expect(mappings?.map(line => line.trim())).toEqual(
+    signingSecrets.map(name => `${name}: \${{ secrets.${name} }}`),
+  )
+  const contract = play.split('\n  workflow_call:\n')[1]?.split('\npermissions:')[0] ?? ''
+  for (const name of signingSecrets) {
+    expect(contract).toContain(`      ${name}:\n        required: true`)
+  }
   const [bundle, sign] = play.split('\n  sign:\n')
   expect(bundle).not.toContain('secrets.')
   expect(sign).toContain('environment: play-signing')
