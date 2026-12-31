@@ -25,6 +25,15 @@ it('tracks the route and rules independently of the saved name or write revision
   }
 })
 
+it('keeps existing records through purely visual edits, including trees and props', () => {
+  const layout = { ...circuit, environmentId: 'desert', trees: [{ x: 5, y: -30 }],
+    scenery: [{ kind: 'desert-cactus', x: 50, y: 10 }] } as const
+  const decorated = { layout, course: { ...course, layout, revision: 2 } }
+  for (const car of CAR_IDS) {
+    expect(driftBestTargets(decorated, {})(car)).toEqual(driftBestTargets(selected, {})(car))
+  }
+})
+
 it('uses only the selected car and its four Drift settings for a given route', () => {
   const stock = driftBestTargets(selected, {})
   expect(new Set(CAR_IDS.map(car => stock(car).key)).size).toBe(CAR_IDS.length)

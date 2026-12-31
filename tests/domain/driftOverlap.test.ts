@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { circuit, overlaps, road, sprint, type Layout } from '@/domain/race/driftLayouts'
+import { circuit, overlaps, road, sprint, street, type Layout } from '@/domain/race/driftLayouts'
 import { DRIFT_HALF_WIDTH } from '@/domain/race/driftCourse'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 
@@ -57,5 +57,10 @@ describe('drift overlap spatial query', () => {
       ] },
     ]
     for (const layout of layouts) expect(overlaps(road(layout))).toBe(originalOverlaps(road(layout)))
+  })
+
+  it('bounds crossing work when building a densely retraced sampled road', () => {
+    const points = street(Array.from({ length: 90 }, (_, index) => ({ x: index % 2 ? 1000 : 0, y: 0 })))
+    expect(() => road({ ...sprint, points })).toThrow('Drift sections overlap')
   })
 })

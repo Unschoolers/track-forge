@@ -28,12 +28,13 @@ const state: AppSnapshot = {
 }
 
 describe('home screen', () => {
-  it('keeps Drift beside Solo racing exclusively for the owner', () => {
+  it('offers Drift beside Solo without requiring publishing permission', () => {
     const drift = vi.fn()
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), drift }
     const selector = '[data-action="home-drift"]'
     expect(createHomeScreen(state, actions).querySelector(selector)).toBeNull()
-    const home = createHomeScreen({ ...state, playgroundAuthor: true }, actions)
+    expect(createHomeScreen({ ...state, playgroundAuthor: true }, actions).querySelector(selector)).toBeNull()
+    const home = createHomeScreen({ ...state, driftAvailable: true }, actions)
     requireFixture(home.querySelector<HTMLButtonElement>(selector)).click()
     expect(drift).toHaveBeenCalledOnce()
     expect(home.querySelector('[data-action="race-again"]')).not.toBeNull()

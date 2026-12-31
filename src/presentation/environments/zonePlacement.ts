@@ -247,6 +247,10 @@ function orientCityFeature(item: ZoneItem, road: DistanceSample): number {
 }
 
 type RoadSample = ReturnType<typeof zoneRoadLookup>
+interface ZoneRoad {
+  readonly sample: RoadSample
+  readonly offset: number
+}
 const BEND_LIMIT = .42
 
 /** Sample the road at both ends of the frontage, limiting the turn at junctions. */
@@ -275,10 +279,10 @@ function audienceRoadLimit(item: ZoneItem): number {
 }
 
 // A back-row address inside a bend may face a different, closer part of the road.
-function curbAccess(item: ZoneItem, road: DistanceSample): number | undefined {
+function curbAccess(item: ZoneItem, distanceToCenter: number): number | undefined {
   if (item.feature === 'freight-block') return
   const backOfWalk = ROAD_GEOMETRY.edgeWidth * HALF + CITY_WALK_WIDTH
-  const depth = (road.distance - backOfWalk + CURB_ACCESS.overlap) * CURB_ACCESS.unit / item.size
+  const depth = (distanceToCenter - backOfWalk + CURB_ACCESS.overlap) * CURB_ACCESS.unit / item.size
   return depth <= CURB_ACCESS.maxDepth ? depth : undefined
 }
 
@@ -290,18 +294,18 @@ function desertEntrance(item: ZoneItem, distanceToCenter: number): number | unde
   return depth <= CURB_ACCESS.unit + CURB_ACCESS.overlap + CURB_ACCESS.overlap ? depth : undefined
 }
 
-function orientCandidate(candidate: Candidate, road: DistanceSample, sample: RoadSample): Candidate {
+function orientCandidate(candidate: Candidate, road: DistanceSample, { sample, offset }: ZoneRoad): Candidate {
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
   if (item.feature.endsWith('-block')) {
-    const access = curbAccess(item, road)
+    const access = curbAccess(item, road.distance - offset)
     return { ...candidate, item: {
       ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample),
       ...(access !== undefined && { curbAccess: access }),
     } }
   }
   if (isDesertFeature(item.feature) && FEATURE_LAYOUTS[item.feature].squareLot) {
-    const depth = desertEntrance(item, road.distance)
+    const depth = desertEntrance(item, road.distance - offset)
     const angle = orientCityFeature(item, road)
     return { ...candidate, item: { ...item, angle, ...(depth !== undefined && { curbAccess: depth }) } }
   }
@@ -312,12 +316,12 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, sample: Roa
 type ZoneObstacles = ReturnType<typeof authoredZoneObstacles>
 
 function constraintFailure(
-  candidate: Candidate, terrain: TerrainSurface, obstacles: ZoneObstacles, road: DistanceSample, radius: number,
+  candidate: Candidate, terrain: TerrainSurface, obstacles: ZoneObstacles, roadDistance: number, radius: number,
 ): ZoneRejection['reason'] | undefined {
   const { item } = candidate
   const { surface, surfaceReach } = FEATURE_LAYOUTS[item.feature]
-  if (road.distance < ZONE_ROAD_CLEARANCE + radius) return 'road'
-  if (road.distance > audienceRoadLimit(item)) return 'distance'
+  if (roadDistance < ZONE_ROAD_CLEARANCE + radius) return 'road'
+  if (roadDistance > audienceRoadLimit(item)) return 'distance'
   if (!allowsZoneSurface(terrain, item, surface, surfaceReach * item.size)) return 'surface'
   // Low vegetation may coexist below a manually placed canopy; its actual
   // trunk and all solid ground footprints still win over generated features.
@@ -326,19 +330,18 @@ function constraintFailure(
   if (item.feature === 'lilies' && candidate.densityRoll > OPEN_WATER_DENSITY && !nearZoneShore(terrain, item)) return 'surface'
 }
 
-function constrainCandidates(geometry: TrackGeometry, obstacles: ZoneObstacles) {
-  const sampleRoad = zoneRoadLookup(geometry.path)
-  const terrain = geometry.path.terrainSurface
+function constrainCandidates(terrain: TerrainSurface, obstacles: ZoneObstacles, zoneRoad: ZoneRoad) {
+  const { sample, offset } = zoneRoad
   return (candidate: Candidate, reject?: ZoneRejectionSink): Candidate | undefined => {
     const { item } = candidate
     const radius = artworkRadius(item)
-    const road = sampleRoad(item, villageLot(item.feature) ? GRID_START : undefined)
-    const reason = constraintFailure(candidate, terrain, obstacles, road, radius)
+    const road = sample(item, villageLot(item.feature) ? GRID_START : undefined)
+    const reason = constraintFailure(candidate, terrain, obstacles, road.distance - offset, radius)
     if (reason) {
       reject?.({ kind: item.kind, feature: item.feature, x: item.x, y: item.y, reason })
       return
     }
-    return orientCandidate(candidate, road, sampleRoad)
+    return orientCandidate(candidate, road, zoneRoad)
   }
 }
 
@@ -346,16 +349,15 @@ function constrainCandidates(geometry: TrackGeometry, obstacles: ZoneObstacles) 
 // anchors, nearby trees and rocks stable, even where there is no space to grow.
 function fitSpectators(
   visible: readonly Candidate[], winners: readonly Candidate[], constrain: ReturnType<typeof constrainCandidates>,
-  geometry: TrackGeometry, maxSpacing: number,
+  { sample, offset }: ZoneRoad, maxSpacing: number,
 ): ZoneItem[] {
   if (!visible.some(({ item }) => item.feature === 'crowd')) return visible.map(candidate => candidate.item)
   const occupied = new ZonePointIndex<Candidate>()
   for (const winner of winners) occupied.add(winner)
-  const sampleRoad = zoneRoadLookup(geometry.path)
   return visible.map(candidate => {
     const { item, spacing } = candidate
     if (item.feature !== 'crowd') return item
-    const limit = (sampleRoad(item).distance - ZONE_ROAD_CLEARANCE) / CROWD_ART_RADIUS
+    const limit = (sample(item).distance - offset - ZONE_ROAD_CLEARANCE) / CROWD_ART_RADIUS
     let scale = Math.min(MAX_CROWD_GROWTH, limit / item.size)
     for (const other of occupied.nearby(item, (spacing + maxSpacing) * scale)) {
       if (other === candidate) continue
@@ -409,15 +411,21 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
   return !bounds || (x >= bounds.left && y >= bounds.top && x <= bounds.right && y <= bounds.bottom)
 }
 
-function streetLots(geometry: TrackGeometry) {
-  const sampleRoad = zoneRoadLookup(geometry.path)
+function streetLots(geometry: TrackGeometry, { sample, offset }: ZoneRoad) {
+  const frontages = new Map<boolean, ReadonlyMap<string, Frontage>>()
   return (cell: ZoneCell, rule: ZoneRule): Frontage | undefined | false | 'site' => {
-    const lot = streetFrontages(geometry.path, rule.wideFrontage).get(zoneCellKey(cell.x, cell.y))
+    const wide = rule.wideFrontage ?? false
+    let addresses = frontages.get(wide)
+    if (!addresses) {
+      addresses = streetFrontages(geometry.path, wide, offset)
+      frontages.set(wide, addresses)
+    }
+    const lot = addresses.get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
     if (!lotAllows(cell, rule)) return false
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
-    return sampleRoad(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START ? undefined : 'site'
+    return sample(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START + offset ? undefined : 'site'
   }
 }
 
@@ -496,12 +504,16 @@ export interface ZonePlacement {
   steps(bounds?: WorldBounds): Generator<void, readonly ZoneItem[], void>
 }
 
-interface ZonePlacementInput {
+interface ZonePlacementOptions {
+  readonly environmentId: TrackEnvironmentId
+  readonly roadClearance?: number
+}
+
+interface ZonePlacementInput extends ZonePlacementOptions {
   readonly zones: SceneryZones
   readonly geometry: TrackGeometry
   readonly trees: readonly Vector2[]
   readonly scenery: readonly Vector2[]
-  readonly environmentId: TrackEnvironmentId
 }
 
 function farmCandidate(cell: ZoneCell): Candidate | undefined {
@@ -538,21 +550,22 @@ function* winningCandidates(
 }
 
 function createZonePlanner(
-  { zones, geometry, trees, scenery, environmentId }: ZonePlacementInput, reject?: ZoneRejectionSink,
+  { zones, geometry, trees, scenery, environmentId, roadClearance = ZONE_ROAD_CLEARANCE }: ZonePlacementInput, reject?: ZoneRejectionSink,
 ): ZonePlacement['steps'] | undefined {
   const catalog = ZONE_CATALOGS[environmentId]
   if (!catalog) return
   const { definitions, streets, maxSpacing } = catalog
   const city = environmentId === 'cityscape'
   const index = zoneCellIndex(zones)
-  const lots = streets ? streetLots(geometry) : undefined
+  const road = { sample: zoneRoadLookup(geometry.path), offset: roadClearance - ZONE_ROAD_CLEARANCE }
+  const lots = streets ? streetLots(geometry, road) : undefined
   const winnerReach = maxSpacing + maxSpacing
   const neighborReach = Math.max(winnerReach * MAX_CROWD_GROWTH, city ? STREET_JOIN_REACH : 0)
   // Filler items can see a building whose own spacing needs one more ring.
   const fillLots = city || environmentId === 'kids-room'
   const spacingReach = (fillLots ? winnerReach + winnerReach : winnerReach) + ZONE_FRINGE_REACH
   const obstacles = authoredZoneObstacles(trees, scenery, environmentId)
-  const constrain = constrainCandidates(geometry, obstacles)
+  const constrain = constrainCandidates(geometry.path.terrainSurface, obstacles, road)
   const marina = city ? marinaCandidates(geometry.path, obstacles) : undefined
   const farm = farmsteadPlacement(index, farmCandidate, constrain)
   const context: PlacementContext = { definitions, lots, constrain, marina, farm }
@@ -567,7 +580,7 @@ function createZonePlanner(
       : (candidate: Candidate) => survivesLocalSpacing(candidate, nearby, largest)
     const winners = yield* winningCandidates(candidates, fits, winnerBounds, pass.reject)
     const visible = bounds ? winners.filter(candidate => inside(candidate, bounds)) : winners
-    const items = fitSpectators(visible, winners, constrain, geometry, largest).sort(comparePaintOrder)
+    const items = fitSpectators(visible, winners, constrain, road, largest).sort(comparePaintOrder)
     if (environmentId === 'desert') return dressDesert(items, winners, geometry)
     return city ? joinCityPavements(items, winners) : items
   }
@@ -589,9 +602,10 @@ function createPlacement(input: ZonePlacementInput, reject?: ZoneRejectionSink):
 }
 
 export function createZonePlacement(
-  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environmentId: TrackEnvironmentId = 'grass',
+  zones: SceneryZones, geometry: TrackGeometry, trees: readonly Vector2[], scenery: readonly Vector2[], environment: TrackEnvironmentId | ZonePlacementOptions = 'grass',
 ): ZonePlacement {
-  return createPlacement({ zones, geometry, trees, scenery, environmentId })
+  const options = typeof environment === 'string' ? { environmentId: environment } : environment
+  return createPlacement({ zones, geometry, trees, scenery, ...options })
 }
 
 /** Observe failed placement trials in the same world window as the plan. */

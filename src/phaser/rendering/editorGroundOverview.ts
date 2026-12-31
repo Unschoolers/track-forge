@@ -10,6 +10,11 @@ export const GROUND_REPEAT_SIZE = GROUND_TILE_SIZE * GROUND_TILE_VARIANTS
 const MACRO_PIXELS = 1024
 const MIN_SCREEN_TILE = 256
 
+export interface GroundRepeatSource {
+  readonly canvas: HTMLCanvasElement
+  readonly worldSize: number
+}
+
 function createCanvas(size: number) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
@@ -91,7 +96,7 @@ export class EditorGroundOverview {
 
   constructor(private readonly scene: Phaser.Scene) {}
 
-  render(view: GroundViewport, environment: TrackEnvironmentId, night: boolean, base?: HTMLCanvasElement, replacement?: { readonly canvas: HTMLCanvasElement; readonly worldSize: number }): void {
+  render(view: GroundViewport, environment: TrackEnvironmentId, night: boolean, base?: HTMLCanvasElement, replacement?: GroundRepeatSource): void {
     const window = editorGroundRepeatWindow(view, replacement?.worldSize)
     if (!window) { this.hide(); return }
     const material = replacement ? `replacement:${night}:${replacement.worldSize}` : `${environment}:${night}:${Boolean(base)}`

@@ -143,7 +143,7 @@ export function createEditorHistoryActions(
   const summary = element('summary', 'editor-view-summary')
   summary.append(editorIcon('fit'), element('span', '', 'VIEW'))
   const choices = element('div', 'editor-view-items')
-  const expandable = !readOnly && !state.driftEditor
+  const expandable = !readOnly
   const viewActions = [
     editorIconButton('zoom-in', 'zoom-in', 'Zoom in', () => actions.camera('zoom-in')),
     editorIconButton('zoom-out', 'zoom-out', 'Zoom out', () => actions.camera('zoom-out')),
@@ -158,7 +158,7 @@ export function createEditorHistoryActions(
     control.append(element('span', 'editor-action-label', labels[index] ?? 'View'))
     choices.append(control)
   })
-  if (expandable && actions.review) {
+  if (expandable && !state.driftEditor && actions.review) {
     const review = editorIconButton('zone', 'editor-review', 'Review track', actions.review)
     review.append(element('span', 'editor-action-label', 'Review'))
     choices.append(review)

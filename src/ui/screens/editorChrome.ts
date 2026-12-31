@@ -76,7 +76,9 @@ export function createEditorChrome(
   if (draft) {
     screen.append(driftStatus(state, draft))
     screen.dataset.editorGame = 'drift'
-    const dock = driftDock(state.editor.routeKind, draft, actions.driftRules)
+    const dock = ['tree', 'texture', 'zone'].includes(state.editorUi.tool)
+      ? editorToolDock(state, actions)
+      : driftDock(state.editor.routeKind, draft, actions.driftRules)
     screen.dataset.editorDockLayout = dock.dataset.layout
     screen.append(dock, createEditorTrackActions(actions, false, !draft.issue, {
       label: 'Flip', icon: 'reverse', action: 'drift-reverse', playLabel: 'Play Drift', open: actions.reverseDrift,
@@ -100,10 +102,14 @@ export function createEditorChrome(
   return screen
 }
 
-function buildEditorDock(state: AppSnapshot, actions: EditorChromeActions, geometry: TrackGeometry) {
-  const baseDock = state.editorUi.sceneryCopy
+function editorToolDock(state: AppSnapshot, actions: EditorChromeActions) {
+  return state.editorUi.sceneryCopy
     ? sceneryCopyDock(state.editorUi.sceneryCopy, () => actions.copyScenery(null))
     : createSceneryInspector(state, actions) ?? createEditorContextDock(state, actions)
+}
+
+function buildEditorDock(state: AppSnapshot, actions: EditorChromeActions, geometry: TrackGeometry) {
+  const baseDock = editorToolDock(state, actions)
   const game = state.editor.objectives
   return game && !state.editorUi.selectedScenery && !state.editorUi.sceneryCopy ? arcadeDock(baseDock, state, geometry, actions) : baseDock
 }

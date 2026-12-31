@@ -33,15 +33,16 @@ const startDrift = { type: 'start-drift', layout: sprint, car: 'blue' } satisfie
 
 function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferences, nearby?: NearbyRace,
   driftBests?: DriftBestStore) {
+  const accountKind = owner === 'guest' ? 'guest' : 'registered'
   const ordinary: CloudAccount = {
-    userId: 'driver', accountKind: owner === 'guest' ? 'guest' : 'registered', progress: {
+    userId: 'driver', accountKind, progress: {
       driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
       equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
     },
   }
-  let account: CloudAccount = owner === false ? ordinary : { ...ordinary, ownerPremium: true }
+  let account: CloudAccount | undefined = owner === true ? { ...ordinary, ownerPremium: true } : ordinary
   let epoch = 1
-  const accountResponse = vi.fn(async () => account)
+  const accountResponse = vi.fn(async () => requireFixture(account))
   const cloud = {
     snapshot: () => account, accountEpoch: () => epoch,
     signIn: accountResponse, refresh: accountResponse, initialize: accountResponse,
@@ -81,7 +82,9 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
     drivingTicks, flushDrivingTime, preferencesStore.save,
     lastRaceStore.save, cloud.startCareerRace, cloud.finishCareerRace, cloud.recordActivity, storage.set, storage.remove]
   return { app, race, writes, ghosts, preferencesStore, courses, courseStorage, trackStore,
-    revokeOwner: () => { account = ordinary }, nextEpoch: () => { epoch++ } }
+    nextEpoch: () => { epoch++ },
+    setAccount: (next: CloudAccount | undefined) => { account = next },
+    switchAccount: (next: CloudAccount) => { account = next; epoch++ }, ordinary }
 }
 
 function driftBestStore() {
@@ -122,24 +125,27 @@ function streetPoint(point: { readonly x: number; readonly y: number }) {
   return requireFixture(street([point])[0])
 }
 
-describe('owner Drift preview', () => {
-  it('blocks direct open and launch commands from an ordinary account', async () => {
-    const { app, race } = fixture(false)
-    app.dispatch(openDrift)
-    app.dispatch(startDrift)
-    await vi.dynamicImportSettled()
-    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
-    expect(race.snapshot().setup).toBeNull()
+describe('player Solo Drift preview', () => {
+  it.each([false, 'guest'] as const)('lets a non-owner %s account launch a preset without owner privilege', async account => {
+    const { app, race } = fixture(account)
+    expect(app.snapshot().driftAvailable).toBe(true)
+    await startPreset(app)
+    expect(race.snapshot().setup).toMatchObject({ car: 'blue', editorTestDrive: true })
+    expect(race.snapshot().setup?.driftTrial).toBeDefined()
   })
 
-  it('requires live owner privilege after opening the preview', async () => {
-    const { app, race, revokeOwner } = fixture()
-    app.dispatch(openDrift)
-    expect(app.snapshot().overlay).toEqual({ type: 'drift' })
-    revokeOwner()
-    app.dispatch(startDrift)
-    await vi.dynamicImportSettled()
-    expect(app.snapshot().mode).toBe('home')
+  it('excludes rehearsal and signed-out accounts', async () => {
+    const { app, race, setAccount, ordinary } = fixture(false)
+    setAccount({ ...ordinary, rehearsal: {
+      runId: '00000000-0000-4000-8000-000000000001', seasonId: 'forge-pass', expiresAt: 1,
+    } })
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
+    expect(app.snapshot().overlay).toEqual({ type: 'none' })
+    setAccount(undefined)
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
+    expect(app.snapshot().overlay).toEqual({ type: 'none' })
     expect(race.snapshot().setup).toBeNull()
   })
 
@@ -242,19 +248,37 @@ describe('owner Drift preview', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
-  it('ends an active trial when the same account loses its live owner privilege', async () => {
-    const { app, race, writes, revokeOwner } = fixture()
-    await launch(app)
-    revokeOwner()
-    race.advance(0.05, input)
-    expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
-    expect(app.snapshot().currentTrack).toBe(originalTrack)
-    expect(race.snapshot().state).toBeNull()
-    for (const write of writes) expect(write).not.toHaveBeenCalled()
-  })
+  it.each(['account switch', 'epoch change', 'sign-out', 'rehearsal'] as const)(
+    'ends an active trial on %s without recording a result', async change => {
+      const bests = driftBestStore()
+      const { app, race, writes, ordinary, setAccount, nextEpoch, switchAccount } = fixture(false, preferences, undefined, bests)
+      await startPreset(app)
+      if (change === 'account switch') switchAccount({ ...ordinary, userId: 'other-driver' })
+      else if (change === 'epoch change') nextEpoch()
+      else if (change === 'sign-out') setAccount(undefined)
+      else setAccount({ ...ordinary, rehearsal: {
+        runId: '00000000-0000-4000-8000-000000000001', seasonId: 'forge-pass', expiresAt: 1,
+      } })
+      race.advance(0.05, input)
+      expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' }, currentTrack: originalTrack })
+      expect(race.snapshot().state).toBeNull()
+      expect(bests.record).not.toHaveBeenCalled()
+      for (const write of writes) expect(write).not.toHaveBeenCalled()
+    })
 })
 
-describe('owner Solo Drift personal bests', () => {
+describe('Solo Drift personal bests', () => {
+  it('isolates bests by account and preserves the existing owner record', () => {
+    const bests = driftBestStore()
+    const target = { key: '[1,null,"geometry",1,30,"blue",5,5,5,5]', seconds: 30 }
+    const adminBest = { score: 120, elapsed: 12 }
+    bests.record('driver', target, adminBest)
+    bests.record('guest_abc', target, { score: 80, elapsed: 10 })
+    expect(bests.load('driver', target)).toEqual(adminBest)
+    expect(bests.load('guest_abc', target)).toEqual({ score: 80, elapsed: 10 })
+    expect(bests.load('other-driver', target)).toBeNull()
+  })
+
   it('records the 1130 finish as a local best and loads it again on retry', async () => {
     const driftBests = driftBestStore()
     const { app, race, writes, ghosts } = fixture(true, manualPreferences, undefined, driftBests)
@@ -312,7 +336,7 @@ describe('owner Solo Drift personal bests', () => {
   })
 })
 
-describe('owner Drift pedals', () => {
+describe('Drift pedals', () => {
   const red = { steering: 6, rearGrip: 4, power: 7, braking: 3 }
   const entry = [
     [100, input],
@@ -359,7 +383,7 @@ describe('owner Drift pedals', () => {
   })
 })
 
-describe('owner Drift garage', () => {
+describe('Drift garage', () => {
   const build = { steering: 1, rearGrip: 8, power: 10, braking: 1 }
   const tune = { type: 'tune-drift', car: 'green' } satisfies AppCommand
   const save = { type: 'save-drift-build', build } satisfies AppCommand
@@ -402,22 +426,18 @@ describe('owner Drift garage', () => {
     expect(preferencesStore.save).toHaveBeenCalledTimes(1)
   })
 
-  it('denies direct writes, guests and a revoked session', () => {
-    for (const owner of [false, true]) {
-      const { app, preferencesStore, revokeOwner } = fixture(owner)
-      app.dispatch(tune)
-      app.dispatch(save)
-      expect(app.snapshot().overlay.type).toBe('none')
-      app.dispatch(openDrift)
-      app.dispatch(save)
-      app.dispatch(tune)
-      expect(app.snapshot().overlay.type).toBe(owner ? 'drift-garage' : 'none')
-      revokeOwner()
-      app.dispatch(save)
-      app.dispatch({ type: 'close-overlay' })
-      expect(app.snapshot().overlay.type).toBe('none')
-      expect(preferencesStore.save).not.toHaveBeenCalled()
-    }
+  it.each([false, 'guest'] as const)('lets a signed-in player tune Drift while keeping direct writes closed (%s)', account => {
+    const { app, preferencesStore } = fixture(account)
+    app.dispatch(tune)
+    app.dispatch(save)
+    expect(app.snapshot().overlay.type).toBe('none')
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
+    app.dispatch(tune)
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift-garage', car: 'green' })
+    app.dispatch(save)
+    expect(preferencesStore.save).toHaveBeenCalledOnce()
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift', car: 'green' })
   })
 
   it('prevents general settings from creating or replacing Drift setups', () => {
@@ -433,7 +453,7 @@ describe('owner Drift garage', () => {
   })
 })
 
-describe('owner Drift course library', () => {
+describe('Drift course library', () => {
   const name = 'Parking lot loop'
   const layout = { ...circuit, laps: 1, seconds: 28, points: circuit.points.map((point, index) =>
     index === 0 ? { ...point, x: point.x + 10 } : point) }
@@ -580,14 +600,14 @@ describe('owner Drift course library', () => {
     expect(app.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, driftEditor: { course: copy } })
   })
 
-  it.each(['revoked', 'new epoch'] as const)('blocks private editor mutations, saves and test drives after %s', async change => {
-    const { app, race, courses, courseStorage, revokeOwner, nextEpoch, writes } = fixture()
+  it.each(['sign-out', 'new epoch'] as const)('blocks stale editor mutations, saves and test drives after %s', async change => {
+    const { app, race, courses, courseStorage, setAccount, nextEpoch, writes } = fixture()
     const saved = courses.save('driver', seed)
     courseStorage.set.mockClear()
     const originalEditor = app.snapshot().editor
     openFrom(app, 'edit')
     app.dispatch({ type: 'choose-drift-course', id: saved.id })
-    if (change === 'revoked') revokeOwner()
+    if (change === 'sign-out') setAccount(undefined)
     else nextEpoch()
     app.dispatch({ type: 'editor', command: { type: 'add-point', point: streetPoint({ x: 333, y: 444 }) } })
     app.dispatch(save)
@@ -603,14 +623,18 @@ describe('owner Drift course library', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
-  it.each([false, 'guest'] as const)('blocks private Drift course commands for a non-owner (%s)', owner => {
-    const { app, courses, courseStorage } = fixture(owner)
+  it.each([false, 'guest'] as const)('keeps a player’s courses private from another account (%s)', account => {
+    const { app, courses, courseStorage } = fixture(account)
     const persisted = courses.save('driver', seed)
+    const other = courses.save('other-driver', { ...seed, id: 'other-course', name: 'Other account course' })
     courseStorage.set.mockClear()
     openFrom(app, 'race')
+    expect(app.snapshot().overlay).toMatchObject({ type: 'drift-library', courses: [persisted] })
     app.dispatch({ type: 'choose-drift-course', id: persisted.id })
     app.dispatch({ type: 'delete-drift-course', id: persisted.id })
-    expect(app.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
+    expect(app.snapshot().overlay).toEqual({ type: 'drift', source: 'race', layout, course: persisted, solo: true })
+    expect(courses.list('driver')).toEqual([persisted])
+    expect(courses.list('other-driver')).toEqual([other])
     expect(courseStorage.set).not.toHaveBeenCalled()
   })
 
@@ -629,15 +653,15 @@ describe('owner Drift course library', () => {
     expect(courseStorage.set).not.toHaveBeenCalled()
   })
 
-  it.each(['revoked', 'new epoch'] as const)('blocks a stale editor and picker after the session is %s', async change => {
+  it.each(['account switch', 'new epoch'] as const)('blocks a stale editor and picker after the session is %s', async change => {
     const driftBests = driftBestStore()
-    const { app, race, courses, courseStorage, revokeOwner, nextEpoch } = fixture(true, preferences, undefined, driftBests)
+    const { app, race, courses, courseStorage, switchAccount, nextEpoch, ordinary } = fixture(true, preferences, undefined, driftBests)
     const persisted = courses.save('driver', seed)
     courseStorage.set.mockClear()
     openFrom(app, 'race')
     app.dispatch({ type: 'choose-drift-course', id: persisted.id })
     expect(app.snapshot().overlay).toMatchObject({ type: 'drift', course: persisted })
-    if (change === 'revoked') revokeOwner()
+    if (change === 'account switch') switchAccount({ ...ordinary, userId: 'other-driver' })
     else nextEpoch()
     app.dispatch({ ...startDrift, layout: persisted.layout })
     app.dispatch(openLibrary)
@@ -650,7 +674,7 @@ describe('owner Drift course library', () => {
   })
 })
 
-describe('owner Drift course drawing', () => {
+describe('Drift course drawing', () => {
   const draw = (route: 'circuit' | 'point-to-point') => ({ type: 'draw-drift-course', route }) satisfies AppCommand
   const customPoints = [
     { x: 160, y: 900 }, { x: 420, y: 900 }, { x: 720, y: 760 }, { x: 980, y: 900 },
@@ -756,21 +780,45 @@ describe('owner Drift course drawing', () => {
     expect(trackStore.save).not.toHaveBeenCalled()
   })
 
-  it('blocks drawing after owner revocation, an epoch change, and for non-owners', () => {
-    for (const blocked of ['guest', 'revoked', 'epoch'] as const) {
-      const { app, courses, revokeOwner, nextEpoch } = fixture(blocked === 'guest' ? 'guest' : true)
-      if (blocked === 'guest') app.dispatch({ type: 'open-drift-library' })
-      else {
-        app.dispatch({ type: 'open-drift' })
-        app.dispatch({ type: 'open-drift-library' })
-        if (blocked === 'revoked') revokeOwner()
-        else nextEpoch()
-      }
+  it.each([false, 'guest'] as const)('saves an expanded course for one player and restores the artwork (%s)', account => {
+    const { app, courses, trackStore, switchAccount, ordinary } = fixture(account)
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch(draw('point-to-point'))
+    for (const x of [-700, 700]) app.dispatch({ type: 'editor', command: { type: 'add-point', point: streetPoint({ x, y: 444 }) } })
+    app.dispatch({ type: 'editor', command: { type: 'expand', factor: 2 } })
+    expect(app.snapshot().editorUi.cameraRequest?.action).toBe('fit')
+    app.dispatch({ type: 'open-editor-menu' })
+    app.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId: 'desert' } })
+    app.dispatch({ type: 'close-overlay' })
+    const prop = { kind: 'desert-cactus', x: -1200, y: 700 } as const
+    app.dispatch({ type: 'editor', command: { type: 'add-scenery-prop', prop } })
+    app.dispatch({ type: 'save-current-track' })
+    app.dispatch({ type: 'save-drift-course', name: 'Player course', copy: false })
+    const saved = requireFixture(courses.list('driver')[0])
+    expect(saved.layout).toMatchObject({ points: [{ x: -1400 }, { x: 1400 }], environmentId: 'desert', scenery: [prop] })
+    app.dispatch({ type: 'go-home' })
+    expect(app.snapshot().mode).toBe('home')
+    app.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    app.dispatch({ type: 'open-drift-library' })
+    app.dispatch({ type: 'choose-drift-course', id: saved.id })
+    expect(app.snapshot().editor).toMatchObject({ scenery: [prop], environmentId: 'desert' })
+    switchAccount({ ...ordinary, userId: 'other-driver' })
+    app.dispatch({ type: 'save-current-track' })
+    expect(app.snapshot().mode).toBe('home')
+    expect(courses.list('other-driver')).toHaveLength(0)
+    expect(trackStore.save).not.toHaveBeenCalled()
+  })
+
+  it.each(['sign-out', 'epoch'] as const)('blocks a stale course draft after %s', change => {
+      const { app, courses, setAccount, nextEpoch } = fixture(false)
+      app.dispatch({ type: 'open-drift-library' })
+      app.dispatch(draw('circuit'))
+      if (change === 'sign-out') setAccount(undefined)
+      else nextEpoch()
       app.dispatch(draw('circuit'))
       expect(app.snapshot().mode).not.toBe('editor')
-      expect(app.snapshot().driftEditor).toBeUndefined()
+      app.dispatch({ type: 'save-drift-course', name: 'Stale course', copy: false })
       expect(courses.list('driver')).toEqual([])
-    }
   })
 
   it('does not enter private Drift editing from an active ordinary editor', () => {
@@ -783,7 +831,7 @@ describe('owner Drift course drawing', () => {
   })
 })
 
-describe('owner Solo Drift lifecycle', () => {
+describe('Solo Drift lifecycle', () => {
   const soloCourse = { id: 'solo-sprint', name: 'Solo sprint', layout: sprint, revision: 0 }
 
   async function enterSolo(app: AppController, courses: BrowserDriftCourseRepository, source: 'home' | 'race' = 'home') {
@@ -927,7 +975,7 @@ describe('owner Solo Drift lifecycle', () => {
     const driftBests = driftBestStore()
     const second = fixture(true, preferences, undefined, driftBests)
     await enterSolo(second.app, second.courses, 'race')
-    second.revokeOwner()
+    second.setAccount(undefined)
     second.race.advance(0.05, input)
     expect(second.app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
     expect(second.race.snapshot().state).toBeNull()

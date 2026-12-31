@@ -9,7 +9,7 @@ import { lotsOverlap } from '@/presentation/environments/desert/lotSpacing'
 import { zoneCellIndex } from '@/domain/track/zoneCellIndex'
 import { featherZoneFringe, zoneBoundary, ZONE_FRINGE_REACH } from '@/presentation/environments/zoneFringe'
 import { createZonePlacement, planZones, type ZoneItem } from '@/presentation/environments/zonePlacement'
-import { CROWD_ROAD_LIMIT, ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
+import { CROWD_ROAD_LIMIT, DRIFT_ZONE_ROAD_CLEARANCE, ZONE_ROAD_CLEARANCE, ZonePointIndex, zoneRoadLookup } from '@/presentation/environments/zonePlacementConstraints'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
 
@@ -55,6 +55,17 @@ it('skips missing zones and deterministically composes layers on signed grid coo
   expect(a.every(item => cells.some(cell => distance(cell, cellOf(item)) === 0))).toBe(true)
   expect(['tree', 'birch', 'pine']).toContain(a.at(-1)?.feature)
   expect(planZones(cells.map(cell => ({ ...cell, seed: 74 })), empty, [], [])).not.toEqual(a)
+})
+
+it('keeps generated scenery and grown spectator groups outside the wider Drift corridor', () => {
+  const cells = [...grid('forest', -10, -8, 20, 8), ...grid('spectators', -10, 0, 20, 8)]
+  const standard = planZones(cells, straight, [], [])
+  const drift = createZonePlacement(cells, straight, [], [], { environmentId: 'grass', roadClearance: DRIFT_ZONE_ROAD_CLEARANCE }).all()
+  const gap = ({ y, size, feature }: ZoneItem) => Math.abs(y) - size * (feature === 'crowd' ? CROWD_ROAD_FOOTPRINT_RATIO : Math.SQRT1_2)
+  expect(standard.some(item => gap(item) < DRIFT_ZONE_ROAD_CLEARANCE)).toBe(true)
+  expect(drift.some(item => item.feature === 'crowd')).toBe(true)
+  expect(drift.some(item => item.feature !== 'crowd')).toBe(true)
+  for (const item of drift) expect(gap(item)).toBeGreaterThanOrEqual(DRIFT_ZONE_ROAD_CLEARANCE - Number.EPSILON * 100)
 })
 
 it('makes dark woodland taller and denser, with fewer flowers', () => {

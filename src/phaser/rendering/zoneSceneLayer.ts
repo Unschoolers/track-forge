@@ -17,6 +17,7 @@ interface RaceZoneSource {
   readonly geometry: TrackGeometry
   readonly night: boolean
   readonly animate: boolean
+  readonly roadClearance?: number | undefined
 }
 
 interface ZoneBake extends RaceZoneSource {
@@ -35,6 +36,7 @@ interface Obstacles {
 interface DesertLayout extends Obstacles {
   readonly zones: SceneryZones
   readonly items: readonly ZoneItem[]
+  readonly roadClearance: number | undefined
 }
 
 function sameOrdered<T>(a: readonly T[] | undefined, b: readonly T[] | undefined, equal: (first: T, second: T) => boolean) {
@@ -66,22 +68,23 @@ function sameLayout(a: Obstacles, before: SceneryZones, track: Track, zones: Sce
 // key cannot extend the geometry's lifetime. Lighting affects only the bake.
 let desertLayout = new WeakMap<TrackGeometry, DesertLayout>()
 
-function* raceLayout(track: Track, geometry: TrackGeometry, zones: SceneryZones, window?: WorldBounds) {
+function* raceLayout({ track, geometry, roadClearance }: RaceZoneSource, zones: SceneryZones, window?: WorldBounds) {
   const reusable = track.environmentId === 'desert' && zones.length <= LEGACY_ZONE_CELLS
   const { trees, scenery } = track
   const cached = reusable ? desertLayout.get(geometry) : undefined
-  if (cached && sameLayout(cached, cached.zones, track, zones)) return { items: cached.items, scenes: undefined }
-  const placement = prepareSceneryZones(track, geometry, zones)
+  if (cached && cached.roadClearance === roadClearance && sameLayout(cached, cached.zones, track, zones)) return { items: cached.items, scenes: undefined }
+  const placement = prepareSceneryZones(track, geometry, zones, roadClearance)
   if (!placement) return
   const items = yield* placement.steps(window)
-  if (reusable) desertLayout = new WeakMap([[geometry, { zones, trees, scenery, items }]])
+  if (reusable) desertLayout = new WeakMap([[geometry, { zones, trees, scenery, items, roadClearance }]])
   return { items, scenes: placement.scenes }
 }
 
-function* bakeZones(renderer: SceneryZoneRenderer, { track, geometry, night, animate }: RaceZoneSource) {
+function* bakeZones(renderer: SceneryZoneRenderer, source: RaceZoneSource) {
+  const { track, geometry, night, animate } = source
   const zones = activeSceneryZones(track)
   const coverage = zones.length > LEGACY_ZONE_CELLS ? zoneRaceCoverage(geometry.path, zones) : undefined
-  const layout = yield* raceLayout(track, geometry, zones, coverage?.placementWindow)
+  const layout = yield* raceLayout(source, zones, coverage?.placementWindow)
   if (!layout || (!layout.items.length && !layout.scenes)) return false
   yield* renderer.prepare(layout.items, night, animate, coverage, layout.scenes)
   return true
@@ -132,19 +135,21 @@ export function raceZonePreview(scene: ZoneScene, source: RaceZoneSource) {
   }
 }
 
-function matches(job: ZoneBake, { track, geometry, night, animate }: RaceZoneSource) {
+function matches(job: ZoneBake, { track, geometry, night, animate, roadClearance }: RaceZoneSource) {
   return job.geometry === geometry && job.night === night && job.animate === animate &&
-    job.track.environmentId === track.environmentId &&
+    job.roadClearance === roadClearance && job.track.environmentId === track.environmentId &&
     sameLayout(job.track, activeSceneryZones(job.track), track, activeSceneryZones(track))
 }
 
-export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometry, night: boolean, animate: boolean) {
+export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometry, night: boolean,
+  presentation: boolean | Pick<RaceZoneSource, 'animate' | 'roadClearance'>,
+) {
   const current = previews.get(scene)
   if (!activeSceneryZones(track).length) {
     if (current) discardPreview(scene, current)
     return
   }
-  const source = { track, geometry, night, animate }
+  const source = { track, geometry, night, ...(typeof presentation === 'boolean' ? { animate: presentation } : presentation) }
   const job = zoneBake(scene, source)
   for (const _step of advancePreview(scene, job)) { /* Finish only missing work. */ }
   previews.delete(scene)
@@ -154,10 +159,13 @@ export function raceZones(scene: ZoneScene, track: Track, geometry: TrackGeometr
 /** Only committed editor revisions bake scenery. Strokes preview their mask separately. */
 export class EditorZoneLayer {
   private rendered: SceneryZones | undefined
+  private renderedRoadClearance: number | undefined
   private renderer: SceneryZoneRenderer | undefined
   private placement: PreparedSceneryZones | undefined
 
-  constructor(private readonly scene: Phaser.Scene, private readonly geometry: () => TrackGeometry) {}
+  constructor(private readonly scene: Phaser.Scene, private readonly geometry: () => TrackGeometry,
+    private readonly roadClearance?: () => number | undefined,
+  ) {}
 
   invalidate(): void {
     this.rendered = undefined
@@ -165,9 +173,11 @@ export class EditorZoneLayer {
 
   render({ editor, currentTrack }: Pick<AppSnapshot, 'editor' | 'currentTrack'>, view: GroundViewport): void {
     const zones = activeSceneryZones(editor)
-    if (this.rendered !== zones) {
-      this.placement = zones.length ? prepareSceneryZones(editor, this.geometry()) : undefined
+    const roadClearance = this.roadClearance?.()
+    if (this.rendered !== zones || this.renderedRoadClearance !== roadClearance) {
+      this.placement = zones.length ? prepareSceneryZones(editor, this.geometry(), zones, roadClearance) : undefined
       this.rendered = zones
+      this.renderedRoadClearance = roadClearance
     }
     if (!this.placement) {
       this.clear()

@@ -1,3 +1,4 @@
+import { driftPlayerId } from '@/application/race/driftAccess'
 import { playgroundAuthor } from '@/application/playground/access'
 import { claimableDriverLevels } from '@/domain/progression/driverXp'
 import { PAINT_IDS } from '@/domain/progression/carPaint'
@@ -7,7 +8,7 @@ import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import type { PersonalSync } from './personalSync'
 import type { CloudActivityQueue } from './cloudActivityQueue'
 import type { CloudRewardQueue } from './cloudRewardQueue'
-import type { CloudProgress, CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
+import type { CloudAccount, CloudProgress, CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import type { QuestSnapshot } from './questService'
 import { AutomaticCloudSync } from './automaticCloudSync'
@@ -572,20 +573,25 @@ export class CloudGameCoordinator {
     return true
   }
 
+  private careerPresentation(account: CloudAccount | undefined) {
+    const progress = account?.progress?.driverProgress
+    return account && progress ? { owner: account.userId, progress,
+      readOnly: !this.economyAvailable() || this.cloudBusy || Boolean(this.cloudError),
+      error: this.cloudError } : undefined
+  }
+
   attachQuestPresentation(state: AppSnapshot): AppSnapshot {
     const next = this.quests.attachQuestPresentation(state)
     const account = this.dependencies.cloudProgress?.snapshot()
-    const progress = account?.progress?.driverProgress
-    const career = account && progress ? { owner: account.userId, progress,
-      readOnly: !this.economyAvailable() || this.cloudBusy || Boolean(this.cloudError),
-      error: this.cloudError } : undefined
+    const career = this.careerPresentation(account)
     const owner = career?.owner
     const invalidOverlay = next.overlay.type === 'career' ? next.overlay.owner !== owner :
       this.invalidCampaign(next)
     const avatarOwner = this.cloudOwner()
     const { profileAvatarAccount: _oldAvatarOwner, selectedSeasonBackground: _oldBackground, ...withoutAvatarOwner } = next
     const background = selectedSeasonBackground(account)
-    const projected = { ...withoutAvatarOwner, playgroundAuthor: playgroundAuthor(account), ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}),
+    const projected: AppSnapshot = { ...withoutAvatarOwner, driftAvailable: driftPlayerId(account) ? true : undefined,
+      playgroundAuthor: playgroundAuthor(account), ...(avatarOwner ? { profileAvatarAccount: avatarOwner } : {}),
       ...(background ? { selectedSeasonBackground: background } : {}), career,
       raceShopAppearances: this.raceShopAppearances(), ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
       careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner

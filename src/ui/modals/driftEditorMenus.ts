@@ -5,6 +5,7 @@ import { CAR_IDS } from '@/domain/model'
 import { element } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
+import { environmentSettings } from './editorMenuModal'
 import { driftCourseSettings } from './driftCourseSettings'
 import { createModalFrame } from './modalFrame'
 
@@ -26,13 +27,14 @@ export function createDriftRules(state: AppSnapshot, draft: DriftDraft, controll
   return frame.overlay
 }
 
-export function createDriftTools(draft: DriftDraft, controller: Controller, close: () => void) {
-  const frame = createModalFrame('Drift', 'Choose a car for your test drive.', close, 'drift-modal editing-rules')
+export function createDriftTools(state: AppSnapshot, draft: DriftDraft, controller: Controller, close: () => void) {
+  const frame = createModalFrame('Drift', 'Course and test drive', close, 'drift-modal editing-rules editor-menu-modal')
   const cars = CAR_IDS.map(value => ({ value, label: CAR_SPECS[value].name }))
   const picker = createMenuChoices('Test car', cars, draft.car, car => controller.dispatch({ type: 'select-drift-car', car }))
   const section = element('div', 'drift-options')
   section.append(picker.element)
-  frame.body.append(section)
+  frame.body.append(environmentSettings(state.editor.environmentId, environmentId =>
+    controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } })), section)
   frame.footer.append(createMenuAction('Open', 'drift-courses', () => controller.dispatch({ type: 'open-drift-library' })),
     createMenuAction('Done', 'drift-done', close, 'primary'))
   return frame.overlay

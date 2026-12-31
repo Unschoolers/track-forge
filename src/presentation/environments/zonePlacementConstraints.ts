@@ -1,6 +1,7 @@
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import { distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
+import { DRIFT_HALF_WIDTH } from '@/domain/race/driftCourse'
 import { createBucketDistanceLookup, type DistanceSample, type RoadSegment } from '@/domain/terrain/terrainDistanceLookup'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
@@ -17,6 +18,7 @@ const HALF_WIDTH_RATIO = 0.5
 const SHOULDER_GAP = 10
 // Include the wider bridge rims and a gap between artwork and the shoulder.
 export const ZONE_ROAD_CLEARANCE = ROAD_GEOMETRY.edgeWidth * HALF_WIDTH_RATIO + SHOULDER_GAP
+export const DRIFT_ZONE_ROAD_CLEARANCE = DRIFT_HALF_WIDTH + SHOULDER_GAP
 export const CROWD_ROAD_LIMIT = 116
 const SHORE_REACH = 16
 const SHORE_PROBE_CELL_COUNT = 3

@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { beginDriftDraft } from '@/application/editor/driftDraft'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
-import { editDriftRoad } from '@/domain/editor/driftRoadEdit'
+import { editDriftRoad } from '../fixtures/editDriftRoad'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { createDriftLibraryModal } from '@/ui/modals/driftLibraryModal'
@@ -20,7 +20,7 @@ function setup(saved = false) {
   return { ...settings, ...actions, name: requireFixture(name), seconds: requireFixture(seconds), laps: requireFixture(laps) }
 }
 
-it('offers Drift only in owner race and workshop pickers', () => {
+it('offers Drift to players in the race and workshop pickers', () => {
   for (const key of ['library', 'workshop', 'drift-picker', 'drift-workshop']) {
     const menu = requireFixture(menus.get(key))()
     expect(!!menu.querySelector('[data-action="library-drift"]')).toBe(key.startsWith('drift-'))
@@ -115,14 +115,14 @@ it('uses the Track Editor controls and shared clock for Drift, with no drawing o
   expect(editor.matches('[data-screen="editor"][data-editor-game="drift"]')).toBe(true)
   expect(editor.querySelector('canvas, .modal-card')).toBeNull()
   expect(editor.querySelector('.editor-game-name')?.textContent).toBe('Drift')
-  for (const action of ['undo', 'redo', 'zoom-in', 'fit-track', 'drift-reverse', 'save-track', 'load-track', 'editor-test-drive']) {
+  for (const action of ['undo', 'redo', 'zoom-in', 'fit-track', 'expand-track', 'drift-reverse', 'save-track', 'load-track', 'editor-test-drive']) {
     expect(editor.querySelector(`[data-action="${action}"]`), action).not.toBeNull()
   }
   expect(Array.from(editor.querySelectorAll('[data-tool]'), item => item.getAttribute('data-tool')))
-    .toEqual(['draw', 'select', 'insert', 'pan', 'erase'])
+    .toEqual(['draw', 'select', 'insert', 'texture', 'zone', 'pan', 'tree', 'erase'])
   expect(editor.querySelector<HTMLInputElement>('#play-seconds')?.valueAsNumber).toBe(circuit.seconds)
   expect(editor.querySelector<HTMLInputElement>('#drift-laps')?.valueAsNumber).toBe(circuit.laps)
-  expect(editor.querySelector('[data-action="expand-track"]')).toBeNull()
+  expect(editor.querySelector('[data-action="editor-review"]')).toBeNull()
   disposeMenu(editor)
 })
 

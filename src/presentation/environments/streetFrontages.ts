@@ -32,20 +32,21 @@ interface Layout {
 const RESORT_ROW = { setback: 182, pitch: 182, phase: .5, parityOffset: 0 } as const
 type Row = (typeof ROWS)[number] | typeof RESORT_ROW
 
-function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number): number {
+function reserve(lots: Lots, position: Vector2, row: Row, ordinal: number, setback: number): number {
   const key = zoneCellKey(Math.floor(position.x / ZONE_CELL_SIZE), Math.floor(position.y / ZONE_CELL_SIZE))
   if (lots.has(key)) return ordinal
-  lots.set(key, { ...position, setback: row.setback, parity: (ordinal + row.parityOffset) & 1 })
+  lots.set(key, { ...position, setback, parity: (ordinal + row.parityOffset) & 1 })
   return ordinal + 1
 }
 
-function traceRow(path: RoadPath, row: Row, side: number, layout: Layout): void {
+function traceRow(path: RoadPath, row: Row, side: number, layout: Layout, roadOffset: number): void {
   const { lots } = layout
   const spans = side > 0 ? layout.left : layout.right
   let previous: Vector2 | undefined
   let next = row.phase * row.pitch
   let ordinal = 0
-  const offset = row.setback * side
+  const setback = row.setback + roadOffset
+  const offset = setback * side
   for (let i = 0; i < path.points.length + Number(path.closed); i++) {
     const index = i % path.points.length
     const center = path.points[index]
@@ -57,7 +58,7 @@ function traceRow(path: RoadPath, row: Row, side: number, layout: Layout): void 
     if (!start) continue
     const length = distance(start, point)
     // Never bridge a discontinuity in the offset curve at a hairpin.
-    if (length > row.setback) continue
+    if (length > setback) continue
     // Zero is the shared property line. Preserve the empty addresses too,
     // so lighting, fence openings and planting survive a change of density.
     const from = path.points[i - 1]
@@ -67,7 +68,7 @@ function traceRow(path: RoadPath, row: Row, side: number, layout: Layout): void 
     }
     while (next <= length) {
       const t = next / length
-      ordinal = reserve(lots, { x: start.x + t * (point.x - start.x), y: start.y + t * (point.y - start.y) }, row, ordinal)
+      ordinal = reserve(lots, { x: start.x + t * (point.x - start.x), y: start.y + t * (point.y - start.y) }, row, ordinal, setback)
       next += row.pitch
     }
     next -= length
@@ -77,23 +78,28 @@ function traceRow(path: RoadPath, row: Row, side: number, layout: Layout): void 
 const roads = new WeakMap<RoadPath, Layout>()
 const resorts = new WeakMap<RoadPath, Layout>()
 
-function streetLayout(path: RoadPath, strip = false): Layout {
-  const cache = strip ? resorts : roads
-  const cached = cache.get(path)
-  if (cached) return cached
+function buildStreetLayout(path: RoadPath, strip: boolean, roadOffset: number): Layout {
   const layout: Layout = { lots: new Map(), left: new WeakMap(), right: new WeakMap() }
   const arms = [path, ...path.splits?.map(split => split.path) ?? []]
   for (const row of strip ? [RESORT_ROW] : ROWS) {
     for (const arm of arms) {
-      for (const side of SIDES) traceRow(arm, row, side, layout)
+      for (const side of SIDES) traceRow(arm, row, side, layout, roadOffset)
     }
   }
+  return layout
+}
+
+function streetLayout(path: RoadPath, strip = false): Layout {
+  const cache = strip ? resorts : roads
+  const cached = cache.get(path)
+  if (cached) return cached
+  const layout = buildStreetLayout(path, strip, 0)
   cache.set(path, layout)
   return layout
 }
 
-export function streetFrontages(path: RoadPath, strip = false): ReadonlyMap<string, Frontage> {
-  return streetLayout(path, strip).lots
+export function streetFrontages(path: RoadPath, strip = false, roadOffset = 0): ReadonlyMap<string, Frontage> {
+  return (roadOffset ? buildStreetLayout(path, strip, roadOffset) : streetLayout(path, strip)).lots
 }
 
 export function streetSpan(path: RoadPath, from: Vector2, left: boolean): FrontageSpan | undefined {

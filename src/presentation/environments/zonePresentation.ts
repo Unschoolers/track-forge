@@ -21,10 +21,13 @@ export interface PreparedSceneryZones extends ZonePlacement {
 type ZoneSource = Pick<Track, 'environmentId' | 'sceneryZones' | 'cityscapeAppearance' | 'desertAppearance' | 'kidsRoomAppearance' | 'trees' | 'scenery'>
 
 /** Only the authored layer is persisted. Every view uses the same placement constraints. */
-export function prepareSceneryZones(track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track)): PreparedSceneryZones | undefined {
+export function prepareSceneryZones(
+  track: ZoneSource, geometry: TrackGeometry, zones: SceneryZones | undefined = activeSceneryZones(track), roadClearance?: number,
+): PreparedSceneryZones | undefined {
   const environmentId = normalizeTrackEnvironmentId(track.environmentId)
   if (!zones?.length || !supportsSceneryZones(environmentId)) return
-  const placement = createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environmentId)
+  const environment = roadClearance === undefined ? environmentId : { environmentId, roadClearance }
+  const placement = createZonePlacement(zones, geometry, track.trees, track.scenery ?? [], environment)
   return environmentId === 'kids-room' ? { ...placement, scenes: roomScenes(zones, geometry, track) } : placement
 }
 

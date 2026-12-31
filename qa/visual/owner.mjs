@@ -24,4 +24,4 @@ await withOwnerHome(async page => {
   await solo.tap()
   const { checkDrift } = await import('./drift/owner.mjs')
   await checkDrift(page, out)
-}, { out, promotions: values.promotions })
+}, { out, promotions: values.promotions, owner: !values.drift })

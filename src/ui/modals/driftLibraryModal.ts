@@ -9,6 +9,7 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { createDriftGarageModal } from './driftGarageModal'
 import { describeDrift, presetTitle } from './driftSolo'
+import { DEFAULT_DRIFT_ENVIRONMENT } from '@/domain/race/driftAppearance'
 import { createDriftRules, createDriftTools } from './driftEditorMenus'
 import { createDriftModal } from './driftModal'
 import { createModalFrame } from './modalFrame'
@@ -16,11 +17,11 @@ import { createModalFrame } from './modalFrame'
 type Dispatch = (command: AppCommand) => void
 
 export function renderDriftOverlay(state: AppSnapshot, controller: UiControllerPort, close: () => void) {
-  if (!state.playgroundAuthor) return undefined
+  if (!state.driftAvailable) return undefined
   const { overlay } = state
   switch (overlay.type) {
     case 'drift-save': return state.driftEditor && createDriftRules(state, state.driftEditor, controller, close)
-    case 'drift-tools': return state.driftEditor && createDriftTools(state.driftEditor, controller, close)
+    case 'drift-tools': return state.driftEditor && createDriftTools(state, state.driftEditor, controller, close)
     case 'drift': return createDriftModal(overlay, controller, close)
     case 'drift-garage': return createDriftGarageModal(overlay, controller, close)
     case 'drift-library': return createDriftLibraryModal(overlay, command => controller.dispatch(command), close)
@@ -33,7 +34,7 @@ function courseCard(layout: Layout, title: string, action: string, open: () => v
   const select = button('', action, open, 'track-card-select')
   select.setAttribute('aria-label', `Open ${title}, ${describeDrift(layout)}`)
   const summary = createTrackSummary({ path: road(layout), firstPoint: layout.points[0],
-    title, author: describeDrift(layout), environmentId: 'cityscape' })
+    title, author: describeDrift(layout), environmentId: layout.environmentId ?? DEFAULT_DRIFT_ENVIRONMENT })
   select.append(summary.preview, summary.copy)
   card.append(select)
   return { card, select }

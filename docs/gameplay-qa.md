@@ -23,7 +23,7 @@ npm run qa:owner -- --promotions normal --out qa/results/promotion
 npm run qa:owner -- --drift --out qa/results/drift
 ```
 
-**normal** leaves the promotion preference untouched. An eligible campaign should appear on the Home screenshot. With **--drift**, the check then closes that specific dialog if present. The default path asserts that no promotion appeared and taps Solo normally. Other dialogs remain visible and can fail the check. **--drift** exercises the garage, saving and reopening a custom one-lap circuit, canceling deletion and launching a drive. Only the title uses a direct click. Set `CHROMIUM_PATH` to select an installed Chromium. Screenshots default to `qa/results/owner`.
+**normal** leaves the promotion preference untouched. An eligible campaign should appear on the Home screenshot. With **--drift**, the check then closes that specific dialog if present. The default path asserts that no promotion appeared and taps Solo normally. Other dialogs remain visible and can fail the check. **--drift** signs in a registered player without owner privileges. It draws and expands a circuit, changes environment, adds paint, zones and a prop, then tests Play, private saving, reopening, the garage, a timeout, retry and a sprint best. Only the title uses a direct click. Set `CHROMIUM_PATH` to select an installed Chromium. Screenshots default to `qa/results/owner`.
 
 For other journeys import `withOwnerHome` from `qa/visual/ownerSession.mjs` and pass an async Playwright page callback and `{ out }` with an existing output directory. Use `{ out, promotions: 'normal' }` for normal campaign behavior. The helper owns the visual resource lease, Vite and the browser. It never uses real credentials or changes a player's preferences.
 

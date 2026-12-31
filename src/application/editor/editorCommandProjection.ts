@@ -24,10 +24,7 @@ export function projectEditorCommand(
   if ('rejection' in result) return { notice: result.rejection }
   const { editor, track } = result
   if (editor === state.editor) return null
-  const selection = state.editorUi.selectedScenery
-  const preservesScenerySelection = SCENERY_SELECTION_COMMANDS.has(command.type)
-  const editorUi = selection && !preservesScenerySelection && (editor.trees !== state.editor.trees || editor.scenery !== state.editor.scenery)
-    ? { ...state.editorUi, selectedScenery: null } : state.editorUi
+  const editorUi = editorControlsAfterEdit(state, editor, command.type)
   if (!track) return editorOnlyPatch(editorUi, editor, state)
   if (editor.objectives) return { editorUi, currentTrack: track, editor, notice: null }
   return {
@@ -38,6 +35,12 @@ export function projectEditorCommand(
     editor,
     notice: null,
   }
+}
+
+export function editorControlsAfterEdit(state: EditState, editor: AppSnapshot['editor'], type: EditorCommand['type']) {
+  const selection = state.editorUi.selectedScenery
+  return selection && !SCENERY_SELECTION_COMMANDS.has(type) && (editor.trees !== state.editor.trees || editor.scenery !== state.editor.scenery)
+    ? { ...state.editorUi, selectedScenery: null } : state.editorUi
 }
 
 function editorOnlyPatch(editorUi: EditorUiState, editor: AppSnapshot['editor'], state: EditState) {

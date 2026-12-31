@@ -58,13 +58,12 @@ export class DriftCourseFlow {
   }
 
   dispatch(state: AppSnapshot, command: AppCommand): boolean {
+    // Rotation preview uses the editor's transient renderer and never writes a draft.
+    if (command.type === 'preview-scenery-rotation') return false
     const back = command.type === 'close-overlay' && this.canReturn(state.overlay)
     if (!state.driftEditor && !back && !courseAction(command)) return false
     const owner = this.activeOwner(state)
-    if (!owner) {
-      if (state.driftEditor) this.deps.update(exitDriftDraft(state, state.driftEditor))
-      return true
-    }
+    if (!owner) return this.closeExpired(state)
     try {
       if (state.driftEditor) this.draftCommand(state, owner, state.driftEditor, command)
       else if (back) this.back(state, owner)
@@ -73,6 +72,11 @@ export class DriftCourseFlow {
       const message = error instanceof Error ? error.message : 'Could not access Drift courses on this device.'
       this.deps.update({ ...state, notice: message })
     }
+    return true
+  }
+
+  private closeExpired(state: AppSnapshot) {
+    if (state.driftEditor) this.deps.update(exitDriftDraft(state, state.driftEditor))
     return true
   }
 

@@ -1,3 +1,4 @@
+import { driftPlayerId } from '@/application/race/driftAccess'
 import { playgroundAuthor } from '@/application/playground/access'
 import type { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { GarageFlow } from '@/application/race/garageFlow'
@@ -142,10 +143,7 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     createDriftId: dependencies.createTrackId ?? (() => crypto.randomUUID()),
     preferencesStore: dependencies.preferencesStore,
     raceSession: dependencies.raceSession,
-    driftOwner: () => {
-      const account = dependencies.cloudProgress?.snapshot()
-      return playgroundAuthor(account) ? account?.userId : undefined
-    },
+    driftOwner: () => driftPlayerId(dependencies.cloudProgress?.snapshot()),
     challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
     challengeEpoch: () => dependencies.cloudProgress?.accountEpoch?.(),
     readShopTrialConfig: () => readShopTrialConfig(dependencies.cloudProgress, dependencies.isOnline?.()),
@@ -190,6 +188,7 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
   const { library, cloud, trackFlow } = group
   const { race } = player
   const tracks = library.list()
+  const account = dependencies.cloudProgress?.snapshot()
   // New installations can race a built-in without persisting a legacy starter.
   const currentTrack = tracks[0] ?? OFFICIAL_COURSES[0]?.track ?? null
   return {
@@ -197,7 +196,8 @@ export function createInitialAppState(dependencies: AppControllerDependencies, g
     quests: cloud.gameplayQuests(),
     raceShopAppearances: cloud.raceShopAppearances(),
     cupPracticeAllowed: cloud.hasCupPractice(),
-    playgroundAuthor: playgroundAuthor(dependencies.cloudProgress?.snapshot()),
+    playgroundAuthor: playgroundAuthor(account),
+    driftAvailable: driftPlayerId(account) ? true : undefined,
     ...raceAgainTrackFields(race.resolveLastRace()?.track),
     cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
     paused: false,
