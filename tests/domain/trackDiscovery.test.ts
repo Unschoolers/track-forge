@@ -15,7 +15,6 @@ describe('track discovery descriptors', () => {
     expect(TRACK_TAGS).toEqual([
       { id: 'technical', label: 'Technical' },
       { id: 'high-speed', label: 'High Speed' },
-      { id: 'drifting', label: 'Drifting' },
       { id: 'jumps', label: 'Jumps' },
       { id: 'bridges', label: 'Bridges' },
       { id: 'off-road', label: 'Off-road' },
@@ -23,6 +22,13 @@ describe('track discovery descriptors', () => {
     ])
     expect(isTrackTag('high-speed')).toBe(true)
     expect(isTrackTag('High Speed')).toBe(false)
+  })
+
+  it('keeps retired tag data readable without offering it as a race tag', () => {
+    const track = createStarterTrack(asTrackId('older-course'), 1)
+    expect(isTrackTag('drifting')).toBe(false)
+    expect(decodeTrack({ ...track, tags: ['drifting', 'technical'] }, 2)?.tags).toEqual(['drifting', 'technical'])
+    expect(normalizeTrackTags(['drifting', 'drifting'])).toBeUndefined()
   })
 
   it('accepts unique known tags up to the three-tag limit', () => {

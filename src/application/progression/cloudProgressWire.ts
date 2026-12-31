@@ -36,7 +36,7 @@ import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguratio
 import type { RemoteCupCourse } from '@/domain/race/remoteCupCourse'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
-import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/trackDiscovery'
+import { isTrackShortCode, normalizeTrackTags, type TrackTagId } from '@/domain/track/trackDiscovery'
 import type { RewardIntegrity, WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { isCarId } from '@/domain/carId'
@@ -587,12 +587,8 @@ function decodePublicTrackDiscovery(value: PublicTrackWire): Pick<PublicTrackLis
 
 function decodePublicTrackTags(value: unknown): readonly TrackTagId[] | undefined {
   if (value === undefined) return undefined
-  if (!Array.isArray(value) || value.length > 3) throw new Error('Invalid public track discovery metadata.')
-  const tags: TrackTagId[] = []
-  for (const candidate of value) {
-    if (!isTrackTag(candidate) || tags.includes(candidate)) throw new Error('Invalid public track discovery metadata.')
-    tags.push(candidate)
-  }
+  const tags = normalizeTrackTags(value)
+  if (!tags) throw new Error('Invalid public track discovery metadata.')
   return tags
 }
 

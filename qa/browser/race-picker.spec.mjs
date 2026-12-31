@@ -194,7 +194,7 @@ test('track library keeps its layout, cards and scroll across filters', async ({
   await seedOwnedTrack(page, 'cityscape', longName)
   const picker = await openPicker(page)
   await test.step("Full-screen filtering", async () => {
-    const all = picker.getByRole('button', { name: 'All circuits', exact: true })
+    const all = picker.getByRole('button', { name: 'All tracks', exact: true })
     const favorites = picker.getByRole('button', { name: 'Favorites', exact: true })
     const cards = picker.locator('.track-card')
     const measure = () => picker.evaluate(card => {
@@ -245,7 +245,7 @@ test('track library keeps its layout, cards and scroll across filters', async ({
         expect(await measure()).toEqual(baseline)
         await expect(picker.locator('[data-action="library-back"]')).toBeInViewport()
         await expect(picker.locator('[data-action="import-track-file"]')).toBeInViewport()
-        await picker.getByRole('button', { name: 'Search circuits' }).click()
+        await picker.getByRole('button', { name: 'Open search' }).click()
         const search = picker.getByRole('searchbox', { name: 'Search tracks' })
         await search.fill('No such track 42')
         await expect(cards).toHaveCount(0)
@@ -294,7 +294,7 @@ test('track library keeps its layout, cards and scroll across filters', async ({
       await expect(picker.locator('.track-card button lg-panel, .track-card details lg-panel')).toHaveCount(0)
       expect(await picker.locator('.track-card > lg-panel').count()).toBeLessThanOrEqual(8)
       await expect(picker.locator('.modal-footer [data-action="library-back"]')).toHaveCSS('clip-path', 'none')
-      const searchToggle = picker.getByRole('button', { name: 'Search circuits' })
+      const searchToggle = picker.getByRole('button', { name: 'Open search' })
       await expect(searchToggle).toHaveAttribute('aria-expanded', 'false')
       expect((await picker.locator('.track-library-toolbar').boundingBox()).height).toBeLessThanOrEqual(64)
       expect((await searchToggle.boundingBox()).width).toBeGreaterThanOrEqual(44)
@@ -345,14 +345,14 @@ test('track library keeps its layout, cards and scroll across filters', async ({
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     }
     await expect(picker.getByRole('button', { name: `Race ${longName}` })).toBeVisible()
-    await picker.getByRole('button', { name: 'Search circuits' }).click()
+    await picker.getByRole('button', { name: 'Open search' }).click()
     const search = picker.getByRole('searchbox', { name: 'Search tracks' })
     await expect(search).toBeFocused()
     await search.fill(longName)
     await expect(picker.locator('.track-card')).toHaveCount(1)
     await picker.getByRole('button', { name: 'Close search' }).click()
     await expect(search).toBeHidden()
-    await expect(picker.getByRole('button', { name: 'Search circuits' })).toBeFocused()
+    await expect(picker.getByRole('button', { name: 'Open search' })).toBeFocused()
   })
   await test.step("Scroll retention and reset", async () => {
     await page.setViewportSize({ width: 390, height: 460 })
@@ -362,7 +362,7 @@ test('track library keeps its layout, cards and scroll across filters', async ({
     const before = await body.evaluate(node => node.scrollTop)
     expect(before).toBeGreaterThan(0)
 
-    await picker.locator('.track-card').last().locator('.track-card-favorite').click()
+    await picker.locator('.track-card-favorite').last().click()
     await expect.poll(() => body.evaluate(node => node.scrollTop)).toBe(before)
 
     await picker.getByRole('button', { name: 'BACK', exact: true }).click()

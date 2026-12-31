@@ -169,9 +169,34 @@ async function saveCourse(page, tap, name) {
   await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible()
 }
 
+async function createDriftCourse(page, tap, route = 'circuit') {
+  await tap('tracks')
+  await page.getByRole('button', { name: 'Create', exact: true }).tap()
+  await tap('new-track')
+  const picker = page.getByRole('dialog', { name: 'New track' })
+  await expect(picker).toBeVisible()
+  if (route === 'point-to-point') await picker.getByRole('button', { name: /Point to point/ }).tap()
+  await picker.getByRole('button', { name: 'Drift', exact: true }).tap()
+  await picker.getByRole('button', { name: 'Create track', exact: true }).tap()
+  await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible({ timeout: driveTimeout })
+}
+
+async function openDriftLibrary(page, tap) {
+  await tap('tracks')
+  await page.getByRole('button', { name: 'Choose track', exact: true }).tap()
+  await controls(page).action('library-mode-drift').tap()
+  await expect(page.locator('.track-library-modal')).toBeVisible()
+}
+
+async function leaveEditorForDriftLibrary(page, tap) {
+  await tap('home')
+  await expect(page.locator('[data-screen="home"]')).toBeVisible()
+  await openDriftLibrary(page, tap)
+}
+
 async function openSavedCourse(page, out, tap) {
-  await tap('load-track')
-  const library = page.locator('.drift-library')
+  await leaveEditorForDriftLibrary(page, tap)
+  const library = page.locator('.track-library-modal')
   await expect(library).toBeVisible()
   const open = page.getByRole('button', { name: /^Open Harbor Loop,/ })
   await expect(open).toBeVisible()
@@ -239,13 +264,14 @@ async function advanceRun(page, steps) {
 
 async function checkPersonalBest(page, out, tap) {
   await tap('close-dialog')
-  await tap('drift-draw-sprint')
+  await tap('close-dialog')
+  await createDriftCourse(page, tap, 'point-to-point')
   await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible({ timeout: driveTimeout })
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().camera)).toMatchObject({ zoom: expect.any(Number) })
   await tapCoursePoint(page, { x: -140, y: 0 })
   await tapCoursePoint(page, { x: 140, y: 0 })
   await saveCourse(page, tap, 'Straight shot')
-  await tap('load-track')
+  await leaveEditorForDriftLibrary(page, tap)
   const open = page.getByRole('button', { name: /^Open Straight shot,/ })
   await open.tap()
   const hint = page.locator('.drift-hint')
@@ -283,9 +309,7 @@ export async function checkDrift(page, out) {
 
 async function exerciseDrift(page, out) {
   const { action, tap } = controls(page)
-  await tap('home-drift')
-  await expect(page.locator('.drift-library')).toBeVisible()
-  await tap('drift-draw-circuit')
+  await createDriftCourse(page, tap)
   const editor = await drawCircuit(page, out, tap)
   await saveCourse(page, tap, 'Harbor Loop')
   await screenshot(page, out, 'saved-editor')

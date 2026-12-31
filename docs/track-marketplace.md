@@ -48,7 +48,7 @@ library metadata without changing the signed source.
 
 The marketplace and local library can filter by environment, up to three shared
 track tags and ghost duration. Selected tags must all match; a track can have
-up to three preset tags.
+up to three preset tags. Drift is a separate local course type. Older tracks and listings with the retired “Drifting” tag remain readable. The editor, filters and track details show only current tags. Editing tags frees the retired slot without rewriting saved tracks during browsing.
 Duration uses an actual saved ghost: Short is under 60 seconds, Medium is
 60 through 180 seconds, and Long is over 180 seconds. Tracks with no saved
 ghost do not match a duration filter. The marketplace applies filters before
@@ -70,9 +70,11 @@ Discover uses a compact Top/New sort and accessible 44px refresh, search and fil
 
 Other players' published circuits expose Race as the primary action and Save to library as the save-only alternative. Race uses the same authenticated download and signed import transaction, validates race readiness before saving, and enters ordinary Race Setup only while the originating Discover view and account are still current. Both Race and Save to library compare the returned publication revision to the visible listing; a mismatch refreshes the first catalog page using the current filters and requires the player to select the updated listing again. Save to library and Race reuse the same read-only copy when the verified signed payload (including any signed challenge reply) and trusted short code match, preserving its local ID and race records. Save to library leaves Discover open. Changed publications remain separate revisions. Race automatically saves the read-only circuit for later offline play; it does not change the player's selected race mode or start without setup confirmation. Back from setup returns to Discover, including its original Home or Nearby entry point. Returning reloads the catalog. A failed or cancelled import never launches a race; the existing save-only flow and moderation remain available. Own publications are not downloaded through this route.
 
-## Unified race browsing
+## Unified track browsing
 
-Ordinary Race selection retains the compact All, My tracks, Downloaded and Favorites row. Official circuits is a secondary scope inside the existing inline filter disclosure. Discover is a contextual shortcut from that browser, using the existing server-backed catalog rather than embedding an unbounded remote collection in the local list. The close action returns to the local race library with its current view, and Race Setup retains that Discover origin. Cup, Nearby and editor selection remain local and keep their existing contextual actions. No extra catalog requests are made until Discover is opened.
+Guests and registered players can switch between **All**, **Races** and **Drift**. The star filters favorites. **More filters** groups My tracks, Downloaded and Official with environment, ghost duration and race tags. The Drift view keeps environment and offers My tracks and Practice. Starting a Drift run, opening Workshop or changing a filter never queries the public catalog.
+
+**Discover** opens the server-backed race catalog from All or Races. Back restores the local browser and its filters. Race Setup keeps the Discover origin for its own Back action. Cup and Nearby pickers stay limited to their supported race tracks.
 
 ## Creator browsing
 

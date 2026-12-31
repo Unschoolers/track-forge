@@ -1,5 +1,5 @@
 import type { PublicTrackListing, PublicTrackVote } from '@/application/progression/cloudProgress'
-import { classifyGhostDuration, TRACK_TAGS } from '@/domain/track/trackDiscovery'
+import { classifyGhostDuration, trackTagLabels } from '@/domain/track/trackDiscovery'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -38,10 +38,11 @@ function createMarketSummary(item: PublicTrackListing, options: MarketCardOption
     identityMeta.append(ghost)
   }
   if (identityMeta.childElementCount) summary.copy.append(identityMeta)
-  if (item.tags?.length) {
+  const tags = trackTagLabels(item.tags)
+  if (tags) {
     const metadata = element('details', 'market-track-metadata')
     metadata.append(element('summary', 'market-track-metadata-toggle', 'Track details'),
-      element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
+      element('span', 'market-track-tags', tags))
     summary.copy.append(metadata)
   }
   const content = createUiSurface('div', 'track-card-select market-card-content', 'dense')

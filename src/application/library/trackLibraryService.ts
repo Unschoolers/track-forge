@@ -15,7 +15,7 @@ import { isSeededTrack, type TrackCreator } from '@/domain/track/trackCreator'
 import { allocateUniqueTrackName } from '@/application/library/uniqueTrackName'
 import { DEFAULT_TRACK_ENVIRONMENT_ID } from '@/domain/track/trackEnvironment'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
-import { normalizeTrackTags, MAX_TRACK_TAGS } from '@/domain/track/trackDiscovery'
+import { normalizeTrackTagSelection, MAX_TRACK_TAGS } from '@/domain/track/trackDiscovery'
 
 export type TrackMutationResult =
   | { readonly ok: true; readonly track: Track }
@@ -207,8 +207,8 @@ export class TrackLibraryService {
     const existing = this.dependencies.trackStore.find(id)
     if (!existing) return { ok: false, message: 'Track unavailable.' }
     if (isSharedTrack(existing) || isSeededTrack(existing)) return { ok: false, message: 'This track’s tags are read-only.' }
-    const tags = normalizeTrackTags(values)
-    if (!Array.isArray(values) || !tags || tags.length !== values.length || tags.length > MAX_TRACK_TAGS) {
+    const tags = normalizeTrackTagSelection(values)
+    if (!tags) {
       return { ok: false, message: `Choose up to ${MAX_TRACK_TAGS} supported tags.` }
     }
     const track: Track = { ...existing, tags, raceRevision: existing.raceRevision ?? existing.updatedAt, updatedAt: this.dependencies.now() }

@@ -67,7 +67,7 @@ import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
-import { renderDriftOverlay } from './modals/driftLibraryModal'
+import { renderDriftOverlay } from './modals/driftModal'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupActions, createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
@@ -77,7 +77,7 @@ import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
-import { isProgressOverlay, isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
+import { isProgressOverlay, isTrackOverlay, returningThroughRaceSetup, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(look: ShopAppearance) {
   return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
@@ -319,9 +319,13 @@ export class DomUiHost implements UiHost {
     }
   }
 
+  private keepGuestPrompt(state: AppSnapshot): boolean {
+    return this.guestPrompt.isOpen() && this.previousSnapshot?.mode === state.mode &&
+      this.previousSnapshot.overlay.type === state.overlay.type && this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest'
+  }
+
   private render(state: AppSnapshot): void {
-    if (this.guestPrompt.isOpen() && this.previousSnapshot?.mode === state.mode &&
-        this.previousSnapshot.overlay.type === state.overlay.type && this.runtime.cloudProgress?.snapshot()?.accountKind === 'guest') return
+    if (this.keepGuestPrompt(state)) return
     this.guestPrompt.close(false)
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
@@ -332,7 +336,7 @@ export class DomUiHost implements UiHost {
     const required = state.mode === 'home' ? this.updates.required : null
     const shown = this.root.querySelector<HTMLElement>('[data-required-update]')
     if (required && shown?.dataset.requiredUpdate === required.version) return
-    if (!required && !shown && (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state) || this.reuseExistingUi(previous, state))) return
+    if (!required && !shown && this.reuseExistingUi(previous, state)) return
 
     this.cleanupRenderedUi(state)
     const lobbyTrack = this.beginRender(state)
@@ -346,7 +350,7 @@ export class DomUiHost implements UiHost {
       arcade: this.arcade,
       setCleanup: cleanup => { this.screenCleanup = cleanup },
     })
-    this.captureBufferedViewState(state, lobbyTrack)
+    this.captureBufferedViewState(state, lobbyTrack, previous)
     const overlay = required ? this.renderOptionsOverlay(state, { type: 'options', returnTo: 'home', tab: 'updates' }, () => undefined, true) : this.renderOverlay(state)
     this.restoreOverlayInteraction(state, previous, overlay)
     this.mountRenderedUi(state, screen, overlay)
@@ -354,6 +358,7 @@ export class DomUiHost implements UiHost {
   }
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return true
     if (refreshCupGhost(this.root, previous, state)) return true
     if (this.questRewards.showing(previous, state, this.root) || reuseCampaign(previous, state, this.root)) return true
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
@@ -458,23 +463,19 @@ export class DomUiHost implements UiHost {
     return lobbyTrack
   }
 
-  private captureBufferedViewState(state: AppSnapshot, lobbyTrack: Track | undefined): void {
-    this.captureTrackLibraryView(state)
+  private captureBufferedViewState(state: AppSnapshot, lobbyTrack: Track | undefined, previous: AppSnapshot | undefined): void {
+    this.captureTrackLibraryView(state, previous)
     this.captureNearbyLobbyView(state, lobbyTrack)
   }
 
-  private returningThroughRaceSetup(state: AppSnapshot): boolean {
-    return state.mode === 'home' && (
-      state.overlay.type === 'race-setup' ||
-      ((state.overlay.type === 'options' || state.overlay.type === 'garage') && state.overlay.returnTo === 'race-setup') ||
-      (state.overlay.type === 'player-name' && state.overlay.returnTo?.returnTo === 'race-setup') ||
-      (state.overlay.type === 'track-library' && this.previousOverlayType === 'race-setup')
-    )
+  private returningThroughDrift(state: AppSnapshot, previous: AppSnapshot | undefined): boolean {
+    return !!state.driftEditor || (state.overlay.type === 'track-library' && !!previous?.driftEditor) ||
+      (!!state.editorTestDrive && !!this.runtime.raceSession.snapshot().setup?.driftTrial)
   }
 
-  private captureTrackLibraryView(state: AppSnapshot): void {
-    const returningThroughSetup = this.returningThroughRaceSetup(state)
-    const returningToLibrary = returningThroughSetup || returnsToTrackLibrary(state.overlay, this.previousOverlayType)
+  private captureTrackLibraryView(state: AppSnapshot, previous: AppSnapshot | undefined): void {
+    const returningToLibrary = returningThroughRaceSetup(state, this.previousOverlayType) || this.returningThroughDrift(state, previous) ||
+      returnsToTrackLibrary(state.overlay, this.previousOverlayType)
     const currentLibrary = this.previousOverlayType === 'track-library' &&
       (state.overlay.type === 'track-library' || returningToLibrary)
       ? this.root.querySelector<HTMLElement>('.track-library-modal')
@@ -808,7 +809,7 @@ export class DomUiHost implements UiHost {
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
       close,
-      openDrift: () => this.controller.dispatch({ type: 'open-drift-library' }),
+      drift: command => this.controller.dispatch(command),
       create: () => this.controller.dispatch({ type: 'open-track-name', purpose: 'create' }),
       ...(state.playgroundAuthor ? { arcade: editorLibrary(this.controller, this.runtime.cloudProgress) } : {}),
       ...(this.runtime.nearby ? { receiveNearby: () => this.controller.dispatch({ type: 'scan-nearby-track' }) } : {}),

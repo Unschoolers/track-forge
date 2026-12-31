@@ -3,6 +3,7 @@ import { ARCADE_KINDS } from '@/domain/playground/arcade'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { GAMES, type GameKind } from '@/ui/playground/catalog'
+import { createRaceIcon } from '@/ui/components/raceIcon'
 import { editorIcon } from './editorIcons'
 import './arcadeEditor.css'
 
@@ -45,7 +46,7 @@ type TrackMode = GameKind | 'race' | 'drift'
 
 function gameLabel(kind: TrackMode, control: HTMLButtonElement) {
   if (kind === 'drift') {
-    control.append(editorIcon('circuit'), element('strong', '', 'Drift'))
+    control.append(createRaceIcon('drift', 'editor-icon'), element('strong', '', 'Drift'))
     return
   }
   const icon = editorIcon('start')

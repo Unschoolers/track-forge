@@ -108,7 +108,8 @@ export class RaceGameCoordinator {
       bests: dependencies.driftBests,
       store: dependencies.driftCourses, createId: dependencies.createDriftId,
       owner: () => dependencies.driftOwner?.(), epoch: () => dependencies.challengeEpoch?.(),
-      available: () => !!this.driftEditorOwner(this.state),
+      available: state => !!this.driftEditorOwner(state),
+      trackLibrary: dependencies.librarySnapshot,
       update: dependencies.update,
     })
   }
@@ -446,6 +447,10 @@ export class RaceGameCoordinator {
   }
 
   interruptEditorTestDrive(state: AppSnapshot): AppSnapshot {
+    return this.courses.projectLibrary(this.normalizeEditorTestDrive(state))
+  }
+
+  private normalizeEditorTestDrive(state: AppSnapshot): AppSnapshot {
     if (state.driftEditor && !this.driftReturn && (state.mode !== 'editor' || this.courses.expired(state.overlay, state.driftEditor))) {
       return exitDriftDraft(state, state.driftEditor)
     }

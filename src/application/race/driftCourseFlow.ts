@@ -2,8 +2,7 @@ import {
   beginDriftDraft, changeDriftDraft, driftDirty, driftLayout, exitDriftDraft,
 } from '../editor/driftDraft'
 import { withDriftBests } from './driftBests'
-import { opensDriftSolo } from '../appState'
-import type { AppCommand, AppOverlay, AppSnapshot, DriftDraft, DriftExit, DriftLibraryOverlay, DriftOverlay } from '../appState'
+import type { AppCommand, AppOverlay, AppSnapshot, DriftDraft, DriftExit, DriftOverlay } from '../appState'
 import type { DriftCourseStore, SavedDriftCourse } from '../ports/driftCourseStore'
 import { isCarId, type RouteKind } from '@/domain/model'
 import { circuit, sprint, type Layout } from '@/domain/race/driftLayouts'
@@ -13,37 +12,41 @@ interface Dependencies {
   readonly bests: import('../ports/driftBestStore').DriftBestStore | undefined
   readonly store: DriftCourseStore | undefined
   readonly createId: () => string
-  readonly available: () => boolean
+  readonly available: (state: AppSnapshot) => boolean
   readonly owner: () => string | undefined
   readonly epoch: () => number | undefined
+  readonly trackLibrary: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
   readonly update: (state: AppSnapshot) => void
 }
 
 type CourseCommand = Extract<AppCommand, {
-  type: 'prepare-drift' | 'edit-drift-course' | 'open-drift-library' | 'draw-drift-course' | 'save-drift-course' | 'choose-drift-course' | 'new-drift-course' | 'delete-drift-course'
+  type: 'prepare-drift' | 'edit-drift-course' | 'draw-drift-course' | 'save-drift-course' | 'choose-drift-course' | 'new-drift-course' | 'delete-drift-course'
 }>
+type PickerCommand = Extract<CourseCommand, { type: 'new-drift-course' | 'choose-drift-course' | 'delete-drift-course' }>
+type Picker = { readonly type: 'track-library'; readonly purpose: 'race' | 'edit' }
+type OwnerSession = { readonly owner: string; readonly epoch: number | undefined }
+type DriftLibrary = NonNullable<AppSnapshot['driftLibrary']>
+type ActivePicker = { readonly overlay: Picker; readonly session: OwnerSession; library: DriftLibrary }
+
+function isPicker(overlay: AppOverlay): overlay is Picker {
+  return overlay.type === 'track-library' && (overlay.purpose === 'edit' || overlay.purpose === 'race')
+}
 
 function courseAction(command: AppCommand): command is CourseCommand {
   return command.type === 'prepare-drift' || command.type === 'edit-drift-course' ||
-    command.type === 'open-drift-library' || command.type === 'draw-drift-course' || command.type === 'save-drift-course' ||
+    command.type === 'draw-drift-course' || command.type === 'save-drift-course' ||
     command.type === 'choose-drift-course' || command.type === 'new-drift-course' || command.type === 'delete-drift-course'
 }
 
-function librarySource(overlay: AppOverlay): DriftLibraryOverlay['source'] | undefined {
-  if (overlay.type === 'none') return 'home'
-  if (overlay.type === 'drift') return overlay.source ?? 'home'
-  if (overlay.type === 'track-library' && (overlay.purpose === 'edit' || overlay.purpose === 'race')) return overlay.purpose
-  return undefined
-}
-
-function drawingSource(overlay: AppOverlay) {
-  if (overlay.type === 'drift-library') return overlay.source
-  return overlay.type === 'track-name' && overlay.purpose === 'create' ? 'edit' : undefined
+function storageProblem(error: unknown): string {
+  return error instanceof Error ? error.message : 'Could not access Drift courses on this device.'
 }
 
 /** Private Drift courses never enter the regular track catalog or sync. */
 export class DriftCourseFlow {
-  private session: { owner: string; epoch: number | undefined } | undefined
+  private session: OwnerSession | undefined
+  private picker: ActivePicker | undefined
+  private editorReturn: { readonly overlay: Picker; readonly session: OwnerSession; readonly draft: DriftDraft } | undefined
 
   constructor(private readonly deps: Dependencies) {}
 
@@ -54,8 +57,47 @@ export class DriftCourseFlow {
 
   expired(overlay: AppOverlay, draft?: DriftDraft): boolean {
     const garage = overlay.type === 'garage' && overlay.returnTo === 'drift'
-    if (!draft && !garage && overlay.type !== 'drift' && overlay.type !== 'drift-library') return false
-    return !this.session || this.session.owner !== this.deps.owner() || this.session.epoch !== this.deps.epoch()
+    if (!draft && !garage && overlay.type !== 'drift') return false
+    return !this.current(this.session)
+  }
+
+  private current(session: OwnerSession | undefined): boolean {
+    return !!session && session.owner === this.deps.owner() && session.epoch === this.deps.epoch()
+  }
+
+  projectLibrary(state: AppSnapshot): AppSnapshot {
+    const driftLibrary = this.libraryFor(state)
+    return driftLibrary === state.driftLibrary ? state : { ...state, driftLibrary }
+  }
+
+  private libraryFor(state: AppSnapshot): DriftLibrary | undefined {
+    const { overlay } = state
+    this.retainEditorReturn(overlay)
+    const picker = state.mode === 'home' && isPicker(overlay) ? overlay : undefined
+    const owner = picker ? this.activeOwner(state) : undefined
+    if (!owner || !picker) {
+      this.picker = undefined
+      return undefined
+    }
+    if (this.picker?.overlay === picker && this.current(this.picker.session)) return this.picker.library
+    const library = this.readLibrary(owner)
+    this.picker = { overlay: picker, session: { owner, epoch: this.deps.epoch() }, library }
+    return library
+  }
+
+  private retainEditorReturn(overlay: AppOverlay): void {
+    const previous = this.editorReturn
+    if (!previous) return
+    const returning = overlay === previous.overlay || ('returnTo' in overlay && overlay.returnTo === previous.overlay)
+    if (!returning || !this.current(previous.session)) this.editorReturn = undefined
+  }
+
+  private readLibrary(owner: string): DriftLibrary {
+    try {
+      return { courses: this.store.list(owner) }
+    } catch (error) {
+      return { courses: [], problem: storageProblem(error) }
+    }
   }
 
   dispatch(state: AppSnapshot, command: AppCommand): boolean {
@@ -64,25 +106,25 @@ export class DriftCourseFlow {
     const back = command.type === 'close-overlay' && this.canReturn(state.overlay)
     if (!state.driftEditor && !back && !courseAction(command)) return false
     const owner = this.activeOwner(state)
-    if (!owner) return this.closeExpired(state)
+    if (!owner) return this.expireCommand(state, back)
     try {
       if (state.driftEditor) this.draftCommand(state, owner, state.driftEditor, command)
-      else if (back) this.back(state, owner)
+      else if (back) this.back(state)
       else if (courseAction(command)) this.route(state, owner, command)
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not access Drift courses on this device.'
-      this.deps.update({ ...state, notice: message })
+      this.deps.update({ ...state, notice: storageProblem(error) })
     }
     return true
   }
 
-  private closeExpired(state: AppSnapshot) {
+  private expireCommand(state: AppSnapshot, back: boolean): boolean {
     if (state.driftEditor) this.deps.update(exitDriftDraft(state, state.driftEditor))
-    return true
+    else if (state.driftLibrary) this.deps.update(state)
+    return !back || !!state.driftEditor
   }
 
   private activeOwner(state: AppSnapshot) {
-    if (!this.deps.available() || this.expired(state.overlay, state.driftEditor)) return undefined
+    if (!this.deps.available(state) || this.expired(state.overlay, state.driftEditor)) return undefined
     return this.deps.owner()
   }
 
@@ -91,22 +133,23 @@ export class DriftCourseFlow {
   }
 
   private canReturn(overlay: AppOverlay): boolean {
-    return overlay.type === 'drift-library' || (overlay.type === 'drift' && !!overlay.source)
+    return (overlay.type === 'drift' && overlay.solo === true) || this.editorReturn?.overlay === overlay
   }
 
-  private back(state: AppSnapshot, owner: string): void {
+  private back(state: AppSnapshot): void {
     const { overlay } = state
-    if (overlay.type === 'drift' && overlay.source) {
-      this.library(state, owner, overlay.source)
-    } else if (overlay.type === 'drift-library') {
-      if (overlay.editor?.layout && overlay.source === 'edit') {
-        const { layout, course, car } = overlay.editor
-        this.deps.update(beginDriftDraft(state, overlay.source, layout, course, car))
-        return
-      }
-      this.show(state, overlay.editor ?? (overlay.source === 'home' ? { type: 'none' } :
-        { type: 'track-library', purpose: overlay.source }))
+    if (overlay.type === 'drift' && overlay.solo) {
+      this.openLibrary(state, { type: 'track-library', purpose: 'race' })
+      return
     }
+    const previous = this.editorReturn
+    this.editorReturn = undefined
+    if (previous?.overlay !== overlay || !this.current(previous.session)) {
+      this.show(state, { type: 'none' })
+      return
+    }
+    const { source, initial, course, car } = previous.draft
+    this.deps.update(beginDriftDraft(state, source, initial, course, car))
   }
 
   private get store(): DriftCourseStore {
@@ -114,31 +157,26 @@ export class DriftCourseFlow {
     return this.deps.store
   }
 
-  private library(state: AppSnapshot, owner: string, source: DriftLibraryOverlay['source'], editor?: DriftOverlay) {
-    const courses = this.store.list(owner)
-    this.session = { owner, epoch: this.deps.epoch() }
-    this.show(state, { type: 'drift-library', source, courses, ...(editor ? { editor } : {}) })
+  private openLibrary(state: AppSnapshot, overlay: Picker) {
+    this.show({ ...state, ...this.deps.trackLibrary() }, overlay)
   }
 
   private draw(state: AppSnapshot, owner: string, route: RouteKind): void {
-    const source = drawingSource(state.overlay)
-    if (!source) return
+    if (state.overlay.type !== 'track-name' || state.overlay.purpose !== 'create') return
     const template = route === 'circuit' ? circuit : sprint
     this.session = { owner, epoch: this.deps.epoch() }
-    this.deps.update(beginDriftDraft(state, source, { ...template, points: [] }))
+    this.deps.update(beginDriftDraft(state, 'edit', { ...template, points: [] }))
   }
 
   private route(state: AppSnapshot, owner: string, command: CourseCommand): void {
     const { overlay } = state
-    if (command.type === 'open-drift-library') {
-      const source = librarySource(overlay)
-      if (source) this.library(state, owner, source, overlay.type === 'drift' ? overlay : undefined)
-    } else if (command.type === 'draw-drift-course') {
+    if (command.type === 'draw-drift-course') {
       this.draw(state, owner, command.route)
     } else if (command.type === 'prepare-drift' || command.type === 'edit-drift-course') {
       if (overlay.type === 'drift') this.selection(state, overlay, command)
-    } else if (overlay.type === 'drift-library' && command.type !== 'save-drift-course') {
-      this.pick(state, owner, overlay, command)
+    } else if (this.picker?.overlay === overlay && command.type !== 'save-drift-course') {
+      if (this.current(this.picker.session)) this.pick(state, owner, this.picker, command)
+      else this.deps.update(state)
     }
   }
 
@@ -152,28 +190,28 @@ export class DriftCourseFlow {
     }
   }
 
-  private pick(state: AppSnapshot, owner: string, library: DriftLibraryOverlay,
-    command: Extract<CourseCommand, { type: 'new-drift-course' | 'choose-drift-course' | 'delete-drift-course' }>): void {
-    const { source, courses } = library
+  private pick(state: AppSnapshot, owner: string, picker: ActivePicker, command: PickerCommand): void {
+    const { overlay, library } = picker
     if (command.type === 'new-drift-course') {
-      this.select(state, owner, library, command.route === 'circuit' ? circuit : sprint)
+      this.select(state, owner, overlay.purpose, command.route === 'circuit' ? circuit : sprint)
       return
     }
-    const course = courses.find(item => item.id === command.id)
+    const course = library.courses.find(item => item.id === command.id)
     if (!course) return
     if (command.type === 'choose-drift-course') {
-      this.select(state, owner, library, course.layout, course)
+      this.select(state, owner, overlay.purpose, course.layout, course)
       return
     }
     this.store.remove(owner, course.id, course.revision)
-    const editor = library.editor?.course?.id === course.id ? undefined : library.editor
-    this.show(state, { type: 'drift-library', source, courses: courses.filter(item => item !== course),
-      ...(editor ? { editor } : {}) }, 'Drift course deleted.')
+    if (this.editorReturn?.draft.course?.id === course.id) this.editorReturn = undefined
+    picker.library = { courses: library.courses.filter(item => item !== course) }
+    this.show(state, overlay, 'Drift course deleted.')
   }
 
-  private select(state: AppSnapshot, owner: string, library: DriftLibraryOverlay, layout: Layout, course?: SavedDriftCourse) {
-    const { source } = library
-    if (!opensDriftSolo(library)) {
+  private select(state: AppSnapshot, owner: string, source: Picker['purpose'], layout: Layout, course?: SavedDriftCourse) {
+    this.session = { owner, epoch: this.deps.epoch() }
+    this.editorReturn = undefined
+    if (source === 'edit') {
       this.deps.update(beginDriftDraft(state, source, layout, course))
       return
     }
@@ -194,19 +232,19 @@ export class DriftCourseFlow {
       this.deps.update(changeDriftDraft(state, draft, command))
       return
     }
+    if (command.type === 'test-drive-editor') {
+      if (state.overlay.type === 'none' && !state.editor.gestureStart && !draft.issue) this.deps.play(state, draft)
+      return
+    }
     this.edit(state, owner, draft, command)
   }
 
   private edit(state: AppSnapshot, owner: string, draft: DriftDraft, command: AppCommand): void {
-    if (command.type === 'go-home' || command.type === 'open-track-library' ||
-      command.type === 'open-drift-library' || command.type === 'close-overlay') {
-      const exit = command.type === 'go-home' ? 'home' : 'library'
+    if (command.type === 'open-track-library' && command.purpose !== 'edit') return
+    if (command.type === 'go-home' || command.type === 'open-track-library' || command.type === 'close-overlay') {
+      const exit = command.type === 'open-track-library' ? 'library' : 'home'
       if (driftDirty(state, draft)) this.show({ ...state, driftEditor: { ...draft, exit } }, { type: 'editor-exit' })
       else this.leave(state, owner, draft, exit)
-      return
-    }
-    if (command.type === 'test-drive-editor') {
-      if (state.overlay.type === 'none' && !state.editor.gestureStart && !draft.issue) this.deps.play(state, draft)
       return
     }
     const next = changeDriftDraft(state, draft, command)
@@ -224,11 +262,9 @@ export class DriftCourseFlow {
     const restored = exitDriftDraft(state, draft)
     if (exit === 'home') this.deps.update(restored)
     else {
-      const editor: DriftOverlay | undefined = draft.source === 'edit' ? {
-        type: 'drift', source: draft.source, layout: draft.initial, car: draft.car,
-        ...(draft.course ? { course: draft.course } : {}),
-      } : undefined
-      this.library(restored, owner, draft.source, editor)
+      const overlay: Picker = { type: 'track-library', purpose: 'edit' }
+      this.editorReturn = { overlay, draft, session: { owner, epoch: this.deps.epoch() } }
+      this.openLibrary(restored, overlay)
     }
   }
 

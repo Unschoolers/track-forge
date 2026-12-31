@@ -19,7 +19,7 @@ afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
 
 const mine: PublicTrackListing = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'My circuit', author: 'Julien', publishedAt: 1, isOwner: true, score: 0, myVote: 0, shortCode: 'A0Z19' }
 const other: PublicTrackListing = { ...mine, trackId: 'c'.repeat(64), name: 'Beach', author: 'Alex', isOwner: false,
-  shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'jumps'],
+  shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'drifting', 'jumps'],
   preview: { environmentId: 'desert', closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 500, y: 500 }] } }
 const ghost = { car: 'blue', laps: 2, time: 30, frames: [] } as unknown as CreatorGhostChallenge
 const track = { id: 'mine', name: 'My circuit', origin: 'local' } as Track
@@ -160,6 +160,7 @@ it('applies discovery filters to the server request and resets cursor history', 
   control(root, 'market-filter-toggle').click()
   const environment = root.querySelector<HTMLSelectElement>('[data-action="market-filter-environment"]')
   const duration = root.querySelector<HTMLSelectElement>('[data-action="market-filter-duration"]')
+  expect(root.querySelector('[data-action="market-filter-tag-drifting"]')).toBeNull()
   const tag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-technical"]')
   const secondTag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-jumps"]')
   const thirdTag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-bridges"]')

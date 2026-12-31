@@ -10,7 +10,7 @@ import type { TrackLibraryService, TrackMutationResult } from '@/application/lib
 import type { Persistence, TrackStore } from '@/application/ports/storage'
 import { copyTrackRoute, createEditorState } from '@/domain/editor/editorState'
 import type { RouteKind, Track, TrackId } from '@/domain/model'
-import { normalizeTrackTags } from '@/domain/track/trackDiscovery'
+import { normalizeTrackTagSelection } from '@/domain/track/trackDiscovery'
 
 interface EditorExitDependencies extends ArcadeStorage {
   readonly snapshot: () => AppSnapshot
@@ -109,7 +109,7 @@ export class EditorExitFlow {
       this.update({ ...this.state, notice: renamed.message })
       return
     }
-    const tags = normalizeTrackTags(values)
+    const tags = normalizeTrackTagSelection(values)
     if (!tags) {
       this.update({ ...this.state, notice: 'Choose up to three supported tags.' })
       return

@@ -107,20 +107,10 @@ type GarageOverlay = ({ readonly returnTo: 'home' | 'race-setup' | 'cup' | 'resu
 
 export type InboxNotificationNavigation = InboxNotificationTarget & { readonly owner: string; readonly epoch: number | undefined }
 
-export interface DriftLibraryOverlay {
-  readonly type: 'drift-library'
-  readonly source: 'race' | 'edit' | 'home'
-  readonly courses: readonly SavedDriftCourse[]
-  readonly editor?: DriftOverlay
-}
-
-export function opensDriftSolo(library: DriftLibraryOverlay): boolean {
-  return library.source !== 'edit' && !library.editor
-}
-
+type DriftSource = 'race' | 'edit' | 'home'
 export type DriftExit = 'home' | 'library'
 export interface DriftDraft {
-  readonly source: DriftLibraryOverlay['source']
+  readonly source: DriftSource
   readonly course?: SavedDriftCourse
   readonly car: CarId
   readonly seconds: number
@@ -132,7 +122,7 @@ export interface DriftDraft {
 }
 
 export interface DriftOverlay {
-  readonly source?: DriftLibraryOverlay['source']
+  readonly source?: DriftSource
   readonly course?: SavedDriftCourse
   readonly type: 'drift'
   readonly layout?: import('@/domain/race/driftLayouts').Layout
@@ -156,7 +146,6 @@ export type AppOverlay =
   | DriftOverlay
   | { readonly type: 'drift-save'; readonly copy?: boolean }
   | { readonly type: 'drift-tools' }
-  | DriftLibraryOverlay
   | GarageOverlay
   | { readonly type: 'profile-avatar'; readonly returnTo: OptionsOverlay }
   | { readonly type: 'profile-topper'; readonly returnTo: OptionsOverlay }
@@ -246,6 +235,7 @@ export interface AppSnapshot {
   readonly currentTrack: Track | null
   readonly editor: EditorState
   readonly driftEditor?: DriftDraft | undefined
+  readonly driftLibrary?: { readonly courses: readonly SavedDriftCourse[]; readonly problem?: string } | undefined
   readonly editorUi: EditorUiState
   readonly preferences: Preferences
   readonly scoresByTrack: Readonly<
@@ -307,7 +297,6 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-drift' }
-  | { readonly type: 'open-drift-library' }
   | { readonly type: 'prepare-drift' }
   | { readonly type: 'edit-drift-course'; readonly car: CarId }
   | { readonly type: 'draw-drift-course'; readonly route: RouteKind }

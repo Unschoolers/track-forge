@@ -25,16 +25,28 @@ export function isTrackOverlay(overlay: Overlay): overlay is TrackOverlay {
   }
 }
 
+export function returningThroughRaceSetup(state: AppSnapshot, previous: Overlay['type']): boolean {
+  return state.mode === 'home' && (
+    state.overlay.type === 'race-setup' ||
+    ((state.overlay.type === 'options' || state.overlay.type === 'garage') && state.overlay.returnTo === 'race-setup') ||
+    (state.overlay.type === 'player-name' && state.overlay.returnTo?.returnTo === 'race-setup') ||
+    (state.overlay.type === 'track-library' && previous === 'race-setup')
+  )
+}
+
 /** Preserve the library's buffered scroll/filter state across related modal journeys. */
 export function returnsToTrackLibrary(overlay: Overlay, previous: Overlay['type']): boolean {
-  const returningThroughShare = ((overlay.type === 'track-share' || overlay.type === 'track-publication') && overlay.returnTo.type === 'track-library') ||
-    (overlay.type === 'nearby' && overlay.shareReturnTo?.type === 'track-library') ||
-    (overlay.type === 'track-library' && (previous === 'track-share' || previous === 'track-publication' || previous === 'nearby'))
-  const returningThroughDiscover = (overlay.type === 'track-market' && overlay.returnTo === 'race-library') ||
-    (overlay.type === 'track-library' && previous === 'track-market')
-  const returningThroughDelete = overlay.type === 'track-delete' ||
-    (overlay.type === 'track-library' && previous === 'track-delete')
-  return returningThroughShare || returningThroughDelete || returningThroughDiscover
+  switch (overlay.type) {
+    case 'track-share':
+    case 'track-publication': return overlay.returnTo.type === 'track-library'
+    case 'nearby': return overlay.shareReturnTo?.type === 'track-library'
+    case 'track-market': return overlay.returnTo === 'race-library'
+    case 'track-delete':
+    case 'drift': return true
+    case 'garage': return overlay.returnTo === 'drift'
+    case 'track-library': return ['track-share', 'track-publication', 'nearby', 'track-market', 'track-delete', 'drift'].includes(previous)
+    default: return false
+  }
 }
 
 /** Older race-session ports expose ghostTime only; preserve the same fallback. */
