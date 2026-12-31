@@ -13,7 +13,7 @@ import { WEATHER_DEFINITIONS } from '@/domain/race/weather'
 import { createCupRoundEditor } from './cupRoundEditor'
 import { createCupEventIdSuffix, cupEventId } from './cupEventId'
 import { createStudioNavigation } from './studioNavigation'
-import { createCupRaceLineCheck } from './cupRaceLineCheck'
+import { createCupLineStudio } from './cupLineStudio'
 import { createDriftCupStudio } from './driftCupStudio'
 import { createCupWizard } from './cupWizard'
 import { publicationPreview } from './cupPublicationPreview'
@@ -100,11 +100,14 @@ type CupDraftContext = {
   run: (work: () => Promise<void>) => Promise<void>
   load: () => Promise<void>
   showCreate: () => void
+  startLines: (row: Summary) => void
+  closeLines: (id: string) => void
+  published: (id: string) => void
   refreshCalendar: () => Promise<void> | undefined
   recoveryRequest: Request | undefined
 }
 
-export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request, options: { recoveryRequest?: Request; racerClient?: CupClient } = {}) {
+export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request, options: { recoveryRequest?: Request; racerClient?: CupClient; sessionCurrent?: () => boolean } = {}) {
   const { recoveryRequest, racerClient } = options
   const panel = element('div', 'admin-list admin-cup-studio')
   const status = element('p', 'admin-status')
@@ -118,7 +121,8 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   }, { request, schedule: createDraftSchedule(panel), ...(racerClient ? { racerClient } : {}) })
   const { form, title, car, date, lineup, resetReview, wizard, skins } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
-  historySection.append(element('h2', '', 'Draft schedule'), history)
+  const lines = createCupLineStudio({ request, current: options.sessionCurrent ?? current, download, publish: body => applyCupPublication(context, body) })
+  historySection.append(lines.root, element('h2', '', 'Draft schedule'), history)
   const calendar = calendarRequest ? createCupCalendarPanel(calendarRequest, current, value => {
     if (state.busy || !current()) return
     if (lineup.hasFrozen()) lineup.reset()
@@ -161,11 +165,13 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     history.replaceChildren(...items.map(row => showCupDraft(context, row)))
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
-  const context: CupDraftContext = { state, request, current, status, review, composer, run, load, showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh(), recoveryRequest }
+  const context: CupDraftContext = { state, request, current, status, review, composer, run, load,
+    startLines: row => { showView('drafts'); lines.start(row) }, closeLines: lines.close, published: lines.published,
+    showCreate: () => navigation.show(0), refreshCalendar: () => calendar?.refresh(), recoveryRequest }
   function showView(view: 'schedule' | 'create' | 'drafts') {
     navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.indexOf(historySection) : calendar ? 1 : 0)
   }
-  return { element: panel, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
+  return { element: panel, dispose: lines.dispose, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
     refresh: async () => {
       await skins.refresh()
       if (!current()) return
@@ -358,6 +364,7 @@ function applyCupPublication(context: CupDraftContext, body: Record<string, unkn
         ((body.action === 'cancel-scheduled' || body.action === 'initialize-automatic') && result.week !== body.week) ||
         (body.action === 'initialize-automatic' && result.revision !== body.confirmed))
       throw new Error('Publication response could not be verified. Refresh the calendar.')
+    if (body.action === 'publish' && typeof body.id === 'string') context.published(body.id)
     confirmStatus(status, body.action === 'initialize-automatic' ? 'Next automatic Cup initialized.' :
       body.action === 'cancel-scheduled' ? 'Automatic rotation restored.' : 'Cup published.')
     await Promise.all([load(), refreshCalendar()])
@@ -497,9 +504,8 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
     if (JSON.stringify(row.definition.racerReward ?? null) !== JSON.stringify(selectedRacer ? racerRef(selectedRacer) : null)) throw new Error('The racer reward could not be verified.')
     if (!sameRewardResponse(row.definition.extraReward ?? null, draft.extraReward ?? null)) throw new Error('The vehicle reward could not be verified.')
     state.prepared = { row, draft }
-    const lines = createCupRaceLineCheck({ ...rounds, car: draft.car }, row.tracks.map(track => track.name),
-      () => current() && state.prepared?.row === row)
-    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted', 'Track readiness validated. Actual test races have not been completed.'), lines)
+    review.replaceChildren(draftDetails(row, context.composer), element('p', 'admin-muted',
+      'Track readiness validated. Actual test races have not been completed. Save to start parallel line searches and server verification.'))
     save.hidden = false
     status.textContent = 'Review the exact schedule, track order and rewards before saving.'
   })
@@ -510,10 +516,12 @@ async function saveCupDraft(context: CupDraftContext): Promise<void> {
   const next = state.prepared
   if (!next || state.busy || !current() || !window.confirm(`Save this private Cup draft: ${next.row.definition.title}? No player will see it.`)) return
   await run(async () => {
-    await request({ action: 'save', draft: next.draft, confirmed: next.row.id })
+    const saved = decodeCupSummary(await request({ action: 'save', draft: next.draft, confirmed: next.row.id }))
+    if (saved.id !== next.row.id) throw new Error('Saved draft revision changed. Refresh the draft list.')
     if (!current()) return
     resetReview()
     confirmStatus(status, 'Private draft saved.')
+    context.startLines(saved)
     await load()
   })
 }
@@ -573,8 +581,11 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
   detail.dataset.date = row.definition.date
   const readiness = element('p', 'admin-cup-readiness', `${row.tracks.length} frozen exports validated · certification: not checked`)
   const legacyPractice = element('p', 'admin-muted', 'Legacy practice: not checked (optional).')
-  detail.append(readiness, legacyPractice, element('p', 'admin-muted', 'To test this Cup, open Championship → Cup testing in the game, select this draft, then certify every round. Select the same draft to resume. No track downloads or imports are needed.'))
+  detail.append(readiness, legacyPractice, element('p', 'admin-muted', 'Verify and optimize reuses certified rounds. You can also drive any missing round in Championship → Cup testing. No track downloads or imports are needed.'))
   const actions = element('div', 'admin-actions')
+  actions.append(button('Verify and optimize', 'admin-cup-verify-lines', () => {
+    if (!state.busy && current()) context.startLines(row)
+  }, 'tf-menu-action tf-menu-action--primary'))
   actions.append(button('Edit as new draft', 'admin-cup-reuse-draft', () => { void reuseCupDraft(context, row) }, 'tf-menu-action'))
   const exports = element('details')
   exports.append(element('summary', 'admin-muted', 'Optional individual track exports'))
@@ -592,6 +603,7 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     if (state.busy || !current() || !window.confirm(`Permanently delete private draft ${row.definition.title}?`)) return
     void run(async () => {
       await request({ action: 'delete', id: row.id, confirmed: row.id })
+      context.closeLines(row.id)
       if (current()) { confirmStatus(status, 'Draft deleted.'); await load() }
     })
   }, 'tf-menu-action button-danger'))

@@ -193,3 +193,14 @@ The HUD and results show the best completed race, best lap, last lap and the las
 ### Private Drift Cup authoring
 
 The Drift Studio view imports deterministic calibration artifacts produced by `npm run qa:drift:calibrate`. It independently replays the clean scoring witnesses and holdout perturbations in a worker, displays each observed trajectory and its sensitivity separately for manual/automatic pedals, and exports locally reopenable ordered drafts with a single featured car and frozen build. No public schedule, existing Cup revision, scores, records, rewards or verification routes are changed. A private Drift export is not accepted as an ordinary verified race Cup; official Drift proof admission and scoring need an independently reviewed versioned contract. See [Discover clean scoring lines](drift-prototype.md#discover-clean-scoring-lines-and-prepare-a-drift-cup) for the calibration command and interpretation.
+
+## Automatic Race verification in Cup Studio
+
+1. Upload or select the tracks, review the schedule, featured car and rewards, then save the private draft. **Saved drafts → Verify and optimize** repeats the process on an existing draft.
+2. Studio opens the frozen exports and starts one browser worker per round. Each searches up to 2,000 control sequences with the stock featured car and selected lap count. **Line optimization** shows the attempt budget used and local times. Winners must replay cleanly from GO.
+3. **Server verification** counts certified rounds. Each missing round's first clean finish enters the owner's single practice slot in turn. Studio waits the full replay duration. The server verifies the inputs against the saved course, setup and current physics. Existing valid certificates are reused. Manual practice remains available if a worker cannot finish.
+4. Once all certificates are present, Studio checks publication readiness again. **Publish scheduled Cup** or **Replace Cup** requires the existing release, storage, reward, schedule and concurrency checks and explicit confirmation. Searches can finish after publication. **Export best lines** saves local results for analysis. Improvements never overwrite a certificate or published Cup.
+
+Keep the admin page open. Switching dashboard tabs preserves work. Signing out, refreshing, closing the page or starting another search ends the local run. Completed server certificates survive. Submitted proofs can still finish. Resume the original draft first if interrupted. An unsubmitted session can reserve the slot for up to 15 minutes. The limit is 24 new sessions per owner per UTC day.
+
+Drift Studio remains a private replay and calibration tool. Only timed Race Cups use this publication path.

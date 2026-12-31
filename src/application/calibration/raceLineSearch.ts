@@ -98,16 +98,31 @@ function witness(pilot: Pilot, best: Trace | null) {
   return { timeMicros, inputs }
 }
 
-export function discoverRaceLine(track: Track, car: CarId, laps: number, budget: number, observer?: SearchObserver) {
+export type RaceLineWitness = NonNullable<ReturnType<typeof witness>>
+interface RaceSearchObserver extends SearchObserver {
+  readonly onFirstFinish?: (line: RaceLineWitness) => void
+}
+
+export function discoverRaceLine(track: Track, car: CarId, laps: number, budget: number, observer?: RaceSearchObserver) {
   const pilot = createRaceLinePilot(track, car, laps)
   const initial: Trace = { last: pilot.initial, inputs: [], checkpoints: [pilot.initial], corrections: new Map() }
   const work: SearchWork = { simulatedTicks: 0, reusedTicks: 0, duplicateAttempts: 0 }
+  let first = observer?.onFirstFinish
+  function evaluate(base: Trace, edit?: LineEdit) {
+    const trace = run(pilot, work, base, edit)
+    if (first && trace.last.timeMicros !== null) {
+      const line = witness(pilot, trace)
+      if (line) first(line)
+      first = undefined
+    }
+    return trace
+  }
   const outcome = searchDrivingLines<Trace>({
-    initial, seedCount: 1, allowPowerEdit: true, seed: () => run(pilot, work, initial),
+    initial, seedCount: 1, allowPowerEdit: true, seed: () => evaluate(initial),
     ticks: trace => trace.inputs.length,
     finished: trace => trace.last.timeMicros !== null, value: trace => trace.last.timeMicros,
     better: faster, frontier,
-    vary: (base, edit) => run(pilot, work, base, edit),
+    vary: evaluate,
   }, budget, observer)
   return {
     work, attempts: outcome.attempts, convergence: outcome.convergence,

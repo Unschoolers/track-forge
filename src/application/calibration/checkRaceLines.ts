@@ -1,51 +1,37 @@
 import { parseSharedTrackImport } from '@/application/library/trackImport'
-import { isCarId, type CarId } from '@/domain/carId'
-import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
-import type { CupRoundSettings } from '@/domain/race/cupRoundSettings'
-import { discoverRaceLine } from './raceLineSearch'
+import type { CarId } from '@/domain/carId'
+import { cupRoundRaceSettings, type CupRoundSettings } from '@/domain/race/cupRoundSettings'
+import { MAX_LINE_ATTEMPTS } from './lineSearch'
+import { discoverRaceLine, type RaceLineWitness } from './raceLineSearch'
 
 export interface RaceLineJob {
-  readonly car: string
-  readonly tracks: readonly string[]
-  readonly roundSettings: readonly CupRoundSettings[]
-}
-
-export interface RaceLineUpdate {
+  readonly car: CarId
+  readonly content: string
   readonly index: number
-  readonly completed: number
-  readonly total: number
-  readonly timeMicros: number | null
-  readonly error?: string
+  readonly roundSettings: readonly CupRoundSettings[] | undefined
 }
 
-type Post = (update: RaceLineUpdate) => void
-export const STUDIO_LINE_BUDGET = 96
-const TOTAL = STUDIO_LINE_BUDGET + 1
+export type RaceLineMessage =
+  | { kind: 'search'; attempts: number; budget: number; best: number | null }
+  | { kind: 'first'; line: RaceLineWitness; settings: CupRoundSettings }
+  | { kind: 'done'; best: RaceLineWitness | null }
+  | { kind: 'error'; error: string }
 
-async function checkRound(job: RaceLineJob, car: CarId, index: number, post: Post) {
-  const content = job.tracks[index]
-  const settings = job.roundSettings[index]
-  if (!content || !settings) throw new Error('Missing round settings or track.')
-  post({ index, completed: 0, total: TOTAL, timeMicros: null })
-  const parsed = await parseSharedTrackImport(content)
+const STUDIO_LINE_BUDGET = MAX_LINE_ATTEMPTS
+const REPORT_INTERVAL = STUDIO_LINE_BUDGET / 100
+
+/** A worker owns exactly one track. Send its first replayable finish immediately
+ * and keep searching. Only the server can issue a publication certificate. */
+export async function checkRaceLine(job: RaceLineJob, post: (message: RaceLineMessage) => void) {
+  const parsed = await parseSharedTrackImport(job.content)
   if (!parsed.ok) throw new Error(parsed.message)
-  const result = discoverRaceLine(parsed.track, car, settings.laps, STUDIO_LINE_BUDGET, {
+  const settings = cupRoundRaceSettings(job.roundSettings, job.index, parsed.track.lighting)
+  const result = discoverRaceLine(parsed.track, job.car, settings.laps, STUDIO_LINE_BUDGET, {
     goal: 'best',
-    onAttempt: (completed, timeMicros) => post({ index, completed, total: TOTAL, timeMicros }),
+    onFirstFinish: line => post({ kind: 'first', line, settings }),
+    onAttempt: (attempts, best) => {
+      if (attempts === 1 || attempts % REPORT_INTERVAL === 0) post({ kind: 'search', attempts, budget: STUDIO_LINE_BUDGET, best })
+    },
   })
-  post({ index, completed: TOTAL, total: TOTAL, timeMicros: result.best?.timeMicros ?? null })
-}
-
-/** Local evidence only. The publication service owns certification. */
-export async function checkRaceLines(job: RaceLineJob, post: Post) {
-  const { car, tracks, roundSettings } = job
-  if (!isCarId(car) || !tracks.length || tracks.length > MAX_CUP_ROUNDS || tracks.length !== roundSettings.length)
-    throw new Error('Invalid Cup lineup.')
-  for (let index = 0; index < tracks.length; index++) {
-    try { await checkRound(job, car, index, post) }
-    catch (error) {
-      post({ index, completed: TOTAL, total: TOTAL, timeMicros: null,
-        error: error instanceof Error ? error.message : 'Round check failed.' })
-    }
-  }
+  post({ kind: 'done', best: result.best })
 }

@@ -31,7 +31,10 @@ function reusableSession(job: PracticeProofJob, draftId: string, session: RacePr
   // A terminal receipt with metrics was committed atomically with its certificate.
   // Legacy receipts without metrics still require one new certified run.
   if (job.submission?.receipt?.verificationMs !== undefined) return true
-  return !job.submission && job.session.expiresAt > session.issuedAt
+  return !job.submission && job.session.trackId === session.trackId && job.session.expiresAt > session.issuedAt
+}
+function protectedIssuedSession(job: PracticeProofJob | undefined, now: number, preserveIssued: boolean): boolean {
+  return preserveIssued && Boolean(job && !job.submission && job.session.expiresAt > now)
 }
 function view(job: PracticeProofJob) {
   const s = job.submission
@@ -45,7 +48,7 @@ function view(job: PracticeProofJob) {
 export class CupPracticeProofService {
   constructor(private readonly store: PracticeProofStore, private readonly dispatcher: PracticeProofDispatcher) {}
 
-  async start(draftId: string, session: RaceProofSession, content: string) {
+  async start(draftId: string, session: RaceProofSession, content: string, preserveIssued = false) {
     const day = Math.floor(session.issuedAt / DAY_MS)
     const job = await changePracticeProof(this.store, session.userId, current => {
       if (current && current.day > day) throw new Error('Practice proof clock moved backwards.')
@@ -56,6 +59,10 @@ export class CupPracticeProofService {
       }
       if (current && reusableSession(current, draftId, session))
         return { result: current }
+      // Check within the same CAS mutation that issues the next job. An admin
+      // automation must not supersede a live manual session, even on a retry.
+      if (protectedIssuedSession(current, session.issuedAt, preserveIssued))
+        throw new HttpError(HTTP_STATUS.conflict, 'An unexpired practice session is already issued. Finish it or wait for it to expire.')
       const count = current?.day === day ? current.issuedCount + 1 : 1
       if (count > MAX_PRACTICE_ISSUES_PER_DAY) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Practice certification quota reached.')
       const next = newPracticeProofJob(draftId, session, day, count)
@@ -64,9 +71,10 @@ export class CupPracticeProofService {
     return this.dispatch(job)
   }
 
-  async resume(userId: string, draftId: string) {
+  async resume(userId: string, draftId: string, round?: number) {
     const current = (await this.store.read(userId))?.job
     if (current?.draftId !== draftId || !current.submission || current.submission.rejected || current.submission.retiredAt !== undefined) return null
+    if (round !== undefined && current.session.setup.cup?.roundIndex !== round) return null
     if (current.submission.receipt && current.session.physicsVersion !== await physicsVersion()) return null
     return this.dispatch(current)
   }
@@ -104,12 +112,15 @@ export class CupPracticeProofService {
   }
 }
 
-async function sessionForDraft(draft: CupDraft, userId: string, now: number, roundIndex: number) {
+async function sessionForDraft(draft: CupDraft, userId: string, now: number, roundIndex: number, studio: boolean) {
   const snapshot = snapshotFromDraft(draft)
   const revision = cupSnapshotRevision(snapshot)
   const course = await privatePracticeCourse(draft, revision, roundIndex)
   const round = frozenCupAttemptRound(course, snapshot, roundIndex)
-  const session = await createRaceProofSession(userId, digest(JSON.stringify(['cup-private-practice', draft.id, course.trackId])),
+  // Distinguish live manual and automatic issuance, even on the same round.
+  // A completed certificate still belongs to the identical frozen course.
+  const scope = studio ? 'cup-studio-line' : 'cup-private-practice'
+  const session = await createRaceProofSession(userId, digest(JSON.stringify([scope, draft.id, course.trackId])),
     round.contentDigest, { car: snapshot.car, laps: round.settings.laps, cup: { attemptId: randomUUID(), revision,
       roundIndex, lighting: round.settings.lighting, weather: round.settings.weather } }, now)
   return { session, content: course.content }
@@ -127,14 +138,17 @@ function service(config: ApiConfig) {
   const store = cosmosPracticeProofStore(config)
   return new CupPracticeProofService(store, inlinePracticeProofDispatcher(createPracticeProofProcessor(config, store)))
 }
-export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, roundIndex = 0) {
-  const { session, content } = await sessionForDraft(draft, userId, now, roundIndex)
+interface PreservedPracticeRound { readonly roundIndex: number; readonly preserveIssued: true }
+export async function startPracticeCertification(config: ApiConfig, draft: CupDraft, userId: string, now: number, round: number | PreservedPracticeRound = 0) {
+  const roundIndex = typeof round === 'number' ? round : round.roundIndex
+  const preserveIssued = typeof round !== 'number' && round.preserveIssued
+  const { session, content } = await sessionForDraft(draft, userId, now, roundIndex, preserveIssued)
   const certificate = await readDraftRoundCertificate(config, draft, certificateIdentity(draft.id, session))
   if (certificate) return { status: 'verified' as const, timeMicros: certificate.timeMicros, proofHash: certificate.proofHash, physicsVersion: certificate.physicsVersion }
-  return service(config).start(draft.id, session, content)
+  return service(config).start(draft.id, session, content, preserveIssued)
 }
-export async function resumePracticeCertification(config: ApiConfig, userId: string, draftId: string) {
-  return service(config).resume(userId, draftId)
+export async function resumePracticeCertification(config: ApiConfig, userId: string, draftId: string, round?: number) {
+  return service(config).resume(userId, draftId, round)
 }
 export async function submitPracticeCertification(config: ApiConfig, ref: PracticeProofRef, raw: unknown, now: number) {
   if (typeof raw !== 'string') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid practice proof.')

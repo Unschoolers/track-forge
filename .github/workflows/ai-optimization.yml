@@ -259,6 +259,8 @@ jobs:
           cp -R qa/optimization/. "$baseline/qa/optimization/"
           cp -R qa/race-analysis/. "$baseline/qa/race-analysis/"
           cp -R qa/lanes/. "$baseline/qa/lanes/"
+          # Shared QA geometry preparation is matched; its domain engine stays at the base revision.
+          install -D -m 0644 src/application/calibration/prepareLinePath.ts "$baseline/src/application/calibration/prepareLinePath.ts"
           cp tests/fixtures/*.trackforge.json "$baseline/tests/fixtures/"
           behavior_flags=()
           if [[ "$BEHAVIOR_PRESERVING" == true ]]; then behavior_flags+=(--behavior-preserving); fi

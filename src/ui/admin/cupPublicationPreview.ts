@@ -81,7 +81,7 @@ function appendCertification(panel: HTMLElement, certification: ReturnType<typeo
   if (certification.physicsVersion) panel.append(element('p', 'admin-muted', `Physics ${certification.physicsVersion.slice(0, 12)}`))
 }
 
-function decodePreview(value: unknown, draftId: string) {
+export function decodeCupPublicationPreview(value: unknown, draftId: string) {
   if (!record(value) || value.draftId !== draftId || value.practiceRequired !== true || typeof value.publicationAvailable !== 'boolean')
     throw new Error('Invalid publication preview.')
   const configuration = decodeWeeklyCupConfiguration(value.configuration)
@@ -102,7 +102,7 @@ function decodePreview(value: unknown, draftId: string) {
 }
 
 export function publicationPreview(value: unknown, draftId: string, publish?: Publish, expectedRacer?: RacerRef | null): HTMLElement {
-  const { racerReward, configuration, status, expectedRevision, policy, practice, certification, storageReady, storageBlocker, available } = decodePreview(value, draftId)
+  const { racerReward, configuration, status, expectedRevision, policy, practice, certification, storageReady, storageBlocker, available } = decodeCupPublicationPreview(value, draftId)
   if (expectedRacer !== undefined && JSON.stringify(racerReward ?? null) !== JSON.stringify(expectedRacer ? decodeRacerRef(expectedRacer) : null)) throw new Error('Publication racer reward could not be verified.')
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
   panel.append(element('h3', '', 'Publication preflight'),
@@ -127,3 +127,4 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   }
   return panel
 }
+

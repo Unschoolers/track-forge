@@ -18,6 +18,7 @@ import { editScheduledCupReward } from '../../cups/cupPartitionSchedule.js'
 import { editCupRacerReward, replaceCupLegendaryArtwork } from '../../cups/cupRacerRewardEdit.js'
 import { cupExtraReward } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupTrackCatalog } from './adminCupTrackCatalog.js'
+import { adminCupLineCertification, isLineCertificationAction } from './adminCupLineCertification.js'
 import { MAX_CUP_DRAFT_BYTES, deleteCupDraft, draftSummary, listCupDrafts, prepareCupDraft, readCupDraft, saveCupDraft } from './adminCupDrafts.js'
 
 /** The client may request an active replacement, but only persisted admission
@@ -43,6 +44,10 @@ async function editScheduledReward(config: ApiConfig, body: Record<string, unkno
 
 async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string, context: InvocationContext) {
   const body = await readBody(request, MAX_CUP_DRAFT_BYTES + 4096)
+  if (isLineCertificationAction(body.action)) {
+    const result = await adminCupLineCertification(config, body, Date.now())
+    return response(result?.status === 'pending' ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
+  }
   if (body.action === 'edit-racer-reward' || body.action === 'edit-podium-reward' || body.action === 'replace-legendary-artwork')
     return editScheduledReward(config, body, origin)
   if (body.action === 'course-previews')

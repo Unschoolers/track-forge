@@ -1,8 +1,7 @@
-import { checkRaceLines, type RaceLineJob } from '@/application/calibration/checkRaceLines'
+import { checkRaceLine, type RaceLineJob } from '@/application/calibration/checkRaceLines'
 
 globalThis.addEventListener('message', (event: MessageEvent<RaceLineJob>) => {
-  void checkRaceLines(event.data, update => globalThis.postMessage({ update })).then(
-    () => globalThis.postMessage({ done: true }),
-    (error: unknown) => globalThis.postMessage({ error: error instanceof Error ? error.message : 'Race line search failed.' }),
-  )
+  void checkRaceLine(event.data, data => globalThis.postMessage(data)).catch((error: unknown) => {
+    globalThis.postMessage({ kind: 'error', error: error instanceof Error ? error.message : 'Race line search failed.' })
+  })
 }, { once: true })

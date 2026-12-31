@@ -5,3 +5,4 @@
 .admin-line-meter:first-child > progress { height: 1rem; }
 .admin-line-meter:first-child { font-size: 1.12rem; }
 .admin-line-percent { font-variant-numeric: tabular-nums; color: var(--tf-accent); }
+.admin-line-verification { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
