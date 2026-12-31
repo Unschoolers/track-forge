@@ -114,7 +114,7 @@ export function createRaceHudFeedback() {
     )
   }
   const updateDriftCue = (snapshot: RaceSessionSnapshot, player: RaceVehicle | undefined): void => {
-    const cue = driftCue(player, snapshot.telemetry.phase, snapshot.state?.paused ?? false)
+    const cue = driftCue(player, snapshot.telemetry.phase, snapshot.state?.paused ?? false, snapshot.setup?.driftTrial)
     setTextIfChanged(slide, cue ?? '')
     slide.classList.toggle('visible', cue !== null)
   }
