@@ -78,7 +78,7 @@ async function expandCircuit(page, original, tap) {
 async function decorateCircuit(page, out, tap) {
   await tap('editor-menu')
   await page.getByRole('combobox', { name: 'Environment' }).selectOption('desert')
-  await tap('drift-done')
+  await tap('close-dialog')
   await expect.poll(() => readDraft(page)).toMatchObject({ environmentId: 'desert' })
   for (const [tool, brush, x] of [
     ['texture', 'texture-material-1', 0], ['zone', 'zone-kind-desert-oasis', artwork.oasis], ['tree', 'scenery-desert-cactus', artwork.cactus],
@@ -106,9 +106,15 @@ async function drawCircuit(page, out, tap) {
   await screenshot(page, out, 'drift-editor-blank')
 
   for (let step = 0; step < zoomSteps; step++) await editorAction(page, 'view', 'zoom-out')
-  for (const point of circuit) await tapCoursePoint(page, point)
+  for (const point of [...circuit, circuit[0]]) await tapCoursePoint(page, point)
   const original = (await readDraft(page)).controlPoints
-  assert.equal(original.length, circuit.length, 'Touch taps did not add Drift course points')
+  // The standard editor subdivides long edges at this zoom.
+  assert(original.length > circuit.length)
+  for (const tap of circuit) {
+    assert(original.some(point => Math.hypot(point.x - tap.x, point.y - tap.y) < 6), 'A tapped corner is missing')
+  }
+  assert.equal(original[0].x, original.at(-1).x)
+  assert.equal(original[0].y, original.at(-1).y)
   const drawn = await expandCircuit(page, original, tap)
   await decorateCircuit(page, out, tap)
   const seconds = page.locator('#play-seconds')
@@ -159,13 +165,11 @@ async function drawCircuit(page, out, tap) {
 
 async function saveCourse(page, tap, name) {
   await tap('save-track')
-  const form = page.locator('.drift-course-settings')
-  await expect(form).toBeVisible()
-  const courseName = form.getByLabel('Course name', { exact: true })
-  await expect(courseName).toHaveAttribute('placeholder', 'Name your course')
-  if (name) await courseName.fill(name)
-  await tap('drift-save')
-  await expect(form).toBeHidden()
+  if (name) {
+    await page.locator('#track-name-input').fill(name)
+    await tap('save-name')
+    await expect(page.locator('#track-name-input')).toBeHidden()
+  }
   await expect(page.locator('[data-screen="editor"][data-editor-game="drift"]')).toBeVisible()
 }
 
@@ -198,12 +202,13 @@ async function openSavedCourse(page, out, tap) {
   await leaveEditorForDriftLibrary(page, tap)
   const library = page.locator('.track-library-modal')
   await expect(library).toBeVisible()
-  const open = page.getByRole('button', { name: /^Open Harbor Loop,/ })
+  const open = page.getByRole('button', { name: /^Race Harbor Loop,/ })
   await expect(open).toBeVisible()
+  await page.getByLabel('More actions for Harbor Loop').tap()
   await page.getByRole('button', { name: 'Delete Harbor Loop' }).tap()
-  await expect(library).toContainText('Delete “Harbor Loop” from this device?')
+  await expect(page.locator('.track-delete-modal')).toContainText('Harbor Loop')
   await screenshot(page, out, 'confirm')
-  await tap('drift-cancel-delete')
+  await tap('cancel-track-delete')
   await open.tap()
   await expect(page.locator('.drift-solo .modal-title')).toHaveText('Harbor Loop')
 }
@@ -272,7 +277,7 @@ async function checkPersonalBest(page, out, tap) {
   await tapCoursePoint(page, { x: 140, y: 0 })
   await saveCourse(page, tap, 'Straight shot')
   await leaveEditorForDriftLibrary(page, tap)
-  const open = page.getByRole('button', { name: /^Open Straight shot,/ })
+  const open = page.getByRole('button', { name: /^Race Straight shot,/ })
   await open.tap()
   const hint = page.locator('.drift-hint')
   await tap('car-blue')
