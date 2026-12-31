@@ -1,8 +1,13 @@
 import { clamp } from '@/domain/geometry/math'
 import type { RandomSource } from '@/domain/race/randomSource'
 import { replayRandom } from '@/domain/race/replayContract'
+import type { RetryWindow } from './checkpointRetry'
 
+export const MAX_REFERENCE_ATTEMPTS = 384
 export const MAX_LINE_ATTEMPTS = 2000
+export const CUP_SEARCH_BUDGET = MAX_LINE_ATTEMPTS + (MAX_LINE_ATTEMPTS - MAX_REFERENCE_ATTEMPTS)
+export const DRIFT_PEDAL_MODES = 2
+export type LineStrategy = 'whole' | 'sectors'
 const SEARCH_SEED = 0x2f598c43
 const EXPLORE_EVERY = 5
 const BRANCH_EVERY = 3
@@ -11,6 +16,8 @@ const LOCAL_BRANCH_SHARE = 0.75
 const COARSE_WINDOWS = [12, 24, 48] as const
 const FINE_WINDOWS = [2, 4, 8] as const
 const STEERING_DELTAS = { coarse: 0.35, fine: 0.12 } as const
+export const MAX_DRAWS_PER_ATTEMPT = 6
+export const MAX_LINE_EDIT_DURATION = Math.max(...COARSE_WINDOWS, ...FINE_WINDOWS)
 
 export interface LineEdit {
   readonly start: number
@@ -40,6 +47,9 @@ function editStart(ticks: number, salvage: boolean, random: RandomSource) {
  * Incomplete paths may extend the search frontier but can never win. */
 interface LineProblem<T> {
   readonly initial: T
+  readonly retryAfter: number
+  retry(candidate: T, best: T): RetryWindow | undefined
+  nextTurn(trace: T, sector: RetryWindow): number | undefined
   readonly seedCount: number
   readonly allowPowerEdit: boolean
   seed(index: number): T
@@ -73,29 +83,141 @@ function canWin<T>(problem: LineProblem<T>, candidate: T, best: T | null) {
   return problem.finished(candidate) && problem.value(candidate) !== null && (best === null || problem.better(candidate, best))
 }
 
-function validateBudget(budget: number) {
-  if (!Number.isInteger(budget) || budget < 1 || budget > MAX_LINE_ATTEMPTS)
-    throw new RangeError(`Line search budget must be between 1 and ${MAX_LINE_ATTEMPTS}`)
+export interface SearchCheckpoint<S> {
+  readonly attempts: number
+  readonly draws: number
+  readonly seedValue: number | null
+  readonly best: S | null
+  /** Null means the frontier and incumbent are the same trace. */
+  readonly frontier: S | null
 }
 
-export function searchDrivingLines<T extends object>(problem: LineProblem<T>, budget: number, observer?: SearchObserver) {
-  validateBudget(budget)
+interface SearchResume<T, S> {
+  readonly checkpoint?: SearchCheckpoint<S> | null | undefined
+  readonly restore: (state: S) => T
+  readonly save: (trace: T) => S
+}
+
+interface CandidateSources<T> {
+  readonly frontier: T
+  readonly best: T | null
+}
+
+interface SearchOutcome<T, S> {
+  readonly best: T | null
+  readonly seedBest: T | null
+  readonly convergence: readonly (number | null)[]
+  readonly attempts: number
+  readonly checkpoint?: SearchCheckpoint<S>
+}
+
+function validateBudget(budget: number, completed: number, resuming: boolean) {
+  if (!Number.isSafeInteger(budget) || budget < (resuming ? 0 : 1) || completed + budget > MAX_LINE_ATTEMPTS)
+    throw new RangeError(`Line search budget out of range (maximum ${MAX_LINE_ATTEMPTS} total attempts)`)
+}
+
+function positionedRandom(previousDraws: number) {
   const random = replayRandom(SEARCH_SEED)
-  let frontier = problem.initial
-  let best: T | null = null
+  for (let skipped = 0; skipped < previousDraws; skipped++) random.next()
+  let draws = previousDraws
+  return {
+    next() {
+      draws++
+      return random.next()
+    },
+    draws: () => draws,
+  }
+}
+
+// Branches let the pilot re-plan the exit. Try changing the approach before
+// the next turn, even when that means rewinding across a timing gate.
+export function approachEdit(edit: LineEdit, sector: RetryWindow, turn?: number): LineEdit {
+  const end = turn && turn <= sector.end ? turn : sector.end
+  const begin = turn ? Math.max(0, end - MAX_LINE_EDIT_DURATION) : sector.start
+  const start = begin + edit.start % (end - begin)
+  return { ...edit, start, end: start + edit.end - edit.start }
+}
+
+function nextCandidate<T>(problem: LineProblem<T>, sources: CandidateSources<T>, attempt: number, random: RandomSource): T {
+  if (attempt < problem.seedCount) return problem.seed(attempt)
+  const explore = attempt % EXPLORE_EVERY === 0
+  const base = explore ? sources.frontier : sources.best ?? sources.frontier
+  const edit = nextEdit(problem, base, attempt, random)
+  if (explore && sources.best && base !== sources.best && attempt >= problem.retryAfter) {
+    const sector = problem.retry(base, sources.best)
+    if (sector) {
+      const turn = edit.branch ? problem.nextTurn(base, sector) : undefined
+      return problem.vary(base, approachEdit(edit, sector, turn), random)
+    }
+  }
+  return problem.vary(base, edit, random)
+}
+
+// Reuse the alternate trace slot for one promising prefix between explorations.
+// It is restored by the same replay as a normal frontier and never wins on splits.
+function alternate<T>(problem: LineProblem<T>, previous: T, candidate: T, best: T | null, attempt: number): T {
+  if (!best || attempt < problem.retryAfter) return problem.frontier(previous, candidate)
+  const kept = attempt % EXPLORE_EVERY === 0 ? best : previous
+  if (candidate === best) return best
+  const opportunity = problem.retry(candidate, best)
+  if (!opportunity) return kept
+  const previousGain = kept === best ? 0 : problem.retry(kept, best)?.gain ?? 0
+  return opportunity.gain >= previousGain ? candidate : kept
+}
+
+function restoreSources<T extends object, S>(problem: LineProblem<T>, resume?: SearchResume<T, S>): CandidateSources<T> {
+  const checkpoint = resume?.checkpoint
+  if (!resume || !checkpoint) return { best: null, frontier: problem.initial }
+  const best = checkpoint.best === null ? null : resume.restore(checkpoint.best)
+  if (best && !canWin(problem, best, null)) throw new Error('Invalid line search incumbent')
+  const frontier = checkpoint.frontier === null ? best : resume.restore(checkpoint.frontier)
+  if (!frontier) throw new Error('Missing line search frontier')
+  return { best, frontier }
+}
+
+function saveSearch<T extends object, S>(resume: SearchResume<T, S>, sources: CandidateSources<T>, position: {
+  attempts: number; draws: number; seedValue: number | null
+}): SearchCheckpoint<S> {
+  const { best, frontier } = sources
+  return { ...position, best: best ? resume.save(best) : null, frontier: frontier === best ? null : resume.save(frontier) }
+}
+
+interface AttemptRange {
+  readonly completed: number
+  readonly budget: number
+  readonly random: RandomSource
+}
+
+function evaluateSearch<T extends object>(problem: LineProblem<T>, sources: CandidateSources<T>, range: AttemptRange,
+  observer?: SearchObserver) {
+  const { completed, budget, random } = range
+  let { best, frontier } = sources
   let seedBest: T | null = null
   const convergence: (number | null)[] = []
-  for (let attempt = 0; attempt < budget; attempt++) {
-    const seed = attempt < problem.seedCount
-    const base: T = (attempt % EXPLORE_EVERY === 0 ? frontier : best) ?? frontier
-    const candidate: T = seed ? problem.seed(attempt) : problem.vary(base, nextEdit(problem, base, attempt, random), random)
-    frontier = problem.frontier(frontier, candidate)
+  for (let offset = 0; offset < budget; offset++) {
+    const attempt = completed + offset
+    const candidate = nextCandidate(problem, { best, frontier }, attempt, random)
     if (canWin(problem, candidate, best)) best = candidate
-    if (seed) seedBest = best
+    frontier = alternate(problem, frontier, candidate, best, attempt)
+    if (attempt < problem.seedCount) seedBest = best
     const value = best ? problem.value(best) : null
     convergence.push(value)
-    observer?.onAttempt(attempt + 1, value)
+    observer?.onAttempt(offset + 1, value)
     if (observer?.goal === 'finish' && best) break
   }
-  return { best, seedBest, convergence, attempts: convergence.length }
+  return { frontier, result: { best, seedBest, convergence, attempts: convergence.length } }
+}
+
+export function searchDrivingLines<T extends object, S = never>(problem: LineProblem<T>, budget: number,
+  observer?: SearchObserver, resume?: SearchResume<T, S>): SearchOutcome<T, S> {
+  const previous = resume?.checkpoint
+  const completed = previous?.attempts ?? 0
+  validateBudget(budget, completed, resume !== undefined)
+  const random = positionedRandom(previous?.draws ?? 0)
+  const restored = restoreSources(problem, resume)
+  const { frontier, result } = evaluateSearch(problem, restored, { completed, budget, random }, observer)
+  if (!resume) return result
+  const seedValue = result.seedBest ? problem.value(result.seedBest) : previous?.seedValue ?? null
+  const checkpoint = saveSearch(resume, { best: result.best, frontier }, { attempts: completed + result.attempts, draws: random.draws(), seedValue })
+  return { ...result, checkpoint }
 }

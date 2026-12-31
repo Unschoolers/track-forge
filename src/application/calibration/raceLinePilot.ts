@@ -5,8 +5,9 @@ import { isCarId, normalizeRouteKind, type CarId, type Track } from '@/domain/mo
 import { hardRivalProfiles } from '@/domain/race/ai/aiCarDrivingProfiles'
 import { stepAiVehicle } from '@/domain/race/ai/aiDriver'
 import { createAiDriverState, type AiDriverState } from '@/domain/race/ai/aiState'
+import { finishGateNumber } from '@/domain/race/arcadeTimingGate'
 import { MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
-import { RACE_TICK_SECONDS, stepSoloReplayTick, type RaceStepResult } from '@/domain/race/raceEngine'
+import { RACE_TICK_SECONDS, stepSoloReplayTick, type RaceEvent, type RaceStepResult } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import type { DriverInput, RaceState, RaceVehicle } from '@/domain/race/raceState'
@@ -17,9 +18,11 @@ import { CUP_REPLAY_TRACK_LIMITS, MAX_REPLAY_TICKS, replayRandom } from '@/domai
 import { rivalRouteGuidance } from '@/domain/race/splitRouteGuidance'
 import { roadControlLength, totalRoadPathLength } from '@/domain/track/roadLength'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
+import { raceSplits, type RaceSplit } from './checkpointRetry'
 import { prepareLinePath } from './prepareLinePath'
 
 export interface RaceLineState {
+  readonly splits: readonly RaceSplit[]
   readonly race: RaceState
   readonly vehicle: RaceVehicle
   readonly pilot: AiDriverState
@@ -27,6 +30,8 @@ export interface RaceLineState {
   /** Monotonic directed sample progress bounded by accepted physical gates. */
   readonly progress: number
 }
+
+export type RaceLineRecovery = Extract<RaceEvent, { type: 'vehicle-recovered' }>
 
 interface PilotPlan {
   readonly input: DriverInput
@@ -63,7 +68,7 @@ function initialState(track: Track, path: RoadPath, car: CarId, laps: number): R
   const vehicle = created.vehicles.find(candidate => candidate.player)
   if (!vehicle) throw new Error('Missing solo Race player')
   const race: RaceState = { ...created, phase: 'running', countdown: 0, vehicles: [vehicle] }
-  return { race, vehicle, pilot: createAiDriverState(0), timeMicros: null, progress: 0 }
+  return { race, vehicle, splits: [], pilot: createAiDriverState(0), timeMicros: null, progress: 0 }
 }
 
 function planPlayer({ race, vehicle, pilot }: RaceLineState): PilotPlan {
@@ -96,10 +101,9 @@ function validInput(input: DriverInput): boolean {
 }
 
 function legalPlayerTick(next: RaceStepResult, tick: number, player: RaceVehicle): boolean {
-  const { state, events } = next
+  const { state } = next
   return state.tick === tick && [state.elapsed, player.x, player.y, player.z, player.angle,
-    player.vx, player.vy, player.speed, player.yawRate].every(Number.isFinite) &&
-    !events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)
+    player.vx, player.vy, player.speed, player.yawRate].every(Number.isFinite)
 }
 
 function finishMicros(next: RaceStepResult, player: RaceVehicle): number | null {
@@ -132,15 +136,22 @@ function legalProgress(previous: RaceLineState, race: RaceState, player: RaceVeh
   return Math.max(previous.progress, lap + (eligible ? projected : lower))
 }
 
-function advanceClean(state: RaceLineState, input: DriverInput, pilot: AiDriverState, random: RandomSource): RaceLineState | null {
+function advanceClean(state: RaceLineState, input: DriverInput, pilot: AiDriverState, random: RandomSource,
+  onRecovery?: (recovery: RaceLineRecovery) => void): RaceLineState | null {
   if (state.timeMicros !== null || state.race.tick >= MAX_REPLAY_TICKS || !validInput(input)) return null
   const tick = state.race.tick + 1
   const next = stepSoloReplayTick(state.race, { tick, controls: { [state.vehicle.id]: input } }, random)
   const vehicle = next.state.vehicles[0]
   if (!vehicle || !legalPlayerTick(next, tick, vehicle)) return null
+  const recovery = next.events.find(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
+  if (recovery?.type === 'vehicle-recovered') {
+    onRecovery?.(recovery)
+    return null
+  }
   const timeMicros = finishMicros(next, vehicle)
   if (next.state.phase === 'finished' && timeMicros === null) return null
-  return { race: next.state, vehicle, pilot, timeMicros, progress: legalProgress(state, next.state, vehicle) }
+  return { race: next.state, vehicle, pilot, timeMicros, splits: raceSplits(state.splits, next.events, tick, finishGateNumber(next.state), vehicle.speed),
+    progress: legalProgress(state, next.state, vehicle) }
 }
 
 function verifyInputs(start: () => RaceLineState, inputs: readonly DriverInput[]): number | null {
@@ -165,8 +176,8 @@ export function createRaceLinePilot(track: Track, car: CarId, laps: number) {
   return {
     initial: start(),
     plan: planPlayer,
-    step: (state: RaceLineState, input: DriverInput, pilot: AiDriverState) =>
-      advanceClean(state, input, pilot, replayRandom(PROOF_SEED)),
+    step: (state: RaceLineState, input: DriverInput, pilot: AiDriverState, onRecovery?: (recovery: RaceLineRecovery) => void) =>
+      advanceClean(state, input, pilot, replayRandom(PROOF_SEED), onRecovery),
     verify: (inputs: readonly DriverInput[]) => verifyInputs(start, inputs),
   }
 }

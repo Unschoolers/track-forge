@@ -16,7 +16,7 @@ const initial = trace('start', 0)
 function problem(overrides: Partial<Problem> = {}): Problem {
   return {
     initial,
-    seedCount: 0,
+    seedCount: 0, nextTurn: () => undefined, retryAfter: MAX_LINE_ATTEMPTS, retry: () => undefined,
     allowPowerEdit: false,
     seed: index => trace(`seed-${index}`),
     ticks: candidate => candidate.ticks,
@@ -144,4 +144,20 @@ it('supports maximum budget, rejects invalid bounds before attempting any run, a
   expect(editedSteering(-0.9, { ...edit, delta: -0.35 })).toBe(-1)
   expect(chooseLineOption({ next: () => 0.5 }, ['left', 'right'])).toBe('right')
   expect(() => chooseLineOption({ next: () => 0 }, [])).toThrow('Empty line search portfolio')
+})
+it('can retry the next sector from a losing prefix, but only a completed line can win', () => {
+  const winner = trace('winner', 100, 10)
+  const lost = trace('lead at first gate', 70)
+  const result = searchDrivingLines(problem({
+    seedCount: 1, seed: () => winner, retryAfter: 1,
+    retry: candidate => candidate === lost ? { start: 40, end: 55, gain: 4 } : undefined,
+    vary(base, edit) {
+      if (base === winner) return lost
+      expect(base).toBe(lost)
+      expect(edit.start).toBeGreaterThanOrEqual(40)
+      expect(edit.start).toBeLessThan(55)
+      return trace('better exit', 90, 15)
+    },
+  }), 6)
+  expect(result.convergence).toEqual([10, 10, 10, 10, 10, 15])
 })

@@ -13,6 +13,8 @@ import { TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/tr
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
 import { buildRaceLineReport, type RaceLineOptions, type RaceLineProgress } from '../../qa/optimization/raceLineReport'
 
+type Search = NonNullable<Parameters<typeof buildRaceLineReport>[2]>['search']
+
 const starter = createStarterTrack(asTrackId('race-line-report'), 1)
 const stage: Track = {
   ...starter, name: 'Straight stage', routeKind: 'point-to-point',
@@ -82,7 +84,7 @@ it('fails closed on replay mismatch instead of reporting a verified finish', asy
 })
 
 it('rejects a winning trace containing a trailing tick after the actual finish', async () => {
-  const search: typeof discoverRaceLine = (track, car, laps, budget, observer) => {
+  const search: Search = (track, car, laps, budget, observer) => {
     const result = discoverRaceLine(track, car, laps, budget, observer)
     if (!result.best) throw new Error('Expected test stage to finish')
     return { ...result, best: { ...result.best, inputs: [...result.best.inputs, { steering: 0, throttle: 0, braking: false }] } }
@@ -93,7 +95,7 @@ it('rejects a winning trace containing a trailing tick after the actual finish',
 
 it('keeps an exhausted round without a clean finish null and never replays an absent witness', async () => {
   const replay = vi.fn(simulateReplay)
-  const search: typeof discoverRaceLine = (_track, _car, _laps, budget, observer) => {
+  const search: Search = (_track, _car, _laps, budget, observer) => {
     const convergence = Array.from({ length: budget }, (_, index) => {
       observer?.onAttempt(index + 1, null)
       return null

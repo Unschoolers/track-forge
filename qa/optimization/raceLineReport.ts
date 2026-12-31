@@ -40,7 +40,7 @@ interface ReportOptions extends RaceLineOptions {
   readonly onProgress?: (progress: RaceLineProgress) => void
 }
 
-type SearchResult = ReturnType<typeof discoverRaceLine>
+type SearchResult = Pick<ReturnType<typeof discoverRaceLine>, 'work' | 'attempts' | 'convergence' | 'seedMicros' | 'best'>
 interface CourseInput {
   readonly track: Track
   readonly sourceDigest: string
@@ -49,7 +49,7 @@ interface CourseInput {
 }
 
 interface Dependencies {
-  readonly search: typeof discoverRaceLine
+  readonly search: (track: Track, car: CarId, laps: number, budget: number, observer: SearchObserver) => SearchResult
   readonly replay: typeof simulateReplay
 }
 
@@ -136,8 +136,9 @@ async function searchCourse(course: CourseInput, index: number, rounds: number, 
     await verifyWinner(course, replaySetup(course, index, options), result.best, dependencies.replay)
   }
   progress('complete', result.attempts, result.best?.timeMicros ?? null)
+  const { work, attempts, convergence, seedMicros, best } = result
   return { name: course.track.name, trackId: course.track.id,
-    sourceDigest: course.sourceDigest, courseDigest: course.courseDigest, ...result }
+    sourceDigest: course.sourceDigest, courseDigest: course.courseDigest, work, attempts, convergence, seedMicros, best }
 }
 
 /** Offline evidence only: no session issuance, certificate, player score or publication. */

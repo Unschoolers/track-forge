@@ -1,12 +1,15 @@
+import { checkpointRetry, driftTurn, driftLead } from './checkpointRetry'
 import type { CarId } from '@/domain/carId'
 import type { DriftBuild } from '@/domain/race/driftBuild'
-import { type DriftLinePedals, type DriftLineWitness, MAX_DRIFT_LINE_BUDGET, replayDriftLine } from '@/domain/race/driftLineEvidence'
+import { type DriftLineInput, type DriftLinePedals, type DriftLineWitness, MAX_DRIFT_LINE_BUDGET, replayDriftLine } from '@/domain/race/driftLineEvidence'
 import { type Layout, normalizeDriftLayout, road } from '@/domain/race/driftLayouts'
+import { createLineQualityCollector, type LineQuality, type LineQualityCollector } from '@/domain/race/lineQuality'
 import { startDriftRun } from '@/domain/race/driftRun'
-import { chooseLineOption, searchDrivingLines } from '@/application/calibration/lineSearch'
+import { chooseLineOption, DRIFT_PEDAL_MODES, type LineStrategy, MAX_REFERENCE_ATTEMPTS, type SearchCheckpoint, searchDrivingLines } from '@/application/calibration/lineSearch'
+import { restoreDriftLineInputs, saveDriftLineSeed } from './lineSearchCheckpoint'
 import { adaptiveDriftControls, type DriftControls } from './driftPilot'
 import {
-  type DriftLineTrace, emptyTrace, finishResult, runLineCandidate,
+  driftFurthest, type DriftLineTrace, emptyTrace, finishResult, restoreDriftLineTrace, runLineCandidate,
   seedInput, selectFrontier,
 } from './driftLineSearchTrace'
 import { proposeLineEdit } from './driftLineSearchMutation'
@@ -15,12 +18,16 @@ export interface DriftLineDiscovery {
   readonly attempts: number
   readonly best: DriftLineWitness | null
   readonly bestSeedPoints: number | null
+  readonly quality: LineQuality
+  readonly checkpoint?: SearchCheckpoint<string>
   /** Incumbent scoring finish after each attempt; zero means none yet. */
   readonly convergence: readonly number[]
 }
 
 export interface DriftLineSearchOptions {
+  readonly strategy?: LineStrategy | undefined
   readonly budget: number
+  readonly continuation?: SearchCheckpoint<string> | null
   readonly onAttempt?: (attempts: number, best: number | null) => void
   readonly seeds: readonly DriftControls[]
 }
@@ -46,32 +53,68 @@ function verifyWitness(layout: Layout, car: CarId, build: DriftBuild, pedals: Dr
   }
 }
 
-function validateOptions(pedals: DriftLinePedals, budget: number) {
-  if (!Number.isInteger(budget) || budget < 1 || budget > MAX_DRIFT_LINE_BUDGET) {
-    throw new RangeError(`Drift line search budget must be between 1 and ${MAX_DRIFT_LINE_BUDGET}`)
+function validateOptions(pedals: DriftLinePedals, { budget, continuation }: DriftLineSearchOptions) {
+  const min = continuation === undefined ? 1 : 0
+  if (!Number.isInteger(budget) || budget < min || budget > MAX_DRIFT_LINE_BUDGET) {
+    throw new RangeError(`Drift line search budget must be between ${min} and ${MAX_DRIFT_LINE_BUDGET}`)
   }
   if (pedals !== 'auto' && pedals !== 'manual') throw new RangeError('Invalid Drift pedal mode')
 }
 
-function searchTrajectories(initial: DriftLineTrace, pedals: DriftLinePedals, { budget, seeds, onAttempt }: DriftLineSearchOptions) {
+function sameInput(left: DriftLineInput | undefined, right: DriftLineInput | undefined): boolean {
+  return left?.[0] === right?.[0] && left?.[1] === right?.[1] && left?.[2] === right?.[2]
+}
+
+function duplicateDriftLine(base: DriftLineTrace, trace: DriftLineTrace, start: number): boolean {
+  if (base.inputs.length !== trace.inputs.length || !sameInput(base.stoppedOn, trace.stoppedOn)) return false
+  for (let tick = start; tick < trace.inputs.length; tick++) {
+    if (!sameInput(base.inputs[tick], trace.inputs[tick])) return false
+  }
+  return true
+}
+
+function recordDriftLine(quality: LineQualityCollector, trace: DriftLineTrace, duplicate = false): DriftLineTrace {
+  const outcome = duplicate ? 'duplicates' : trace.run.status === 'finished' ? 'finishes' : 'invalid'
+  quality.record(outcome, driftFurthest(trace.run), trace.observations)
+  return trace
+}
+
+function searchTrajectories(initial: DriftLineTrace, pedals: DriftLinePedals, { budget, seeds, onAttempt, continuation, strategy }: DriftLineSearchOptions) {
   const portfolio = seeds.length ? seeds : adaptiveDriftControls
   const drivers = [...adaptiveDriftControls, ...portfolio]
-  const outcome = searchDrivingLines<DriftLineTrace>({
+  const quality = createLineQualityCollector()
+  const resume = continuation === undefined ? undefined : {
+    checkpoint: continuation,
+    restore: (tape: string) => restoreDriftLineTrace(initial.run, pedals, restoreDriftLineInputs(tape, pedals)),
+    save: saveDriftLineSeed,
+  }
+  const outcome = searchDrivingLines<DriftLineTrace, string>({
     initial, seedCount: portfolio.length, allowPowerEdit: pedals === 'manual',
     seed(index) {
       const seed = portfolio[index]
       if (!seed) throw new Error('Missing Drift driver')
-      return runLineCandidate(initial, pedals, seedInput(seed, pedals))
+      return recordDriftLine(quality, runLineCandidate(initial, pedals, seedInput(seed, pedals)))
     },
     ticks: trace => trace.inputs.length,
     finished: trace => trace.run.status === 'finished',
     value: trace => finishResult(trace)?.points ?? null,
+    nextTurn: (trace, sector) => driftTurn(trace.checkpoints, sector),
+    retryAfter: strategy === 'whole' ? MAX_DRIFT_LINE_BUDGET : MAX_REFERENCE_ATTEMPTS / DRIFT_PEDAL_MODES,
+    retry(trace, best) {
+      const spare = best.run.limitTicks - (best.splits.at(-1)?.elapsed ?? best.run.ticks)
+      return checkpointRetry(trace.splits, best.splits, trace.inputs.length, (split, target) => driftLead(split, target, spare))
+    },
     better: betterFinish, frontier: selectFrontier,
-    vary: (base, edit, random) => proposeLineEdit(base, pedals, edit, chooseLineOption(random, drivers)),
-  }, budget, onAttempt ? { goal: 'best', onAttempt } : undefined)
+    vary(base, edit, random) {
+      const trace = proposeLineEdit(base, pedals, edit, chooseLineOption(random, drivers))
+      return recordDriftLine(quality, trace, duplicateDriftLine(base, trace, edit.start))
+    },
+  }, budget, onAttempt ? { goal: 'best', onAttempt } : undefined, resume)
   return {
-    attempts: outcome.attempts, best: finishWitness(outcome.best),
-    bestSeedPoints: outcome.seedBest?.run.score.banked ?? null, convergence: outcome.convergence.map(value => value ?? 0),
+    attempts: outcome.attempts, best: finishWitness(outcome.best), quality: quality.summary(),
+    bestSeedPoints: outcome.checkpoint?.seedValue ?? outcome.seedBest?.run.score.banked ?? null,
+    convergence: outcome.convergence.map(value => value ?? 0),
+    ...(outcome.checkpoint ? { checkpoint: outcome.checkpoint } : {}),
   }
 }
 
@@ -81,7 +124,7 @@ function searchTrajectories(initial: DriftLineTrace, pedals: DriftLinePedals, { 
  */
 export function discoverDriftLine(layout: Layout, car: CarId, build: DriftBuild, pedals: DriftLinePedals,
   options: DriftLineSearchOptions): DriftLineDiscovery {
-  validateOptions(pedals, options.budget)
+  validateOptions(pedals, options)
   const course = normalizeDriftLayout(layout)
   const initial = emptyTrace(startDriftRun(road(course), car, course.laps, course.seconds, { build }))
   const result = searchTrajectories(initial, pedals, options)

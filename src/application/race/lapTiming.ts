@@ -1,3 +1,13 @@
+/** Laps are zero-based and accepted gates are one-based, including each lap finish. */
+export function checkpointIndex(lap: number, gate: number, gatesPerLap: number) {
+  return lap * gatesPerLap + gate - 1
+}
+
+/** Signed gap at the same accepted gate. Both clocks must use the same unit. */
+export function checkpointGap(elapsed: number, reference: number | undefined): number | null {
+  return reference !== undefined ? elapsed - reference : null
+}
+
 /** Gate times use the same cumulative fixed-step clock as replay frames. */
 export class LapTiming {
   readonly splits: number[] = []
@@ -31,8 +41,8 @@ export class LapTiming {
   }
 
   private compareCheckpoint(lap: number, gate: number, elapsed: number): number | null {
-    const reference = this.target?.[lap * this.gatesPerLap + gate - 1]
-    return reference !== undefined ? elapsed - reference : null
+    const reference = this.target?.[checkpointIndex(lap, gate, this.gatesPerLap)]
+    return checkpointGap(elapsed, reference)
   }
 
   private finishLap(elapsed: number): void {
