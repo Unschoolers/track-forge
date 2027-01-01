@@ -970,7 +970,7 @@ describe('DomUiHost', () => {
     document.body.append(root)
     onTestFinished(() => { host.destroy(); root.remove() })
     const overlay: DriftOverlay = { type: 'drift', solo: true, car: 'blue', layout: sprint, lighting: 'day', weather: 'clear' }
-    const initial = { ...snapshot('home'), driftAvailable: true, overlay, notice: 'Course saved' }
+    const initial: AppSnapshot = { ...snapshot('home'), driftAvailable: true, overlay, notice: 'Course saved' }
     update(initial)
     const modal = requireFixture(root.querySelector('.drift-solo'))
     const canvas = requireFixture(modal.querySelector('canvas'))
