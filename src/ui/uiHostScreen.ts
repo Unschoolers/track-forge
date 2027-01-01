@@ -3,8 +3,8 @@ import { createDriftHeader } from './screens/driftHud'
 import { createPlaygroundHeader } from './playground/hud'
 import { showForgeShortcut } from './forgePassPresenter'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
+import type { HomeRacerMotion } from './screens/homeRacerMotion'
 import { bindHomeDialogue } from './screens/homeDialogue'
-import { bindHomeRacerMotion } from './screens/homeRacerMotion'
 import { bindHomeCupClock } from './screens/homePlay'
 import type { HomeMode } from './screens/homeActions'
 import { connectedZoneAt, withZoneDensity } from '@/domain/editor/zoneSelection'
@@ -63,13 +63,11 @@ function bindHomeIndicators(
   const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
   const stopClock = bindHomeCupClock(screen)
   const stopDialogue = bindHomeDialogue(screen, state, context.runtime.homeDialogue)
-  const stopMotion = bindHomeRacerMotion(screen, state)
   context.setCleanup(() => {
     unsubscribe?.()
     stopArcade?.()
     stopClock?.()
     stopDialogue?.()
-    stopMotion?.()
   })
 }
 
@@ -113,6 +111,19 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
     context.setCleanup(() => raceHud.destroy())
     return raceHud.element
   }
+}
+
+export function mountHostScreen(
+  root: HTMLElement, state: AppSnapshot, screen: HTMLElement, overlay: HTMLElement | undefined,
+  context: { notices: HTMLElement; homeRacer: HomeRacerMotion; runtime: Pick<UiRuntime, 'cloudProgress'> },
+): void {
+  const nodes: Node[] = overlay?.dataset.requiredUpdate || overlay?.querySelector('[data-navigation-screen]') ? [] : [screen]
+  if (overlay) nodes.push(overlay)
+  nodes.push(context.notices)
+  root.replaceChildren(...nodes)
+  if (state.mode === 'home' && !overlay && state.overlay.type === 'none') {
+    context.homeRacer.show(screen, state.quests, context.runtime.cloudProgress?.snapshot()?.userId)
+  } else context.homeRacer.clear()
 }
 
 function homeAccountActions(context: ScreenContext) {

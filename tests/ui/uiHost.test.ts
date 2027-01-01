@@ -29,6 +29,8 @@ import {
   type UiRuntime,
 } from '@/ui/uiHost'
 import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
+import * as publishedRig from '@/infrastructure/publishedRacerRig'
+import * as rigPlayback from '@/presentation/racerMotion/layeredRigPlayback'
 import { createUiRuntime } from './uiRuntime'
 import { clampDetachedScrollTopForTest } from './domScrollBehavior'
 
@@ -123,6 +125,47 @@ describe('DomUiHost', () => {
       await vi.waitFor(() => expect(root.querySelector('.friends-list')?.textContent).toContain(message))
       expect(root.querySelector('[data-action^="friend-challenge-"]')).toBeNull()
     } finally { host.destroy() }
+  })
+
+  it('keeps the prepared Legendary canvas through the busy and settled Home snapshots after Start', async () => {
+    vi.stubGlobal('WebGLRenderingContext', class {})
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
+    const key = 'src/assets/avatars/s1-blue-legendary.webp'
+    const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn() }
+    const load = vi.spyOn(publishedRig, 'loadPublishedRacerRig').mockImplementation(async (_, url) => ({
+      pkg: { manifest: { format: 'wheeligans-wheelrig', version: 1, source: {
+        key, sha256: 'a'.repeat(64), width: 100, height: 200, image: 'original.webp',
+      }, layers: [] }, files: [] },
+      artwork: { key, url }, sourceSha256: undefined,
+    }))
+    const play = vi.spyOn(rigPlayback, 'createRacerRigPlayback').mockResolvedValue(player)
+    const { root, host, update } = setup()
+    document.body.append(root)
+    onTestFinished(() => {
+      host.destroy()
+      root.remove()
+      load.mockRestore()
+      play.mockRestore()
+      vi.unstubAllGlobals()
+    })
+    const state = snapshot('home')
+    const quests = { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:s1-legendary'],
+      equippedOutfits: { blue: 'blue:s1-legendary' } }
+    update({ ...state, quests })
+    await host.homeRacer.prepareStartup()
+    const canvas = requireFixture(root.querySelector('.home-racer-motion'))
+    host.homeRacer.enterGame()
+    for (const readOnly of [true, false]) {
+      update({ ...state, quests: { ...quests, readOnly } })
+      expect(root.querySelector('.home-racer-motion')).toBe(canvas)
+      expect(root.querySelector('.home-racer-avatar[data-rig-ready]')).not.toBeNull()
+    }
+    expect(load).toHaveBeenCalledOnce()
+    expect(play).toHaveBeenCalledOnce()
+    expect(player.dispose).not.toHaveBeenCalled()
+    update({ ...state, quests, overlay: { type: 'options', returnTo: 'home' } })
+    expect(player.dispose).toHaveBeenCalledOnce()
+    expect(root.querySelector('.home-racer-motion')).toBeNull()
   })
 
   it('updates the gear sync badge without rebuilding Home and opens Profile for a failure', () => {
