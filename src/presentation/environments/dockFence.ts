@@ -14,6 +14,8 @@ const NIGHT = {
   shadow: '#081421b0', steel: '#293748', edge: '#74858e', mount: '#17212c', guard: '#9d7d3f', lens: '#ffc574', core: '#fff0bd',
 }
 
+export const DOCK_LENS = NIGHT.lens
+
 function paintLampPool(ctx: CanvasRenderingContext2D, { x, y }: Vector2): void {
   const { radius, innerFalloff } = LAMP
   const glow = ctx.createRadialGradient(x, y, 0, x, y, radius)

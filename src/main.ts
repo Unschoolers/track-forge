@@ -8,7 +8,6 @@ import { consumeBrowserPushTap, watchBrowserPushTap } from '@/infrastructure/not
 import { readSeasonMedia } from '@/infrastructure/seasonMedia'
 import { createFramingReader } from '@/infrastructure/seasonCardFraming'
 import { preloadEquippedSkins } from '@/presentation/loadStudioSkin'
-import { menuRacer } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure/auth/nativeCloudProgress'
 import { createBrowserCloudProgress } from '@/infrastructure/auth/browserCloudProgress'
 import { playOnlineAction } from '@/infrastructure/browserGame'
@@ -54,7 +53,6 @@ import { TRACK_LIBRARY_RECOVERY_SESSION_KEY } from '@/infrastructure/storage/tra
 import { PhaserSceneHost } from '@/phaser/sceneHost'
 import { playVictoryFireworks } from '@/phaser/rendering/victoryFireworks'
 import { DomUiHost } from '@/ui/uiHost'
-import { finishStartupHomeRacerMotion, prepareStartupHomeRacerMotion } from '@/ui/screens/homeRacerMotion'
 import { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import { installRacePerformance } from '@/infrastructure/qa/racePerformance'
 import '@/styles/app.css'
@@ -305,6 +303,7 @@ const sceneHost = new PhaserSceneHost(
   controller,
   raceSession,
   { raceControls,
+  onConeHit: strength => feedback.handle({ type: 'cone-hit', strength }),
   geometry,
   racePerformance,
   frameDiagnostics },
@@ -434,14 +433,8 @@ export function hasStartupCloudSync(): boolean {
 export function syncStartupCloud(signal: AbortSignal, report: (fraction: number, phase: string) => void): Promise<void> {
   return controller.syncStartupCloud(signal, report).then(() => { controller.preloadWeeklyCup() })
 }
-export function startupRacerArtwork(): string | undefined {
-  return menuRacer(cloudProgress?.snapshot()?.progress)?.artwork
-}
 export function prepareStartupHomeRacer(): Promise<void> {
-  return prepareStartupHomeRacerMotion(uiRoot)
-}
-export function startupAvatarPlacement() {
-  return controller.snapshot().preferences.avatarPlacements?.home
+  return uiHost.homeRacer.prepareStartup()
 }
 export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 
@@ -637,7 +630,7 @@ function requestStartupFollowupWhenOnline(initialEntry = false): void {
 }
 
 export function enterGame(): void {
-  finishStartupHomeRacerMotion(uiRoot)
+  uiHost.homeRacer.enterGame()
   gameEntered = true
   unlockAudio()
   feedback.handle({ type: 'ui', emphasis: 'confirm' })

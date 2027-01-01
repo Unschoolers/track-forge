@@ -10,6 +10,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { DRIFT_ZONE_ROAD_CLEARANCE } from '@/presentation/environments/zonePlacementConstraints'
 import { createDriftParking } from './driftGround'
+import type { PlaceCone } from '@/presentation/courseCones'
 import { DriftMarkings } from './driftMarkings'
 import { GroundTextureRenderer, prepareRaceGround } from './environmentRenderer'
 import { GroundPaintRenderer } from './groundPaintRenderer'
@@ -71,12 +72,13 @@ function createParkingGround(scene: Phaser.Scene, track: Track, wet: boolean): G
   }
 }
 
-export function createDriftRaceGround(scene: Phaser.Scene, track: Track, path: RoadPath, course: DriftCourse, surface: SurfaceWeathering = 'none'): GroundRenderer {
+export function createDriftRaceGround(scene: Phaser.Scene, track: Track, path: RoadPath, course: DriftCourse,
+  { surface = 'none', placeCone }: { surface?: SurfaceWeathering; placeCone?: PlaceCone | undefined } = {}): GroundRenderer {
   const ground = normalizeTrackEnvironmentId(track.environmentId) === 'cityscape' && surface !== 'snow'
     ? createParkingGround(scene, track, surface === 'wet')
     : createRaceGround(scene, surface)
   const markings = new DriftMarkings(scene, 'drift-course')
-  markings.setCourse(path, course)
+  markings.setCourse(path, course, placeCone)
   return {
     render(view, night, environment, lowQuality, paint) {
       ground.render(view, night, environment, lowQuality, paint)

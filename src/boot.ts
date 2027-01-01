@@ -1,5 +1,4 @@
 import { GAME_NAME } from './domain/gameBrand'
-import { createAvatarSticker } from './ui/components/avatarSticker'
 import { applySessionTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
 import { attachMenuGlass } from './ui/menu/menuGlass'
 import { attachGlassTouch } from './ui/menu/glassTouch'
@@ -119,14 +118,19 @@ const showTrackRecovery = (error: TrackRecoveryRequiredError) => {
 }
 
 // The startup art stays available even if the game bundle cannot load.
-let timeout = window.setTimeout(showRetry, 30_000)
+const STARTUP_TIMEOUT_MS = 30_000
+const PROGRESS = { artworkStep: 10, renderer: 40, account: 45, localCircuit: 50, syncedCircuit: 75, home: 95, ready: 100 }
+function phaseProgress(from: number, to: number, fraction: number) {
+  return from + (to - from) * fraction
+}
+let timeout = window.setTimeout(showRetry, STARTUP_TIMEOUT_MS)
 const report = (percent: number, phase: string) => {
   if (title.dataset.state !== 'loading') return
-  const value = Math.max(Number(progress.value), Math.min(100, Math.floor(percent)))
+  const value = Math.max(Number(progress.value), Math.min(PROGRESS.ready, Math.floor(percent)))
   progress.value = value
   loadingStatus.textContent = `${phase} · ${value}%`
   window.clearTimeout(timeout)
-  timeout = window.setTimeout(showRetry, 30_000)
+  timeout = window.setTimeout(showRetry, STARTUP_TIMEOUT_MS)
 }
 report(0, `Loading ${GAME_NAME}`)
 try {
@@ -139,35 +143,33 @@ try {
   let loadedArtwork = 0
   const artworkReady = Promise.all([loadEnvironmentBitmapArt(), loadSceneryBitmapArt(), loadVehicleBitmapArt()].map(async task => {
     await task
-    report(++loadedArtwork * 10, 'Loading artwork')
+    report(++loadedArtwork * PROGRESS.artworkStep, 'Loading artwork')
   }))
   void artworkReady.then(
     () => finishStartupArtwork({ ok: true }),
     error => finishStartupArtwork({ ok: false, error }),
   )
   const [game] = await Promise.all([import('./main'), artworkReady])
-  report(40, 'Starting renderer')
+  report(PROGRESS.renderer, 'Starting renderer')
   await game.gameReady
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
   const syncCloud = game.hasStartupCloudSync()
   if (syncCloud) {
-    report(45, 'Connecting account')
-    const outcome = await runStartupCloudSync(game.syncStartupCloud, (fraction, phase) => report(45 + fraction * 30, phase))
-    if (outcome !== 'complete') report(75, 'Account connection deferred')
-  }
-  const racer = game.startupRacerArtwork()
-  if (racer) {
-    const image = createAvatarSticker(racer, 'title-racer-avatar', game.startupAvatarPlacement())
-    title.prepend(image)
+    report(PROGRESS.account, 'Connecting account')
+    const outcome = await runStartupCloudSync(game.syncStartupCloud, (fraction, phase) => report(phaseProgress(PROGRESS.account, PROGRESS.syncedCircuit, fraction), phase))
+    if (outcome !== 'complete') report(PROGRESS.syncedCircuit, 'Account connection deferred')
   }
   title.dataset.graphicsQuality = game.startupGraphicsQuality
   disposeGlass = attachMenuGlass(title, title)
   disposeReveal = attachTitleReveal(title)
+  const circuitStart = syncCloud ? PROGRESS.syncedCircuit : PROGRESS.localCircuit
   await game.prepareStartupRace(
-    fraction => report((syncCloud ? 75 : 50) + fraction * (syncCloud ? 25 : 50), 'Preparing circuit textures'),
+    fraction => report(phaseProgress(circuitStart, PROGRESS.home, fraction), 'Preparing circuit textures'),
     (name, path) => renderTitleCircuit(circuit, name, path),
   )
+  report(PROGRESS.home, 'Preparing Home')
   await game.prepareStartupHomeRacer()
+  report(PROGRESS.ready, 'Preparing Home')
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
   enterGame = game.enterGame
   title.dataset.state = 'ready'

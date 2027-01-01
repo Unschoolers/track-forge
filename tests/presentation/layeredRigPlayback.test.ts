@@ -113,3 +113,18 @@ it('notifies the static fallback once when WebGL context is lost', async () => {
   expect(preview.tap).not.toHaveBeenCalled()
   expect(preview.play).toHaveBeenCalledOnce()
 })
+
+it('draws the initial mesh under the title without starting the idle loop until entry', async () => {
+  const playback = await createRacerRigPlayback(canvas, pkg, artwork, {
+    signal: controller.signal, onError, initiallyPaused: true,
+  })
+  expect(preview.load).toHaveBeenCalledOnce()
+  setHidden(true)
+  setHidden(false)
+  playback.tap()
+  expect(preview.play).not.toHaveBeenCalled()
+  expect(preview.tap).not.toHaveBeenCalled()
+  playback.setPaused(false)
+  expect(preview.play).toHaveBeenCalledOnce()
+  expect(preview.load).toHaveBeenCalledOnce()
+})

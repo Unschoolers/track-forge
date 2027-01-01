@@ -3,7 +3,8 @@ import type { GraphicsQuality } from '@/application/ports/storage'
 import { weatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import type { Track, Vector2 } from '@/domain/model'
+import type { ZoneItem } from '@/presentation/environments/zoneItem'
+import type { Vector2 } from '@/domain/model'
 import { colorFromHex } from '@/presentation/environments/bitmapTerrainPalette'
 import { mixChannel } from '@/presentation/environments/roadBlendColor'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
@@ -15,7 +16,7 @@ import { createWetLampReflectionTexture } from './wetLampReflectionTexture'
 import type { VehicleLightTransform } from './vehicleRenderer'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { WET_SURFACE, wetRoadFragment } from './wetRoadShader'
-import { createPuddleReflectionTexture } from './puddleReflectionTexture'
+import { createPuddleReflectionTexture, type ReflectionTrack } from './puddleReflectionTexture'
 import meadow from '@/assets/normal-maps/environments/meadow/roads.png?url&no-inline'
 import desert from '@/assets/normal-maps/environments/desert/roads.png?url&no-inline'
 import cityscape from '@/assets/normal-maps/environments/cityscape/roads.png?url&no-inline'
@@ -166,6 +167,13 @@ export function wetVehicleLights(vehicles: readonly VehicleLightTransform[], lim
   return result.slice(0, limit)
 }
 
+function hasWetShader(scene: Phaser.Scene, quality: GraphicsQuality, environment: TrackEnvironmentId): boolean {
+  if (quality === 'low' || scene.game.renderer.type !== Phaser.WEBGL) return false
+  if (scene.textures.exists(normalKey(environment))) return true
+  console.warn(`Missing bundled wet road normal map: ${environment}. Using the static wet finish for this race.`)
+  return false
+}
+
 /** One native shader over a bounded world-space mask, not one shader per
  * tile. Existing road atlases, material caches and gameplay stay untouched. */
 export class WetRoadMaterial {
@@ -184,13 +192,14 @@ export class WetRoadMaterial {
   private readonly wetness: number
 
   constructor(private readonly scene: Phaser.Scene, geometry: TrackGeometry, environment: TrackEnvironmentId,
-    { quality, night, wetness, track }: { quality: GraphicsQuality; night: boolean; wetness: number; track?: (Pick<Track, 'trees' | 'scenery'>) | undefined }) {
+    { quality, night, wetness, track, zoneItems }: {
+      quality: GraphicsQuality; night: boolean; wetness: number
+      track?: ReflectionTrack | undefined
+      zoneItems?: readonly ZoneItem[] | undefined
+    }) {
     this.night = night
     this.wetness = wetness
-    const normal = normalKey(environment)
-    const wantsShader = quality !== 'low' && scene.game.renderer.type === Phaser.WEBGL
-    const useShader = wantsShader && scene.textures.exists(normal)
-    if (wantsShader && !useShader) console.warn(`Missing bundled wet road normal map: ${environment}. Using the static wet finish for this race.`)
+    const useShader = hasWetShader(scene, quality, environment)
     this.config = QUALITY[useShader ? quality : 'low']
     this.lights = Array.from({ length: this.config.vehicles }, noLight)
     const mask = createWetMask(scene, geometry, { size: this.config.maskSize, night, fallback: useShader ? undefined : environment })
@@ -204,9 +213,9 @@ export class WetRoadMaterial {
         .setDepth(depth).setAlpha(.30 * wetness)
       return
     }
-    this.reflectionKey = track ? createPuddleReflectionTexture(scene, `${key}-reflection`, plan, { geometry, track, environment, night, maxSize: this.config.reflectionSize }) : undefined
+    this.reflectionKey = track ? createPuddleReflectionTexture(scene, `${key}-reflection`, plan, { geometry, track, zoneItems, environment, night, maxSize: this.config.reflectionSize }) : undefined
     this.lampReflectionKey = night ? createWetLampReflectionTexture(scene, `${key}-lamps`, plan, buildLampLights(buildLampPosts(geometry)), this.config.reflectionSize) : undefined
-    const textures = [key, normal]
+    const textures = [key, normalKey(environment)]
     if (this.reflectionKey) textures.push(this.reflectionKey)
     if (this.lampReflectionKey) textures.push(this.lampReflectionKey)
     const size = [plan.extent.x, plan.extent.y]

@@ -10,7 +10,13 @@ In Tools → Decorate, tap a road section or drag along several. Each stroke is 
 
 The active environment and its painted zones define which brush choices are available. An unzoned Cityscape retains the complete legacy kit; on a zoned course its details come from the painted zones. Kids’ Room has no City group. A stale selection is normalized to the first permitted brush, and erase is always available. Old marks remain visible and erasable regardless of the current palette.
 
-Each section has one style. Left, right and forward follow the selected driving direction. The editor skips jumps and overpasses. Converting a decorated section to a structure hides the paint. Returning it to the surface reveals it again unless erased. Intersection masks keep markings clear of actual junctions. Cones and signals are visual only.
+Each section has one style. Left, right and forward follow the selected driving direction. The editor skips jumps and overpasses. Converting a decorated section to a structure hides the paint. Returning it to the surface reveals it again unless erased. Intersection masks keep markings clear of actual junctions. Signals are visual only.
+
+## Cone contact
+
+Race uses the same cone effect as Drift for both edges and either single edge. Each live cone replaces its painted stamp. A brush makes it wobble and slide. A harder hit sends it tumbling. The original position returns once the cone has cleared the camera. Editor and map previews keep the painted cones.
+
+The renderer checks nearby cone positions against the moving car body, including rear swing. It ignores airborne cars, raised structures, recovery jumps and ghosts. A spatial grid limits contact checks around the car. WebGL draws nearby cones in batches of up to 256. Canvas reuses a pool of images. Settled cones stop animating. Only the local driver gets sound and vibration. Moving a cone never changes steering, speed, scores, course boundaries or replay data.
 
 ## Saved tracks and verification
 

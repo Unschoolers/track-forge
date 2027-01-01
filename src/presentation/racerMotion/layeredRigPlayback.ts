@@ -4,6 +4,7 @@ import { createLayeredRigPreview } from './layeredRigPreview'
 
 interface PlaybackOptions {
   readonly signal: AbortSignal
+  readonly initiallyPaused?: boolean
   readonly sourceSha256?: string | undefined
   readonly onError: (error: unknown) => void
 }
@@ -17,7 +18,7 @@ export async function createRacerRigPlayback(
   const images = await prepareLayeredRigArtwork(pkg, artwork, options.sourceSha256, options.signal)
   options.signal.throwIfAborted()
   const preview = createLayeredRigPreview(canvas, fail)
-  let disposed = false, paused = false
+  let disposed = false, paused = options.initiallyPaused ?? false
 
   function dispose() {
     if (disposed) return
@@ -47,7 +48,7 @@ export async function createRacerRigPlayback(
 
   try {
     preview.load(pkg.manifest, images)
-    if (!document.hidden) preview.play()
+    if (!document.hidden && !paused) preview.play()
   } catch (error) {
     dispose()
     throw error

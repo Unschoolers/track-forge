@@ -5,7 +5,8 @@ import type { RoadDecoration } from '@/domain/track/roadDecoration'
 import { buildRoadRibbon, type RoadRibbonSample, type TrackGeometry } from '@/domain/track/trackGeometry'
 import { junctionMarkingMask } from './crossingPresentation'
 import type { WorldBounds } from './environments/groundTexture'
-import { type DecorationPolygon, RoadStamp, STAMPS } from './roadDecorationArt'
+import type { PlaceCone } from './courseCones'
+import { CONE_STAMP_OFFSET, type DecorationPolygon, RoadStamp, STAMPS } from './roadDecorationArt'
 
 const MARK_RADIUS = 52
 const HALF = 0.5
@@ -62,6 +63,15 @@ interface Layout {
   readonly night: boolean
   readonly blocked: ReturnType<typeof junctionMarkingMask>
   readonly marks: DecorationMark[]
+  readonly placeCone?: PlaceCone | undefined
+}
+
+function placeCones(place: PlaceCone, stamp: RoadStamp, kind: RoadDecoration): void {
+  const heading = Math.atan2(stamp.sample.tangent.y, stamp.sample.tangent.x)
+  const reverse = stamp.direction < 0 ? Math.PI : 0
+  const rotation = Math.PI * HALF + heading + reverse
+  if (kind !== 'cones-right') place(stamp.point([-CONE_STAMP_OFFSET, 0]), rotation)
+  if (kind !== 'cones-left') place(stamp.point([CONE_STAMP_OFFSET, 0]), rotation)
 }
 
 function stampAt(layout: Layout, sample: RoadRibbonSample): RoadStamp {
@@ -81,6 +91,10 @@ function drawSection(layout: Layout, first: number, end: number, kind: RoadDecor
     const next = ribbon[(index + 1) % ribbon.length]
     if (!sample || !next || blocked(sample.center, next.center, ROAD_GEOMETRY.surfaceWidth)) continue
     const stamp = stampAt(layout, sample)
+    if (layout.placeCone && kind.startsWith('cones')) {
+      placeCones(layout.placeCone, stamp, kind)
+      continue
+    }
     if (stripe) stripes(stamp, stampAt(layout, next), kind)
     else STAMPS[kind].draw(stamp, i)
     marks.push(mark(stamp))
@@ -121,11 +135,12 @@ function junctionMarks(geometry: TrackGeometry, night: boolean): DecorationMark[
 /** Resolve only during a road rebuild. The geometry cache intentionally ignores cosmetics. */
 export function buildRoadDecorations(
   geometry: TrackGeometry, points: readonly TrackPoint[], night: boolean,
+  placeCone?: PlaceCone | undefined,
 ): readonly DecorationMark[] {
   const { path, ribbon } = geometry
   const marks = junctionMarks(geometry, night)
   if (!points.some(point => point.decoration) || ribbon.length < MINIMUM_SAMPLES) return marks
-  const layout: Layout = { geometry, night, blocked: junctionMarkingMask(path), marks }
+  const layout: Layout = { geometry, night, blocked: junctionMarkingMask(path), marks, placeCone }
   const limit = path.closed ? ribbon.length : ribbon.length - 1
   for (let first = 0; first < limit;) {
     const point = ribbon[first]?.center

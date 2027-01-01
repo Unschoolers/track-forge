@@ -3,6 +3,7 @@ import type { Vector2 } from '@/domain/model'
 import { DRIFT_HALF_WIDTH, type DriftCourse } from '@/domain/race/driftCourse'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { HALF } from '@/domain/race/driftLayouts'
+import type { PlaceCone } from '@/presentation/courseCones'
 import { lot } from '@/presentation/driftLot'
 import { groundViewportBounds, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
@@ -73,9 +74,9 @@ export class DriftMarkings {
 
   constructor(private readonly scene: Phaser.Scene, private readonly key: string) {}
 
-  setCourse(path: RoadPath, course: DriftCourse): void {
+  setCourse(path: RoadPath, course: DriftCourse, placeCone?: PlaceCone): void {
     const bounds = driftMarkingBounds(path.points)
-    this.source = bounds ? { bounds, paint: lot(path, course) } : undefined
+    this.source = bounds ? { bounds, paint: lot(path, course, undefined, placeCone) } : undefined
     this.invalidate()
   }
 

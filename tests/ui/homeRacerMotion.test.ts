@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { bindHomeRacerMotion, finishStartupHomeRacerMotion, prepareStartupHomeRacerMotion } from '@/ui/screens/homeRacerMotion'
+import { HomeRacerMotion } from '@/ui/screens/homeRacerMotion'
 import { homeRacerRigSource } from '@/presentation/homeRacerRig'
 import { loadPublishedRacerRig } from '@/infrastructure/publishedRacerRig'
 import { createRacerRigPlayback } from '@/presentation/racerMotion/layeredRigPlayback'
@@ -11,13 +11,12 @@ vi.mock('@/infrastructure/publishedRacerRig', () => ({ loadPublishedRacerRig: vi
 vi.mock('@/presentation/racerMotion/layeredRigPlayback', () => ({ createRacerRigPlayback: vi.fn() }))
 
 const source = { kind: 'bundled', key: 'src/assets/avatars/s1-blue-legendary.webp' } as const
-const state = { overlay: { type: 'none' } } as const
 const artwork = { key: source.key, url: 'https://game.example/racer.webp' }
 const pkg: LayeredRigPackage = { manifest: { format: 'wheeligans-wheelrig', version: 1, source: {
   width: 100, height: 200, key: artwork.key, image: 'original.webp', sha256: 'a'.repeat(64),
 }, layers: [] }, files: [] }
 const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn() }
-const stops: Array<() => void> = []
+let motion: HomeRacerMotion
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => { throw new Error('Deferred fixture was not initialized') }
@@ -25,25 +24,25 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function mount() {
+function mount(owner = 'player', scale = '.7') {
   const screen = document.createElement('section')
   screen.dataset.screen = 'home'
   const image = document.createElement('img')
   image.className = 'home-racer-avatar'
   image.src = artwork.url
-  image.style.setProperty('--avatar-scale', '.7')
+  image.style.setProperty('--avatar-scale', scale)
   Object.defineProperties(image, { naturalWidth: { value: 100 }, naturalHeight: { value: 200 } })
   vi.spyOn(image, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, top: 0, left: 0,
     right: 100, bottom: 200, width: 100, height: 200, toJSON: () => ({}) })
   screen.append(image)
-  document.body.append(screen)
-  const stop = bindHomeRacerMotion(screen, state)
-  if (stop) stops.push(stop)
-  return { screen, image, stop }
+  document.body.replaceChildren(screen)
+  motion.show(screen, undefined, owner)
+  return { screen, image }
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  motion = new HomeRacerMotion()
   vi.stubGlobal('WebGLRenderingContext', class {})
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
   vi.mocked(homeRacerRigSource).mockReturnValue(source)
@@ -51,14 +50,15 @@ beforeEach(() => {
   vi.mocked(createRacerRigPlayback).mockResolvedValue(player)
 })
 afterEach(() => {
-  for (const stop of stops.splice(0)) stop()
+  motion.clear()
   document.body.replaceChildren()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 it('replaces the art visually only after playback is ready and routes taps without intercepting buttons', async () => {
-  const { screen, image, stop } = mount()
+  motion.enterGame()
+  const { screen, image } = mount()
   expect(image.dataset.rigReady).toBeUndefined()
   await vi.waitFor(() => expect(image.dataset.rigReady).toBe(''))
   const canvas = screen.querySelector('canvas')
@@ -70,13 +70,14 @@ it('replaces the art visually only after playback is ready and routes taps witho
   button.dispatchEvent(new MouseEvent('click', { clientX: 50, clientY: 100, bubbles: true }))
   screen.dispatchEvent(new MouseEvent('click', { clientX: 200, clientY: 100, bubbles: true }))
   expect(player.tap).toHaveBeenCalledTimes(1)
-  stop?.()
+  motion.clear()
   expect(canvas?.isConnected).toBe(false)
   expect(image.dataset.rigReady).toBeUndefined()
   expect(player.dispose).toHaveBeenCalled()
 })
 
 it('pauses for placement mode, mirrors placement and resumes without moving the image', async () => {
+  motion.enterGame()
   const { screen, image } = mount()
   await vi.waitFor(() => expect(image.dataset.rigReady).toBe(''))
   screen.classList.add('avatar-placement-active')
@@ -101,9 +102,9 @@ it('retains original art on unpublished, invalid or unavailable rigs', async () 
 it('aborts late loading when Home closes', async () => {
   let resolve: (rig: Awaited<ReturnType<typeof loadPublishedRacerRig>>) => void = () => { throw new Error('No pending request') }
   vi.mocked(loadPublishedRacerRig).mockImplementation(() => new Promise(done => { resolve = done }))
-  const { screen, stop } = mount()
+  const { screen } = mount()
   await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalled())
-  stop?.()
+  motion.clear()
   resolve({ pkg, artwork, sourceSha256: undefined })
   await Promise.resolve()
   expect(createRacerRigPlayback).not.toHaveBeenCalled()
@@ -112,11 +113,12 @@ it('aborts late loading when Home closes', async () => {
 
 it('does not download a rig when reduced motion is requested', () => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
-  expect(mount().stop).toBeUndefined()
+  expect(mount().screen.querySelector('canvas')).toBeNull()
   expect(loadPublishedRacerRig).not.toHaveBeenCalled()
 })
 
 it('hits the top-aligned contained artwork used by expanded dialogue', async () => {
+  motion.enterGame()
   const { screen, image } = mount()
   image.style.objectPosition = 'center top'
   vi.mocked(image.getBoundingClientRect).mockReturnValue({ x: 0, y: 0, top: 0, left: 0,
@@ -132,7 +134,7 @@ it('holds startup until the mounted rig draws its first frame without downloadin
   vi.mocked(createRacerRigPlayback).mockReturnValue(firstFrame.promise)
   const { image } = mount()
   const ready = vi.fn()
-  const startup = prepareStartupHomeRacerMotion(document.body).then(ready)
+  const startup = motion.prepareStartup().then(ready)
 
   await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
   expect(loadPublishedRacerRig).toHaveBeenCalledOnce()
@@ -141,8 +143,11 @@ it('holds startup until the mounted rig draws its first frame without downloadin
 
   firstFrame.resolve(player)
   await startup
-  finishStartupHomeRacerMotion(document.body)
+  expect(vi.mocked(createRacerRigPlayback).mock.calls[0]?.[3].initiallyPaused).toBe(true)
+  expect(player.setPaused).toHaveBeenLastCalledWith(true)
   expect(image.dataset.rigReady).toBe('')
+  motion.enterGame()
+  expect(player.setPaused).toHaveBeenLastCalledWith(false)
   expect(player.dispose).not.toHaveBeenCalled()
 })
 
@@ -153,12 +158,11 @@ it('waits for the current Home rig if account state replaces Home while loading'
   vi.mocked(createRacerRigPlayback).mockReturnValue(firstFrame.promise)
   const oldHome = mount()
   const ready = vi.fn()
-  const startup = prepareStartupHomeRacerMotion(document.body).then(ready)
+  const startup = motion.prepareStartup().then(ready)
   await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalledOnce())
 
-  oldHome.stop?.()
-  oldHome.screen.remove()
-  const current = mount()
+  const current = mount('other-player')
+  expect(vi.mocked(loadPublishedRacerRig).mock.calls[0]?.[2].aborted).toBe(true)
   await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
   expect(ready).not.toHaveBeenCalled()
 
@@ -175,28 +179,86 @@ it('allows entry when the rig times out, keeps the first Home static and retries
   const firstHome = mount()
   await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalledOnce())
   vi.useFakeTimers()
-  const startup = prepareStartupHomeRacerMotion(document.body)
+  const startup = motion.prepareStartup()
   await vi.advanceTimersByTimeAsync(1500)
   await startup
 
   const requestSignal = vi.mocked(loadPublishedRacerRig).mock.calls[0]?.[2]
   expect(requestSignal?.aborted).toBe(false)
-  finishStartupHomeRacerMotion(document.body)
+  motion.enterGame()
   expect(requestSignal?.aborted).toBe(true)
   slowRig.resolve(fixture)
   await Promise.resolve()
   expect(firstHome.image.dataset.rigReady).toBeUndefined()
   expect(createRacerRigPlayback).not.toHaveBeenCalled()
 
-  firstHome.screen.remove()
+  const refresh = mount()
+  expect(refresh.screen.querySelector('canvas')).toBeNull()
+  await motion.prepareStartup()
+  expect(loadPublishedRacerRig).toHaveBeenCalledOnce()
+  motion.clear()
   const nextHome = mount()
-  await prepareStartupHomeRacerMotion(document.body)
+  await motion.prepareStartup()
   expect(nextHome.image.dataset.rigReady).toBe('')
 })
 
 it('skips startup waiting when there is no eligible Home rig', async () => {
   vi.mocked(homeRacerRigSource).mockReturnValue(undefined)
-  expect(mount().stop).toBeUndefined()
-  await expect(prepareStartupHomeRacerMotion(document.body)).resolves.toBeUndefined()
+  expect(mount().screen.querySelector('canvas')).toBeNull()
+  await expect(motion.prepareStartup()).resolves.toBeUndefined()
   expect(loadPublishedRacerRig).not.toHaveBeenCalled()
+})
+
+it('keeps a pending download across refreshes and binds the measured pose to the latest placement', async () => {
+  const pending = deferred<Awaited<ReturnType<typeof loadPublishedRacerRig>>>()
+  vi.mocked(loadPublishedRacerRig).mockReturnValueOnce(pending.promise)
+  const initial = mount()
+  const startup = motion.prepareStartup()
+  await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalledOnce())
+  const next = mount('player', '.45')
+  pending.resolve({ pkg, artwork, sourceSha256: undefined })
+  await startup
+  const canvas = next.screen.querySelector('canvas')
+  expect(canvas?.style.getPropertyValue('--avatar-scale')).toBe('.45')
+  expect(initial.image.dataset.rigReady).toBeUndefined()
+  motion.enterGame()
+  const active = mount('player', '.6')
+  expect(active.screen.querySelector('canvas')).toBe(canvas)
+  expect(canvas?.style.getPropertyValue('--avatar-scale')).toBe('.6')
+  expect(next.image.dataset.rigReady).toBeUndefined()
+  next.screen.dispatchEvent(new MouseEvent('click', { clientX: 50, clientY: 100 }))
+  active.screen.dispatchEvent(new MouseEvent('click', { clientX: 50, clientY: 100 }))
+  expect(player.tap).toHaveBeenCalledOnce()
+  expect(loadPublishedRacerRig).toHaveBeenCalledOnce()
+  expect(createRacerRigPlayback).toHaveBeenCalledOnce()
+})
+
+it('releases the old canvas for a changed revision and drops playback on image fallback', async () => {
+  vi.mocked(homeRacerRigSource).mockReturnValue({ kind: 'uploaded', id: 'champion', revision: 'a'.repeat(64) })
+  const old = mount()
+  await motion.prepareStartup()
+  const previous = old.screen.querySelector('canvas')
+  vi.mocked(homeRacerRigSource).mockReturnValue({ kind: 'uploaded', id: 'champion', revision: 'b'.repeat(64) })
+  const current = mount()
+  expect(player.dispose).toHaveBeenCalledOnce()
+  await motion.prepareStartup()
+  expect(loadPublishedRacerRig).toHaveBeenCalledTimes(2)
+  expect(current.screen.querySelector('canvas')).not.toBe(previous)
+  expect(current.image.dataset.rigReady).toBe('')
+  current.image.src = '/fallback.webp'
+  await vi.waitFor(() => expect(current.screen.querySelector('canvas')).toBeNull())
+  expect(current.image.dataset.rigReady).toBeUndefined()
+  expect(player.dispose).toHaveBeenCalledTimes(2)
+})
+
+it('disposes a late first frame if the player has already entered on static artwork', async () => {
+  const pending = deferred<typeof player>()
+  vi.mocked(createRacerRigPlayback).mockReturnValueOnce(pending.promise)
+  const { image, screen } = mount()
+  await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
+  motion.enterGame()
+  pending.resolve(player)
+  await vi.waitFor(() => expect(player.dispose).toHaveBeenCalledOnce())
+  expect(image.dataset.rigReady).toBeUndefined()
+  expect(screen.querySelector('canvas')).toBeNull()
 })

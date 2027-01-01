@@ -4,6 +4,7 @@ import type { ZoneCell, ZoneKind } from '@/domain/track/sceneryZones'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import type { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 import type { ZoneFeature } from '../zoneItem'
+import type { FrontageLayout } from '../streetFrontages'
 
 export interface ZoneRule {
   readonly feature: ZoneFeature
@@ -13,7 +14,7 @@ export interface ZoneRule {
   readonly maxSize: number
   readonly spacing?: number
   readonly gridPeriod?: number
-  readonly wideFrontage?: boolean
+  readonly frontage?: FrontageLayout
   readonly variants?: readonly [number, ...number[]]
 }
 

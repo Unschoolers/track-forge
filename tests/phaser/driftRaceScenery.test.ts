@@ -37,12 +37,13 @@ describe('Drift race ground', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('renders cones on the parking lot without creating ground paint or a themed atlas', () => {
-    const ground = createDriftRaceGround(new Phaser.Scene(), track, path, course)
+    const placeCone = vi.fn()
+    const ground = createDriftRaceGround(new Phaser.Scene(), track, path, course, { placeCone })
     ground.render(view, false, 'cityscape', false, activeTexturePaint(track))
     expect(art.parking.render).toHaveBeenCalledExactlyOnceWith(view, false)
     expect(art.paint.render).not.toHaveBeenCalled()
     expect(art.standard.render).not.toHaveBeenCalled()
-    expect(art.markings.setCourse).toHaveBeenCalledExactlyOnceWith(path, course)
+    expect(art.markings.setCourse).toHaveBeenCalledExactlyOnceWith(path, course, placeCone)
     expect(art.markings.render).toHaveBeenCalledWith(view)
     ground.destroy()
     expect(art.parking.destroy).toHaveBeenCalledOnce()
@@ -65,7 +66,7 @@ describe('Drift race ground', () => {
   it('uses wet parking art and night lighting without losing the cones', () => {
     const city = { ...track, cityscapeAppearance: { texturePaint: paint } }
     const scene = new Phaser.Scene()
-    const ground = createDriftRaceGround(scene, city, path, course, 'wet')
+    const ground = createDriftRaceGround(scene, city, path, course, { surface: 'wet' })
     ground.render(view, true, 'cityscape', false, activeTexturePaint(city))
     expect(createDriftParking).toHaveBeenCalledExactlyOnceWith(scene, true)
     expect(art.parking.render).toHaveBeenCalledExactlyOnceWith(view, true)
@@ -76,7 +77,7 @@ describe('Drift race ground', () => {
   })
 
   it('uses the snow-covered environment renderer while keeping the cone route', () => {
-    const ground = createDriftRaceGround(new Phaser.Scene(), track, path, course, 'snow')
+    const ground = createDriftRaceGround(new Phaser.Scene(), track, path, course, { surface: 'snow' })
     ground.render(view, false, 'cityscape', false, activeTexturePaint(track))
     expect(createDriftParking).not.toHaveBeenCalled()
     expect(art.standard.render).toHaveBeenCalledExactlyOnceWith(view, false, 'cityscape', false, activeTexturePaint(track))

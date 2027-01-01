@@ -1,6 +1,7 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import type { RoadRibbonSample } from '@/domain/track/trackGeometry'
+import type { ZoneItem } from './environments/zoneItem'
 import type { ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 
 export interface ReflectionSource extends Vector2 {
@@ -10,16 +11,24 @@ export interface ReflectionSource extends Vector2 {
   readonly mirrored?: boolean
 }
 
+type Reflector = ReflectionSource | ZoneItem
+
 export interface PuddleReflection {
-  readonly source: ReflectionSource
+  readonly source: Reflector
   readonly center: Vector2
   /** Canvas affine transform: reflect perpendicular to the roadside, retain along-road detail. */
   readonly matrix: readonly [number, number, number, number]
 }
 
 const CELL = 192
-const HALF_ROAD = ROAD_GEOMETRY.surfaceWidth / 2
+const HALF = .5
+const HALF_ROAD = ROAD_GEOMETRY.surfaceWidth * HALF
 const COMPRESSION = .65
+// The closest row may sit a full sidewalk and forecourt behind the curb.
+// Keep its reflected footprint on the originating side of the road.
+const FORECOURT = HALF_ROAD * HALF
+const ZONE_HALF_SPAN = .55
+const PROP_REACH = 1.5
 const key = (x: number, y: number) => `${x}:${y}`
 
 function indexRoad(ribbon: readonly RoadRibbonSample[]): Map<string, RoadRibbonSample[]> {
@@ -38,7 +47,7 @@ interface NearestRoadCandidate {
   sample?: RoadRibbonSample
 }
 
-function considerRoadBucket(source: ReflectionSource, samples: readonly RoadRibbonSample[], best: NearestRoadCandidate): void {
+function considerRoadBucket(source: Reflector, samples: readonly RoadRibbonSample[], best: NearestRoadCandidate): void {
   for (const sample of samples) {
     const distance = (source.x - sample.center.x) ** 2 + (source.y - sample.center.y) ** 2
     if (distance >= best.distance) continue
@@ -47,8 +56,8 @@ function considerRoadBucket(source: ReflectionSource, samples: readonly RoadRibb
   }
 }
 
-function nearestRoad(source: ReflectionSource, cells: Map<string, RoadRibbonSample[]>): RoadRibbonSample | undefined {
-  const radius = HALF_ROAD + source.size * 1.5
+function nearestRoad(source: Reflector, cells: Map<string, RoadRibbonSample[]>): RoadRibbonSample | undefined {
+  const radius = HALF_ROAD + ('feature' in source ? source.size + FORECOURT : source.size * PROP_REACH)
   const best: NearestRoadCandidate = { distance: radius * radius }
   for (let y = Math.floor((source.y - radius) / CELL); y <= Math.floor((source.y + radius) / CELL); y++) {
     for (let x = Math.floor((source.x - radius) / CELL); x <= Math.floor((source.x + radius) / CELL); x++) {
@@ -60,18 +69,22 @@ function nearestRoad(source: ReflectionSource, cells: Map<string, RoadRibbonSamp
 
 /** Stylized top-down mirror about the nearest asphalt edge, not a shadow or
  * screen-space duplicate. The mask later clips the projection to wet asphalt. */
-export function projectPuddleReflection(source: ReflectionSource, sample: RoadRibbonSample): PuddleReflection | undefined {
+export function projectPuddleReflection(source: Reflector, sample: RoadRibbonSample): PuddleReflection | undefined {
   if (sample.surface !== 'street' || sample.center.structure !== 'surface') return undefined
   const { x: nx, y: ny } = sample.normal
   const lateral = (source.x - sample.center.x) * nx + (source.y - sample.center.y) * ny
   if (Math.abs(lateral) < HALF_ROAD) return undefined
-  const k = 1 + COMPRESSION
-  const offset = -k * (lateral - Math.sign(lateral) * HALF_ROAD)
+  const zone = 'feature' in source
+  const compression = zone ? Math.min(COMPRESSION, ROAD_GEOMETRY.surfaceWidth * ZONE_HALF_SPAN / source.size) : COMPRESSION
+  const k = 1 + compression
+  const gap = Math.abs(lateral) - HALF_ROAD
+  const depth = zone ? Math.min(gap * compression, HALF_ROAD * ZONE_HALF_SPAN) : gap * compression
+  const offset = -Math.sign(lateral) * (gap + depth)
   const center = { x: source.x + nx * offset, y: source.y + ny * offset }
   return { source, center, matrix: [1 - k * nx * nx, -k * nx * ny, -k * nx * ny, 1 - k * ny * ny] }
 }
 
-export function planPuddleReflections(ribbon: readonly RoadRibbonSample[], sources: readonly ReflectionSource[]): PuddleReflection[] {
+export function planPuddleReflections(ribbon: readonly RoadRibbonSample[], sources: readonly Reflector[]): PuddleReflection[] {
   if (!sources.length) return []
   const cells = indexRoad(ribbon)
   const result: PuddleReflection[] = []

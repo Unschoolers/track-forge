@@ -148,6 +148,24 @@ function reflectionExposure(night: boolean): string {
   float lightEnergy = min(peak, 1.0);`
 }
 
+function sceneryMirror(environment: TrackEnvironmentId, night: boolean): string {
+  const day = DAY_WET_ROAD[environment]
+  return `
+  // Puddles reflect the full scene. A thinner film catches highlights.
+  vec2 scale = ${day.distortion};
+  vec2 dayOffset = crossRoad * dot(n.xy, crossRoad) * scale.x + tangent * dot(n.xy, tangent) * scale.y;
+  vec2 reflectionOffset = mix(dayOffset, micro * 6.5, night);
+  vec2 reflectionUV = outTexCoord + vec2(reflectionOffset.x, -reflectionOffset.y) / worldExtent;
+  vec4 objectReflection = texture2D(sceneryReflection, reflectionUV);
+  sceneryWeight = puddle * objectReflection.a * mix(${day.mirror}, .73, night);
+  vec3 objectColor = objectReflection.rgb / max(objectReflection.a, .01);
+  reflectedBase = mix(reflectedBase, objectColor, sceneryWeight);
+  ${night ? `// Reflect illuminated details in the thin film between pools, too.
+  vec3 glow = max(objectReflection.rgb - vec3(.23), vec3(0.0));
+  reflectedBase += glow * (.14 + .52 * breakup);` : ''}
+  `
+}
+
 export function wetRoadFragment(high: boolean, lightCount: number, scenery = false, environment: TrackEnvironmentId = 'grass',
   { night = false, lampReflection = false }: { night?: boolean; lampReflection?: boolean } = {}): string {
   const day = DAY_WET_ROAD[environment]
@@ -208,17 +226,7 @@ export function wetRoadFragment(high: boolean, lightCount: number, scenery = fal
   ${reflectionExposure(night)}
   vec3 reflectedBase = mix(dayReflection, nightBase, night);
   float sceneryWeight = 0.0;
-  ${scenery ? `
-  // Reflect actual surroundings in irregular pools, not over the whole road.
-  vec2 scale = ${day.distortion};
-  vec2 dayOffset = crossRoad * dot(n.xy, crossRoad) * scale.x + tangent * dot(n.xy, tangent) * scale.y;
-  vec2 reflectionOffset = mix(dayOffset, n.xy * 9.0, night);
-  vec2 reflectionUV = outTexCoord + vec2(reflectionOffset.x, -reflectionOffset.y) / worldExtent;
-  vec4 objectReflection = texture2D(sceneryReflection, reflectionUV);
-  sceneryWeight = puddle * objectReflection.a * mix(${day.mirror}, .73, night);
-  vec3 objectColor = objectReflection.rgb / max(objectReflection.a, .01);
-  reflectedBase = mix(reflectedBase, objectColor, sceneryWeight);
-  ` : ''}
+  ${scenery ? sceneryMirror(environment, night) : ''}
   vec3 wetColor = reflectedBase + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
   wetColor += vec3(.58,.75,.90) * ring * mix(${high ? '.10' : '.62'}, .20 + lightEnergy * .75, night);
   float coverage = mix(.36 + film * .13 + skyGlint * .27, .42 + flooded * .37, night);

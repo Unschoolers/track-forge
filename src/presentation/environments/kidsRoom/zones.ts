@@ -3,7 +3,8 @@ import type { ZoneDefinition } from '../zones/types'
 import { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 import { roomLayout } from './floorPlan'
 
-const COMPACT = { minSize: 115, maxSize: 120, gridPeriod: 4 }
+// The stands and their audience share the roadside spectator band.
+const GRANDSTAND = { minSize: 93.15, maxSize: 97.2, gridPeriod: 4, frontage: 'grandstand' } as const
 
 // Frame 2 is a locomotive. Keep alphabet blocks in the construction area.
 const ANIMALS = 3
@@ -65,7 +66,7 @@ export const KIDS_ROOM_ZONES = {
     short: 'Fans', full: 'Toy Grandstand', guidance: 'Seat toy fans by the checkered barriers', thumbnail: 'toy-stand',
     trackDecorations: ['crosswalk', 'cones', 'curbs'], terrain: TERRAIN_MATERIAL_REFERENCES['kids-room'],
     rules: [
-      { feature: 'toy-stand', ...COMPACT, chance: .76 },
+      { feature: 'toy-stand', ...GRANDSTAND, chance: .76 },
       { feature: 'kids-teddy', chance: .72, minSize: 44, maxSize: 67 },
       { feature: 'kids-dinosaur', chance: .40, minSize: 37, maxSize: 61 },
     ],

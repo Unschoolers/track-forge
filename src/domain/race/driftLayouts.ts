@@ -142,15 +142,16 @@ export function distance(a: Vector2, b: Vector2): number {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
-export const MIN_SPACING = 95
+const MIN_SPRINT_GATE_DISTANCE = 95
 
 export function validLayout(layout: Layout): boolean {
   const first = layout.points[0]
-  return first !== undefined && layout.points.every((point, i) => {
-    if (!isDriftPosition(point)) return false
-    // Sprints need distinct start and finish gates too.
+  const last = layout.points.at(-1)
+  if (!first || !last) return false
+  if (layout.routeKind === 'point-to-point' && distance(first, last) <= MIN_SPRINT_GATE_DISTANCE) return false
+  return layout.points.every((point, i) => {
     const next = layout.points[i + 1] ?? first
-    return distance(point, next) > MIN_SPACING
+    return isDriftPosition(point) && (point.x !== next.x || point.y !== next.y)
   })
 }
 
@@ -160,19 +161,25 @@ export function isDriftPosition({ x, y }: Vector2): boolean {
 
 // Reject repeated strokes before building a potentially huge sampled road.
 // Two controls in the same half-width square are less than a lane apart.
-// Their index gap gives a lower bound on distance along either direction.
-function retracesLane({ points, routeKind }: Layout): boolean {
+// Dense controls make an index gap unreliable. Measure travel around the
+// control polygon, including the closing edge for the shorter way around.
+function retracesLane(layout: Layout): boolean {
+  const { points, routeKind } = layout
+  const loop = routeKind === 'circuit' ? roadControlLength({ routeKind, points: closeCircuit(layout) }) : undefined
   const firstVisit = new Map<string, number>()
+  let travelled = 0
   for (const [i, point] of points.entries()) {
+    const previous = points[i - 1]
+    if (previous) travelled += distance(previous, point)
     const cell = overlapCellKey(Math.floor(point.x / DRIFT_HALF_WIDTH), Math.floor(point.y / DRIFT_HALF_WIDTH))
     const first = firstVisit.get(cell)
     if (first === undefined) {
-      firstVisit.set(cell, i)
+      firstVisit.set(cell, travelled)
       continue
     }
-    const gap = i - first
-    const steps = routeKind === 'circuit' ? Math.min(gap, points.length - gap) : gap
-    if (steps * MIN_SPACING > HALF_TURN) return true
+    const gap = travelled - first
+    const separation = loop === undefined ? gap : Math.min(gap, loop - gap)
+    if (separation > HALF_TURN) return true
   }
   return false
 }

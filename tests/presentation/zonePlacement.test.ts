@@ -364,6 +364,10 @@ it('aligns street blocks to road frontages and keeps each lot style stable', () 
   const road = zoneRoadLookup(straight.path)
   for (const block of blocks) {
     const sample = road(block)
+    if (block.frontage?.grid) {
+      expect(block.angle).toBe(0)
+      continue
+    }
     if (!Number.isFinite(sample.distance)) continue
     expect(block.angle).toBeCloseTo(Math.atan2(sample.gradient.x, -sample.gradient.y), 6)
   }
@@ -388,21 +392,7 @@ it('clears roads, shorelines and manual city footprints without erasing the unde
   const manualRadius = 58 * manual.scale
   expect(protectedItems).not.toEqual(base)
   const outside = (item: ZoneItem) => distance(item, manual) > 280
-  // The manual prop changes which lot survives near the edge. The existing
-  // lot on the same back street gains a join without moving or changing style.
-  const blockAt = (item: ZoneItem, column: number) => {
-    const { x, y } = cellOf(item)
-    return item.feature === 'downtown-block' && x === column && y === -8
-  }
-  const gridEnd = requireFixture(base.find(item => blockAt(item, 12)))
-  const newNeighbor = requireFixture(protectedItems.find(item => blockAt(item, 8)))
-  expect(outside(gridEnd)).toBe(true)
-  expect(gridEnd.frontage?.leftNeighbor).toBeUndefined()
-  expect(newNeighbor.frontage?.rightNeighbor).toBe('downtown-block')
-  const expected = base.filter(outside).map(item => item === gridEnd
-    ? { ...item, frontage: { ...item.frontage, leftNeighbor: 'downtown-block' } }
-    : item)
-  expect(protectedItems.filter(outside)).toEqual(expected)
+  expect(protectedItems.filter(outside)).toEqual(base.filter(outside))
   expect(protectedItems.every(item => distance(item, manual) >= manualRadius + item.size * Math.SQRT1_2)).toBe(true)
   expect(protectedItems.every(item => pond.path.terrainSurface.materialAt(item) !== 'water')).toBe(true)
   expect(protectedItems.every(item => Math.abs(item.y) >= ZONE_ROAD_CLEARANCE + item.size * Math.SQRT1_2)).toBe(true)
@@ -568,30 +558,37 @@ it.each([
   if (kind === 'kids-crafts') expect(samples.some(item => item.feature === 'kids-crayons' && item.variant === 3)).toBe(true)
 })
 
-it('places compact and large square room landmarks with road frontage and disjoint lots', () => {
-  const kinds = ['kids-laundry', 'kids-cozy', 'kids-bricks', 'kids-crafts', 'kids-toys', 'kids-bedtime'] as const
-  const compact = kinds.map(kind => planZones(grid(kind, 4, 4, 1, 1), empty, [], [], 'kids-room'))
-  const large = kinds.map(kind => planZones(grid(kind, 6, 6, 1, 1), empty, [], [], 'kids-room'))
-  const frontage = kinds.map(kind => planZones(grid(kind, -36, -22, 72, 44), straight, [], [], 'kids-room'))
-  const landmarkFeatures = ['wash-station', 'blanket-fort', 'brick-tower', 'art-pad', 'toy-depot', 'bed-frame']
-  const landmarks = [...compact, ...large].flat().filter(item => landmarkFeatures.includes(item.feature))
-  const roadLandmarks = frontage.flatMap(items => items.filter(item => landmarkFeatures.includes(item.feature)))
-  expect(new Set(landmarks.map(item => item.feature))).toEqual(new Set([
-    'wash-station', 'blanket-fort', 'brick-tower', 'art-pad', 'toy-depot', 'bed-frame',
-  ]))
-  expect(compact.every(items => items.some(item => item.size >= 115 && item.size <= 120))).toBe(true)
-  expect(large.every(items => items.some(item => item.size >= 166 && item.size <= 178))).toBe(true)
+it.each([
+  { kind: 'kids-laundry', feature: 'wash-station', minSize: 218, maxSize: 258, setback: 246, gridPeriod: 9 },
+  { kind: 'kids-cozy', feature: 'blanket-fort', minSize: 217, maxSize: 262, setback: 246, gridPeriod: 9 },
+  { kind: 'kids-bricks', feature: 'brick-tower', minSize: 201, maxSize: 224, setback: 246, gridPeriod: 9 },
+  { kind: 'kids-crafts', feature: 'art-pad', minSize: 198, maxSize: 219, setback: 246, gridPeriod: 9 },
+  { kind: 'kids-toys', feature: 'toy-depot', minSize: 166, maxSize: 178, setback: 182, gridPeriod: 6 },
+  { kind: 'kids-bedtime', feature: 'bed-frame', minSize: 166, maxSize: 178, setback: 182, gridPeriod: 6 },
+] as const)('uses the same $feature scale on a frontage and in a room interior', ({ kind, feature, minSize, maxSize, setback, gridPeriod }) => {
+  const landmarks = (items: readonly ZoneItem[]) => items.filter(item => item.feature === feature)
+  const inland = landmarks(planZones(grid(kind, gridPeriod, gridPeriod, 1, 1), empty, [], [], 'kids-room'))
+  const interior = landmarks(planZones(grid(kind, -36, -22, 72, 44), empty, [], [], 'kids-room'))
+  const narrow = [-setback, setback].flatMap(y => grid(kind, -36, Math.floor(y / ZONE_CELL_SIZE), 72, 1))
+  const frontage = landmarks(planZones(narrow, straight, [], [], 'kids-room'))
+  expect(inland).toHaveLength(1)
+  if (kind === 'kids-bedtime') expect(interior).toHaveLength(0)
+  else expect(interior.length).toBeGreaterThan(0)
+  expect(new Set(frontage.map(item => Math.sign(item.y)))).toEqual(new Set([-1, 1]))
+  expect(landmarks(planZones(narrow.toReversed(), straight, [], [], 'kids-room'))).toEqual(frontage)
   const road = zoneRoadLookup(straight.path)
-  for (const item of roadLandmarks) {
+  for (const item of frontage) {
     const sample = road(item)
     const roadAngle = Math.atan2(sample.gradient.x, -sample.gradient.y)
-    if (Number.isFinite(sample.distance)) expect(Math.sin(item.angle - roadAngle)).toBeCloseTo(0, 6)
+    expect(Math.sin(item.angle - roadAngle)).toBeCloseTo(0, 6)
+    expect(Math.abs(item.y)).toBeCloseTo(setback)
     expect(Math.abs(item.y)).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + item.size * Math.SQRT1_2)
   }
-  for (const items of [...compact, ...large, ...frontage]) {
-    const blocks = items.filter(item => landmarkFeatures.includes(item.feature))
-    for (const [index, item] of blocks.entries()) {
-      expect(blocks.slice(index + 1).every(other => !lotsOverlap(item, other))).toBe(true)
+  for (const items of [inland, interior, frontage]) {
+    for (const [index, item] of items.entries()) {
+      expect(item.size).toBeGreaterThanOrEqual(minSize)
+      expect(item.size).toBeLessThanOrEqual(maxSize)
+      expect(items.slice(index + 1).every(other => !lotsOverlap(item, other))).toBe(true)
     }
   }
 })
@@ -655,6 +652,8 @@ it('places varied plush species and finishes and turns the toy audience toward t
   const stands = items.filter(item => item.feature === 'toy-stand')
   expect(stands.length).toBeGreaterThan(0)
   for (const stand of stands) {
+    expect(stand.size).toBeGreaterThanOrEqual(93.15)
+    expect(stand.size).toBeLessThanOrEqual(97.2)
     const road = zoneRoadLookup(straight.path)(stand)
     expect(stand.angle).toBeCloseTo(Math.atan2(road.gradient.x, -road.gradient.y), 6)
   }

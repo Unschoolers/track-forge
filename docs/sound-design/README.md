@@ -16,7 +16,12 @@ Give the controls the feel of a switch on a steering wheel. A single light click
 | Earn paint | A quick fan of cans and bright metal pings | Play one cue for the whole award, including ten spins |
 | Earn a card and avatar | An accelerating shuffle, a punchy turn, then a higher answering chime | The reveal owns the timing. Skipping cuts the buildup and cancels pending accents |
 | Drive | Rubber, loose grit and a smooth icy scrape | Follow speed, grip and surface contact. Leave space for the engine |
+| Clip a cone in Drift or Race | A hollow plastic clack and a light tap, scaled by impact | Local driver only, at least 75 ms apart |
 | Drift and boost | Rising tension, a small catch at full charge, then an air release | Separate ready from activation. Cut the release short if interrupted |
+
+In scored Drift, a short pulse marks a qualified slide. A stronger double pulse replaces it when linking a bend raises the multiplier. A brief filtered hiss sounds when a quarter of a second remains to link the next corner. Recovery, a broken chain or a new scoring tick cancels a pending warning. These cues use the scoring clock and respect the existing sound and vibration settings.
+
+On the road, vibration grows with lateral slip at speed. Curb strikes and landings take priority. A jump landing has a compression and rebound pulse, with a deeper, longer suspension sound on harder impacts.
 
 Use one sound for each action. Replace the shared click wherever a dedicated sound takes over. Keep the existing eight wheel ticks on their current timing. Let boost, rewards and results have the foreground one at a time.
 

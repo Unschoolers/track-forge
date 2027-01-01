@@ -1,11 +1,10 @@
-import type Phaser from 'phaser'
 import { describe, expect, it, vi } from 'vitest'
 import { driftEditorState } from '../fixtures/driftEditor'
 import type { AppSnapshot } from '@/application/appState'
 import { reduceEditor } from '@/domain/editor/editorState'
 import { street } from '@/domain/race/driftLayouts'
 import { fitEditorCamera } from '@/phaser/camera/editorCamera'
-import { DriftEditorLayer } from '@/phaser/rendering/driftEditorLayer'
+import { DriftEditorLayer, showDriftCones } from '@/phaser/rendering/driftEditorLayer'
 
 function draft(points: readonly { x: number; y: number }[], issue: string | undefined): AppSnapshot {
   const prepared = driftEditorState({ routeKind: 'point-to-point', points: street(points), laps: 1, seconds: 100 })
@@ -14,9 +13,8 @@ function draft(points: readonly { x: number; y: number }[], issue: string | unde
 }
 
 function fixture() {
-  const graphics = { setDepth: vi.fn().mockReturnThis(), destroy: vi.fn() }
-  const layer = new DriftEditorLayer({ add: { graphics: () => graphics } } as unknown as Phaser.Scene)
-  return { layer, graphics }
+  const markings = { setCourse: vi.fn(), hide: vi.fn(), render: vi.fn(), invalidate: vi.fn(), destroy: vi.fn() }
+  return { layer: new DriftEditorLayer(markings), markings }
 }
 
 describe('Drift editor framing', () => {
@@ -30,7 +28,7 @@ describe('Drift editor framing', () => {
   })
 
   it('frames the full cone corridor of a playable route that crosses the former lot', () => {
-    const { layer, graphics } = fixture()
+    const { layer, markings } = fixture()
     const state = draft([{ x: -4_000, y: 400 }, { x: 5_300, y: 400 }], undefined)
     const extent = layer.framingPoints(state)
     expect(extent[0]).toEqual({ x: expect.any(Number), y: expect.any(Number) })
@@ -47,7 +45,7 @@ describe('Drift editor framing', () => {
       expect(screenX).toBeLessThan(844)
     }
     layer.destroy()
-    expect(graphics.destroy).toHaveBeenCalledOnce()
+    expect(markings.destroy).toHaveBeenCalledOnce()
   })
 
   it('keeps framing from the compound corridor while an appearance gesture is open', () => {
@@ -58,6 +56,24 @@ describe('Drift editor framing', () => {
     expect(layer.framingPoints({ ...state, editor })).toEqual(layer.framingPoints(state))
     const edited = reduceEditor(editor, { type: 'add-point', point: { x: 7_000, y: 380, surface: 'street' } })
     expect(layer.framingPoints({ ...state, editor: edited })).toBe(edited.points)
+    expect(showDriftCones({ ...state, editor })).toBe(true)
+    expect(showDriftCones({ ...state, editor: edited })).toBe(false)
+    expect(showDriftCones(draft(edited.points, 'Leave more space between sections.'))).toBe(false)
+    expect(showDriftCones({ ...state, editor: reduceEditor(edited, { type: 'cancel-gesture' }) })).toBe(true)
+  })
+
+  it('hides cones during a road stroke and restores them on cancellation without recompiling', () => {
+    const { layer, markings } = fixture()
+    const view = { centerX: 200, centerY: 0, width: 390, height: 844, zoom: 1, rotation: 0 }
+    const state = draft([{ x: 0, y: 0 }, { x: 400, y: 0 }], undefined)
+    layer.render(state, view)
+    const editor = reduceEditor(reduceEditor(state.editor, { type: 'begin-gesture' }),
+      { type: 'add-point', point: { x: 490, y: 0, surface: 'street' } })
+    layer.render({ ...state, editor }, view)
+    expect(markings.hide).toHaveBeenCalledOnce()
+    layer.render({ ...state, editor: reduceEditor(editor, { type: 'cancel-gesture' }) }, view)
+    expect(markings.setCourse).toHaveBeenCalledOnce()
+    expect(markings.render).toHaveBeenCalledTimes(2)
   })
 
   it('shares a stable closed control array with editor geometry and zone placement for circuits', () => {
