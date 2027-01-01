@@ -128,12 +128,22 @@ function decodeLineup(raw: readonly unknown[]) {
   }
   return { rounds }
 }
+function defaultDriftConditions(settings: CupRoundSettings | undefined): boolean {
+  return settings?.lighting === 'day' && settings.weather === 'clear'
+}
+
+/** Older lineup clients reject custom Drift conditions. Require a compatible release before activation. */
+export function cupDriftUsesCustomConditions(calibration: MixedCupCalibration | undefined, settings: readonly CupRoundSettings[] | undefined): boolean {
+  return !!calibration && cupTargets(calibration).some((target, index) =>
+    target.kind === 'drift' && !defaultDriftConditions(settings?.[index]))
+}
+
 export function validCupCalibration(scoring: unknown, value: unknown, settings: readonly CupRoundSettings[] | undefined) {
   const calibration = decodeMixedCupCalibration(value)
   if (!calibration || cupScoring(calibration) !== scoring || !settings) return false
   const targets = cupTargets(calibration)
-  return targets.length === settings.length && targets.every((target, index) => target.kind === 'race' ||
-    (settings[index]?.lighting === 'day' && settings[index]?.weather === 'clear'))
+  return targets.length === settings.length && targets.every((_, index) => settings[index] !== undefined) &&
+    ('rounds' in calibration || !cupDriftUsesCustomConditions(calibration, settings))
 }
 
 export function scoreCupRound(target: CupRoundTarget, result: MixedCupRoundResult): number {

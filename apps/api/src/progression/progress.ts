@@ -254,11 +254,11 @@ export const grantVerifiedOutfit = grantCollectibleOutfit;
 
 /** Internal-only boundary: callers must have independently verified the activity.
  * Never register a public HTTP endpoint that forwards a client-supplied QuestEvent. */
-export function recordVerifiedActivity(current: PlayerProgress, now: number, activityId: string, event: QuestEvent): PlayerProgress {
+export function recordVerifiedActivity(current: PlayerProgress, now: number, activityId: string, event: QuestEvent, occurredAt = now): PlayerProgress {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(activityId)) throw new Error("Invalid verified activity ID");
   const refreshed = refreshProgress(current, now);
   if (refreshed.activityIds.includes(activityId)) return refreshed;
-  const ledger = advanceQuests(refreshed.ledger, now, event);
+  const ledger = advanceQuests(refreshed.ledger, now, event, occurredAt);
   if (ledger === refreshed.ledger) return refreshed;
   return { ...refreshed, ledger, activityIds: [...refreshed.activityIds, activityId] };
 }
@@ -409,3 +409,4 @@ function earnedAndGiftedAvatars(current: PlayerProgress): AvatarReward[] {
   }
   return [...rewards.values()]
 }
+

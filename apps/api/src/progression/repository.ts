@@ -334,7 +334,7 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
   throw new HttpError(HTTP_STATUS.conflict, 'Ledger initialization changed; retry.');
 }
 
-interface RewardDeliveryContext { readonly now: number; readonly cupSkinId?: VehicleSkinId | undefined }
+interface RewardDeliveryContext { readonly now: number; readonly cupSkinId?: VehicleSkinId | undefined; readonly verifiedQuestProgress?: true }
 type RewardChangeContext = number | RewardDeliveryContext
 type PersistProgressContext = RewardDeliveryContext & { readonly economy: EconomyCommand | undefined }
 
@@ -347,9 +347,17 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
 }
 
 
-/** Server-owned non-paint reward projection. The authority and progress are in
- * the same owner partition; never initialize a deleted account or create a
- * paint/quest receipt while recovering a pending Cup proof. */
+function sameFencedLedger(current: PlayerProgress, next: PlayerProgress, context: RewardDeliveryContext): boolean {
+  if (next.ledger === current.ledger) return true
+  const before = current.ledger
+  const after = next.ledger
+  return context.verifiedQuestProgress === true && before.inventory === after.inventory && before.balance === after.balance &&
+    before.paintGarage === after.paintGarage && before.version === after.version
+}
+
+/** Server-owned non-paint reward projection. An explicitly verified quest update
+ * may advance counts only; it cannot grant or spend paint. Preserve old period
+ * rewards before committing any rollover. The owner fence and progress commit together. */
 export async function changeFencedProgress(config: ApiConfig, userId: string,
   change: (current: PlayerProgress) => PlayerProgress, fence: () => Promise<OperationInput>, context: RewardDeliveryContext = { now: Date.now() }): Promise<PlayerProgress> {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -361,9 +369,10 @@ export async function changeFencedProgress(config: ApiConfig, userId: string,
     // and a read which already contains the deletion marker cannot grant.
     const guard = await fence()
     const next = change(current)
-    if (next.id !== current.id || next.userId !== userId || next.ledger !== current.ledger)
+    if (next.id !== current.id || next.userId !== userId || !sameFencedLedger(current, next, context))
       throw new Error('Fenced progression must not change paint or account identity.')
     if (next === current) return current
+    if (next.ledger !== current.ledger) await preserveExpiredQuestRewards(config, current, context.now)
     const document = nextDocument(current, next)
     const guestFence = await guestActivityFence(config, userId)
     const grants = progressionRewardGrants(current, next, context.now, context.cupSkinId)

@@ -38,6 +38,7 @@ export interface PrivateTrackInspection {
 }
 
 interface ValidatorModule {
+  frozenDriftMasteryCourse(content: string, id: string, laps: number, seconds: number): string
   preparePublishedDrift(content: string): Promise<OwnedCupTrack | undefined>
   officialCupCourseExport(id: string): string | undefined
   previewFrozenCupCourse(content: string, id: string): { name: string; preview: TrackCatalogPreview }
@@ -112,4 +113,9 @@ export async function previewFrozenCupCourse(content: string, id: string) {
 
 export async function preparePublishedDrift(content: string) {
   return (await validator()).preparePublishedDrift(content)
+}
+
+
+export async function frozenDriftMasteryCourse(content: string, id: string, laps: number, seconds: number): Promise<string> {
+  return (await validator()).frozenDriftMasteryCourse(content, id, laps, seconds)
 }

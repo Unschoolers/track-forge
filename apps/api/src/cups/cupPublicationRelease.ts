@@ -137,3 +137,16 @@ export function requireCupLineupRelease(body: Record<string, unknown>): void {
   if (!cupLineupReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release clients that support per-round Cup scoring before publishing.')
   requireCupPublicationRelease(body)
 }
+
+/** A previous lineup client rejects non-default Drift lighting and weather. */
+export function cupDriftConditionsReleasePolicy(): CupPublicationPolicy | null {
+  const policy = cupLineupReleasePolicy()
+  if (!policy || process.env.TRACKFORGE_CUP_DRIFT_CONDITIONS_GITHUB_BUILD !== policy.github ||
+      (policy.play !== null && process.env.TRACKFORGE_CUP_DRIFT_CONDITIONS_PLAY_BUILD !== policy.play)) return null
+  return policy
+}
+
+export function requireCupDriftConditionsRelease(body: Record<string, unknown>): void {
+  if (!cupDriftConditionsReleasePolicy()) throw new HttpError(HTTP_STATUS.conflict, 'Release clients that support Drift lighting and weather before publishing.')
+  requireCupPublicationRelease(body)
+}

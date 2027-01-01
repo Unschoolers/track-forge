@@ -12,26 +12,30 @@ import { validatedCupRoundGhost, type GhostRow } from './cupVerifiedRoundStore.j
 import { verifiedCupScoreAddress, nextRetirement, type StoredScore } from './cupVerifiedScoreRetirement.js'
 import { observeAdmittedProof, proofChange, type PartitionProofRef } from './cupPartitionProof.js'
 import { commitParticipant, cupConflict, observeParticipant, participantWrite, partitionSelection, readPartitionProof, PARTITION_RETRIES, type ParticipantContext } from './cupPartitionParticipant.js'
-import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
+import { completedDriftFacts } from './cupDriftCompletion.js'
+import { reopenDriftCompletion } from './cupOwnerInventory.js'
+import { completionId, mergeDriftCompletionRounds, validCompletionIntent, type CompletionIntent } from './cupCompletionIntent.js'
 import type { CupWrite } from './cupPartitionRepository.js'
 
 
 async function completionWrite(config: ApiConfig, context: ParticipantContext, row: OrderedCupAttempt, receivedAt: number): Promise<CupWrite[]> {
   const ref = { userId: row.userId, week: row.attempt.week }
   const acceptance = await cupSeasonAcceptance(config, receivedAt)
+  const driftRounds = await completedDriftFacts(config, row, receivedAt)
+  if (driftRounds.length) await reopenDriftCompletion(config, ref)
   const intent: CompletionIntent = { id: completionId(ref), kind: 'cup-completion-intent', ttl: -1,
     ...ref, revision: row.attempt.revision, projectionId: finalCupProjectionId(row),
-    ...acceptance }
+    ...acceptance, ...(driftRounds.length ? { driftRounds } : {}) }
   const saved = await context.repository.read<CompletionIntent>(intent.id, context.gate.sessionToken)
   if (!saved) return [{ kind: 'create', document: intent }]
-  if (saved.document.kind !== intent.kind || saved.document.userId !== ref.userId ||
-      saved.document.week !== ref.week || saved.document.revision !== intent.revision)
+  if (!validCompletionIntent(saved.document, ref, intent.revision))
     throw new Error('Cup completion intent identity conflicts.')
-  if (acceptance.forgeAcceptedAt !== undefined && saved.document.forgeAcceptedAt === undefined) {
-    const document = { ...saved.document, ...acceptance }
-    return [{ kind: 'replace', document, etag: saved.etag }]
-  }
-  return []
+  const season = acceptance.forgeAcceptedAt !== undefined && saved.document.forgeAcceptedAt === undefined
+  const merged = mergeDriftCompletionRounds(saved.document.driftRounds, driftRounds)
+  if (!season && merged === saved.document.driftRounds) return []
+  const document: CompletionIntent = { ...saved.document, ...(season ? acceptance : {}),
+    ...(merged ? { driftRounds: merged } : {}) }
+  return [{ kind: 'replace', document, etag: saved.etag }]
 }
 
 async function validateCompletedRounds(context: ParticipantContext, row: OrderedCupAttempt, final: CupProofAdmissionJob) {
@@ -157,3 +161,4 @@ export async function withdrawPartitionedCup(config: ApiConfig, ref: OrderedAtte
   }
   return cupConflict('Cup withdrawal changed. Retry.')
 }
+

@@ -1,7 +1,8 @@
 import { withDriftBests } from './driftBests'
 import type { AppCommand, AppSnapshot, DriftDraft, DriftOverlay } from '../appState'
 import type { DriftBestStore } from '../ports/driftBestStore'
-import { isCarId, type CarId, type Track } from '@/domain/model'
+import { isCarId, isLightingMode, type CarId, type Track } from '@/domain/model'
+import { isWeatherId } from '@/domain/race/weather'
 import { circuit, sprint, type Layout } from '@/domain/race/driftLayouts'
 import { driftRoadIssue, layoutFromRoad } from '@/domain/track/driftTrack'
 import { createEditorState } from '@/domain/editor/editorState'
@@ -106,6 +107,10 @@ export class DriftCourseFlow {
       case 'edit-drift-course':
         if (overlay.type === 'drift') this.edit(state, overlay, command.car)
         return true
+      case 'set-drift-lighting':
+      case 'set-drift-weather':
+        if (overlay.type === 'drift') this.setPresentation(state, overlay, command)
+        return true
       case 'prepare-drift':
         if (overlay.type === 'drift') this.prepare(state, overlay)
         return true
@@ -122,6 +127,16 @@ export class DriftCourseFlow {
     if (command.type === 'new-drift-course') this.practice(state, layout)
     else if (this.owner && state.overlay.type === 'track-name' && state.overlay.purpose === 'create') {
       this.deps.startDraft({ ...layout, points: [] })
+    }
+  }
+
+  private setPresentation(state: AppSnapshot, overlay: DriftOverlay,
+    command: Extract<AppCommand, { type: 'set-drift-lighting' | 'set-drift-weather' }>): void {
+    if (!overlay.solo || overlay.result || !this.owner || !isCarId(command.car) || !this.deps.available(state)) return
+    if (command.type === 'set-drift-lighting' && isLightingMode(command.lighting)) {
+      this.show(state, { ...overlay, car: command.car, lighting: command.lighting })
+    } else if (command.type === 'set-drift-weather' && isWeatherId(command.weather)) {
+      this.show(state, { ...overlay, car: command.car, weather: command.weather })
     }
   }
 

@@ -17,8 +17,8 @@ describe('admin player progression summary', () => {
     expect(view.textContent).toContain('Driver progression')
     expect(view.textContent).toContain('Build a track')
     expect(view.textContent).toContain('Finish multiplayer races')
-    const dailyFinish = [...view.querySelectorAll<HTMLProgressElement>('progress')].find(item => item.getAttribute('aria-label') === 'Finish races daily progress')
-    const weeklyFinish = [...view.querySelectorAll<HTMLProgressElement>('progress')].find(item => item.getAttribute('aria-label') === 'Finish races weekly progress')
+    const dailyFinish = [...view.querySelectorAll<HTMLProgressElement>('progress')].find(item => item.getAttribute('aria-label') === 'Finish races or score in verified Drift daily progress')
+    const weeklyFinish = [...view.querySelectorAll<HTMLProgressElement>('progress')].find(item => item.getAttribute('aria-label') === 'Finish races or score in verified Drift weekly progress')
     expect(dailyFinish?.max).toBe(3)
     expect(weeklyFinish?.max).toBe(15)
     expect(view.querySelectorAll('img')).toHaveLength(0)
@@ -51,3 +51,4 @@ describe('admin player progression summary', () => {
     expect(view.textContent).not.toContain('Legendary racer card')
   })
 })
+

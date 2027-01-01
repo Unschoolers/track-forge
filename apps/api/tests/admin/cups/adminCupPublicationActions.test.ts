@@ -6,6 +6,7 @@ import { readDraftCertification } from '../../../src/admin/cups/adminCupCertific
 import { readCupPracticeReceipt } from '../../../src/admin/cups/adminCupPracticeReceipt.js'
 import { publishCupDraft, cancelScheduledCup } from '../../../src/admin/cups/adminCupPublication.js'
 import { checkDedicatedCupStorage } from '../../../src/cups/cupStorageReadiness.js'
+import { LINEUP_CUP_SCORING } from '../../../../../src/domain/race/mixedCup.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import type { ApiConfig } from '../../../src/infrastructure/config.js'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../../src/domain/race/cupLeaderboard.js'
@@ -89,6 +90,24 @@ it('reports the dedicated cutover blocker without demanding historical Strong co
   vi.mocked(checkDedicatedCupStorage).mockResolvedValueOnce(false)
   expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ storageReady: false, publicationAvailable: false,
     storageBlocker: 'Dedicated Cup storage must use /cupId.' })
+})
+
+it('reports the new Drift conditions release blocker independently of calibration', async () => {
+  const lineup = { ...snapshot, week: WEEKLY_CUP_START + 28, scoring: LINEUP_CUP_SCORING,
+    calibration: { rounds: [{ kind: 'drift', driftPoints: 500, driftSeconds: 30 }] },
+    roundSettings: [{ laps: 1, lighting: 'night', weather: 'thunderstorm' }], trackIds: snapshot.trackIds.slice(0, 1) } as const
+  vi.mocked(previewCupPublication).mockResolvedValue({ ...preview, configuration: { ...preview.configuration, snapshot: lineup } })
+  vi.mocked(checkDedicatedCupStorage).mockResolvedValue(true)
+  for (const prefix of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED', 'SHIFTED', 'TUNED', 'MIXED', 'LINEUP']) {
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_GITHUB_BUILD`, policy.github)
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_PLAY_BUILD`, policy.play)
+  }
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_GITHUB_BUILD', '')
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_PLAY_BUILD', '')
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: false, releasePolicy: null })
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_GITHUB_BUILD', policy.github)
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_PLAY_BUILD', policy.play)
+  expect(await adminPublicationReadiness(config, draft, 0)).toMatchObject({ publicationAvailable: true, releasePolicy: policy })
 })
 
 it('enables owner readiness with valid storage metadata and verified release without a rehearsal record', async () => {

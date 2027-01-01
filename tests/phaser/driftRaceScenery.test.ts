@@ -5,6 +5,7 @@ import { driftTrack, sprint } from '@/domain/race/driftLayouts'
 import { activeTexturePaint } from '@/domain/track/environmentAppearance'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import type { TexturePaint } from '@/domain/track/texturePaint'
+import { createDriftParking } from '@/phaser/rendering/driftGround'
 import { createDriftRaceGround } from '@/phaser/rendering/raceScenery'
 
 const art = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ const art = vi.hoisted(() => ({
 }))
 
 vi.mock('phaser', () => ({ default: { Scene: class {} } }))
-vi.mock('@/phaser/rendering/driftGround', () => ({ createDriftParking: () => art.parking }))
+vi.mock('@/phaser/rendering/driftGround', () => ({ createDriftParking: vi.fn(() => art.parking) }))
 vi.mock('@/phaser/rendering/groundPaintRenderer', () => ({
   GroundPaintRenderer: class { render = art.paint.render; destroy = art.paint.destroy },
 }))
@@ -38,7 +39,7 @@ describe('Drift race ground', () => {
   it('renders cones on the parking lot without creating ground paint or a themed atlas', () => {
     const ground = createDriftRaceGround(new Phaser.Scene(), track, path, course)
     ground.render(view, false, 'cityscape', false, activeTexturePaint(track))
-    expect(art.parking.render).toHaveBeenCalledWith(view)
+    expect(art.parking.render).toHaveBeenCalledExactlyOnceWith(view, false)
     expect(art.paint.render).not.toHaveBeenCalled()
     expect(art.standard.render).not.toHaveBeenCalled()
     expect(art.markings.setCourse).toHaveBeenCalledExactlyOnceWith(path, course)
@@ -59,6 +60,29 @@ describe('Drift race ground', () => {
     expect(art.standard.render).not.toHaveBeenCalled()
     ground.destroy()
     expect(art.paint.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('uses wet parking art and night lighting without losing the cones', () => {
+    const city = { ...track, cityscapeAppearance: { texturePaint: paint } }
+    const scene = new Phaser.Scene()
+    const ground = createDriftRaceGround(scene, city, path, course, 'wet')
+    ground.render(view, true, 'cityscape', false, activeTexturePaint(city))
+    expect(createDriftParking).toHaveBeenCalledExactlyOnceWith(scene, true)
+    expect(art.parking.render).toHaveBeenCalledExactlyOnceWith(view, true)
+    expect(art.paint.render).toHaveBeenCalledExactlyOnceWith(view, paint, true, 'cityscape')
+    expect(art.markings.render).toHaveBeenCalledAfter(art.paint.render)
+    expect(art.standard.render).not.toHaveBeenCalled()
+    ground.destroy()
+  })
+
+  it('uses the snow-covered environment renderer while keeping the cone route', () => {
+    const ground = createDriftRaceGround(new Phaser.Scene(), track, path, course, 'snow')
+    ground.render(view, false, 'cityscape', false, activeTexturePaint(track))
+    expect(createDriftParking).not.toHaveBeenCalled()
+    expect(art.standard.render).toHaveBeenCalledExactlyOnceWith(view, false, 'cityscape', false, activeTexturePaint(track))
+    expect(art.markings.render).toHaveBeenCalledWith(view)
+    ground.destroy()
+    expect(art.standard.destroy).toHaveBeenCalledOnce()
   })
 
   it('uses the active non-Cityscape material and preserves the cone route', () => {

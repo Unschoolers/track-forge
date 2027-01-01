@@ -2,7 +2,7 @@ import { MAX_HISTORY_RACES } from '../../../../src/domain/progression/progressio
 import { beatsGhost } from '../../../../src/domain/track/creatorGhostChallenge.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
-import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, MAX_DRIVER_MASTERY_COURSES, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type GhostMasteryReason, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
+import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, hasDriverMasteryCapacity, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type GhostMasteryReason, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import type { DifficultyId, GhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from '../http/httpError.js'
@@ -94,6 +94,7 @@ export function preserveLegacyReactions(progress: DriverProgress): DriverProgres
 
 export function publicDriverProgress(progress: DriverProgress): DriverProgressSnapshot {
   return { totalXp: progress.totalXp, mastery: progress.mastery,
+    ...(progress.driftMastery === undefined ? {} : { driftMastery: progress.driftMastery }),
     ...(progress.giftedReactionIds === undefined ? {} : { giftedReactionIds: progress.giftedReactionIds }),
     legacyReactionLevel: preserveLegacyReactions(progress).legacyReactionLevel ?? 0,
     ...(progress.claimedLevels === undefined ? {} : { claimedLevels: progress.claimedLevels }) }
@@ -174,7 +175,7 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
   if (!ticket || ticket.id !== raceId) throw new HttpError(HTTP_STATUS.conflict, 'No active XP race authorization.')
   validateFinish(ticket, finish, now)
   const previous = progress.mastery[ticket.course]
-  const eligible = ticket.masteryEligible && (previous !== undefined || Object.keys(progress.mastery).length < MAX_DRIVER_MASTERY_COURSES)
+  const eligible = ticket.masteryEligible && (previous !== undefined || hasDriverMasteryCapacity(progress))
   const before = previous ?? emptyTrackMastery()
   const award = driverRaceAward(before, {
     car: ticket.car, competitiveWin: finish.competitiveWin, hardDifficulty: ticket.difficulty === 'hard',

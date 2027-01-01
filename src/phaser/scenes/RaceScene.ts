@@ -179,11 +179,11 @@ export class RaceScene extends Phaser.Scene {
     const night = setup?.lighting === 'night'
     const lowQuality = snapshot.preferences.graphicsQuality === 'low'
     const environment = normalizeTrackEnvironmentId(track.environmentId)
+    preloadWetRoadNormal(this, environment, setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
     if (setup?.driftTrial) {
       queueDriftRaceLoad(this, this.raceSession, track, { night, lowQuality, geometry: this.geometry })
       return
     }
-    preloadWetRoadNormal(this, environment, setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
     // Nearby arms a shared clock. Only a local launch can wait for more slices.
     if (setup && setup.mode !== 'nearby' && !setup.editorTestDrive) {
       const geometry = this.geometry.get(track)
@@ -279,10 +279,12 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createDriftLayers(track: Track, geometry: TrackGeometry, night: boolean, course: DriftCourse): void {
-    this.groundRenderer = createDriftRaceGround(this, track, geometry.path, course)
-    if (track.scenery?.length) this.environmentSceneryRenderer = raceSceneryRenderer(this, 'none')
-    this.createScenery(track, geometry, night, { surface: 'none', trees: track.trees.length > 0, roadClearance: DRIFT_ZONE_ROAD_CLEARANCE })
+    const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
+    this.groundRenderer = createDriftRaceGround(this, track, geometry.path, course, surface)
+    if (track.scenery?.length) this.environmentSceneryRenderer = raceSceneryRenderer(this, surface)
+    this.createScenery(track, geometry, night, { surface, trees: track.trees.length > 0, roadClearance: DRIFT_ZONE_ROAD_CLEARANCE })
     this.renderGroundPresentation(night)
+    if (surface !== 'none') this.createWeatherEffects(geometry, night, track)
   }
 
   private createEffectLayers(night: boolean, snapshot: AppSnapshot, tireColors: PlayerTireColors | undefined): void {
@@ -366,9 +368,13 @@ export class RaceScene extends Phaser.Scene {
         animate: quality !== 'low' && webgl, elevation: this.updateRoadRibbonVisibility?.bitmap?.elevation,
       })
     }
-    this.raceWeather = createRaceWeather(this, weather, geometry, {
-      night, quality,
-      environment, reducedMotion: this.reducedMotion, track,
+    this.createWeatherEffects(geometry, night, track)
+  }
+
+  private createWeatherEffects(geometry: TrackGeometry, night: boolean, track: Track): void {
+    this.raceWeather = createRaceWeather(this, this.raceSession.snapshot().setup?.weather, geometry, {
+      night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
+      environment: normalizeTrackEnvironmentId(track.environmentId), reducedMotion: this.reducedMotion, track,
     })
   }
 

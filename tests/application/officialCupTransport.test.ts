@@ -102,6 +102,24 @@ it('binds the mixed Drift deadline and verified score to the selected attempt an
     mixed, ticket)).toThrow('result differs')
 })
 
+it('binds configured Drift lighting and weather to the official ticket', async () => {
+  const lineup: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot, scoring: LINEUP_CUP_SCORING,
+    roundSettings: [{ laps: 1, lighting: 'night', weather: 'thunderstorm' }],
+    calibration: { rounds: [{ kind: 'drift', driftPoints: 500, driftSeconds: 35 }] } } }
+  const cup = { attemptId, revision, roundIndex: 0, lighting: 'night', weather: 'thunderstorm', driftSeconds: 35 }
+  const session = { sessionId: attemptId, trackId: await personalHash(JSON.stringify(['weekly-cup-course', track.id])),
+    revision: version, physicsVersion: version, issuedAt: 1, expiresAt: 900001,
+    setup: { car: lineup.snapshot.car, laps: 1, seed: 1, cup } }
+  const attempt = decodeOfficialAttempt({ protocol: 1, attempt: { ...row, scoring: LINEUP_CUP_SCORING,
+    status: 'issued', mixedRoundResults: [], session } }, lineup)
+  if (!attempt) throw new Error('Missing fixture attempt.')
+  expect(await officialRoundTicket(attempt, lineup, track, version)).toEqual(session)
+  for (const change of [{ lighting: 'day' }, { weather: 'clear' }]) {
+    await expect(officialRoundTicket({ ...attempt, session: { ...session, setup: { ...session.setup, cup: { ...cup, ...change } } } },
+      lineup, track, version)).rejects.toThrow('frozen course')
+  }
+})
+
 it('requires the scoring revision and each verified result to match the frozen lineup', () => {
   const lineup: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot, scoring: LINEUP_CUP_SCORING,
     calibration: { rounds: [{ kind: 'drift', driftPoints: 500, driftSeconds: 35 }] } } }

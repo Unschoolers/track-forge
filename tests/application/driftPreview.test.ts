@@ -301,6 +301,68 @@ describe('player Solo Drift preview', () => {
     })
 })
 
+describe('Solo Drift presentation', () => {
+  it.each(['thunderstorm', 'snowstorm'] as const)('keeps %s and night through tuning, appearance, finish and retry without changing the score', async weather => {
+    const bests = driftBestStore()
+    const { app, race, writes } = fixture(true, manualPreferences, undefined, bests)
+    app.dispatch(raceLibrary)
+    app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
+    app.dispatch({ type: 'set-drift-lighting', car: 'red', lighting: 'night' })
+    app.dispatch({ type: 'set-drift-weather', car: 'blue', weather })
+    const selection = { type: 'drift', solo: true, layout: sprint, car: 'blue', lighting: 'night', weather }
+    expect(app.snapshot().overlay).toMatchObject(selection)
+    app.dispatch({ type: 'tune-drift', car: 'blue' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'drift', editor: selection })
+    app.dispatch({ type: 'close-overlay' })
+    app.dispatch({ type: 'appearance-drift', car: 'blue' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'drift', restoreTab: 'paint', editor: selection })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toMatchObject(selection)
+
+    app.dispatch(startDrift)
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    expect(race.snapshot().setup).toMatchObject({ car: 'blue', lighting: 'night', weather })
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(app.snapshot().overlay).toMatchObject({ ...selection, result: { finished: true, score: 1130 } })
+    const target = requireFixture(bests.record.mock.calls[0]?.[1])
+    app.dispatch(startDrift)
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    expect(race.snapshot().setup).toMatchObject({ car: 'blue', lighting: 'night', weather })
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+
+    app.dispatch({ type: 'prepare-drift' })
+    app.dispatch({ type: 'set-drift-lighting', car: 'blue', lighting: 'day' })
+    app.dispatch({ type: 'set-drift-weather', car: 'blue', weather: 'clear' })
+    expect(app.snapshot().overlay).toMatchObject({ ...selection, lighting: 'day', weather: 'clear', bests: { blue: { score: 1130 } } })
+    app.dispatch(startDrift)
+    await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(bests.record.mock.calls.map(call => call[1])).toEqual([target, target, target])
+    expect(app.snapshot().overlay).toMatchObject({ ...selection, lighting: 'day', weather: 'clear',
+      result: { finished: true, score: 1130 } })
+    for (const write of writes) expect(write).not.toHaveBeenCalled()
+  })
+
+  it('does not apply Solo presentation commands outside setup or write preferences', () => {
+    const { app, preferencesStore } = fixture()
+    const lighting = { type: 'set-drift-lighting', car: 'blue', lighting: 'night' } as const
+    const weather = { type: 'set-drift-weather', car: 'blue', weather: 'snowstorm' } as const
+    app.dispatch(lighting)
+    app.dispatch(weather)
+    app.dispatch({ type: 'appearance-drift', car: 'blue' })
+    expect(app.snapshot().overlay.type).toBe('none')
+    app.dispatch(openDrift)
+    app.dispatch(lighting)
+    app.dispatch(weather)
+    app.dispatch({ type: 'appearance-drift', car: 'blue' })
+    expect(app.snapshot().overlay).toEqual({ type: 'drift' })
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+  })
+})
+
 describe('Solo Drift personal bests', () => {
   it('isolates bests by account and preserves the existing owner record', () => {
     const bests = driftBestStore()

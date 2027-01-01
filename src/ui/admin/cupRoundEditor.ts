@@ -79,7 +79,7 @@ const MAX_DRAFT_BYTES = 1_500_000
 function driftRules(round: Round) {
   if (round.timer !== undefined) return { seconds: round.timer, laps: Number(round.laps.value) }
   const preset = round.drift.selected()
-  return preset ? { seconds: preset.seconds, laps: preset.settings.laps } : round.picker.drift()
+  return preset ? { seconds: preset.seconds, laps: preset.laps } : round.picker.drift()
 }
 interface RoundControls { busy: boolean; count: number; move: (index: number, direction: -1 | 1) => void; remove: (index: number) => void }
 function renderRound(round: Round, index: number, { busy, count, move, remove }: RoundControls) {
@@ -94,7 +94,8 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
   round.picker.setBusy(busy)
   round.drift.setBusy(busy)
   const settings = element('div', 'admin-cup-round-settings')
-  settings.append(field('Laps', round.laps), field('Lighting', round.lighting), field('Weather', round.weather))
+  const lapsField = field('Laps', round.laps)
+  settings.append(lapsField, field('Lighting', round.lighting), field('Weather', round.weather))
   const actions = element('div', 'admin-actions')
   const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
   const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')
@@ -112,9 +113,11 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
     if (preset) round.picker.summary.textContent = preset.name
     else if (round.file.files?.[0]) round.picker.summary.textContent = round.file.files[0].name
     heading.textContent = `ROUND ${index + 1}${type}`
-    settings.hidden = Boolean(rules)
+    lapsField.hidden = Boolean(rules)
+    round.laps.disabled = busy || Boolean(rules)
+    settings.classList.toggle('admin-cup-round-settings--drift', Boolean(rules))
     detail.hidden = !rules
-    if (rules) detail.textContent = `${rules.laps} lap${rules.laps === 1 ? '' : 's'} · ${rules.seconds}s limit · Day · Clear`
+    if (rules) detail.textContent = `${rules.laps} lap${rules.laps === 1 ? '' : 's'} · ${rules.seconds}s limit`
   }
   round.refresh()
   card.append(detail, settings, actions)
@@ -141,9 +144,7 @@ async function readRounds(rounds: readonly Round[]) {
   if (problem) throw new Error(problem)
   const rules = rounds.map(driftRules)
   const settings = decodeCupRoundSettings(rounds.map((round, index) => {
-    const drift = rules[index]
-    if (drift) return { laps: drift.laps, lighting: 'day', weather: 'clear' }
-    return { laps: Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value }
+    return { laps: rules[index]?.laps ?? Number(round.laps.value), lighting: round.lighting.value, weather: round.weather.value }
   }), rounds.length)
   if (!settings) throw new Error('Invalid race conditions.')
   const tracks = await Promise.all(rounds.map(readTrack))

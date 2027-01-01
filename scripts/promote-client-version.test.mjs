@@ -13,6 +13,7 @@ function runPromotion(scenario, contract) {
 if [[ "$*" == *"config appsettings list"* ]]; then echo 3665.1; exit 0; fi
 [[ "$*" == *"config appsettings set"* ]] || exit 1
 case "$PROMOTION_CONTRACT" in
+  cup-drift-conditions-v1) extra="MIXED LINEUP DRIFT_CONDITIONS" ;;
   cup-lineup-v2) extra="MIXED LINEUP" ;;
   cup-mixed-v1) extra="MIXED" ;;
   cup-tuned-v1) extra="" ;;
@@ -21,7 +22,8 @@ esac
 for name in ADVANCE CALENDAR ROUND_RULES VERIFIED SHIFTED TUNED $extra; do
   [[ "$*" == *"TRACKFORGE_CUP_\${name}_GITHUB_BUILD=3665.1"* ]] || exit 1
 done
-if [[ "$PROMOTION_CONTRACT" != cup-lineup-v2 && "$*" == *TRACKFORGE_CUP_LINEUP_GITHUB_BUILD=* ]]; then exit 1; fi
+if [[ "$PROMOTION_CONTRACT" != cup-lineup-v2 && "$PROMOTION_CONTRACT" != cup-drift-conditions-v1 && "$*" == *TRACKFORGE_CUP_LINEUP_GITHUB_BUILD=* ]]; then exit 1; fi
+if [[ "$PROMOTION_CONTRACT" != cup-drift-conditions-v1 && "$*" == *TRACKFORGE_CUP_DRIFT_CONDITIONS_GITHUB_BUILD=* ]]; then exit 1; fi
 echo "$*" > "$PROMOTION_STATE"
 `, { mode: 0o755 })
     writeFileSync(join(dir, 'curl'), `#!/bin/bash\nif [[ "$*" == *"OPTIONS"* ]]; then printf '%s\\r\\n' '${scenario === 'missing-header' ? 'Access-Control-Allow-Headers: authorization' : 'Access-Control-Allow-Headers: authorization,x-trackforge-client'}'; elif [[ "$*" == *"X-TrackForge-Client:"* ]]; then echo '{"required":false,"minimum":"3665.1"}'; else echo '{"required":true}'; fi\n`, { mode: 0o755 })
@@ -38,6 +40,11 @@ test('checks the configured production API before accepting an unchanged minimum
   assert.match(result.stdout, /Release policy already current/)
 })
 
+
+test('Drift conditions promotion enforces its own and all earlier floors', () => {
+  const result = runPromotion('ok', 'cup-drift-conditions-v1')
+  assert.equal(result.status, 0, result.stderr)
+})
 
 test('lineup promotion enforces v2 and every earlier floor', () => {
   const result = runPromotion('ok', 'cup-lineup-v2')

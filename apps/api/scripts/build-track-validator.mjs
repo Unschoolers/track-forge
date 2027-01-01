@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 const root = new URL('../../../', import.meta.url)
 const entries = {
   'cup-optimizer': ['optimizeCupRound'],
-  'track-validator': ['validateTrack'],
+  'track-validator': ['validateTrack', 'frozenDriftMasteryCourse'],
   'race-verifier': ['simulateReplay', 'simulateCupDriftReplay'],
   'arcade-verifier': ['validateArcadeLevel', 'verifyArcadeProof'],
   'drift-publication-verifier': ['verifyDriftPublicationProof'],
@@ -25,3 +25,4 @@ for (const [name, exports] of Object.entries(entries)) {
     if (typeof loaded[entry] !== 'function') throw new Error(`Missing server bundle entry: ${entry}`)
   }
 }
+

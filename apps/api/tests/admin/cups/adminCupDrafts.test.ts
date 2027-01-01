@@ -154,7 +154,12 @@ it('pins each target and clock to its own round and rejects cross-version drafts
   expect(snapshotFromDraft(draft)).toMatchObject({ scoring: LINEUP_CUP_SCORING, calibration: { rounds } })
   const swapped = await prepareCupDraft({ ...lineup, calibration: { rounds: [rounds[1], drift, race] } }, now, validate)
   expect(cupSnapshotRevision(snapshotFromDraft(swapped))).not.toBe(cupSnapshotRevision(snapshotFromDraft(draft)))
+  const roundSettings = [{ ...day, lighting: 'night', weather: 'thunderstorm' }, { ...day, weather: 'snowstorm' }, day]
+  const configured = await prepareCupDraft({ ...lineup, roundSettings }, now, validate)
+  expect(snapshotFromDraft(configured)).toMatchObject({ roundSettings, calibration: { rounds } })
+  expect(configured.id).not.toBe(draft.id)
+  expect(cupSnapshotRevision(snapshotFromDraft(configured))).not.toBe(cupSnapshotRevision(snapshotFromDraft(draft)))
   for (const change of [{ scoring: MIXED_CUP_SCORING }, { calibration: { rounds: [race] } },
-    { roundSettings: [{ ...day, lighting: 'night' }, day, day] }])
+    { roundSettings: [{ ...day, weather: 'fog' }, day, day] }])
     await expect(prepareCupDraft({ ...lineup, ...change }, now, validate)).rejects.toMatchObject({ status: 400 })
 })

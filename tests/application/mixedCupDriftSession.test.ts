@@ -3,17 +3,19 @@ import type { FeedbackPort } from '@/application/ports/feedback'
 import { RaceSession } from '@/application/race/raceSession'
 import { driftTrack, street } from '@/domain/race/driftLayouts'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
-import type { ReplaySetup } from '@/domain/race/replayContract'
+import type { CupReplayContext, ReplaySetup } from '@/domain/race/replayContract'
 import { simulateCupDriftReplay } from '../../apps/api/validation/cupDriftReplay'
 
 const course = freezeCupCourse(driftTrack({ routeKind: 'point-to-point', laps: 1, seconds: 25,
   points: street([{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 950, y: 0 }, { x: 1500, y: 0 }]),
 }), `official-event-${'a'.repeat(64)}`)
 
-function setup(seconds: number): ReplaySetup {
+type Conditions = Pick<CupReplayContext, 'lighting' | 'weather'>
+
+function setup(seconds: number, conditions: Conditions = { lighting: 'day', weather: 'clear' }): ReplaySetup {
   return { car: 'blue', laps: 1, seed: 123,
     cup: { attemptId: '11111111-1111-4111-8111-111111111111', revision: 'b'.repeat(64),
-      roundIndex: 1, lighting: 'day', weather: 'clear', driftSeconds: seconds } }
+      roundIndex: 1, ...conditions, driftSeconds: seconds } }
 }
 
 function createSession() {
@@ -27,7 +29,7 @@ function createSession() {
 
 it('records applied auto throttle, disallows recovery and reproduces the exact Cup Drift finish', async () => {
   const { race, scoreStore, ghostStore, drivingTicks } = createSession()
-  const ticket = setup(25)
+  const ticket = setup(25, { lighting: 'night', weather: 'thunderstorm' })
   const controls = { steering: 0, throttle: 1, braking: false }
   race.startProofCapture(course, ticket, undefined, { driftAutoAccelerate: true })
   race.advance(4, controls)
@@ -40,10 +42,13 @@ it('records applied auto throttle, disallows recovery and reproduces the exact C
   const trial = snapshot.setup?.driftTrial?.read()
   if (capture?.status !== 'complete' || trial?.status !== 'finished') throw new Error('Expected a completed Drift run.')
   expect(capture.controls.some(([, , throttle]) => throttle < 1)).toBe(true)
+  expect(snapshot.setup).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
   expect(snapshot.result).toMatchObject({ outcome: 'finished', practiceOnly: true })
   const replay = await simulateCupDriftReplay(JSON.stringify(course), ticket, capture.controls)
   expect(replay).toMatchObject({ finished: true, timeMicros: Math.round(snapshot.telemetry.elapsed * 1_000_000),
     ticks: trial.ticks, driftPoints: trial.score.banked })
+  expect(await simulateCupDriftReplay(JSON.stringify(course), setup(25), capture.controls)).toEqual(replay)
+  expect(await simulateCupDriftReplay(JSON.stringify(course), setup(25, { lighting: 'day', weather: 'snowstorm' }), capture.controls)).toEqual(replay)
   expect(drivingTicks).toHaveBeenCalled()
   expect(scoreStore.record).not.toHaveBeenCalled()
   expect(ghostStore.record).not.toHaveBeenCalled()

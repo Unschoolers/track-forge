@@ -121,13 +121,14 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     changeEpoch: () => { epoch += 1 } }
 }
 
-it('trains a single Drift in the first slot using its own timer and no rival', async () => {
+it('trains a single Drift in the first slot with its frozen conditions, timer and no rival', async () => {
   const lineup: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot,
-    scoring: LINEUP_CUP_SCORING, trackIds: [drift.id], roundSettings: [{ laps: 2, lighting: 'day', weather: 'clear' }],
+    scoring: LINEUP_CUP_SCORING, trackIds: [drift.id], roundSettings: [{ laps: 2, lighting: 'night', weather: 'snowstorm' }],
     calibration: { rounds: [{ kind: 'drift', driftPoints: 750, driftSeconds: 25 }] },
   } }
   const { app, race, rivalRound, officialAttempt } = await fixture({ lineup })
   app.dispatch(train)
+  expect(race.snapshot().setup).toMatchObject({ laps: 2, lighting: 'night', weather: 'snowstorm' })
   expect(race.snapshot().setup?.driftTrial?.read()).toMatchObject({ status: 'driving', limitTicks: 1500 })
   expect(rivalRound).not.toHaveBeenCalled()
   expect(officialAttempt).not.toHaveBeenCalled()
