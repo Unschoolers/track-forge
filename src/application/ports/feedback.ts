@@ -14,6 +14,9 @@ export const FEEDBACK_EVENT_TYPES = [
   'position-change',
   'finish',
   'boost-ignition',
+  'drift-qualified',
+  'drift-multiplier',
+  'drift-chain-warning',
   'jump-takeoff',
 ] as const
 
@@ -39,11 +42,21 @@ export type FeedbackEvent =
       readonly speedRatio: number
       readonly grounded?: boolean
     }
-  | { readonly type: 'tire-slip'; readonly strength: number; readonly speedRatio?: number; readonly surface?: SurfaceId | 'grass' }
-  | { readonly type: 'landing'; readonly strength: number }
+  | {
+      readonly type: 'tire-slip'
+      readonly strength: number
+      readonly speedRatio?: number
+      readonly surface?: SurfaceId | 'grass'
+      /** Optional 0–1 intensity for the grip-loss haptic. */
+      readonly gripLoss?: number
+    }
+  | { readonly type: 'landing'; readonly strength: number; readonly jump?: true }
   | { readonly type: 'rival'; readonly car: CarId | undefined; readonly proximity: number; readonly pan: number; readonly speedRatio: number }
   | { readonly type: 'curb'; readonly speed: number }
   | { readonly type: 'boost-ignition' }
+  | { readonly type: 'drift-qualified' }
+  | { readonly type: 'drift-multiplier' }
+  | { readonly type: 'drift-chain-warning' }
   | { readonly type: 'jump-takeoff'; readonly strength: number }
   | { readonly type: 'position-change'; readonly direction: 'gain' | 'loss'; readonly place: number }
   | {

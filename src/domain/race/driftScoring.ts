@@ -7,6 +7,8 @@ const EXPIRED_LINK_TICKS = LINK_WINDOW_TICKS + 1
 const BASE_MULTIPLIER_WEIGHT = 2
 const MAX_MULTIPLIER_WEIGHT = 6
 
+export const DRIFT_FEEDBACK_TIMING = { qualification: MINIMUM_SLIDE_TICKS, link: LINK_WINDOW_TICKS } as const
+
 export interface DriftScoreTick {
 	readonly eligible: boolean
 	/** Signed bend ID unique to its lap. Zero denotes a straight. */

@@ -18,6 +18,10 @@ Give the controls the feel of a switch on a steering wheel. A single light click
 | Drive | Rubber, loose grit and a smooth icy scrape | Follow speed, grip and surface contact. Leave space for the engine |
 | Drift and boost | Rising tension, a small catch at full charge, then an air release | Separate ready from activation. Cut the release short if interrupted |
 
+In scored Drift, a short pulse marks a qualified slide. A stronger double pulse replaces it when linking a bend raises the multiplier. A brief filtered hiss sounds when a quarter of a second remains to link the next corner. Recovery, a broken chain or a new scoring tick cancels a pending warning. These cues use the scoring clock and respect the existing sound and vibration settings.
+
+On the road, vibration grows with lateral slip at speed. Curb strikes and landings take priority. A jump landing has a compression and rebound pulse, with a deeper, longer suspension sound on harder impacts.
+
 Use one sound for each action. Replace the shared click wherever a dedicated sound takes over. Keep the existing eight wheel ticks on their current timing. Let boost, rewards and results have the foreground one at a time.
 
 The six reward MP3s are original Track Forge effects synthesized for the paint and card animations. Filtered noise gives the cans their swish and the card its shuffle. Short pitch sweeps supply the impact, and detuned sine partials give the pings their metallic ring. Each cue is a separate stereo render with a short synthesized room tail. They use no external recordings or sample libraries.

@@ -60,6 +60,25 @@ describe('feedback adapters', () => {
     expect(sink.playJumpTakeoff).toHaveBeenCalledTimes(1)
   })
 
+  it('routes the chain warning and jump compression through the effects channel', () => {
+    const sink: ToneSink = {
+      unlock: vi.fn(), play: vi.fn(), playLanding: vi.fn(), playDriftChainWarning: vi.fn(),
+      setEngine: vi.fn(), setSurface: vi.fn(), setSlip: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn(),
+    }
+    const audio = new WebAudioAdapter(() => sink, true)
+    audio.unlock()
+    audio.handle({ type: 'drift-qualified' })
+    audio.handle({ type: 'drift-multiplier' })
+    audio.handle({ type: 'drift-chain-warning' })
+    audio.handle({ type: 'landing', strength: 0.7, jump: true })
+    expect(sink.play).not.toHaveBeenCalled()
+    expect(sink.playDriftChainWarning).toHaveBeenCalledOnce()
+    expect(sink.playLanding).toHaveBeenCalledExactlyOnceWith(0.7, true)
+    audio.setEnabled(false)
+    audio.handle({ type: 'drift-chain-warning' })
+    expect(sink.playDriftChainWarning).toHaveBeenCalledOnce()
+  })
+
   it('stays locked until a gesture then maps continuous and one-shot audio', () => {
     const sink: ToneSink = {
       unlock: vi.fn(),
@@ -157,6 +176,66 @@ describe('feedback adapters', () => {
     ).not.toThrow()
     haptics.destroy()
   })
+})
+
+it('uses sparse grip pulses that grow with slip and yield to curb and landing impacts', () => {
+  let now = 0
+  const vibrate = vi.fn((_pattern: number | number[]) => true)
+  const haptics = new HapticsAdapter(vibrate, true, () => now)
+  const slip = { type: 'tire-slip', strength: 0.75, gripLoss: 0.25 } as const
+  haptics.handle(slip)
+  expect(vibrate).toHaveBeenCalledExactlyOnceWith(10)
+  now = 120
+  haptics.handle({ ...slip, gripLoss: 1 })
+  expect(vibrate).toHaveBeenCalledOnce()
+  now = 300
+  haptics.handle({ ...slip, gripLoss: 1 })
+  expect(vibrate).toHaveBeenLastCalledWith(16)
+  now = 500
+  haptics.handle({ type: 'curb', speed: 125 })
+  haptics.handle(slip)
+  expect(vibrate).toHaveBeenLastCalledWith([12])
+  haptics.handle({ type: 'landing', strength: 0.25, jump: true })
+  now = 550
+  haptics.handle(slip)
+  expect(vibrate).toHaveBeenLastCalledWith([38, 18, 14])
+  haptics.silenceContinuous()
+  expect(vibrate).toHaveBeenLastCalledWith(0)
+  haptics.handle(slip)
+  expect(vibrate).toHaveBeenLastCalledWith(10)
+  haptics.handle({ type: 'surface', surface: 'street', speedRatio: 0, grounded: false })
+  expect(vibrate).toHaveBeenLastCalledWith(0)
+})
+
+it('uses a single beat for qualification and a double beat for the next multiplier', () => {
+  const vibrate = vi.fn((_pattern: number | number[]) => true)
+  const haptics = new HapticsAdapter(vibrate, true, () => 0)
+  haptics.handle({ type: 'drift-qualified' })
+  haptics.handle({ type: 'drift-multiplier' })
+  haptics.handle({ type: 'drift-chain-warning' })
+  expect(vibrate.mock.calls).toEqual([[[23]], [[18, 28, 32]]])
+})
+
+it('renders the expiry warning as a brief noise burst', () => {
+  const connect = (node: unknown) => node
+  const buffer = {}
+  const noise = { buffer: undefined, connect, start: vi.fn() }
+  const filter = { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect }
+  const gain = { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect }
+  const context = {
+    currentTime: 2,
+    createBufferSource: () => noise,
+    createBiquadFilter: () => filter,
+    createGain: () => gain,
+    createOscillator: vi.fn(),
+  }
+  const sink = new BrowserToneSink()
+  Object.assign(sink, { context, output: {}, road: { buffer } })
+  sink.playDriftChainWarning()
+  expect(noise.buffer).toBe(buffer)
+  expect(filter.type).toBe('bandpass')
+  expect(noise.start).toHaveBeenCalledExactlyOnceWith(2, 0, 0.068)
+  expect(context.createOscillator).not.toHaveBeenCalled()
 })
 
 it('rumbles gently on grass at a speed-dependent cadence and stops on pavement', () => {

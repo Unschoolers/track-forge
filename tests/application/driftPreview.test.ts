@@ -73,8 +73,9 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
   const drivingTicks = vi.fn()
   const flushDrivingTime = vi.fn()
   const geometry = new TrackGeometryService()
+  const handleFeedback = vi.fn()
   const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghosts, drivingTicks, flushDrivingTime,
-    feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
+    feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: handleFeedback, silenceContinuous: vi.fn(), destroy: vi.fn() },
     random: { next: () => 0.5 } })
   let courseId = 0
   const app = new AppController({ geometry, trackStore, scoreStore: scores, raceSession: race, cloudProgress: cloud, nearby,
@@ -86,7 +87,7 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
   const writes = [trackStore.save, trackStore.remove, scores.record, scores.removeTrack, ghosts.record, ghosts.removeTrack,
     driftProofs.save, driftProofs.remove, drivingTicks, flushDrivingTime, preferencesStore.save,
     lastRaceStore.save, cloud.startCareerRace, cloud.finishCareerRace, cloud.recordActivity, storage.set, storage.remove]
-  return { app, race, writes, ghosts, preferencesStore, trackStore, tracks, driftProofs, legacyDriftIds,
+  return { app, race, handleFeedback, writes, ghosts, preferencesStore, trackStore, tracks, driftProofs, legacyDriftIds,
     nextEpoch: () => { epoch++ },
     setAccount: (next: CloudAccount | undefined) => { account = next },
     switchAccount: (next: CloudAccount) => { account = next; epoch++ }, ordinary }
@@ -243,11 +244,13 @@ describe('player Solo Drift preview', () => {
   })
 
   it('returns the banked points from a valid finish and starts a fresh run on retry', async () => {
-    const { app, race, writes } = fixture(true, manualPreferences)
+    const { app, race, handleFeedback, writes } = fixture(true, manualPreferences)
     await launch(app)
     race.advance(requireFixture(race.snapshot().state).countdown, input)
     replay(race, driftSprintInputs)
     expect(app.snapshot().overlay).toMatchObject({ type: 'drift', result: { finished: true, score: 1130 } })
+    expect(handleFeedback).toHaveBeenCalledWith({ type: 'drift-qualified' })
+    expect(handleFeedback).toHaveBeenCalledWith({ type: 'drift-multiplier' })
     app.dispatch(startDrift)
     await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
     expect(race.snapshot().setup?.driftTrial?.read().score.banked).toBe(0)
