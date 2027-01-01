@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { createDriftBuild, DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
 import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { createCarPicker, updateCarPicker } from '@/ui/components/carPicker'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -41,6 +42,21 @@ describe('compact car tuning', () => {
     expect(choice.querySelector<HTMLElement>('[data-attribute="speed"]')?.dataset.points).toBe('5')
     expect(choice.title).toContain('Top speed: 5 of 10 points')
     expect(choice.querySelector('.car-choice-tuning')).not.toBe(previousMeter)
+    expect(picker.querySelector('[data-car="blue"]')).toBe(choice)
+  })
+
+  it('renders the independent Drift build with the same retained choice and meter', () => {
+    const drift = { ...DEFAULT_DRIFT_BUILDS, blue: createDriftBuild({ steering: 7, rearGrip: 3, power: 6, braking: 4 }) }
+    const picker = createCarPicker('blue', vi.fn(), { showSummary: false, tuning: drift })
+    const choice = requireFixture(picker.querySelector<HTMLButtonElement>('[data-car="blue"]'))
+    const meter = choice.querySelector('.car-choice-tuning')
+    expect([...choice.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => stat.dataset.points)).toEqual(['7', '3', '6', '4'])
+    expect(choice.getAttribute('aria-description')).toContain('Steering lock: 7 of 10 points')
+    updateCarPicker(picker, 'red', { showSummary: false, tuning: drift })
+    expect(choice.querySelector('.car-choice-tuning')).toBe(meter)
+    updateCarPicker(picker, 'blue', { showSummary: false, tuning: DEFAULT_PLAYER_BUILDS })
+    expect(choice.querySelectorAll('.car-tuning-stat')).toHaveLength(5)
+    expect(choice.querySelector('[data-attribute="steering"]')).toBeNull()
     expect(picker.querySelector('[data-car="blue"]')).toBe(choice)
   })
 

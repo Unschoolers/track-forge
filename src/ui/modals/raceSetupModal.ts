@@ -7,19 +7,17 @@ import { createFriendChallengeModal } from './friendChallengeModal'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
-import { updateWeatherToggle } from '@/ui/components/weatherToggle'
 import type { LightingMode } from '@/domain/model'
 import { DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { createPreparationCarActions, populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { updateCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
-import { updateLightingToggle } from '@/ui/components/lightingToggle'
 import { createPreparationConditions } from '@/ui/components/preparationConditions'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 
@@ -280,12 +278,11 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
     sections: [settings, lightingSection],
   })
   metadata.classList.add('setup-race-context')
-  const shortcuts = element('div', 'setup-car-actions')
-  shortcuts.setAttribute('role', 'group')
-  shortcuts.setAttribute('aria-label', 'Selected car actions')
-  if (actions.garage) shortcuts.append(button('Tune', 'setup-garage', actions.garage))
-  if (actions.appearance) shortcuts.append(button('Appearance', 'setup-appearance', actions.appearance))
-  if (shortcuts.childElementCount) picker.append(shortcuts)
+  const { group } = createPreparationCarActions(
+    actions.garage ? { action: 'setup-garage', activate: actions.garage } : undefined,
+    actions.appearance ? { action: 'setup-appearance', activate: actions.appearance } : undefined,
+  )
+  if (group.childElementCount) picker.append(group)
 }
 
 function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppSnapshot, start: HTMLButtonElement) {
@@ -314,22 +311,17 @@ function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppS
   return syncRankedEntry
 }
 
-function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingToggle, weatherToggle }: ReturnType<typeof createSetupLighting>, openRoute: boolean, preview?: HTMLElement): void {
+function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, conditions: ReturnType<typeof createSetupLighting>, openRoute: boolean, preview?: HTMLElement): void {
   const lighting = state.raceLighting ?? state.currentTrack?.lighting ?? 'day'
-  updateLightingToggle(lightingToggle, lighting)
+  conditions.update(lighting, state.raceWeather ?? DEFAULT_WEATHER)
   frame.overlay.style.setProperty('--setup-environment-ground', getTrackEnvironment(state.currentTrack?.environmentId)[lighting].raceGround)
-  if (weatherToggle) updateWeatherToggle(weatherToggle, state.raceWeather ?? DEFAULT_WEATHER)
   const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
-  if (meta) {
-    const routeLabel = openRoute ? 'Point-to-point · Single run' : 'Circuit'
-    const difficulty = DIFFICULTY_SPECS[state.preferences.difficulty].name
-    meta.replaceChildren(
-      element('span', 'setup-context-route', routeLabel),
-      element('span', 'setup-context-difficulty', `Difficulty · ${difficulty}`),
-    )
-    meta.setAttribute('aria-label', `${routeLabel}. Difficulty: ${difficulty}`)
-  }
-  const previousPreview = frame.body.querySelector('.race-flyover-panel')
+  if (meta) updateSetupMetadata(meta, state, openRoute)
+  mountSetupPreview(frame.body, meta, preview)
+}
+
+function mountSetupPreview(body: HTMLElement, meta: HTMLElement | null, preview?: HTMLElement): void {
+  const previousPreview = body.querySelector('.race-flyover-panel')
   if (preview !== previousPreview) {
     if (meta && previousPreview?.contains(meta)) previousPreview.before(meta)
     if (!preview) previousPreview?.remove()
@@ -337,6 +329,18 @@ function updateSetupPreview(frame: SetupFrame, state: AppSnapshot, { lightingTog
     else meta?.before(preview)
   }
   if (preview && meta && meta.parentElement !== preview) preview.prepend(meta)
+}
+
+function updateSetupMetadata(meta: HTMLElement, state: AppSnapshot, openRoute: boolean): void {
+  const routeLabel = openRoute ? 'Point-to-point · Single run' : 'Circuit'
+  const difficulty = DIFFICULTY_SPECS[state.preferences.difficulty].name
+  const label = `${routeLabel}. Difficulty: ${difficulty}`
+  if (meta.getAttribute('aria-label') === label) return
+  meta.replaceChildren(
+    element('span', 'setup-context-route', routeLabel),
+    element('span', 'setup-context-difficulty', `Difficulty · ${difficulty}`),
+  )
+  meta.setAttribute('aria-label', label)
 }
 
 function createSetupMasteryUpdater(actions: Actions) {

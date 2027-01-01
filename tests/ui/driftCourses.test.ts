@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { driftEditorState, savedDrift } from '../fixtures/driftEditor'
 import { showEditorMenu } from '@/ui/editor/showEditorMenu'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
@@ -11,7 +11,7 @@ import { createTrackLibraryModal, captureTrackLibraryViewState, type TrackLibrar
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { createTrackKindModal } from '@/ui/editor/trackKind'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
-import type { TrackLibraryPurpose } from '@/application/appState'
+import type { DriftOverlay, TrackLibraryPurpose } from '@/application/appState'
 import { menus } from '../../qa/visual/menus/registry'
 import { disposeMenu, menuState } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -290,12 +290,18 @@ it('uses the four Drift settings on each race picker tile, including after selec
 
 it('uses the Race setup condition and car actions with the selected Drift car', () => {
   const dispatch = vi.fn()
-  const create = (lighting: 'day' | 'night' = 'day', weather: 'clear' | 'snowstorm' = 'clear') =>
-    createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint, lighting, weather },
-      { snapshot: menuState, dispatch }, vi.fn())
-  const modal = create()
-  const click = (action: string) =>
-    requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)).click()
+  const controller = { snapshot: menuState, dispatch }
+  const close = vi.fn()
+  const initial: DriftOverlay = { type: 'drift', solo: true, car: 'blue', layout: sprint, lighting: 'day', weather: 'clear' }
+  const modal = createDriftModal(initial, controller, close)
+  document.body.append(modal)
+  onTestFinished(() => modal.remove())
+  const control = (action: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
+  const click = (action: string) => control(action).click()
+  const canvas = requireFixture(modal.querySelector('canvas'))
+  const lighting = control('lighting-toggle')
+  const weather = control('weather-toggle')
+  const red = control('car-red')
   click('car-red')
   click('drift-tune')
   expect(dispatch).toHaveBeenLastCalledWith({ type: 'tune-drift', car: 'red' })
@@ -305,9 +311,41 @@ it('uses the Race setup condition and car actions with the selected Drift car', 
   expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-lighting', lighting: 'night', car: 'red' })
   click('weather-toggle')
   expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-weather', weather: 'thunderstorm', car: 'red' })
-  const restored = create('night', 'snowstorm')
-  expect(restored.querySelector('[data-action="lighting-toggle"]')?.getAttribute('aria-pressed')).toBe('true')
-  expect(restored.querySelector('[data-action="weather-toggle"]')?.getAttribute('data-weather')).toBe('snowstorm')
+  weather.focus()
+  const changed: DriftOverlay = { ...initial, lighting: 'night', weather: 'snowstorm' }
+  const restored = createDriftModal(changed, controller, close, modal)
+  expect(restored).toBe(modal)
+  expect(restored.querySelector('canvas')).toBe(canvas)
+  expect(control('lighting-toggle')).toBe(lighting)
+  expect(control('weather-toggle')).toBe(weather)
+  expect(control('car-red')).toBe(red)
+  expect(document.activeElement).toBe(weather)
+  expect(red.getAttribute('aria-pressed')).toBe('true')
+  expect(lighting.getAttribute('aria-pressed')).toBe('true')
+  expect(weather.dataset.weather).toBe('snowstorm')
+  lighting.click()
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-lighting', lighting: 'day', car: 'red' })
+  weather.click()
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-weather', weather: 'clear', car: 'red' })
+  expect(createDriftModal({ ...changed, car: 'green' }, controller, close, modal)).toBe(modal)
+  expect(control('car-green').getAttribute('aria-pressed')).toBe('true')
+  click('drift-tune')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'tune-drift', car: 'green' })
+})
+
+it('rebuilds the Drift setup for a different layout or a finish, not for conditions', () => {
+  const controller = { snapshot: menuState, dispatch: vi.fn() }
+  const close = vi.fn()
+  const initial: DriftOverlay = { type: 'drift', solo: true, layout: sprint, car: 'blue' }
+  const modal = createDriftModal(initial, controller, close)
+  const next = { ...initial, layout: circuit }
+  const nextModal = createDriftModal(next, controller, close, modal)
+  expect(nextModal).not.toBe(modal)
+  const finish = createDriftModal({ ...next, result: {
+    finished: true, score: 100, bestSlide: 50, elapsed: 12, scoringSeconds: 2,
+  } }, controller, close, nextModal)
+  expect(finish).not.toBe(nextModal)
+  expect(finish.querySelector('.drift-points')?.textContent).toBe('100 pts')
 })
 
 it('shows authoritative Drift stars independently of the local personal best', () => {

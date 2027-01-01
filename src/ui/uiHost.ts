@@ -64,7 +64,7 @@ import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
-import { renderDriftOverlay } from './modals/driftModal'
+import { refreshExistingDriftSetup, renderDriftOverlay } from './modals/driftModal'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupActions, createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
@@ -79,6 +79,7 @@ export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(look: ShopAppearance) {
   return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
 }
+
 export class DomUiHost implements UiHost {
   private readonly controller: UiControllerPort
   private readonly guestPrompt = new GuestAccountPrompt()
@@ -360,7 +361,7 @@ export class DomUiHost implements UiHost {
     if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseInbox(previous, state) || this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.profileCollection.refresh(previous, state, this.runtime.cloudProgress, this.root) || this.refreshExistingGarage(previous, state)) return true
-    return this.refreshExistingRaceSetup(previous, state)
+    return this.refreshExistingPreparation(previous, state)
   }
 
   private canReuseInbox(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
@@ -413,10 +414,11 @@ export class DomUiHost implements UiHost {
     return Boolean(existing && refreshGarageModal(existing, state.quests, state.notice))
   }
 
-  private refreshExistingRaceSetup(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+  private refreshExistingPreparation(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (state.overlay.type === 'drift') return refreshExistingDriftSetup(this.root, previous, state, this.controller)
     if (previous?.overlay.type !== 'race-setup' || state.overlay.type !== 'race-setup' ||
       previous.currentTrack !== state.currentTrack || previous.mode !== state.mode ||
-      previous.notice !== state.notice || previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
+      previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
     const existing = this.root.querySelector<HTMLElement>('.race-setup-modal')
     if (!existing) return false
     this.cancelStalePreparation(state)
@@ -994,5 +996,4 @@ export class DomUiHost implements UiHost {
       close, share: track => this.openTrackShare(track),
     })
   }
-
 }

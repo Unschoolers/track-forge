@@ -10,7 +10,7 @@ import { RaceSession } from '@/application/race/raceSession'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
-import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { AppCommand, AppSnapshot, DriftOverlay } from '@/application/appState'
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo, CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import type { Phase } from '@/application/multiplayer/nearbyRaceContracts'
@@ -22,6 +22,7 @@ import { createEditorState, reduceEditor } from '@/domain/editor/editorState'
 import * as trackDiagnostics from '@/domain/track/trackDiagnostics'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
+import { sprint } from '@/domain/race/driftLayouts'
 import {
   DomUiHost,
   type UiControllerPort,
@@ -921,21 +922,37 @@ describe('DomUiHost', () => {
       .mockReturnValueOnce(cancelNight)
       .mockReturnValueOnce(cancelRain)
       .mockReturnValueOnce(cancelNextTrack)
-    const { update, host, geometry } = setup('home', prepareRace)
+    const { root, update, host, geometry } = setup('home', prepareRace)
+    document.body.append(root)
+    onTestFinished(() => { host.destroy(); root.remove() })
     const raceSetup: AppSnapshot = { ...snapshot('home'), overlay: { type: 'race-setup' } }
 
     update(raceSetup)
+    const modal = requireFixture(root.querySelector('.race-setup-modal'))
+    const map = requireFixture(modal.querySelector('.race-flyover-panel'))
+    const route = requireFixture(map.querySelector('.setup-context-route'))
+    const lighting = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="lighting-toggle"]'))
+    const weather = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="weather-toggle"]'))
     expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'day', 'none')
     update({ ...raceSetup, preferences: { ...preferences, car: 'red' } })
     expect(prepareRace).toHaveBeenCalledOnce()
     expect(cancelDay).not.toHaveBeenCalled()
 
+    lighting.focus()
     update({ ...raceSetup, raceLighting: 'night' })
+    expect(document.activeElement).toBe(lighting)
     expect(cancelDay).toHaveBeenCalledOnce()
     expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'night', 'none')
 
     const rainSetup = { ...raceSetup, raceLighting: 'night', raceWeather: 'thunderstorm' } as const
+    weather.focus()
     update(rainSetup)
+    expect(root.querySelector('.race-setup-modal')).toBe(modal)
+    expect(modal.querySelector('.race-flyover-panel')).toBe(map)
+    expect(map.querySelector('.setup-context-route')).toBe(route)
+    expect(modal.querySelector('[data-action="lighting-toggle"]')).toBe(lighting)
+    expect(modal.querySelector('[data-action="weather-toggle"]')).toBe(weather)
+    expect(document.activeElement).toBe(weather)
     expect(cancelNight).toHaveBeenCalledOnce()
     expect(prepareRace).toHaveBeenLastCalledWith(track, geometry.mock.results[0]?.value, 'night', 'wet')
 
@@ -946,7 +963,46 @@ describe('DomUiHost', () => {
 
     update({ ...raceSetup, overlay: { type: 'options', returnTo: 'race-setup' } })
     expect(cancelNextTrack).toHaveBeenCalledOnce()
-    host.destroy()
+  })
+
+  it('refreshes Drift conditions on the mounted setup without rebuilding the UI', () => {
+    const { root, port, update, host } = setup('home')
+    document.body.append(root)
+    onTestFinished(() => { host.destroy(); root.remove() })
+    const overlay: DriftOverlay = { type: 'drift', solo: true, car: 'blue', layout: sprint, lighting: 'day', weather: 'clear' }
+    const initial = { ...snapshot('home'), driftAvailable: true, overlay, notice: 'Course saved' }
+    update(initial)
+    const modal = requireFixture(root.querySelector('.drift-solo'))
+    const canvas = requireFixture(modal.querySelector('canvas'))
+    const action = (name: string) => requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
+    const red = action('car-red')
+    const tune = action('drift-tune')
+    const start = action('drift-start')
+    const lighting = action('lighting-toggle')
+    const weather = action('weather-toggle')
+    red.click()
+    weather.focus()
+    update({ ...initial, notice: null, overlay: { ...overlay, lighting: 'night', weather: 'thunderstorm' } })
+    expect(root.querySelector('.drift-solo')).toBe(modal)
+    expect(modal.querySelector('canvas')).toBe(canvas)
+    expect(action('car-red')).toBe(red)
+    expect(action('drift-tune')).toBe(tune)
+    expect(action('drift-start')).toBe(start)
+    expect(action('lighting-toggle')).toBe(lighting)
+    expect(action('weather-toggle')).toBe(weather)
+    expect(document.activeElement).toBe(weather)
+    expect(red.getAttribute('aria-pressed')).toBe('true')
+    expect(lighting.dataset.lightingMode).toBe('night')
+    expect(weather.dataset.weather).toBe('thunderstorm')
+    weather.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-weather', weather: 'snowstorm', car: 'red' })
+    lighting.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-lighting', lighting: 'day', car: 'red' })
+    tune.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'tune-drift', car: 'red' })
+    update({ ...initial, overlay: { ...overlay, result: { finished: true, score: 100, bestSlide: 50, elapsed: 12, scoringSeconds: 2 } } })
+    expect(root.querySelector('.drift-solo')).not.toBe(modal)
+    expect(root.querySelector('.drift-points')?.textContent).toBe('100 pts')
   })
 
   it('shows contextual at-grade and branch controls for a selected junction', () => {

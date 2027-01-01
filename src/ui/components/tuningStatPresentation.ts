@@ -1,4 +1,5 @@
 import { PLAYER_ATTRIBUTES, PLAYER_STAT_MAX, type PlayerAttribute, type PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
+import { DRIFT_ATTRIBUTES, DRIFT_MAX, type DriftBuild } from '@/domain/race/driftBuild'
 import { element } from '@/ui/dom'
 
 export const TUNING_STAT_LABELS: Readonly<Record<PlayerAttribute, string>> = {
@@ -10,8 +11,10 @@ export const DRIFT_LABELS = { steering: 'Steering lock', rearGrip: 'Rear grip', 
 const PERCENT = 100
 
 /** Display the saved Garage allocation, not derived vehicle performance. */
-export function createCompactTuningMeter(allocation: PlayerStatAllocation) {
-  return createAllocationMeter(PLAYER_ATTRIBUTES, allocation, TUNING_STAT_LABELS, PLAYER_STAT_MAX)
+export function createCompactTuningMeter(allocation: PlayerStatAllocation | DriftBuild) {
+  return 'steering' in allocation
+    ? createAllocationMeter(DRIFT_ATTRIBUTES, allocation, DRIFT_LABELS, DRIFT_MAX)
+    : createAllocationMeter(PLAYER_ATTRIBUTES, allocation, TUNING_STAT_LABELS, PLAYER_STAT_MAX)
 }
 
 export function createAllocationMeter<Key extends string>(attributes: readonly Key[], allocation: Readonly<Record<Key, number>>,

@@ -1,8 +1,7 @@
 import type { CarId } from '@/domain/model'
 import type { GhostSetup } from '@/application/race/ghostReplay'
-import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import { createCarPicker } from '@/ui/components/carPicker'
+import { createCarPicker, type CarPickerOptions } from '@/ui/components/carPicker'
 import { button, element } from '@/ui/dom'
 
 interface RacePreparationOptions {
@@ -10,7 +9,7 @@ interface RacePreparationOptions {
   readonly selectCar: (car: CarId) => void
   readonly carLocked?: boolean
   readonly showCarSummary?: boolean
-  readonly tuning?: PlayerBuilds | undefined
+  readonly tuning?: CarPickerOptions['tuning']
   readonly appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined
   readonly ghostSetups?: readonly GhostSetup[] | undefined
   readonly preview?: HTMLElement | undefined
@@ -20,11 +19,7 @@ interface RacePreparationOptions {
 
 /** Shared visual structure only; each race mode owns its controls and policy. */
 export function populateRacePreparation(body: HTMLElement, options: RacePreparationOptions) {
-  body.classList.add('race-preparation-body')
-  if (options.preview) body.append(options.preview)
   const metadata = element('p', 'modal-subtitle race-preparation-meta', options.metadata)
-  body.append(metadata)
-  const columns = element('div', 'race-preparation-columns')
   const picker = createCarPicker(options.car, options.selectCar, {
     disabled: options.carLocked ?? false,
     ghostSetups: options.ghostSetups,
@@ -32,12 +27,38 @@ export function populateRacePreparation(body: HTMLElement, options: RacePreparat
     showSummary: options.showCarSummary ?? true,
     tuning: options.tuning,
   })
+  mountRacePreparation(body, picker, options.sections, options.preview, metadata)
+  return { picker, metadata }
+}
+
+/** Mount the same responsive dashboard for race and scoring preparations. */
+export function mountRacePreparation(body: HTMLElement, picker: HTMLElement, content: readonly HTMLElement[],
+  preview?: HTMLElement, metadata?: HTMLElement): void {
+  body.classList.add('race-preparation-body')
+  if (preview) body.append(preview)
+  if (metadata) body.append(metadata)
+  const columns = element('div', 'race-preparation-columns')
   picker.classList.add('race-preparation-picker')
   const sections = element('div', 'race-preparation-sections')
-  sections.append(...options.sections)
+  sections.append(...content)
   columns.append(picker, sections)
   body.append(columns)
-  return { picker, metadata }
+}
+
+interface CarAction {
+  readonly action: string
+  readonly activate: () => void
+}
+
+export function createPreparationCarActions(tune?: CarAction, appearance?: CarAction) {
+  const group = element('div', 'setup-car-actions')
+  group.setAttribute('role', 'group')
+  group.setAttribute('aria-label', 'Selected car actions')
+  const tuneButton = tune && button('Tune', tune.action, tune.activate)
+  const appearanceButton = appearance && button('Appearance', appearance.action, appearance.activate)
+  if (tuneButton) group.append(tuneButton)
+  if (appearanceButton) group.append(appearanceButton)
+  return { group, tuneButton, appearanceButton }
 }
 
 export function createGarageShortcut(garage: () => void, action = 'setup-garage') {

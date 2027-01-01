@@ -9,6 +9,7 @@ import { getVehicleBodyBitmap, vehicleSkinUrl } from '@/presentation/vehicleBitm
 import { canApplyVehicleFinish, createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import type { PlayerBuilds, PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
+import type { DriftBuild, DriftBuilds } from '@/domain/race/driftBuild'
 import { createCompactTuningMeter } from '@/ui/components/tuningStatPresentation'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
@@ -103,7 +104,7 @@ export function updateCarChoiceAppearance(choice: HTMLButtonElement, appearance:
 
 export interface CarPickerOptions {
   readonly showSummary?: boolean
-  readonly tuning?: PlayerBuilds | undefined
+  readonly tuning?: PlayerBuilds | DriftBuilds | undefined
   readonly masteredCars?: readonly CarId[] | undefined
   readonly disabled?: boolean
   readonly ghostSetups?: readonly GhostSetup[] | undefined
@@ -193,10 +194,10 @@ export function updateCarPicker(picker: HTMLElement, selected: CarId, options: C
   else picker.append(carSummary(selected))
 }
 
-type TuningMeter = ReturnType<typeof createCompactTuningMeter> & { allocation: PlayerStatAllocation }
+type TuningMeter = ReturnType<typeof createCompactTuningMeter> & { allocation: PlayerStatAllocation | DriftBuild }
 const currentTuning = new WeakMap<HTMLButtonElement, TuningMeter>()
 
-function updateTuningMeter(choice: HTMLButtonElement, allocation?: PlayerStatAllocation): void {
+function updateTuningMeter(choice: HTMLButtonElement, allocation?: PlayerStatAllocation | DriftBuild): void {
   const previous = currentTuning.get(choice)
   if (!allocation) {
     previous?.meter.remove()
