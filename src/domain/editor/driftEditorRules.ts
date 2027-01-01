@@ -1,6 +1,5 @@
 import { driftControls } from '@/domain/track/driftTrack'
-import { distance } from '@/domain/geometry/math'
-import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
+import { normalizeClosedLoop } from '@/domain/editor/editorGeometry'
 import { driftRoadWithinLengthLimit, isDriftPosition } from '@/domain/race/driftLayouts'
 import type { RouteKind, TrackPoint, Vector2 } from '@/domain/model'
 
@@ -25,12 +24,7 @@ export function validDriftRoad(routeKind: RouteKind, points: readonly TrackPoint
 
 export function driftRoutePoints(points: readonly TrackPoint[], routeKind: RouteKind): readonly TrackPoint[] {
   if (routeKind === 'point-to-point') return driftControls(points, 'circuit')
-  const first = points[0]
-  const last = points.at(-1)
-  const joined = Boolean(first && last && first.x === last.x && first.y === last.y)
-  if (joined || !first || !last || points.length < 3 ||
-      distance(first, last) >= EDITOR_LIMITS.closeDistance) return points
-  return [...points.slice(0, -1), first]
+  return normalizeClosedLoop(points, true)
 }
 
 export function driftStreetPoint(point: TrackPoint): TrackPoint {

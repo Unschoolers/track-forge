@@ -26,7 +26,7 @@ function draw(editor: EditorState, samples: readonly Vector2[], zoom = 1): Edito
   let current = apply(editor, { type: 'begin-gesture' })
   for (const point of samples) {
     const points = appendDrawPoint(current.points, point, 'street', zoom,
-      { keepLast: false, includeEndpoint: false, minimumGapWorld: MIN_SPACING })
+      { keepLast: false, includeEndpoint: false })
     const last = points.at(-1)
     if (last && points !== current.points) current = apply(current, points.length === current.points.length
       ? { type: 'move-point', index: points.length - 1, point: last }

@@ -921,11 +921,7 @@ const editorCommandHandlers: EditorCommandHandlers = {
   },
   'normalize-loop'(state) {
     if (state.routeKind !== 'circuit') return state
-    if (state.drift) {
-      const points = driftRoutePoints(state.points, state.routeKind)
-      return points === state.points ? state : patchEditorState(state, { points })
-    }
-    const points = normalizeClosedLoop(state.points)
+    const points = normalizeClosedLoop(state.points, Boolean(state.drift))
     return points === state.points
       ? state
       : patchEditorState(state, { points })

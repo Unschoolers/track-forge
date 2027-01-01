@@ -1,5 +1,6 @@
 import { editorFitViewport } from '@/phaser/camera/editorFitViewport'
-import { DriftEditorLayer, driftRoadGesture } from '@/phaser/rendering/driftEditorLayer'
+import { DriftEditorLayer, driftRoadGesture, showDriftCones } from '@/phaser/rendering/driftEditorLayer'
+import { DriftMarkings } from '@/phaser/rendering/driftMarkings'
 import { driftParkingTile } from '@/phaser/rendering/driftGround'
 import { arcadeEditorChanged, arcadeFramingPoints, arcadeInputFor, drawArcadeEditor } from '@/phaser/rendering/arcadeEditor'
 import { roadsideZones } from '@/presentation/environments/roadsideZones'
@@ -174,14 +175,14 @@ export class EditorScene extends Phaser.Scene {
     this.treePreviewCanopyGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery + 0.01)
     this.terrainPreviewGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrainPreview)
     this.overlayGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.editorOverlay)
+    this.trackGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
+    this.roadMarkingGraphics = this.add.graphics().setDepth(ROAD_MARKINGS_DEPTH)
     if (this.currentSnapshot?.driftEditor) {
-      this.driftLayer = new DriftEditorLayer(this)
+      this.driftLayer = new DriftEditorLayer(new DriftMarkings(this, 'drift-editor-markings'))
       this.cameraTrackId = undefined
       return
     }
     this.terrainGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
-    this.trackGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
-    this.roadMarkingGraphics = this.add.graphics().setDepth(ROAD_MARKINGS_DEPTH)
     this.structureUnderlayGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureUnderlay)
     this.structureDeckGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureDeck)
     this.structureWallGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureWall)
@@ -525,16 +526,6 @@ export class EditorScene extends Phaser.Scene {
 
   private renderPendingGeometry(): void {
     if (!this.worldRenderPending && !this.overlayRenderPending) return
-    if (this.driftLayer) {
-      if (this.overlayRenderPending && this.currentSnapshot) {
-        this.overlayGraphics?.clear()
-        this.renderSelectedScenery(this.currentSnapshot)
-        this.lastOverlayZoom = this.editorCamera.zoom
-      }
-      this.worldRenderPending = false
-      this.overlayRenderPending = false
-      return
-    }
     const geometry = this.trackGeometry()
     if (this.worldRenderPending) {
       this.worldRenderPending = false
@@ -547,13 +538,13 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private renderWorldPresentation(geometry: TrackGeometry): void {
-    if (!this.currentSnapshot || !this.trackGraphics || !this.roadMarkingGraphics ||
-        !this.terrainGraphics || !this.sceneryGraphics) return
+    if (!this.currentSnapshot || !this.trackGraphics || !this.roadMarkingGraphics) return
     const snapshot = this.currentSnapshot
     const night = snapshot.currentTrack?.lighting === 'night'
-    this.rasterizeWorld = needsRoadRaster(geometry)
     this.trackGraphics.clear()
     this.roadMarkingGraphics.clear()
+    if (showDriftCones(snapshot)) return
+    this.rasterizeWorld = !this.driftLayer && needsRoadRaster(geometry)
     // Terrain and bitmap lifetime stay separate from scene camera and input policy.
     this.terrainPresentation?.renderWorld(geometry, snapshot, this.currentRenderState ?? this.editorRenderState(snapshot), this.editorCamera.zoom)
     renderTrackGeometryBase(
@@ -563,6 +554,7 @@ export class EditorScene extends Phaser.Scene {
       snapshot.editor.environmentId,
       { markings: this.roadMarkingGraphics, points: snapshot.editor.points },
     )
+    if (this.driftLayer) return
     renderTrackStartGridPreview(this.roadMarkingGraphics, geometry)
     this.renderRoadStructures(geometry, night, snapshot.editor.environmentId)
     this.roadRaster?.invalidate()
@@ -810,6 +802,9 @@ export class EditorScene extends Phaser.Scene {
       selectedCrossing: snapshot.editorUi.selectedCrossing,
       zoom: this.editorCamera.zoom },
     )
+    this.renderSelectedScenery(snapshot)
+    this.lastOverlayZoom = this.editorCamera.zoom
+    if (this.driftLayer) return
     if (snapshot.editorUi.tool === 'split' && this.editorInput) {
       renderSplitPreview(this.overlayGraphics, this.editorInput, this.editorCamera.zoom, geometry.start.reversed)
     }
@@ -822,8 +817,6 @@ export class EditorScene extends Phaser.Scene {
       renderEditorIssues(this.overlayGraphics, geometry.path, editorIssues(snapshot, geometry.path), this.editorCamera.zoom)
     }
     if (snapshot.editor.objectives) drawArcadeEditor(this.overlayGraphics, snapshot, geometry, this.editorCamera.zoom)
-    this.renderSelectedScenery(snapshot)
-    this.lastOverlayZoom = this.editorCamera.zoom
     renderRecoveryCheckpoints(this.overlayGraphics, geometry.path,
       resolveRecoveryCheckpoints(geometry.path, snapshot.editor.recoveryCheckpoints), this.editorCamera.zoom)
   }
