@@ -1,32 +1,19 @@
 import type { AppSnapshot } from '@/application/appState'
-import { raceShopAppearances } from '@/application/race/raceShopAppearance'
-import { CAR_SPECS } from '@/domain/config'
 import type { CarId } from '@/domain/model'
-import type { ArcadeBuild } from '@/domain/playground/arcade'
-import { playerTuningForBuild, playerTuningLabel } from '@/domain/race/playerTuning'
-import { createCarPicker, updateCarPicker } from '@/ui/components/carPicker'
-import { element } from '@/ui/dom'
+import { createPreparationCarPicker } from '@/ui/components/racePreparationLayout'
+import type { UiControllerPort } from '@/ui/uiHostPorts'
 
-export function buildLabel({ car, playerTuning }: ArcadeBuild) {
-  return `${CAR_SPECS[car].name} · ${playerTuning ? playerTuningLabel(playerTuning) : 'Stock'}`
-}
-
-export function arcadeGarage(state: AppSnapshot, initial: CarId, select: (car: CarId) => void) {
-  const options = { showSummary: false, appearances: raceShopAppearances(state) }
-  const tune = element('small', 'arcade-tune')
-  tune.setAttribute('aria-live', 'polite')
-  const picker = createCarPicker(initial, car => {
-    updateCarPicker(picker, car, options)
-    describeBuild(car)
-    select(car)
-  }, options)
-  function describeBuild(car: CarId) {
-    const playerTuning = playerTuningForBuild(car, state.preferences.playerBuilds?.[car])
-    tune.textContent = buildLabel({ car, ...(playerTuning ? { playerTuning } : {}) })
-  }
-  describeBuild(initial)
-  picker.classList.add('arcade-garage')
-  picker.setAttribute('aria-label', 'Choose your car')
-  picker.append(tune)
-  return picker
+export function arcadeGarage(state: AppSnapshot, initial: CarId, controller: Pick<UiControllerPort, 'dispatch'>, select: (car: CarId) => void) {
+  const picker = createPreparationCarPicker(initial, state, {
+    discipline: 'race',
+    select: car => {
+      picker.update(car, state)
+      select(car)
+    },
+    tune: { action: 'arcade-tune', activate: car => controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car }) },
+    appearance: { action: 'arcade-appearance', activate: car =>
+      controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car, restoreTab: 'paint' }) },
+  })
+  picker.vehicles.classList.add('arcade-garage')
+  return picker.vehicles
 }

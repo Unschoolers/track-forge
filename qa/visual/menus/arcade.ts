@@ -49,12 +49,12 @@ function arcadeState() {
   return { ...state, preferences: { ...state.preferences, profileAvatarId: 'starter:champion', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue } } }
 }
 
-type Preview = 'scores' | 'standings' | 'loading' | 'empty' | 'verifying' | 'verified' | 'retry'
+type Preview = 'scores' | 'best' | 'standings' | 'loading' | 'empty' | 'verifying' | 'verified' | 'retry'
 
 /** Isolated, read-only preview. There is no verifier or database connection. */
 export function arcadePreview(mode: Preview = 'scores') {
   const card = mode === 'empty' ? bomb : mode === 'scores' || mode === 'standings' || mode === 'loading' ? rush : jump
-  const live = card === jump ? [rush, jump] : [bomb, rush, jump]
+  const live = [bomb, rush, jump]
   const panel = new ArcadePanel({
     active: () => true, ranked: () => true,
     catalog: async () => live,
@@ -63,7 +63,13 @@ export function arcadePreview(mode: Preview = 'scores') {
     publishedDrafts: unavailable, stage: unavailable,
     submit: async item => {
       if (mode === 'retry') throw new Error('Preview offline')
-      return mode === 'verifying' ? new Promise<never>(noop) : results(item)
+      const board = results(item)
+      if (mode === 'best') {
+        const entries = board.entries.map(entry => entry.mine
+          ? { ...entry, name: 'Five nights at the harbor', mine: false, distance: 24.13 } : entry)
+        return { ...board, entries }
+      }
+      return mode === 'verifying' ? new Promise<never>(noop) : board
     },
   }, live)
   const finish = card === jump ? {

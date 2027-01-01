@@ -237,6 +237,15 @@ export function getVehicleArtwork(car: CarId): VehicleArtwork {
   return ARTWORK[car]
 }
 
+const BODY_LABELS: Record<VehicleBodyStyle, string> = {
+  sport: 'Sport coupe', muscle: 'Muscle car', rally: 'Rally hatch', pickup: 'Pickup',
+}
+
+/** The chassis stays identifiable when a player equips a different paint or skin. */
+export function vehicleBodyLabel(car: CarId): string {
+  return BODY_LABELS[getVehicleArtwork(car).style]
+}
+
 export function vehiclePaintColor(car: CarId, tone: VehiclePaintTone): number {
   return PALETTES[car][tone]
 }

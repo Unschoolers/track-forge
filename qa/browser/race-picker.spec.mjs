@@ -605,7 +605,7 @@ test('real tall race map fits mastery and ghost state, pans and zooms with touch
     await expect(paintLabels).toHaveCount(4)
     for (const label of await paintLabels.all()) await expect(label).toBeHidden()
     const red = setup.locator('[data-car="red"]')
-    await expect(red).toHaveAttribute('aria-label', 'Red, Rose paint, Metallic')
+    await expect(red).toHaveAttribute('aria-label', 'Muscle car, Rose paint, Metallic')
     await expect(red.locator('.car-silhouette')).toHaveAttribute('data-paint', 'rose')
     await expect(red.locator('.car-silhouette')).toHaveAttribute('data-finish', 'metallic')
     await expect(setup.locator('.car-choice-tuning')).toHaveCount(4)

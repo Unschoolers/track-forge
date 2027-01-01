@@ -170,7 +170,7 @@ it('reveals a confirmed Light trails purchase at its own price and can equip it 
   expect(overlay.querySelector('.shop-reveal-car canvas')).not.toBeNull()
   expect(withShopEffectPreview).toHaveBeenLastCalledWith(expect.any(HTMLCanvasElement),
     expect.objectContaining({ lightTrails: 'gold' }))
-  expect(overlay.querySelector('.shop-reveal-details')?.textContent).toBe('Blue · 200 coins spent · 5 left')
+  expect(overlay.querySelector('.shop-reveal-details')?.textContent).toBe('Sport coupe · 200 coins spent · 5 left')
   control('equip').click()
   await vi.waitFor(() => expect(options.onDone).toHaveBeenCalledOnce())
   expect(options.onEquip).toHaveBeenCalledOnce()

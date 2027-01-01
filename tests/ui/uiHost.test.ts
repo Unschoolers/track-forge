@@ -1027,7 +1027,7 @@ describe('DomUiHost', () => {
     const panel = requireFixture(root.querySelector('.mastery-result'))
     expect(panel.querySelectorAll('[data-new="true"]')).toHaveLength(3)
     expect(panel.textContent).toContain('+750 XP')
-    expect(panel.textContent).toContain('Beat 1,130 pts with Blue')
+    expect(panel.textContent).toContain('Beat 1,130 pts with the sport coupe')
     update({ ...state, overlay: { ...overlay } })
     expect(root.querySelector('.mastery-result')).toBe(panel)
     expect(root.querySelectorAll('.mastery-result')).toHaveLength(1)

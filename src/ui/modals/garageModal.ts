@@ -5,6 +5,7 @@ import { cardRewardReveal, seasonalAvatarReveal, type RewardReveal } from '@/dom
 import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS, type CarId } from '@/domain/model'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { CAR_SPECS } from '@/domain/config'
 import type { GarageDriftDraft } from '@/application/appState'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
@@ -169,7 +170,7 @@ function createGarageCarTabs(initialCar: CarId, lockCar: boolean, selectCar: (ca
   const choiceStates = new Map<CarId, HTMLElement>()
   for (const car of CAR_IDS) {
     if (lockCar && car !== initialCar) continue
-    const choice = button(CAR_SPECS[car].name, `garage-car-${car}`, () => selectCar(car), 'garage-car-choice')
+    const choice = button('', `garage-car-${car}`, () => selectCar(car), 'garage-car-choice')
     choice.style.setProperty('--car-color', CAR_SPECS[car].color)
     const image = element('img')
     image.src = vehicleBitmapUrl(car)
@@ -786,7 +787,7 @@ function updateGarageArtwork(context: GarageContext, appearance: ShopAppearance 
   const skin = appearance ? appearance.skin : preview?.id ?? equippedVehicleSkin(state.paintSnapshot, selected)
   const key = `${activeTab}:${selected}:${paint}:${skin ?? ''}:${shopArtworkKey(appearance)}`
   const visible = context.mode.resultRematch || isAppearanceView(activeTab)
-  const display = { visible, tab: activeTab, key, previousKey: state.artKey, target: art, car: selected, paint, skin, name: spec.name, appearance }
+  const display = { visible, tab: activeTab, key, previousKey: state.artKey, target: art, car: selected, paint, skin, name: vehicleBodyLabel(selected), appearance }
   frame.overlay.style.setProperty('--garage-accent', spec.color)
   hero.style.setProperty('--garage-accent', paint === 'factory' ? spec.color : PAINT_COLORS[paint].swatch)
   setGarageGlow(art, appearance?.neon)
@@ -837,7 +838,7 @@ function updateCarChoices(controls: Map<CarId, HTMLButtonElement>, states: Map<C
 function updateCarChoiceDraft(choice: HTMLButtonElement, indicator: HTMLElement | undefined, car: CarId, free: number, edited: boolean): void {
   if (indicator) indicator.textContent = free > 0 ? `+${free} free` : edited ? 'Edited' : ''
   choice.dataset.draftState = edited ? 'edited' : 'ready'
-  choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : edited ? 'edited' : 'ready'}`)
+  choice.setAttribute('aria-label', `${vehicleBodyLabel(car)}, ${free > 0 ? `${free} points available` : edited ? 'edited' : 'ready'}`)
 }
 
 function syncVehicleArtwork({ visible, tab, key, previousKey, target, car, paint, skin, name, appearance }: {

@@ -1,6 +1,7 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, eligiblePaintConversionTarget, maxPaintConversionBatches, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createPaintQuantity } from '@/ui/components/paintQuantity'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
@@ -17,7 +18,7 @@ export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPain
   const conversion = convert ? createConversionSelection(ledger, convert) : undefined
   for (const car of CAR_IDS) {
     const group = createUiSurface('section', 'paint-collection-car')
-    const label = `${car.charAt(0).toUpperCase() + car.slice(1)} car`
+    const label = vehicleBodyLabel(car)
     group.dataset.paintCar = car
     group.setAttribute('aria-label', label)
     const heading = element('h4', 'paint-collection-heading')

@@ -1,3 +1,4 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { CarId } from '@/domain/model'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { weatherDefinition } from '@/domain/race/weather'
@@ -60,7 +61,7 @@ function lobbyPlayerRow(
   const name = lobbyPlayerName(player, local)
   const label = element('strong', 'nearby-lobby-player-name', name)
   label.title = name
-  const meta = [player.slot === 0 ? 'Host' : null, car ? CAR_SPECS[car].name : 'No car yet']
+  const meta = [player.slot === 0 ? 'Host' : null, car ? vehicleBodyLabel(car) : 'No car yet']
     .filter(Boolean).join(' · ')
   copy.append(label, element('span', 'nearby-lobby-player-meta', meta))
   const state = element('span', 'nearby-lobby-player-status')

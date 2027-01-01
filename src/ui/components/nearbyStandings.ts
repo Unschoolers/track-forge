@@ -1,5 +1,5 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
-import { CAR_SPECS } from '@/domain/config'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
 import { createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -47,7 +47,7 @@ function updatePlayerTile(tile: PlayerTile, racer: NearbyStanding, index: number
   tile.row.classList.toggle('player', racer.local)
   updateText(tile.name, typeof racer.time === 'number' ? `${index + 1}. ${label}` : label)
   if (tile.name.title !== label) tile.name.title = label
-  updateText(tile.car, CAR_SPECS[racer.car].name)
+  updateText(tile.car, vehicleBodyLabel(racer.car))
   updateText(tile.status, resultText(racer))
 }
 

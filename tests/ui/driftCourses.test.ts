@@ -285,7 +285,7 @@ it('uses the four Drift settings on each race picker tile, including after selec
   expect([...green.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => stat.dataset.attribute))
     .toEqual(['steering', 'rearGrip', 'power', 'braking'])
   expect(tune.textContent).toBe('Tune')
-  expect(tune.getAttribute('aria-label')).toBe('Tune Green')
+  expect(tune.getAttribute('aria-label')).toBe('Tune Rally hatch')
 })
 
 it('uses the Race setup condition and car actions with the selected Drift car', () => {
@@ -356,7 +356,7 @@ it('shows authoritative Drift stars independently of the local personal best', (
     bests: { blue: { score: 3000, elapsed: 12 } } }, { snapshot: () => state, dispatch: vi.fn() }, vi.fn())
   const mastery = requireFixture(modal.querySelector('.map-mastery'))
   expect(mastery.textContent).toContain('TRACK MASTERY · 3/5')
-  expect(mastery.textContent).toContain('Solo 0/5 · Finish with points in Blue')
+  expect(mastery.textContent).toContain('Solo 0/5 · Finish with points in the sport coupe')
   expect(modal.querySelector('.setup-mastery-indicator')).toBeNull()
   expect(modal.querySelector('.drift-hint')?.textContent).toContain('3,000 pts')
 })
@@ -369,9 +369,9 @@ it('updates the verified score target and keeps the car star on the verified car
   } } }
   const modal = createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint },
     { snapshot: () => state, dispatch: vi.fn() }, vi.fn())
-  expect(modal.querySelector('.map-mastery')?.textContent).toContain('Beat 2,950 pts with Blue')
+  expect(modal.querySelector('.map-mastery')?.textContent).toContain('Beat 2,950 pts with the sport coupe')
   requireFixture(modal.querySelector<HTMLButtonElement>('[data-car="red"]')).click()
-  expect(modal.querySelector('.map-mastery')?.textContent).toContain('Score with Red · 1/4 cars')
+  expect(modal.querySelector('.map-mastery')?.textContent).toContain('Score with the muscle car · 1/4 cars')
   expect(modal.querySelector('[data-car="blue"] .setup-mastery-indicator')).not.toBeNull()
   expect(modal.querySelector('[data-car="red"] .setup-mastery-indicator')).toBeNull()
 })

@@ -1,6 +1,6 @@
 import type { DriftOverlay } from '@/application/appState'
 import type { DriftBest } from '@/application/ports/driftBestStore'
-import { CAR_SPECS } from '@/domain/config'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { CarId } from '@/domain/model'
 import { titleArtworkByCar } from '@/presentation/titleArtwork'
 import { DRIFT_MASTERY_STAR_COUNT, soloDriftStars } from '@/domain/progression/driftMastery'
@@ -86,7 +86,7 @@ export function driftFinish(summary: Summary, actions: Actions) {
   const hero = element('p', 'results-finish-time')
   hero.append(element('strong', 'race-finish-time drift-points', result.finished ? points(result.score) : 'DNF'))
   const stats = element('dl', 'drift-stats')
-  stats.setAttribute('aria-label', `${CAR_SPECS[car].name} · Drift`)
+  stats.setAttribute('aria-label', `${vehicleBodyLabel(car)} · Drift`)
   stats.append(
     statistic(result.finished ? 'Finish time' : 'Time limit', formatRaceTime(result.elapsed)),
     statistic('Scoring time', `${result.scoringSeconds.toFixed(PRECISION)} s`),

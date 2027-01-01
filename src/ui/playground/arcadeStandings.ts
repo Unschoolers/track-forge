@@ -1,7 +1,7 @@
 import type { AppSnapshot } from '@/application/appState'
 import { profileAvatarContext } from '@/application/progression/profileAvatarContext'
 import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
-import { CAR_SPECS } from '@/domain/config'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { ArcadeBoard, ArcadeKind, ArcadeScore } from '@/domain/playground/arcade'
 import { createLeaderboardPodium, renderLeaderboardPodium, showPodiumStatus } from '@/ui/components/leaderboardPodium'
 import { createStandingRow, PODIUM, podiumTone } from '@/ui/components/standingRow'
@@ -13,7 +13,7 @@ const PRECISION = 3
 
 function metrics(kind: ArcadeKind, run: ArcadeScore) {
   const time = `${(run.timeMs / MS).toFixed(PRECISION)}s`
-  const car = CAR_SPECS[run.car].name + (run.playerTuning ? '' : ' · Stock')
+  const car = vehicleBodyLabel(run.car) + (run.playerTuning ? '' : ' · Stock')
   switch (kind) {
     case 'time-bomb': return { car, score: time }
     case 'coin-rush': return { car, score: `${run.count} ${run.count === 1 ? 'coin' : 'coins'}`, detail: time }
@@ -54,7 +54,9 @@ export function arcadeStandings(kind: ArcadeKind, state: AppSnapshot) {
   action.setAttribute('aria-expanded', 'false')
   const own = element('ul', 'cup-track-list arcade-own-best')
   own.setAttribute('aria-label', 'Your best score')
-  section.append(preview, personal, own, rows)
+  const scores = element('div', 'arcade-scores')
+  scores.append(own, rows)
+  section.append(preview, personal, scores)
 
   function show(board: ArcadeBoard) {
     const index = board.entries.findIndex(entry => entry.mine)

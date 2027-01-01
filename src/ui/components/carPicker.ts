@@ -1,3 +1,4 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { needsStudioArt } from './vehicleSkinPreview'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { CAR_IDS, type CarId } from '@/domain/model'
@@ -81,9 +82,7 @@ function updateAppearanceLabels(choice: HTMLButtonElement, appearance: ShopAppea
     if (previous) previous.textContent = details
     else choice.append(element('span', 'car-choice-paint', details))
   } else previous?.remove()
-  const cosmetics = [skin, paint, finish].filter(Boolean)
-  if (cosmetics.length) choice.setAttribute('aria-label', [CAR_SPECS[appearance.car].name, ...cosmetics].join(', '))
-  else choice.removeAttribute('aria-label')
+  choice.setAttribute('aria-label', [vehicleBodyLabel(appearance.car), skin, paint, finish].filter(Boolean).join(', '))
 }
 
 const currentArtwork = new WeakMap<HTMLButtonElement, string>()
@@ -127,7 +126,7 @@ export function createCarChoiceRow(select: (car: CarId) => void, choiceClass = '
   const row = element('div', 'car-picker')
   for (const car of CAR_IDS) {
     const spec = CAR_SPECS[car]
-    const choice = button(spec.name.toUpperCase(), `car-${car}`, () => select(car), choiceClass)
+    const choice = button('', `car-${car}`, () => select(car), choiceClass)
     choice.dataset.car = car
     choice.style.setProperty('--car-color', spec.color)
     row.append(choice)
@@ -139,7 +138,7 @@ function carSummary(selected: CarId): HTMLElement {
   const spec = CAR_SPECS[selected]
   const summary = element('div', 'car-summary')
   summary.append(
-    element('strong', 'car-summary-title', `${spec.name} — ${spec.role}`),
+    element('strong', 'car-summary-title', spec.role),
     element('p', 'modal-subtitle', spec.description),
   )
   const stats = element('div', 'car-stats')

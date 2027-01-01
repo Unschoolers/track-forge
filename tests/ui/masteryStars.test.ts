@@ -33,7 +33,7 @@ it('keeps Cup credit without inventing Solo finishes and targets the selected ca
   expect(panel.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
   expect(panel.querySelectorAll('[data-earned="true"]')).toHaveLength(0)
   expect(panel.textContent).toContain('TRACK MASTERY · 3/5')
-  expect(panel.textContent).toContain('Solo 0/5 · Finish with points in Blue')
+  expect(panel.textContent).toContain('Solo 0/5 · Finish with points in the sport coupe')
   expect(panel.textContent).not.toContain('Win a race')
   expect(createDriftMapMastery(undefined, true, 'blue').textContent).toContain('Online account required')
 })

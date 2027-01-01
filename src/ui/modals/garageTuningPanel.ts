@@ -107,7 +107,7 @@ export function createGarageTuningPanel(onChange: (attribute: PlayerAttribute, d
     comparisonHelp.hidden = !changed
     const readouts = performanceReadouts(car, draft)
     const savedReadouts = changed ? performanceReadouts(car, saved) : readouts
-    tuneContext.textContent = `${CAR_SPECS[car].name} · ${CAR_SPECS[car].role}`
+    tuneContext.textContent = CAR_SPECS[car].role
     for (const row of rows) updateTuningRow(row, preview, readouts, savedReadouts)
   }
 

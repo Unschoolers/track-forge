@@ -33,7 +33,6 @@
 
 /* Drift uses the shared Solo dashboard with its fitted cone-course artwork. */
 .drift-map .race-flyover-overview { object-fit: contain; border-radius: .65rem; }
-.drift-solo.solo-setup .car-choice-tuning { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .drift-hint {
   display: grid;
   min-height: 3.5rem;

@@ -1,5 +1,5 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
-import { CAR_SPECS } from '@/domain/config'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { effectPalette, resolveShopAppearance, shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import { isShopFinish, isShopEffect, SHOP_PREVIEW_ITEMS, type ShopItemId, type ShopKey } from '@/domain/progression/shopCatalog'
@@ -49,7 +49,7 @@ export function createShopCatalog(model: ShopStorefrontModel, selection: ShopCat
   carPicker.setAttribute('aria-label', 'Shop car')
   for (const car of CAR_IDS) {
     const control = pressedAction('', `shop-car-${car}`, selection.car === car, () => actions.selectCar(car))
-    control.setAttribute('aria-label', CAR_SPECS[car].name)
+    control.setAttribute('aria-label', vehicleBodyLabel(car))
     const picture = element('img', 'shop-car-thumbnail')
     picture.src = vehicleBitmapUrl(car)
     picture.alt = ''
@@ -263,11 +263,11 @@ function previewArtwork(car: CarId, skin: VehicleSkinId | undefined, appearance:
   const artwork = bitmap && appearance ? withShopEffectPreview(createShopVehicleBitmap(bitmap, appearance), appearance) : element('img')
   if (artwork instanceof HTMLImageElement) {
     artwork.src = vehicleSkinUrl(car, skin)
-    artwork.alt = CAR_SPECS[car].name
+    artwork.alt = vehicleBodyLabel(car)
     artwork.draggable = false
   } else {
     artwork.setAttribute('role', 'img')
-    artwork.setAttribute('aria-label', `${CAR_SPECS[car].name} cosmetic preview`)
+    artwork.setAttribute('aria-label', `${vehicleBodyLabel(car)} cosmetic preview`)
   }
   return artwork
 }

@@ -192,6 +192,7 @@ export const coreMenus = {
   'arcade-loading': () => arcadePreview('loading'),
   'arcade-empty': () => arcadePreview('empty'),
   'arcade-verifying': () => arcadePreview('verifying'),
+  'arcade-best': () => arcadePreview('best'),
   'arcade-verified': () => arcadePreview('verified'),
   'arcade-retry': () => arcadePreview('retry'),
   'editor-new-track': () => createTrackKindModal(noop, noop, false),

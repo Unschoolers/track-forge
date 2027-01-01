@@ -1,4 +1,4 @@
-import { CAR_SPECS } from '@/domain/config'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { CarId } from '@/domain/model'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
@@ -296,7 +296,7 @@ function confirmation(screen: ShopScreen, stage: Extract<Stage, { kind: 'review'
   section.setAttribute('aria-label', 'Confirm Shop transaction')
   if (request.kind === 'purchase') {
     const { key } = request
-    section.append(element('h3', 'shop-title', `Buy ${SHOP_ITEM_DETAILS[key.item].label} for ${CAR_SPECS[key.car].name}?`),
+    section.append(element('h3', 'shop-title', `Buy ${SHOP_ITEM_DETAILS[key.item].label} for the ${vehicleBodyLabel(key.car).toLowerCase()}?`),
       shopVehiclePreview(selectedShopProduct(screen.model, key, screen.color)))
   } else section.append(element('h3', 'shop-title', 'Sell these cans?'))
   const lines = element('ul', 'shop-confirm-lines')
