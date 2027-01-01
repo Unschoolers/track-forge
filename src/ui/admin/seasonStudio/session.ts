@@ -1,10 +1,11 @@
+import { dailyArcadeGame, dailyDriftGoal } from '@/domain/progression/featuredQuests'
 import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintRewardSummary, paintTotal, type PaintColor, type PaintInventory } from '@/domain/progression/carPaint'
 import { advanceForgeCupProgress, advanceForgeProgress, forgeLevel, forgeSpinSourceId, isForgeActive, isForgeSpin, type ForgeProgress, type ForgeSpin } from '@/domain/progression/forgePass'
 import {
-  advanceQuests, claimQuestReward, newQuestLedger, periodIds, QUEST_KINDS, QUEST_RULES,
-  refreshQuestLedger, type QuestClaim, type QuestKind, type QuestLedger,
+  advanceQuests, claimQuestReward, newQuestLedger, periodIds, QUEST_OBJECTIVES, QUEST_RULES,
+  refreshQuestLedger, type QuestClaim, type QuestObjective, type QuestLedger,
 } from '@/domain/progression/quests'
 
 import type { CupWindow } from './library'
@@ -57,10 +58,15 @@ export class SeasonSession {
     this.pass = advanceForgeCupProgress(this.pass, this.cupWeek, this.now, this.season)
   }
 
-  completeTask(kind: QuestKind) {
+  completeTask(kind: QuestObjective) {
     if (this.ended) return
     const { daily } = this.quests
-    for (let i = daily.counts[kind]; i < QUEST_RULES[kind].daily.target; i++) {
+    if (kind === 'arcade') {
+      this.quests = advanceQuests(this.quests, this.now, { kind, evidence: { kind: dailyArcadeGame(daily.id), medal: true } })
+    } else if (kind === 'drift') {
+      this.quests = advanceQuests(this.quests, this.now, { kind, car: dailyDriftGoal(daily.id).car,
+        evidence: { clean: true, skill: true, hunterPoints: 1 }, improved: true })
+    } else for (let i = daily.counts[kind]; i < QUEST_RULES[kind].daily.target; i++) {
       this.quests = advanceQuests(this.quests, this.now, kind === 'build'
         ? { kind, trackId: `preview-${daily.id}-${i}` }
         : { kind: 'race', activities: [kind] })
@@ -69,7 +75,7 @@ export class SeasonSession {
   }
 
   completeDay() {
-    for (const kind of QUEST_KINDS) this.completeTask(kind)
+    for (const kind of QUEST_OBJECTIVES) this.completeTask(kind)
   }
 
   nextDay() {

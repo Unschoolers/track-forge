@@ -81,7 +81,7 @@ it.each(['daily', 'cup'] as const)('awards level 20 only when the second credit 
   const days = Array.from({ length: FORGE_PASS.levels - 3 }, (_, offset) => firstDay + offset)
   const spins = [{ seasonId: FORGE_PASS.id, day: 1, lane: 'founder', color: 'gold' }] as const
   const player = createProgress('racer', acceptedAt)
-  const daily = { ...player.ledger.daily, counts: { ...player.ledger.daily.counts, finish: 3, win: 1, ghost: 1 } }
+  const daily = { ...player.ledger.daily, counts: { ...player.ledger.daily.counts, finish: 3, win: 1, ghost: 1, multiplayer: 1 } }
   const ready = { ...player, ledger: { ...player.ledger, daily }, forgePass: { seasonId: FORGE_PASS.id, days, spins } }
   const starting = grantWeeklyCupRewards(ready, earlierCup, startsAt)
   const applyDaily = (progress: typeof starting) => advanceForgePass(progress, acceptedAt)

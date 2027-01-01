@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { advanceForgeCupProgress, advanceForgeProgress, decodeForgeProgress, forgeLevel, FORGE_LANES, FORGE_PASS, forgeReward, forgeSpinCount, isForgeActive } from '@/domain/progression/forgePass'
 import { seasonalFeatureRegistry } from '@/domain/progression/seasonalFeatureRegistry'
-import { claimQuestReward, isRewardComplete, newQuestLedger, periodIds, QUEST_KINDS, QUEST_RULES, type QuestKind } from '@/domain/progression/quests'
+import { dailyArcadeGame } from '@/domain/progression/featuredQuests'
+import { claimQuestReward, isRewardComplete, newQuestLedger, periodIds, QUEST_KINDS, QUEST_OBJECTIVES, QUEST_RULES, type QuestObjective } from '@/domain/progression/quests'
 
 const seasonId = FORGE_PASS.id
 const day = periodIds(FORGE_PASS.startsAt).daily
@@ -51,7 +52,7 @@ describe('Winter Legends', () => {
   })
 })
 
-it('credits three distinct daily quests once and preserves the five-quest bonus', () => {
+it('credits four distinct daily quests once and preserves the five-quest bonus', () => {
   const now = FORGE_PASS.startsAt
   const daily = newQuestLedger(now).daily
   const two = { ...daily, counts: { ...daily.counts, finish: 3, win: 1 } }
@@ -59,7 +60,9 @@ it('credits three distinct daily quests once and preserves the five-quest bonus'
   const five = { ...three, counts: { ...three.counts, build: 1, multiplayer: 1 } }
   const enrolled = advanceForgeProgress(undefined, two, now)
   expect(forgeLevel(enrolled)).toBe(0)
-  const credited = advanceForgeProgress(enrolled, three, now)
+  expect(advanceForgeProgress(enrolled, three, now)).toBe(enrolled)
+  const four = { ...three, counts: { ...three.counts, multiplayer: 1 } }
+  const credited = advanceForgeProgress(enrolled, four, now)
   expect(credited?.days).toEqual([day])
   expect(isRewardComplete(three, 'daily', 'bonus')).toBe(false)
   expect(isRewardComplete(five, 'daily', 'bonus')).toBe(true)
@@ -91,27 +94,28 @@ it('requires in-season acceptance and stops combined progress at level 20', () =
   expect(decodeForgeProgress({ ...complete, cups: [cup, cup + 7] })).toBeUndefined()
 })
 
-const dailySets: QuestKind[][] = [[]]
-for (const kind of QUEST_KINDS) dailySets.push(...dailySets.map(set => [...set, kind]))
+const dailySets: QuestObjective[][] = [[]]
+for (const kind of QUEST_OBJECTIVES) dailySets.push(...dailySets.map(set => [...set, kind]))
 
 it.each(dailySets.map(completed => ({ completed })))('separates level eligibility from the paint bonus for $completed', ({ completed }) => {
   const now = FORGE_PASS.startsAt
   const ledger = newQuestLedger(now)
   const counts = { ...ledger.daily.counts }
   for (const kind of QUEST_KINDS) counts[kind] = QUEST_RULES[kind].daily.target - Number(!completed.includes(kind))
-  const daily = { ...ledger.daily, counts }
+  const featured = { drift: Number(completed.includes('drift')), medals: completed.includes('arcade') ? [dailyArcadeGame(day)] : [] }
+  const daily = { ...ledger.daily, counts, featured }
   const pass = advanceForgeProgress(undefined, daily, now)
-  expect(pass?.days).toEqual(completed.length >= 3 ? [day] : [])
+  expect(pass?.days).toEqual(completed.length >= 4 ? [day] : [])
   expect(advanceForgeProgress(pass, { ...daily, claimed: completed }, now + 1)).toBe(pass)
   const bonus = claimQuestReward({ ...ledger, daily }, now, { period: 'daily', periodId: day, reward: 'bonus' }, () => 0)
-  expect(bonus.balance).toBe(completed.length === 5 ? 10 : 0)
+  expect(bonus.balance).toBe(completed.length >= 5 ? 10 : 0)
 })
 
 it('credits consecutive UTC days across midnight without replaying the earlier ledger', () => {
   const midnight = FORGE_PASS.startsAt + 86_400_000
   const dailyAt = (now: number) => {
     const daily = newQuestLedger(now).daily
-    return { ...daily, counts: { ...daily.counts, ghost: 1, finish: 3, win: 1 } }
+    return { ...daily, counts: { ...daily.counts, ghost: 1, finish: 3, win: 1, multiplayer: 1 } }
   }
   const yesterday = dailyAt(midnight - 1)
   const today = dailyAt(midnight)

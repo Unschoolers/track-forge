@@ -1,25 +1,32 @@
 import type { CarId } from '../carId.js'
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
 
-import { QUEST_KINDS, type QuestKind } from './questKinds.js'
-export { QUEST_KINDS, type QuestKind } from './questKinds.js'
-export type QuestPeriod = 'daily' | 'weekly'
-export type QuestReward = QuestKind | 'bonus'
-export const QUEST_REWARDS = [...QUEST_KINDS, 'bonus'] as const
+import { advanceFeatured, featuredCount, FEATURED_QUESTS, FEATURED_RULES, type FeaturedEvent, type FeaturedProgress } from './featuredQuests.js'
+import { QUEST_KINDS, type QuestKind, type QuestPeriod } from './questKinds.js'
+export { QUEST_KINDS, type QuestKind, type QuestPeriod } from './questKinds.js'
+/** Casual activities and seasonal events stay restricted to the original five kinds. */
+export const QUEST_OBJECTIVES = [...FEATURED_QUESTS, ...QUEST_KINDS] as const
+export type QuestObjective = typeof QUEST_OBJECTIVES[number]
+export type QuestReward = QuestObjective | 'bonus'
+export const LEGACY_REWARDS = [...QUEST_KINDS, 'bonus'] as const
+export const QUEST_REWARDS = [...QUEST_OBJECTIVES, 'bonus'] as const
+export const QUEST_BONUS_TARGET = 5
 export type QuestCounts = Readonly<Record<QuestKind, number>>
 
 export const QUEST_RULES = {
+  ...FEATURED_RULES,
   build: { label: 'Build a track', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
   finish: { label: 'Finish races or score in verified Drift', daily: { target: 3, reward: 5 }, weekly: { target: 15, reward: 25 } },
   win: { label: 'Win races or meet a verified Drift target', daily: { target: 1, reward: 10 }, weekly: { target: 5, reward: 25 } },
   multiplayer: { label: 'Finish multiplayer races or friend challenges', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
   ghost: { label: 'Beat a ghost or improve a verified Drift best', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
-} as const satisfies Record<QuestKind, { label: string; daily: { target: number; reward: number }; weekly: { target: number; reward: number } }>
+} as const satisfies Record<QuestObjective, { label: string; daily: { target: number; reward: number }; weekly: { target: number; reward: number } }>
 export const QUEST_COMPLETION_BONUS = 10
 const DAY_MS = 86_400_000
 
 export interface QuestProgress {
   readonly id: number
+  readonly featured?: FeaturedProgress
   readonly counts: QuestCounts
   readonly builtTracks: readonly string[]
   readonly claimed: readonly QuestReward[]
@@ -65,17 +72,28 @@ export function refreshQuestLedger(ledger: QuestLedger, now: number): QuestLedge
   return daily === ledger.daily && weekly === ledger.weekly ? ledger : { ...ledger, daily, weekly }
 }
 
-export function completedQuests(progress: Pick<QuestProgress, 'counts'>, period: QuestPeriod): number {
-  return QUEST_KINDS.filter(kind => progress.counts[kind] === QUEST_RULES[kind][period].target).length
+type QuestTotals = Pick<QuestProgress, 'counts' | 'featured'>
+
+export function questCount(progress: QuestTotals, kind: QuestObjective): number {
+  return kind === 'drift' || kind === 'arcade' ? featuredCount(progress.featured, kind) : progress.counts[kind]
 }
 
-export function isRewardComplete(progress: Pick<QuestProgress, 'counts'>, period: QuestPeriod, reward: QuestReward): boolean {
-  return reward === 'bonus' ? completedQuests(progress, period) === QUEST_KINDS.length :
-    progress.counts[reward] === QUEST_RULES[reward][period].target
+export function completedQuests(progress: QuestTotals, period: QuestPeriod): number {
+  return QUEST_OBJECTIVES.filter(kind => questCount(progress, kind) === QUEST_RULES[kind][period].target).length
+}
+
+export function questClaimed(progress: QuestProgress, reward: QuestReward): boolean {
+  if (reward === 'drift' || reward === 'arcade') return progress.featured?.claimed?.includes(reward) ?? false
+  return progress.claimed.includes(reward)
+}
+
+export function isRewardComplete(progress: QuestTotals, period: QuestPeriod, reward: QuestReward): boolean {
+  return reward === 'bonus' ? completedQuests(progress, period) >= QUEST_BONUS_TARGET :
+    questCount(progress, reward) === QUEST_RULES[reward][period].target
 }
 
 export function claimableRewards(progress: QuestProgress, period: QuestPeriod): QuestReward[] {
-  return QUEST_REWARDS.filter(reward => isRewardComplete(progress, period, reward) && !progress.claimed.includes(reward))
+  return QUEST_REWARDS.filter(reward => isRewardComplete(progress, period, reward) && !questClaimed(progress, reward))
 }
 
 export function pendingQuestRewards(ledger: QuestLedger): number {
@@ -84,6 +102,13 @@ export function pendingQuestRewards(ledger: QuestLedger): number {
 
 export function rewardCans(period: QuestPeriod, reward: QuestReward): number {
   return reward === 'bonus' ? QUEST_COMPLETION_BONUS : QUEST_RULES[reward][period].reward
+}
+
+export function markQuestClaimed(progress: QuestProgress, reward: QuestReward): QuestProgress {
+  if (questClaimed(progress, reward)) return progress
+  if (reward !== 'drift' && reward !== 'arcade') return { ...progress, claimed: [...progress.claimed, reward] }
+  const featured = progress.featured
+  return { ...progress, featured: { ...featured, claimed: [...(featured?.claimed ?? []), reward] } }
 }
 
 /** Reject stale controls from an earlier period and duplicate claims. */
@@ -98,10 +123,14 @@ export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestC
   if (current.balance > Number.MAX_SAFE_INTEGER - count) throw new Error('Inventory limit reached')
   const inventory = addRandomCans(current.inventory, count, random, featured, claim.period === 'weekly')
   return { ...current, inventory, balance: paintTotal(inventory),
-    [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
+    [claim.period]: markQuestClaimed(progress, claim.reward) }
 }
 
-function advancePeriod(progress: QuestProgress, period: QuestPeriod, event: QuestEvent): QuestProgress {
+function advancePeriod(progress: QuestProgress, period: QuestPeriod, event: QuestEvent | FeaturedEvent): QuestProgress {
+  if (event.kind === 'drift' || event.kind === 'arcade') {
+    const featured = advanceFeatured(progress.featured, period, progress.id, event)
+    return !featured || featured === progress.featured ? progress : { ...progress, featured }
+  }
   if (event.kind === 'build' && progress.builtTracks.includes(event.trackId)) return progress
   const kinds: readonly QuestKind[] = event.kind === 'build' ? ['build'] : event.activities
   const counts = { ...progress.counts }
@@ -117,7 +146,7 @@ function advancePeriod(progress: QuestProgress, period: QuestPeriod, event: Ques
 
 /** A delayed verified event can only advance its still-current periods.
  * Ordinary local/casual activities keep the existing current-time behavior. */
-export function advanceQuests(ledger: QuestLedger, now: number, event: QuestEvent, occurredAt = now): QuestLedger {
+export function advanceQuests(ledger: QuestLedger, now: number, event: QuestEvent | FeaturedEvent, occurredAt = now): QuestLedger {
   const ids = periodIds(now)
   if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id || occurredAt > now) return ledger
   const occurred = periodIds(occurredAt)

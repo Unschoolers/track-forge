@@ -394,6 +394,7 @@
 .quest-period-title { margin: 0; font-size: 1.1rem; }
 .quest-period-count { font-size: .8rem; color: #d6e3ee; font-variant-numeric: tabular-nums; }
 .quest-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 76px; align-items: center; gap: .55rem; min-height: 58px; padding: .4rem 0; border-bottom: 1px solid #c6dfff15; }
+.quest-medal-earned { color: var(--menu-ink); font-weight: 700; }
 .quest-detail { display: grid; gap: .28rem; min-width: 0; }
 .quest-can-icon { width: 19px; height: 23px; }
 .quest-label { font-size: .92rem; line-height: 1.2; overflow-wrap: anywhere; }

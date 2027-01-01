@@ -9,7 +9,8 @@ import {
 } from './driverDriftCommands.js'
 import { DRIVER_SESSION_MS, emptyDriverProgress, MAX_RECENT_RECEIPTS } from './driverProgress.js'
 import { awardSoloDrift } from './driftMasteryAward.js'
-import type { PlayerProgress } from './progress.js'
+import { recordVerifiedActivity, type PlayerProgress } from './progress.js'
+import { creditQuestDay, verifiedQuestSeason } from './featuredQuestProgress.js'
 import { changeProgress, readProgress } from './repository.js'
 
 export async function authorizeDriverDrift(config: ApiConfig, owner: string, start: DriverDriftStart, now: number) {
@@ -39,7 +40,7 @@ function requireTicket(current: PlayerProgress | null, finish: DriverDriftFinish
   return ticket
 }
 
-function applyFinish(current: PlayerProgress, finish: DriverDriftFinish, verified: VerifiedDriftFinish): PlayerProgress {
+function applyFinish(current: PlayerProgress, finish: DriverDriftFinish, verified: VerifiedDriftFinish, now: number): PlayerProgress {
   const { raceId, proof: { car }, fingerprint } = finish
   const { course, score } = verified
   const previous = current.driverProgress ?? emptyDriverProgress()
@@ -50,7 +51,17 @@ function applyFinish(current: PlayerProgress, finish: DriverDriftFinish, verifie
   const result = { raceId, course, car, score, stars, ...(mastery ? { mastery } : {}),
     newStars: stars - driftMasteryStars(previous.driftMastery?.[course]), xp: driverProgress.totalXp - previous.totalXp }
   const receipts = [{ fingerprint, result }, ...(current.soloDrift?.receipts ?? [])].slice(0, MAX_RECENT_RECEIPTS)
-  return { ...awarded, soloDrift: { receipts } }
+  const earned = soloQuestProgress(current, awarded, finish, verified, now)
+  return { ...earned, soloDrift: { receipts } }
+}
+
+function soloQuestProgress(current: PlayerProgress, awarded: PlayerProgress, finish: DriverDriftFinish,
+  verified: VerifiedDriftFinish, now: number): PlayerProgress {
+  if (!verified.score) return awarded
+  const { raceId, proof: { car } } = finish
+  const best = current.driverProgress?.driftMastery?.[verified.course]?.soloBests?.[car] ?? 0
+  return recordVerifiedActivity(awarded, now, `solo-drift:${raceId}`,
+    { kind: 'drift', evidence: verified.objectives, car, improved: best > 0 && verified.score > best })
 }
 
 export async function recordDriverDriftFinish(config: ApiConfig, owner: string, finish: DriverDriftFinish, now: number): Promise<DriverDriftResult> {
@@ -61,10 +72,11 @@ export async function recordDriverDriftFinish(config: ApiConfig, owner: string, 
   const verified = await verifyDriverDriftFinish({ layout: finish.layout, proof: finish.proof })
   if (!verified || verified.course !== ticket.course || verified.elapsedMs > now - ticket.issuedAt)
     throw new HttpError(HTTP_STATUS.badRequest, 'Drift controls do not verify a finish in the authorized time.')
+  const season = verified.score ? await verifiedQuestSeason(config, owner, now) : undefined
   const committed = await changeProgress(config, owner, player => {
     if (committedResult(player, finish)) return player
     requireTicket(player, finish, now)
-    return applyFinish(player, finish, verified)
+    return creditQuestDay(player, applyFinish(player, finish, verified, now), now, season)
   }, undefined, now)
   const result = committedResult(committed, finish)
   if (!result) throw new Error('Drift receipt not stored.')

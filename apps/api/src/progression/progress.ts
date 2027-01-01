@@ -17,6 +17,7 @@ import { HttpError } from "../http/http.js";
 import { canonicalOwnedOutfits, canonicalOutfit, canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../../src/domain/progression/outfits.js";
 import { paintConversionSourceId } from '../../../../src/domain/progression/paintTransaction.js'
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, isPaintConversionBatchCount, PAINT_CONVERSION_COST } from "../../../../src/domain/progression/carPaint.js";
+import type { FeaturedEvent } from '../../../../src/domain/progression/featuredQuests.js'
 import { advanceQuests, claimQuestReward, completedQuests, newQuestLedger, periodIds, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
 
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
@@ -256,7 +257,7 @@ export const grantVerifiedOutfit = grantCollectibleOutfit;
 
 /** Internal-only boundary: callers must have independently verified the activity.
  * Never register a public HTTP endpoint that forwards a client-supplied QuestEvent. */
-export function recordVerifiedActivity(current: PlayerProgress, now: number, activityId: string, event: QuestEvent, occurredAt = now): PlayerProgress {
+export function recordVerifiedActivity(current: PlayerProgress, now: number, activityId: string, event: QuestEvent | FeaturedEvent, occurredAt = now): PlayerProgress {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(activityId)) throw new Error("Invalid verified activity ID");
   const refreshed = refreshProgress(current, now);
   if (refreshed.activityIds.includes(activityId)) return refreshed;

@@ -13,7 +13,8 @@ import { readSeasonChampionship } from '../../src/cups/seasonChampionship.js'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cupLeaderboardAvatars } from '../../src/cups/cupLeaderboardAvatars.js'
 import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
-import { assertCupScoringManifest } from '../../src/cups/cupVerifiedScore.js'
+import { validCupRoundReceipt } from '../../src/cups/cupProofVerification.js'
+import { assertCupScoringManifest, sameCupRoundReceipt } from '../../src/cups/cupVerifiedScore.js'
 import { verifiedRound } from '../../src/cups/cupVerifiedRoundStore.js'
 import { cupRevision } from '../../src/cups/cupContentSafety.js'
 import { readReportedCupContent, hideReportedCupContent, readReportedCupReviewMetadata } from '../../src/cups/cupReportedContent.js'
@@ -327,15 +328,15 @@ function verifiedResult(request: ReplayWorkerRequest, micros: number): VerifiedP
       { t: micros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
 }
 
-async function finishRound(userId: string, micros: number, time: number, playerTuning?: PlayerTuning, driftPoints?: number) {
+async function finishRound(userId: string, micros: number, time: number, playerTuning?: PlayerTuning,
+  drift?: Pick<VerifiedProof, 'driftPoints' | 'driftQuest'>) {
   const ref = { week, userId }
   const issued = await issuePartitionedCupRound(config, ref, () => time, undefined, playerTuning)
   const { sessionId } = requireFixture(issued.session)
   const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
   const job = await admitPartitionedCupProof(config, { ...ref, sessionId, raw }, () => time + 1000)
   const proofRef = { ...ref, jobId: job.id }
-  await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => ({ ...verifiedResult(request, micros),
-    ...(driftPoints === undefined ? {} : { driftPoints }) }))
+  await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => ({ ...verifiedResult(request, micros), ...drift }))
   return { proofRef, issued, job }
 }
 
@@ -547,9 +548,17 @@ it('publishes one mixed completion and improves the best by calibrated score acr
   await commitPartitionedCupOutcome(config, race.proofRef)
   expect(rows.has(address.id)).toBe(false)
   expect(intents()).toHaveLength(0)
-  const drift = await finishRound(ref.userId, 1_000_000, start + 5000, undefined, 500)
+  const driftQuest = { clean: true, skill: true, hunterPoints: 2 }
+  const drift = await finishRound(ref.userId, 1_000_000, start + 5000, undefined, { driftPoints: 500, driftQuest })
   expect(drift.issued.session?.setup.cup).toMatchObject({ roundIndex: 1, driftSeconds: 30 })
   const completed = await commitPartitionedCupOutcome(config, drift.proofRef)
+  const receipt = requireFixture(completed.receipts[1]).receipt
+  expect(receipt.driftQuest).toEqual(driftQuest)
+  expect(intents()).toMatchObject([{ driftRounds: [{ score: 500, car: completed.attempt.car, driftQuest }] }])
+  const changed = { ...receipt, driftQuest: { ...driftQuest, hunterPoints: 3 } }
+  expect(sameCupRoundReceipt(receipt, changed)).toBe(false)
+  expect(validCupRoundReceipt({ ...requireFixture(completed.receipts[0]).receipt, driftQuest })).toBe(false)
+  expect(validCupRoundReceipt({ ...receipt, driftQuest: { ...driftQuest, hunterPoints: 6 } })).toBe(false)
   expect(rows.get(address.id)).toMatchObject({ ...mixedCupScore(calibration, 1_000_000, 500), scoring: MIXED_CUP_SCORING })
   await expect(readOfficialAttemptView(config, ref, start + 8000, effectiveWindow.endsAt)).resolves.toMatchObject({ status: 'complete',
     scoring: MIXED_CUP_SCORING, mixedRoundResults: [{ kind: 'race', timeMicros: 1_000_000 }, { kind: 'drift', score: 500 }] })
@@ -558,7 +567,7 @@ it('publishes one mixed completion and improves the best by calibrated score acr
   await restartPartitionedCup(config, ref, completed.attempt.id, () => start + 9000)
   const slowerRace = await finishRound(ref.userId, 2_000_000, start + 10_000)
   await commitPartitionedCupOutcome(config, slowerRace.proofRef)
-  const betterDrift = await finishRound(ref.userId, 2_000_000, start + 15_000, undefined, 6000)
+  const betterDrift = await finishRound(ref.userId, 2_000_000, start + 15_000, undefined, { driftPoints: 6000 })
   await commitPartitionedCupOutcome(config, betterDrift.proofRef)
   const best = mixedCupScore(calibration, 2_000_000, 6000)
   expect(rows.get(address.id)).toMatchObject({ ...best, scoring: MIXED_CUP_SCORING })
@@ -1318,7 +1327,7 @@ it('verifies Drift first, independent clocks and consecutive rounds before posti
   const address = verifiedCupScoreAddress(ref.userId, week)
   for (const [index, target] of rounds.entries()) {
     const points = target.kind === 'drift' ? target.driftPoints : undefined
-    const { issued, proofRef } = await finishRound(ref.userId, 1_000_000, start + index * 5000, undefined, points)
+    const { issued, proofRef } = await finishRound(ref.userId, 1_000_000, start + index * 5000, undefined, points === undefined ? undefined : { driftPoints: points })
     expect(issued.session?.setup.cup?.driftSeconds).toBe(target.kind === 'drift' ? target.driftSeconds : undefined)
     expect(rows.has(address.id)).toBe(false)
     await commitPartitionedCupOutcome(config, proofRef)

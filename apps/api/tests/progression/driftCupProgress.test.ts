@@ -1,3 +1,5 @@
+import { dailyDriftGoal } from '../../../../src/domain/progression/featuredQuests.js'
+import { periodIds } from '../../../../src/domain/progression/quests.js'
 import { expect, it } from 'vitest'
 import { createProgress } from '../../src/progression/progress.js'
 import { applyCupDriftProgress } from '../../src/progression/driftCupProgress.js'
@@ -132,4 +134,20 @@ it('pays only beyond an existing Cup rank even when a finish completes three obj
   let again = full
   for (const car of ['blue', 'red', 'yellow'] as const) again = awardSoloDrift(again, course, car, 1, scored)
   expect(again.driverProgress?.totalXp).toBe(1750)
+})
+
+it('credits each Cup chain once alongside existing quests, including delayed reconciliation and legacy jobs', () => {
+  const original = applyCupDriftProgress(createProgress('111', now), fact, now)
+  expect(original.ledger.weekly.featured).toBeUndefined()
+  const evidence = { ...fact, score: 120, jobId: '2'.repeat(64), car: dailyDriftGoal(periodIds(now).daily).car,
+    driftQuest: { clean: true, skill: true, hunterPoints: 3 } }
+  const credited = applyCupDriftProgress(original, evidence, now)
+  expect(credited.ledger.daily.featured?.drift).toBe(1)
+  expect(credited.ledger.weekly.featured?.drift).toBe(3)
+  expect(credited.ledger.daily.counts).toMatchObject({ finish: 2, win: 1, ghost: 1 })
+  expect(applyCupDriftProgress(credited, evidence, now)).toEqual(credited)
+  const later = applyCupDriftProgress(original, evidence, now + 86_400_000)
+  expect(later.ledger.daily.featured).toBeUndefined()
+  expect(later.ledger.weekly.featured?.drift).toBe(3)
+  expect(() => applyCupDriftProgress(original, { ...evidence, driftQuest: { ...evidence.driftQuest, hunterPoints: 6 } }, now)).toThrow()
 })

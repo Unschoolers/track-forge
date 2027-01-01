@@ -17,7 +17,7 @@ export interface ForgeProgress {
 }
 export { FORGE_PASS } from './winterEdition.js'
 export const FORGE_LANES = ['free', 'founder'] as const
-export const FORGE_DAILY_QUESTS = 3
+export const FORGE_DAILY_QUESTS = 4
 export function forgeReward(day: number, lane: ForgeLane, season: SeasonDefinition = winterSeason): ForgeReward | undefined {
   return seasonReward(season, day, lane)
 }

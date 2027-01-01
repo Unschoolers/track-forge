@@ -2,7 +2,8 @@ import type { ReadPoster } from '@/ui/modals/promotion'
 import { PASS_NAME } from '@/domain/gameBrand'
 import { PAINT_RARITIES } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_PASS, forgeLevel, forgeSpinCount } from '@/domain/progression/forgePass'
-import { completedQuests, isRewardComplete, QUEST_KINDS, QUEST_RULES } from '@/domain/progression/quests'
+import { questLabel } from '@/ui/components/featuredQuestGoals'
+import { completedQuests, isRewardComplete, QUEST_OBJECTIVES } from '@/domain/progression/quests'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createRewardProgress } from '@/ui/components/rewardRow'
 import { createUiSurface, element } from '@/ui/dom'
@@ -33,7 +34,7 @@ function campaign(session: SeasonSession, previews: SeasonPreviews) {
 
 function simulationControls(session: SeasonSession, advanced: boolean, update: () => void) {
   const section = createUiSurface('section', 'season-clock', 'dense')
-  const complete = isRewardComplete(session.ledger.daily, 'daily', 'bonus')
+  const complete = completedQuests(session.ledger.daily, 'daily') === QUEST_OBJECTIVES.length
   const finalDay = session.day === session.calendarDays
   const level = forgeLevel(session.progress)
   const header = element('div', 'season-row')
@@ -94,11 +95,11 @@ function tasks(session: SeasonSession, previews: SeasonPreviews, update: () => v
   const group = createUiSurface('section', 'season-tasks', 'dense')
   const { daily } = session.ledger
   const heading = element('div', 'season-row')
-  heading.append(element('h3', '', 'Daily quests'), element('span', '', `${completedQuests(daily, 'daily')}/${QUEST_KINDS.length}`))
+  heading.append(element('h3', '', 'Daily quests'), element('span', '', `${completedQuests(daily, 'daily')}/${QUEST_OBJECTIVES.length}`))
   group.append(heading)
-  for (const kind of QUEST_KINDS) {
+  for (const kind of QUEST_OBJECTIVES) {
     const done = isRewardComplete(daily, 'daily', kind)
-    const task = createMenuAction(QUEST_RULES[kind].label, `season-task-${kind}`, () => {
+    const task = createMenuAction(questLabel(kind, 'daily', daily.id), `season-task-${kind}`, () => {
       session.completeTask(kind)
       update()
     })

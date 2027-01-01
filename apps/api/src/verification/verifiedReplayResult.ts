@@ -20,7 +20,7 @@ function sameCategory(category: unknown, session: ReplayWorkerRequest['session']
 export function validatedReplayResult(value: unknown, input: ReplayWorkerRequest): VerifiedProof {
   if (!object(value)) throw new VerifierUnavailable('validation')
   const session = input.session
-  if (!validReplayDriftPoints(value.driftPoints, session.setup.cup?.driftSeconds)) throw new VerifierUnavailable('validation')
+  if (!validReplayDriftPoints(value.driftPoints, session.setup.cup?.driftSeconds, value.driftQuest)) throw new VerifierUnavailable('validation')
   if (value.sessionId !== session.sessionId || value.userId !== session.userId ||
       value.finishedAt !== input.receivedAt || typeof value.timeMicros !== 'number' ||
       value.timeMicros > MAX_VERIFIED_TIME_MICROS ||

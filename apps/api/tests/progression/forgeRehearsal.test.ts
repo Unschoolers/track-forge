@@ -12,7 +12,7 @@ const initial = () => createProgress('owner', now)
 function completedDay(): PlayerProgress {
   const player = initial()
   return { ...player, ledger: { ...player.ledger, daily: { ...player.ledger.daily,
-    counts: { ...player.ledger.daily.counts, build: 1, finish: 3, win: 1 } } } }
+    counts: { ...player.ledger.daily.counts, build: 1, finish: 3, win: 1, ghost: 1 } } } }
 }
 
 describe('isolated Forge Pass rehearsal', () => {

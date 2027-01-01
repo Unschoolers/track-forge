@@ -25,7 +25,8 @@ import { awardOutfit, decodeRacerCardAwards } from '../../../../src/domain/progr
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage, type ShopSaleCredit } from '../../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS, type PaintInventory } from '../../../../src/domain/progression/carPaint.js';
-import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../../src/domain/progression/quests.js';
+import { validFeaturedProgress } from '../../../../src/domain/progression/featuredQuests.js'
+import { claimableRewards, markQuestClaimed, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../../src/domain/progression/quests.js';
 import { resolveFeaturedPaintCar } from '../cups/featuredPaintResolution.js';
 import { addRandomCans } from '../../../../src/domain/progression/carPaint.js';
 import { weeklyCup, isWeeklyCupId } from '../../../../src/domain/race/cupLeaderboard.js';
@@ -75,13 +76,25 @@ function validateStoredCosmetics(resource: StoredProgress): void {
   if (resource.giftedAvatarRewards !== undefined && !decodeAvatarRewards(resource.giftedAvatarRewards, resource.ownedOutfits)) throw new Error('Invalid gifted avatar collection.');
 }
 
-function validateStoredCollections(resource: StoredProgress): void {
+function validateFeaturedQuests(ledger: PlayerProgress['ledger']): void {
+  for (const period of ['daily', 'weekly'] as const) {
+    const progress = ledger[period]
+    if (!validFeaturedProgress(progress.featured, period, progress.id)) throw new Error('Invalid verified quest progress.')
+  }
+}
+
+function validateStoredPasses(resource: StoredProgress): void {
   if (resource.forgePass !== undefined && !decodeForgeProgress(resource.forgePass)) throw new Error('Invalid Forge Pass progress.')
   if (resource.seasonPasses !== undefined && !decodeSeasonPasses(resource.seasonPasses)) throw new Error('Invalid season progress.')
   const cups = [...(resource.forgePass?.cups ?? []), ...(resource.seasonPasses ?? []).flatMap(pass => pass.progress.cups ?? [])]
   if (new Set(cups).size !== cups.length) throw new Error('Duplicate season Cup credit.')
+}
+
+function validateStoredCollections(resource: StoredProgress): void {
+  validateStoredPasses(resource)
   if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
   validateStoredCosmetics(resource);
+  validateFeaturedQuests(resource.ledger)
   if (resource.liveEventProgress !== undefined && !decodeLiveEventProgress(resource.liveEventProgress)) throw new Error('Invalid live event progress.');
   if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
   if (resource.weeklyCupXp !== undefined && !validWeeklyCupXpReceipts(resource.weeklyCupXp)) throw new Error('Invalid Cup XP receipts.');
@@ -580,6 +593,10 @@ async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise
   }
 }
 
+export async function currentQuestSeason(config: ApiConfig, now: number) {
+  return isForgeActive(now) ? winterSeason : now >= FORGE_PASS.endsAt ? seasonAt(config, now) : undefined
+}
+
 async function progressFromActivity(config: ApiConfig, current: StoredProgress, activity: VerifiedActivity, now: number,
   { catalog, season }: { catalog: ReturnType<typeof readSeasonalCatalog>; season: SeasonDefinition | undefined }): Promise<PlayerProgress> {
   const { userId } = current
@@ -605,7 +622,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
   if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.notFound, 'Not found.');
   const receipt = activityReceipt(userId, activity, now, casual);
   const catalog = readSeasonalCatalog();
-  const season = isForgeActive(now) ? winterSeason : now >= FORGE_PASS.endsAt ? await seasonAt(config, now) : undefined
+  const season = await currentQuestSeason(config, now)
   for (let attempt = 0; attempt < 5; attempt++) {
     // Read receipt before progress so an acknowledged receipt cannot return a snapshot
     // from before its transaction on the same session.
@@ -788,7 +805,7 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
       // Mark the old period claimed if it has not yet been rolled over.
       const old = current.ledger[spec.period];
       const ledger = { ...current.ledger, inventory, balance: paintTotal(inventory),
-        ...(old.id === spec.periodId ? { [spec.period]: { ...old, claimed: [...new Set([...old.claimed, spec.reward])] } } : {}) };
+        ...(old.id === spec.periodId ? { [spec.period]: markQuestClaimed(old, spec.reward) } : {}) };
       return { ...current, ledger };
     }, { type: 'quest-reward', sourceId, earnedAt: spec.earnedAt }, now);
     if (!result.transaction) throw new Error('Reward delivery missing paint receipt.');

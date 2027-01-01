@@ -56,6 +56,9 @@ function questLedger() {
   }
   ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', 'win', 'ghost'] })
   ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish'] })
+  ledger = advanceQuests(ledger, now, { kind: 'arcade', evidence: { kind: 'precision-jump', medal: true } })
+  ledger = advanceQuests(ledger, now, { kind: 'drift', car: 'green', improved: true,
+    evidence: { skill: true, clean: true, hunterPoints: 2 } })
   return claimQuestReward(ledger, now, { period: 'daily', periodId: ledger.daily.id, reward: 'build' }, () => sample.paintRoll)
 }
 

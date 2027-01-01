@@ -26,7 +26,7 @@ describe('daily and weekly quests', () => {
     expect(claimQuestReward(next, monday, claim, () => { throw Error('Duplicate draw') })).toBe(next)
   })
 
-  it('awards every reward and both bonuses exactly once (520 cans per perfect week)', () => {
+  it('preserves the original five rewards and both bonuses (520 cans per week)', () => {
     let ledger = newQuestLedger(monday)
     for (let d = 0; d < 7; d++) {
       const now = monday + d * day

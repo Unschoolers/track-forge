@@ -26,3 +26,17 @@ it('preserves the v1 wallet and paint ownership without paying old rewards again
   raw = JSON.stringify({ ...migrated, daily: { ...migrated.daily, claimed: ['bonus'] } })
   expect(() => repo.load()).toThrow('Invalid claimed quest rewards')
 })
+
+it('preserves the independent verified claims on reload without mixing in legacy reward names', () => {
+  const now = Date.UTC(2027, 0, 1)
+  const ledger = advanceQuests(newQuestLedger(now), now, { kind: 'drift', improved: true, car: 'red',
+    evidence: { clean: true, skill: true, hunterPoints: 5 } })
+  const claimed = claimQuestReward(ledger, now, { period: 'weekly', periodId: ledger.weekly.id, reward: 'drift' }, () => 0)
+  let raw = JSON.stringify(claimed)
+  const store = new BrowserQuestRepository({ get: () => raw, set: () => true, remove: () => true })
+  expect(store.load()).toEqual(claimed)
+  expect(claimed.weekly.claimed).toEqual([])
+  expect(claimed.weekly.featured?.claimed).toEqual(['drift'])
+  raw = JSON.stringify({ ...claimed, weekly: { ...claimed.weekly, featured: { drift: 4, claimed: ['drift'] } } })
+  expect(() => store.load()).toThrow('Invalid featured quest progress')
+})

@@ -41,6 +41,7 @@ describe('Arcade score verification lifecycle', () => {
   })
 
   it('allows an explicit retry after failure and clears the close guard', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(86_400_000 - 1)
     const failed = deferred<ArcadeBoard>()
     const api = client(vi.fn().mockReturnValueOnce(failed.promise).mockResolvedValueOnce(board))
     const selection = arcadeSelection()
@@ -52,7 +53,10 @@ describe('Arcade score verification lifecycle', () => {
     await Promise.resolve()
     expect(arcadeVerificationPending(selection)).toBe(false)
 
+    clock.mockReturnValue(86_400_000)
     const retry = verifyArcadeScore(selection, api, true)
+    clock.mockRestore()
+    expect(api.submit).toHaveBeenLastCalledWith(card, selection.proof, 0)
     expect(retry).toBeDefined()
     await expect(retry).resolves.toEqual(board)
     expect(api.submit).toHaveBeenCalledTimes(2)

@@ -7,7 +7,8 @@ import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createRewardProgress, createRewardStatus } from '@/ui/components/rewardRow'
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
-import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
+import { appendFeaturedGoal, questLabel } from '@/ui/components/featuredQuestGoals'
+import { questClaimed, questCount, QUEST_BONUS_TARGET, claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_OBJECTIVES, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -15,13 +16,13 @@ import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { activeWeeklyCup } from '@/application/race/weeklyCupMenuCache'
 import { CLAIM_GRACE_MS, eventEndsAt, type LiveEventProgress } from '@/domain/progression/liveChallenge'
 
-const questIcons = { build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
+const questIcons = { drift: 'drift', arcade: 'arcade', build: 'curated', finish: 'classic', win: 'weekly', multiplayer: 'nearby', ghost: 'ghost' } as const
 
 function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: QuestReward, claim: (request: QuestClaim) => void): HTMLElement {
   const cans = rewardCans(period, reward)
-  const claimed = progress.claimed.includes(reward)
+  const claimed = questClaimed(progress, reward)
   const ready = !claimed && isRewardComplete(progress, period, reward)
-  const label = reward === 'bonus' ? 'Completion bonus' : QUEST_RULES[reward].label
+  const label = reward === 'bonus' ? 'Completion bonus' : questLabel(reward, period, progress.id)
   const control = ready
     ? createMenuAction('', `claim-${period}-${reward}`, () => claim({ period, periodId: progress.id, reward }), 'primary')
     : element('span', 'quest-reward-status')
@@ -94,20 +95,20 @@ function createQuestPeriodSection(period: QuestPeriod, progress: QuestProgress, 
   const complete = completedQuests(progress, period)
   const heading = element('div', 'quest-period-heading')
   heading.append(element('h3', 'quest-period-title', QUEST_PERIOD_VIEW[period].title),
-    element('span', 'quest-period-count', `${complete}/5`))
+    element('span', 'quest-period-count', `${complete}/${QUEST_OBJECTIVES.length}`))
   const resetAt = new Date((progress.id + QUEST_PERIOD_VIEW[period].days) * 86_400_000)
   const reset = element('p', 'quest-reset', `Resets ${new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(resetAt)}`)
   reset.title = resetAt.toISOString()
   const overall = element('progress', 'quest-overall-progress')
-  overall.max = QUEST_KINDS.length
+  overall.max = QUEST_OBJECTIVES.length
   overall.value = complete
   overall.setAttribute('aria-label', `${period} quests completed`)
   const bonusReady = claimableRewards(progress, period).includes('bonus')
-  const bonus = createQuestRewardRow(progress, period, 'bonus', claim)
+  const bonus = createBonusRow(progress, period, claim)
   section.append(heading, reset, overall)
-  if (complete === 5 && bonusReady) section.append(bonus)
-  for (const kind of QUEST_KINDS) section.append(createQuestRow(kind, progress, period, claim))
-  if (!(complete === 5 && bonusReady)) section.append(bonus)
+  if (bonusReady) section.append(bonus)
+  for (const kind of QUEST_OBJECTIVES) section.append(createQuestRow(kind, progress, period, claim))
+  if (!bonusReady) section.append(bonus)
   return section
 }
 
@@ -118,7 +119,7 @@ function forgeQuestNote(period: QuestPeriod, snapshot: QuestSnapshot, now: numbe
   const complete = forgeLevel(progress) === season.levels
   if (period === 'daily') {
     return complete ? undefined : element('p', 'quest-reset',
-      `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} for today’s ${PASS_NAME} level.`)
+      `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_OBJECTIVES.length} for today’s ${PASS_NAME} level.`)
   }
   return forgeWeeklyNote(snapshot, now, progress?.cups ?? [], complete)
 }
@@ -142,27 +143,26 @@ function creditedCup(snapshot: QuestSnapshot, week: number): boolean {
   return Boolean(snapshot.forgePass?.cups?.includes(week) || snapshot.seasonPasses?.some(pass => pass.progress.cups?.includes(week)))
 }
 
-function createQuestRewardRow(progress: QuestProgress, period: QuestPeriod, reward: QuestReward,
-  claim: (request: QuestClaim) => void): HTMLElement {
-  const row = element('div', `quest-row${reward === 'bonus' ? ' quest-bonus' : ''}`)
+function createBonusRow(progress: QuestProgress, period: QuestPeriod, claim: (request: QuestClaim) => void): HTMLElement {
+  const row = element('div', 'quest-row quest-bonus')
   const detail = element('div', 'quest-detail')
   const complete = completedQuests(progress, period)
   const bonusReady = claimableRewards(progress, period).includes('bonus')
-  detail.append(element('strong', 'quest-label', reward === 'bonus' ? 'Completion bonus' : QUEST_RULES[reward].label),
-    element('span', 'quest-reset', reward === 'bonus' && complete === 5 && bonusReady
-      ? '5/5 complete · redeem your bonus' : `Complete all five · ${complete}/5`))
-  row.append(createRaceIcon(reward === 'bonus' ? 'bonus' : questIcons[reward], 'quest-kind-icon'), detail,
-    rewardControl(progress, period, reward, claim))
-  if (reward === 'bonus' && complete === 5 && bonusReady) row.classList.add('quest-bonus--ready')
+  const summary = bonusReady ? `${complete}/${QUEST_OBJECTIVES.length} complete · redeem your bonus`
+    : `Complete any ${QUEST_BONUS_TARGET} · ${complete}/${QUEST_OBJECTIVES.length}`
+  detail.append(element('strong', 'quest-label', 'Completion bonus'), element('span', 'quest-reset', summary))
+  row.append(createRaceIcon('bonus', 'quest-kind-icon'), detail, rewardControl(progress, period, 'bonus', claim))
+  if (bonusReady) row.classList.add('quest-bonus--ready')
   return row
 }
 
-function createQuestRow(kind: typeof QUEST_KINDS[number], progress: QuestProgress, period: QuestPeriod,
+function createQuestRow(kind: typeof QUEST_OBJECTIVES[number], progress: QuestProgress, period: QuestPeriod,
   claim: (request: QuestClaim) => void): HTMLElement {
-  const definition = QUEST_RULES[kind]
-  const rule = definition[period]
+  const label = questLabel(kind, period, progress.id)
+  const rule = QUEST_RULES[kind][period]
   const detail = element('div', 'quest-detail')
-  detail.append(createRewardProgress(definition.label, progress.counts[kind], rule.target, `${period} ${definition.label}`))
+  detail.append(createRewardProgress(label, questCount(progress, kind), rule.target, `${period} ${label}`))
+  appendFeaturedGoal(detail, kind, period, progress)
   const row = element('div', 'quest-row')
   row.append(createRaceIcon(questIcons[kind], 'quest-kind-icon'), detail, rewardControl(progress, period, kind, claim))
   return row
@@ -230,6 +230,8 @@ function createQuestToolbar(ledger: QuestSnapshot['ledger'], pending: number, re
 }
 
 function appendQuestSyncStatus(view: HTMLElement, snapshot: QuestSnapshot, reconnect?: () => void): void {
+  if (snapshot.accountKind === 'guest') view.append(element('p', 'quest-reset', 'Sign in to verify Arcade medals.'))
+  else if (!snapshot.accountKind) view.append(element('p', 'quest-reset', 'Drift and Arcade require online verification.'))
   if (snapshot.source !== 'cloud') return
   const status = element('p', `quest-sync-status${snapshot.error ? ' quest-sync-status--error' : ''}`)
   status.setAttribute(snapshot.error ? 'role' : 'aria-live', snapshot.error ? 'alert' : 'polite')

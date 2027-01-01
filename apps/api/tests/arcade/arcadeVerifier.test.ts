@@ -13,7 +13,7 @@ import { LEGACY_ZONE_CELLS } from '@/domain/track/sceneryZones'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { validateArcadeLevel, verifyArcadeProof } from '../../validation/arcade-verifier'
+import { validateArcadeLevel, verifyArcadeProof, verifyArcadeRun } from '../../validation/arcade-verifier'
 
 const straight = starterLevel('coin-rush', 'grass').track
 const timeBomb: PlaygroundLevel = { track: straight, rules: { kind: 'time-bomb', seconds: 20, bonus: 5 } }
@@ -76,6 +76,24 @@ describe('Arcade replay verification', () => {
       expect(verifyArcadeProof(stored, { ...envelope, controls: [controlRow(ticks)], timeMs: 1 })).toBeNull()
     }
     expect(verifyArcadeProof(stored, { version: 3, controls: [controlRow(ticks)] })).toBeNull()
+  })
+
+  it('checks the Time Bomb medal against the remaining fuse after a checkpoint grant', () => {
+    const { proof, result } = drive(timeBomb)
+    if (result.playerTime === null) throw new Error('Expected a verified finish.')
+    const seconds = Math.ceil(result.playerTime) - 1
+    for (const grant of [1, 2]) {
+      const { stored } = staged({ track: straight, rules: { kind: 'time-bomb', seconds, bonus: 5, gateSeconds: [grant] } })
+      expect(verifyArcadeRun(stored, proof)?.evidence).toEqual({ kind: 'time-bomb', medal: grant === 2 })
+    }
+  })
+
+  it.each([6, 7])('checks the full published coin count with %i of 10 pickups', picked => {
+    const coins = Array.from({ length: 10 }, (_, index) => ({ x: 140 + index * 80, y: index < picked ? 150 : 1_000 }))
+    const { stored, proof } = drive({ track: straight, rules: { kind: 'coin-rush', coins } })
+    expect(verifyArcadeRun(stored, proof)).toMatchObject({
+      score: { count: picked }, evidence: { kind: 'coin-rush', medal: picked === 7 },
+    })
   })
 
   it('scores a partial finish by the last pickup and requires the exact v3 finish tick', () => {
@@ -153,6 +171,7 @@ describe('Arcade replay verification', () => {
     expect(proof).toMatchObject({ version: 2, build: { car: 'blue' } })
     expect(progress.outcome).toBe('complete')
     expect(verifyArcadeProof(stored, proof)).toEqual({ distance: progress.distance, count: 0, timeMs: Math.round((result.playerTime ?? 0) * 1000), car: 'blue' })
+    expect(verifyArcadeRun(stored, proof)?.evidence).toEqual({ kind: 'precision-jump', medal: true })
     const miss: PlaygroundRules = { kind: 'precision-jump', target: { x: -1_000, y: 0 } }
     const changed = { ...jump, rules: miss }
     expect(verifyArcadeProof(staged(changed).stored, proof)).toBeNull()

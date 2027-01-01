@@ -10,7 +10,9 @@ import type { PlayerProgress } from '../../src/progression/progress.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { acceptCommunityPolicy, claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from '../../src/progression/progress.js'
 import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, claimLiveEventReward, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from '../../src/progression/repository.js'
-import { isRewardComplete, periodIds } from '../../../../src/domain/progression/quests.js'
+import { dailyArcadeGame } from '../../../../src/domain/progression/featuredQuests.js'
+import { recordArcadeQuest } from '../../src/progression/featuredQuestProgress.js'
+import { isRewardComplete, periodIds, questClaimed } from '../../../../src/domain/progression/quests.js'
 import { audienceMember, ANNOUNCEMENT_PARTITION } from '../../src/social/announcementAudience.js'
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js'
 import { winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
@@ -460,6 +462,23 @@ it('archives an earned unclaimed quest before rollover and grants the original p
   expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0 })
 })
 
+it('recovers a medal after interruption before rollover without changing legacy claims', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  await initializeProgress(config, '111', now)
+  const id = periodIds(now).daily
+  await recordArcadeQuest(config, '111', { kind: dailyArcadeGame(id), medal: true }, now)
+  const later = now + DAY_MS
+  // Copy the expired reward, then stop before actually rotating the ledger.
+  await changeProgress(config, '111', current => current, undefined, later)
+  await reconcileRewardEntitlements(config, '111', later)
+  await reconcileRewardEntitlements(config, '111', later)
+  const stored = await readProgress(config, '111')
+  expect(stored?.ledger.balance).toBe(10)
+  expect(stored?.ledger.daily).toMatchObject({ id, claimed: [], featured: { claimed: ['arcade'] } })
+  expect(fake.receipts.get(`111:paint:quest:daily:${id}:arcade`)).toMatchObject({ earnedAt: later - 1 })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ matches: true, totals: { issues: {} } })
+})
+
 it('converts atomically, deduplicates retries and rejects stale or locked exchanges', async () => {
   await initializeProgress(config, '111', now, { ...legacy, inventory: { ...legacy.inventory, cyan: 10 }, balance: 1510,
     paintGarage: { blue: { owned: ['cyan'], equipped: 'cyan' } } })
@@ -816,7 +835,31 @@ async function completeDailySet(userId: string, time: number) {
   })
 }
 
-it('grants Winter Legends rewards at three daily quests without changing the paint bonus', async () => {
+it('grants the fourth daily objective and the Arcade milestone once across concurrent medals', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const start = FORGE_PASS.startsAt
+  const periodId = periodIds(start).daily
+  const evidence = { kind: dailyArcadeGame(periodId), medal: true }
+  await initializeProgress(config, '111', start)
+  await commitVerifiedActivity(config, '111', start, {
+    id: 'friends', occurredAt: start, event: { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] },
+  })
+  const submit = () => recordArcadeQuest(config, '111', evidence, start)
+  await Promise.all([submit(), submit()])
+  const player = await readProgress(config, '111')
+  expect(player?.forgePass?.days).toEqual([periodId])
+  expect(player?.ledger.weekly.featured?.medals).toEqual([evidence.kind])
+  expect(player?.ownedOutfits).toEqual([winterCardOutfit('blue', 'Common')])
+  const claim = { period: 'daily', periodId, reward: 'arcade' } as const
+  const result = await changeProgressWithReceipt(config, '111', current => claimReward(current, start, claim),
+    { type: 'quest-reward', sourceId: `quest:daily:${periodId}:arcade` }, start)
+  expect(questClaimed(result.progress.ledger.daily, 'arcade')).toBe(true)
+  expect(result.progress.ledger.balance).toBe(10)
+  await submit()
+  expect((await readProgress(config, '111'))?.ledger).toEqual(result.progress.ledger)
+})
+
+it('grants Winter Legends at four daily quests and the paint bonus at five', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   const start = FORGE_PASS.startsAt
   await initializeProgress(config, '111', start - DAY_MS)
@@ -832,8 +875,13 @@ it('grants Winter Legends rewards at three daily quests without changing the pai
     id: 'multiplayer', occurredAt: start, event: { kind: 'race', activities: ['finish', 'multiplayer'] },
   })
   expect(two.forgePass?.days).toEqual([])
-  const dayOne = await commitVerifiedActivity(config, '111', start, {
+  const three = await commitVerifiedActivity(config, '111', start, {
     id: 'third-finish', occurredAt: start, event: { kind: 'race', activities: ['finish'] },
+  })
+  expect(three.forgePass?.days).toEqual([])
+  expect(three.ownedOutfits).toEqual([])
+  const dayOne = await commitVerifiedActivity(config, '111', start, {
+    id: 'beat-ghost', occurredAt: start, event: { kind: 'race', activities: ['finish', 'ghost'] },
   })
   expect(isRewardComplete(dayOne.ledger.daily, 'daily', 'bonus')).toBe(false)
   expect(dayOne.forgePass?.days).toEqual([periodIds(start).daily])
@@ -868,7 +916,9 @@ it('preserves both credits when a daily set and a Weekly Cup finish update the a
   const now = FORGE_PASS.startsAt
   const { daily, weekly } = periodIds(now)
   await initializeProgress(config, '111', now)
-  await commitVerifiedActivity(config, '111', now, verifiedWin('daily-win', now))
+  await commitVerifiedActivity(config, '111', now, {
+    id: 'daily-win', occurredAt: now, event: { kind: 'race', activities: ['finish', 'win', 'multiplayer'] },
+  })
   await commitVerifiedActivity(config, '111', now, {
     id: 'daily-build', occurredAt: now, event: { kind: 'build', trackId: 'new-track' },
   })
