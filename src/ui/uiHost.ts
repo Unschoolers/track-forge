@@ -64,6 +64,7 @@ import { createNameModal, createTrackDeleteModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { garagePauseAvailable, raceAgainPreferences } from '@/application/race/raceSetup'
+import { MasteryResultPresenter } from './components/masteryStars'
 import { refreshExistingDriftSetup, renderDriftOverlay } from './modals/driftModal'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupActions, createRaceSetupModal } from '@/ui/modals/raceSetupModal'
@@ -79,7 +80,6 @@ export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 function flyoverAppearance(look: ShopAppearance) {
   return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
 }
-
 export class DomUiHost implements UiHost {
   private readonly controller: UiControllerPort
   private readonly guestPrompt = new GuestAccountPrompt()
@@ -94,6 +94,7 @@ export class DomUiHost implements UiHost {
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
   private soundCleanup: (() => void) | undefined
+  private readonly driftMastery = new MasteryResultPresenter(() => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }))
   private readonly careerPresenter = new CareerPresenter()
   private readonly questRewards = new QuestRewardPresenter()
   private particles: MenuParticles | undefined
@@ -415,7 +416,7 @@ export class DomUiHost implements UiHost {
   }
 
   private refreshExistingPreparation(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
-    if (state.overlay.type === 'drift') return refreshExistingDriftSetup(this.root, previous, state, this.controller)
+    if (state.overlay.type === 'drift') return refreshExistingDriftSetup(this.root, previous, state, this.controller, this.driftMastery)
     if (previous?.overlay.type !== 'race-setup' || state.overlay.type !== 'race-setup' ||
       previous.currentTrack !== state.currentTrack || previous.mode !== state.mode ||
       previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
@@ -576,7 +577,7 @@ export class DomUiHost implements UiHost {
       case 'pause': return this.renderPauseOverlay(state)
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
-      default: return renderDriftOverlay(state, this.controller, close)
+      default: return renderDriftOverlay(state, this.controller, close, undefined, this.driftMastery)
     }
   }
 

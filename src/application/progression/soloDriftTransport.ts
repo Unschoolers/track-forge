@@ -1,5 +1,5 @@
 import type { CarId } from '@/domain/carId'
-import { DRIFT_MASTERY_STAR_COUNT } from '@/domain/progression/driftMastery'
+import { DRIFT_MASTERY_STAR_COUNT, validDriftMastery, type DriftMastery } from '@/domain/progression/driftMastery'
 import { DRIVER_XP } from '@/domain/progression/driverXp'
 import type { DriftBuild } from '@/domain/race/driftBuild'
 import { normalizeDriftGeometry, street } from '@/domain/race/driftLayouts'
@@ -27,6 +27,7 @@ export interface SoloDriftFinish {
 }
 
 export interface SoloDriftReceipt {
+  readonly mastery?: DriftMastery
   readonly raceId: string
   readonly course: string
   readonly car: CarId
@@ -65,8 +66,16 @@ function checkRun(value: unknown, { raceId, layout, proof }: SoloDriftFinish): a
   }
 }
 
-function receipt(value: unknown, finish: SoloDriftFinish): SoloDriftReceipt {
-  checkRun(value, finish)
+function confirmedMastery(value: unknown, stars: number, car: CarId, score: number): DriftMastery | undefined {
+  // Receipts saved before objective-level feedback were just totals.
+  if (value === undefined) return
+  if (!validDriftMastery(value) || value.stars !== stars || (value.soloBests?.[car] ?? 0) < score) {
+    throw new Error('Inconsistent Drift mastery receipt.')
+  }
+  return value
+}
+
+function verifiedTotals(value: Record<string, unknown>) {
   if (!driftScore(value.score) || !starCount(value.stars) || (value.score > 0 && !value.stars) ||
       !starCount(value.newStars) || value.newStars > value.stars || (!value.score && value.newStars > 0)) {
     throw new Error('Invalid verified Drift result.')
@@ -74,7 +83,15 @@ function receipt(value: unknown, finish: SoloDriftFinish): SoloDriftReceipt {
   const { score, stars, newStars } = value
   const xp = newStars * DRIVER_XP.masteryStar + (newStars && stars === DRIFT_MASTERY_STAR_COUNT ? DRIVER_XP.fullMastery : 0)
   if (value.xp !== xp) throw new Error('Invalid Drift XP receipt.')
-  return { raceId: finish.raceId, course: value.course, car: finish.proof.car, score, stars, newStars, xp }
+  return { score, stars, newStars, xp }
+}
+
+function receipt(value: unknown, finish: SoloDriftFinish): SoloDriftReceipt {
+  checkRun(value, finish)
+  const { score, stars, newStars, xp } = verifiedTotals(value)
+  const mastery = confirmedMastery(value.mastery, stars, finish.proof.car, score)
+  return { raceId: finish.raceId, course: value.course, car: finish.proof.car, score, stars, newStars, xp,
+    ...(mastery ? { mastery } : {}) }
 }
 
 function post(input: SoloStart | SoloDriftFinish): RequestInit {

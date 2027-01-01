@@ -30,6 +30,7 @@ export interface DriverDriftFinish {
 }
 
 export interface DriverDriftResult {
+  readonly mastery?: import('../../../../src/domain/progression/driftMastery.js').DriftMastery
   readonly raceId: string
   readonly course: string
   readonly car: CarId

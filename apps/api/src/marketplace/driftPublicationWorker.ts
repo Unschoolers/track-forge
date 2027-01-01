@@ -1,6 +1,7 @@
 import type { DriftPublicationLayout } from '../../../../src/domain/race/driftPublicationProof.js'
 import { driftScore } from '../../../../src/domain/race/mixedCup.js'
 import { validDriverCourse } from '../../../../src/domain/progression/driverXp.js'
+import { validSoloDriftFacts, type SoloDriftFacts } from '../../../../src/domain/progression/driftMastery.js'
 import { runBoundedVerificationWorker } from '../verification/boundedVerificationWorker.js'
 
 export const DRIFT_PUBLICATION_WORKER = 'drift-publication-verifier'
@@ -18,6 +19,12 @@ export interface VerifiedDriftFinish {
   readonly course: string
   readonly score: number
   readonly elapsedMs: number
+  readonly objectives: SoloDriftFacts
+}
+
+function hasFinishFields(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && 'course' in value && 'score' in value &&
+    'elapsedMs' in value && 'objectives' in value
 }
 
 function verify<Reply>(job: DriftVerificationJob, readReply: (reply: unknown) => Reply): Promise<Reply> {
@@ -42,11 +49,12 @@ export function verifyDriverDriftLayout(layout: DriftPublicationLayout): Promise
 export function verifyDriverDriftFinish(job: DriftPublicationJob): Promise<VerifiedDriftFinish | null> {
   return verify({ ...job, kind: 'finish' }, reply => {
     if (reply === null) return null
-    if (!reply || typeof reply !== 'object' || !('course' in reply) || !('score' in reply) || !('elapsedMs' in reply))
+    if (!hasFinishFields(reply))
       throw new Error('Missing Drift verification facts.')
-    const { course, score, elapsedMs } = reply
+    const { course, score, elapsedMs, objectives } = reply
     if (!validDriverCourse(course) || !driftScore(score) || typeof elapsedMs !== 'number' ||
-      !Number.isSafeInteger(elapsedMs) || elapsedMs <= 0) throw new Error('Invalid Drift verification facts.')
-    return { course, score, elapsedMs }
+      !Number.isSafeInteger(elapsedMs) || elapsedMs <= 0 || !validSoloDriftFacts(objectives))
+      throw new Error('Invalid Drift verification facts.')
+    return { course, score, elapsedMs, objectives }
   })
 }

@@ -27,7 +27,15 @@ The next run plays the recorded poses using the usual ghost visibility preferenc
 
 ## Verified Drift mastery and challenges
 
-Finish before the deadline with banked points to earn one Solo star for the car you drove. Blue, Red, Green and Yellow each count once. Earn the fifth objective by beating your own verified Solo points with any one of those cars on the same course. You can earn that star before driving every car. Your first verified score sets the target. A faster tie can replace a local ghost but cannot earn the improvement star.
+Finish before the deadline with banked points. One verified run can earn several of the five Solo stars.
+
+1. Finish with points.
+2. Bank a 2× combo. On courses with fewer than three scoring bends across all laps, drift across the finish line instead. The last tick must score. Coasting across with a pending slide does not count.
+3. Stay inside the cones without using recovery.
+4. Beat a previous verified Solo score with the same car on this course. Changing the tune keeps the target.
+5. Score with all four cars. Blue, Red, Green and Yellow each count once.
+
+The setup shows the skill goal before you start. The first verified score for a car sets its target. A faster tie can replace a local ghost but cannot earn the improvement star.
 
 Weekly Cup mastery keeps its original calibration thresholds. Track mastery shows the higher of verified Solo objectives and earned Cup rank, up to five. The car badges show Solo finishes only. If the Cup rank is ahead, the star panel also shows the Solo count. Each increase in shared mastery pays the usual XP once. Older Cup stars and XP stay intact. Cup challenges still compare against Cup scores only.
 

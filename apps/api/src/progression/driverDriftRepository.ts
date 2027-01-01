@@ -43,10 +43,11 @@ function applyFinish(current: PlayerProgress, finish: DriverDriftFinish, verifie
   const { raceId, proof: { car }, fingerprint } = finish
   const { course, score } = verified
   const previous = current.driverProgress ?? emptyDriverProgress()
-  const awarded = awardSoloDrift(current, course, car, score)
+  const awarded = awardSoloDrift(current, course, car, score, verified.objectives)
   const driverProgress = awarded.driverProgress ?? previous
-  const stars = driftMasteryStars(driverProgress.driftMastery?.[course])
-  const result = { raceId, course, car, score, stars,
+  const mastery = driverProgress.driftMastery?.[course]
+  const stars = driftMasteryStars(mastery)
+  const result = { raceId, course, car, score, stars, ...(mastery ? { mastery } : {}),
     newStars: stars - driftMasteryStars(previous.driftMastery?.[course]), xp: driverProgress.totalXp - previous.totalXp }
   const receipts = [{ fingerprint, result }, ...(current.soloDrift?.receipts ?? [])].slice(0, MAX_RECENT_RECEIPTS)
   return { ...awarded, soloDrift: { receipts } }

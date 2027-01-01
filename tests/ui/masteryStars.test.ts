@@ -31,7 +31,8 @@ it('shows each actual mastery objective independently, including chassis progres
 it('keeps Cup credit without inventing Solo finishes and targets the selected car', () => {
   const panel = createDriftMapMastery({ stars: 3, bestScore: 600 }, false, 'blue')
   expect(panel.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
-  expect(panel.querySelectorAll('[data-earned="true"]')).toHaveLength(3)
+  expect(panel.querySelectorAll('[data-earned="true"]')).toHaveLength(0)
+  expect(panel.textContent).toContain('TRACK MASTERY · 3/5')
   expect(panel.textContent).toContain('Solo 0/5 · Finish with points in Blue')
   expect(panel.textContent).not.toContain('Win a race')
   expect(createDriftMapMastery(undefined, true, 'blue').textContent).toContain('Online account required')
@@ -96,4 +97,18 @@ it('does not invent a mastery total before a matching account refresh', () => {
   new MasteryResultPresenter().append(root, { kind: 'confirmed', receipt: { ...confirmed.receipt, newStars: 0, xp: 25 } }, undefined, vi.fn())
   expect(root.querySelector('.mastery-result-heading')?.textContent).toBe('CAREER XP')
   expect(root.querySelector('.mastery-star-strip')).toBeNull()
+})
+
+it('displays individual Drift goals and adapts the skill label to the scored course', () => {
+  const mastery = { stars: 2, bestScore: 360, soloBests: { blue: 360, yellow: 150 }, clean: true } as const
+  const normal = createDriftMapMastery(mastery, false, 'blue', 'combo')
+  expect([...normal.querySelectorAll<HTMLElement>('.mastery-star-slot')].map(slot => slot.dataset.earned))
+    .toEqual(['true', 'false', 'true', 'false', 'false'])
+  expect(normal.textContent).toContain('Bank a 2× combo')
+  expect(normal.textContent).toContain('2/4')
+  const short = createDriftMapMastery(mastery, false, 'blue', 'finish')
+  expect(short.textContent).toContain('Drift across the finish line')
+  expect(short.textContent).not.toContain('2×')
+  const allCars = { ...mastery, stars: 3, soloBests: { ...mastery.soloBests, green: 10, red: 15 } }
+  expect(createDriftMapMastery(allCars, false, 'blue', 'finish').textContent).toContain('4/4')
 })

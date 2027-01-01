@@ -364,14 +364,14 @@ it('shows authoritative Drift stars independently of the local personal best', (
 it('updates the verified score target and keeps the car star on the verified car', () => {
   const state = { ...menuState(), career: { owner: 'owner', readOnly: false, error: null, progress: {
     totalXp: 250, mastery: {}, driftMastery: { [driftMasteryCourse(sprint)]: {
-      stars: 1, bestScore: 2950, soloBests: { blue: 2950 },
+      stars: 3, bestScore: 2950, soloBests: { blue: 2950 }, skill: true as const, clean: true as const,
     } },
   } } }
   const modal = createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint },
     { snapshot: () => state, dispatch: vi.fn() }, vi.fn())
   expect(modal.querySelector('.map-mastery')?.textContent).toContain('Beat 2,950 pts with Blue')
   requireFixture(modal.querySelector<HTMLButtonElement>('[data-car="red"]')).click()
-  expect(modal.querySelector('.map-mastery')?.textContent).toContain('Finish with points in Red')
+  expect(modal.querySelector('.map-mastery')?.textContent).toContain('Score with Red · 1/4 cars')
   expect(modal.querySelector('[data-car="blue"] .setup-mastery-indicator')).not.toBeNull()
   expect(modal.querySelector('[data-car="red"] .setup-mastery-indicator')).toBeNull()
 })

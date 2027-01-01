@@ -32,3 +32,11 @@ it.each([{ car: 'red' }, { raceId: '00000000-0000-4000-8000-000000000001' }, { c
 ])('never acknowledges a mismatch or invalid reward %j', async changes => {
   await expect(client(changes).finish(finish)).rejects.toThrow()
 })
+
+it('retains the exact verified objectives and rejects mismatched car bests or ranks', async () => {
+  const mastery = { stars: 3, bestScore: 1400, soloBests: { blue: 1400 }, clean: true, skill: true }
+  const result = { stars: 3, newStars: 3, xp: 750, mastery }
+  await expect(client(result).finish(finish)).resolves.toMatchObject(result)
+  await expect(client({ ...result, stars: 4 }).finish(finish)).rejects.toThrow('mastery')
+  await expect(client({ ...result, mastery: { ...mastery, soloBests: { red: 1400 } } }).finish(finish)).rejects.toThrow('mastery')
+})

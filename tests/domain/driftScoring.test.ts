@@ -1,3 +1,4 @@
+import { bankedDriftSkill, driftSkillGoal } from '@/domain/race/driftSkillGoal'
 import { describe, expect, it } from 'vitest'
 import {
 	advanceDriftScore,
@@ -132,4 +133,29 @@ describe('drift scoring', () => {
 		expect(step(settling, 1, { eligible: false, finished: true }).banked).toBe(100)
 		expect(step(settling, 1, { outOfBounds: true, finished: true }).banked).toBe(0)
 	})
+})
+
+it('uses distinct bend IDs across laps to choose the skill challenge', () => {
+  expect(driftSkillGoal({ bendCount: 0, laps: 1 })).toBe('finish')
+  expect(driftSkillGoal({ bendCount: 2, laps: 1 })).toBe('finish')
+  expect(driftSkillGoal({ bendCount: 2, laps: 2 })).toBe('combo')
+  expect(driftSkillGoal({ bendCount: 3, laps: 1 })).toBe('combo')
+})
+
+it('counts only a banked 2×, even if the third corner qualifies on the last tick', () => {
+  const linked = step(step(initialDriftScore(), 12), 12, { corner: -2 })
+  const poised = step(linked, 11, { corner: 3 })
+  const combo = step(poised, 1, { corner: 3 })
+  expect(combo.multiplier).toBe(2)
+  expect(bankedDriftSkill('combo', poised, combo)).toBe(false)
+  expect(bankedDriftSkill('combo', combo, step(combo, 1, { outOfBounds: true }))).toBe(false)
+  expect(bankedDriftSkill('combo', combo, step(combo, 1, { recovered: true }))).toBe(false)
+  expect(bankedDriftSkill('combo', combo, step(combo, 1, { eligible: false, finished: true }))).toBe(true)
+  expect(bankedDriftSkill('combo', poised, step(poised, 1, { corner: 3, finished: true }))).toBe(true)
+})
+
+it('requires a scoring tick on the line, even if the finish banks an earlier slide', () => {
+  const sliding = step(initialDriftScore(), 20)
+  expect(bankedDriftSkill('finish', sliding, step(sliding, 1, { finished: true }))).toBe(true)
+  expect(bankedDriftSkill('finish', sliding, step(sliding, 1, { finished: true, eligible: false }))).toBe(false)
 })

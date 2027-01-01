@@ -18,9 +18,19 @@ The five permanent race mastery objectives are win a race, win on Hard, finish w
 
 ## Verified Solo Drift
 
-A positive verified finish with each of the four cars and a strictly higher verified score in a previously scored car form five independent objectives. The canonical Drift course includes geometry and rules and ignores cosmetic setup. Per-car targets span tuning changes. Solo awards only incremental mastery XP, 250 per new star and 500 once on reaching five. It pays no ordinary race or ghost XP.
+A verified Solo finish before the deadline with banked points can unlock multiple permanent stars.
 
-Retain the greater of the existing star count, Solo objective count and verified Weekly Cup rank. A three-star Cup holder earns no additional XP until a fourth star is reached. Read legacy entries as Cup-only. Keep the Cup comparison score separate from Solo bests when both exist. No backfill, reset or retroactive local credit is required.
+| Objective | Server evidence |
+| --- | --- |
+| Finish | Finish with a positive score. |
+| Skill | Bank a 2× combo. With fewer than three scoring bends across all laps, score a drift tick while crossing the line instead. |
+| Clean | Stay inside the cones for the whole run without recovery. |
+| Personal best | Beat an earlier verified Solo score in the same car. Ties never count. |
+| Garage | Score in Blue, Red, Green and Yellow. |
+
+The verifier reconstructs the skill and clean objectives from the replay. The client cannot submit those flags. A lower score can still complete either objective. The canonical Drift course includes geometry and rules and ignores cosmetic setup. Per-car targets span tuning changes. Solo awards only incremental mastery XP, 250 per new star and 500 once on reaching five. It pays no ordinary race or ghost XP.
+
+Retain the greater of the existing star count, Solo objective count and verified Weekly Cup rank. A three-star Cup holder earns no additional XP until a fourth star is reached. Entries without Solo scores are Cup-only. Keep any previously paid car stars as a floor without inferring clean runs or combos. Keep the Cup comparison score separate from Solo bests when both exist. No backfill, reset or retroactive local credit is required.
 
 The authenticated `driver-drift-start` route issues a short-lived ticket bound to the player, cone layout, rules, car and Drift build. `driver-drift-finish` accepts the ticket ID, geometry and applied input proof. The shared verifier replays the finish and checks timing. A conditional progress write consumes the ticket and stores the award and a bounded receipt history together. An identical retry returns the same receipt. A changed submission is rejected. Private tickets and receipt fingerprints stay out of the account response.
 

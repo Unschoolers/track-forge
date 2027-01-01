@@ -1,4 +1,5 @@
 import type { AppSnapshot, DriftOverlay } from '@/application/appState'
+import { driftSkillGoal, type DriftSkillGoal } from '@/domain/race/driftSkillGoal'
 import { LOT, type Layout } from '@/domain/race/driftLayouts'
 import { DEFAULT_DRIFT_ENVIRONMENT } from '@/domain/race/driftAppearance'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
@@ -32,7 +33,7 @@ async function drawMap(canvas: HTMLCanvasElement, layout: Layout) {
   const { driftMapSurface, renderDriftLot, context } = await import('@/ui/driftEditor')
   canvas.width = LOT.width
   canvas.height = LOT.height
-  renderDriftLot(context(canvas), await driftMapSurface(layout), layout)
+  return driftSkillGoal(renderDriftLot(context(canvas), await driftMapSurface(layout), layout))
 }
 
 export function createDriftSolo(overlay: DriftOverlay, layout: Layout, controller: Controller, close: () => void, existing?: HTMLElement) {
@@ -81,7 +82,8 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
   frame.footer.append(drive)
   showDriftTarget(hint, initial, picker.car())
   drive.disabled = true
-  void drawMap(map.canvas, layout).then(() => {
+  void drawMap(map.canvas, layout).then(goal => {
+    map.updateMastery(controller.snapshot().career, picker.car(), goal)
     map.canvas.removeAttribute('aria-busy')
     drive.disabled = false
   }).catch(() => {
@@ -124,13 +126,16 @@ function createDriftMap(title: string, layout: Layout) {
   const courseKey = driftMasteryCourse(layout)
   let previousMasteryKey: string | undefined
 
-  function updateMastery(career: AppSnapshot['career'], car: CarId): void {
+  let skill: DriftSkillGoal | undefined
+
+  function updateMastery(career: AppSnapshot['career'], car: CarId, goal = skill): void {
+    skill = goal
     const mastery = career?.progress.driftMastery?.[courseKey]
-    const key = JSON.stringify([mastery, career?.readOnly, car])
+    const key = JSON.stringify([mastery, career?.readOnly, car, goal])
     if (key === previousMasteryKey) return
     previousMasteryKey = key
     panel.querySelector('.map-mastery')?.remove()
-    panel.prepend(createDriftMapMastery(mastery, career?.readOnly ?? true, car))
+    panel.prepend(createDriftMapMastery(mastery, career?.readOnly ?? true, car, goal))
   }
 
   return { panel, viewport, canvas, courseKey, updateMastery }

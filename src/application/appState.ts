@@ -126,6 +126,7 @@ export interface DriftOverlay {
   readonly bests?: Readonly<Partial<Record<CarId, import('./ports/driftBestStore').DriftBest | null>>>
   readonly result?: {
     readonly verification?: import('./progression/soloDriftTransport').DriftVerification
+    readonly skillGoal?: import('@/domain/race/driftSkillGoal').DriftSkillGoal
     readonly ghostUnavailable?: true
     readonly newBest?: true
     readonly previousBest?: import('./ports/driftBestStore').DriftBest

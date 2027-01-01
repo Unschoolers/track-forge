@@ -3,6 +3,8 @@ import type { DriftBest } from '@/application/ports/driftBestStore'
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId } from '@/domain/model'
 import { titleArtworkByCar } from '@/presentation/titleArtwork'
+import { DRIFT_MASTERY_STAR_COUNT, soloDriftStars } from '@/domain/progression/driftMastery'
+import { driftNextGoal, type MasteryResultPresenter } from '@/ui/components/masteryStars'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -59,17 +61,21 @@ function verificationText(result: Result): string {
   if (!check) return result.finished && !result.score ? 'Finish with points to earn a star.' : ''
   if (check.kind === 'unavailable') return check.message
   if (check.kind === 'pending') return check.retrying ? 'Verification pending · Retrying online' : 'Verifying run…'
-  const { stars, newStars, xp, score } = check.receipt
-  const awarded = newStars ? `+${newStars} ★ · +${xp} XP` : 'Verified'
-  const status = `${awarded} · ${stars}/5 mastery`
-  const details = score === result.score ? status : `Verified ${points(score)} · ${status}`
-  return check.refreshFailed ? `${details} · Refresh Career` : details
+  const mismatch = check.receipt.score !== result.score
+  if (check.refreshFailed) return 'Verified · Refresh Career'
+  return mismatch ? `Verified ${points(check.receipt.score)}` : ''
 }
 
-export function updateDriftVerification(panel: HTMLElement, result: Result): void {
+export function updateDriftVerification(panel: HTMLElement, result: Result, presenter: MasteryResultPresenter): void {
   const message = [verificationText(result), result.ghostUnavailable ? 'Ghost unavailable.' : ''].filter(Boolean).join(' ')
   if (panel.textContent !== message) panel.textContent = message
   panel.hidden = !message
+  const check = result.verification
+  if (check?.kind !== 'confirmed' || panel.dataset.receipt === check.receipt.raceId) return
+  const { mastery, stars, car, raceId } = check.receipt
+  const next = mastery && soloDriftStars(mastery) < DRIFT_MASTERY_STAR_COUNT ? driftNextGoal(mastery, car, result.skillGoal) : undefined
+  panel.dataset.receipt = raceId
+  panel.after(presenter.confirmed(check.receipt, { stars, next }))
 }
 
 export function driftFinish(summary: Summary, actions: Actions) {
@@ -95,7 +101,6 @@ export function driftFinish(summary: Summary, actions: Actions) {
   if (actions.prepare) {
     const verification = element('p', 'drift-verification')
     verification.setAttribute('role', 'status')
-    updateDriftVerification(verification, result)
     frame.body.append(verification)
   }
   frame.body.append(stats)

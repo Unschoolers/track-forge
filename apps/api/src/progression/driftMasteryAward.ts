@@ -1,5 +1,5 @@
 import { DRIVER_XP, hasDriverMasteryCapacity, validDriverCourse } from '../../../../src/domain/progression/driverXp.js'
-import { advanceDriftMastery, advanceSoloDriftMastery, driftMasteryStars, DRIFT_MASTERY_STAR_COUNT, type DriftMastery } from '../../../../src/domain/progression/driftMastery.js'
+import { advanceDriftMastery, advanceSoloDriftMastery, driftMasteryStars, DRIFT_MASTERY_STAR_COUNT, type DriftMastery, type SoloDriftFacts } from '../../../../src/domain/progression/driftMastery.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { HttpError } from '../http/httpError.js'
@@ -32,7 +32,7 @@ export function awardCupDrift(current: PlayerProgress, fact: CupDriftProgressFac
     advanceDriftMastery(driver.driftMastery?.[fact.course], fact.score, fact.reference))
 }
 
-export function awardSoloDrift(current: PlayerProgress, course: string, car: CarId, score: number): PlayerProgress {
+export function awardSoloDrift(current: PlayerProgress, course: string, car: CarId, score: number, facts: SoloDriftFacts): PlayerProgress {
   if (!validDriverCourse(course)) throw new Error('Invalid Drift course identity.')
   if (!Number.isSafeInteger(score) || score < 0) throw new Error('Invalid Solo Drift score.')
   if (!score) return current
@@ -40,5 +40,5 @@ export function awardSoloDrift(current: PlayerProgress, course: string, car: Car
   const previous = driver.driftMastery?.[course]
   if (!previous && !hasDriverMasteryCapacity(driver))
     throw new HttpError(HTTP_STATUS.conflict, 'Drift mastery storage limit reached.')
-  return saveMastery(current, course, advanceSoloDriftMastery(previous, car, score))
+  return saveMastery(current, course, advanceSoloDriftMastery(previous, car, score, facts))
 }

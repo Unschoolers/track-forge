@@ -965,6 +965,32 @@ describe('DomUiHost', () => {
     expect(cancelNextTrack).toHaveBeenCalledOnce()
   })
 
+  it('reveals verified Drift stars once without moving focus or replacing Retry on a Career refresh', () => {
+    const { root, update, host } = setup('home')
+    document.body.append(root)
+    onTestFinished(() => { host.destroy(); root.remove() })
+    const result = { finished: true, score: 1130, bestSlide: 190, elapsed: 10, scoringSeconds: 5 }
+    const initial: DriftOverlay = { type: 'drift', solo: true, car: 'blue', layout: sprint,
+      result: { ...result, verification: { kind: 'pending', raceId: 'verified' } } }
+    const state: AppSnapshot = { ...snapshot('home'), driftAvailable: true, overlay: initial }
+    update(state)
+    const retry = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="drift-retry"]'))
+    retry.focus()
+    expect(root.querySelector('.mastery-result')).toBeNull()
+    const receipt = { car: 'blue', raceId: 'verified', course: 'course', score: 1130, stars: 3, newStars: 3, xp: 750,
+      mastery: { stars: 3, bestScore: 1130, soloBests: { blue: 1130 }, clean: true, skill: true } } as const
+    const overlay: DriftOverlay = { ...initial, result: { ...result, verification: { kind: 'confirmed', receipt } } }
+    update({ ...state, overlay })
+    const panel = requireFixture(root.querySelector('.mastery-result'))
+    expect(panel.querySelectorAll('[data-new="true"]')).toHaveLength(3)
+    expect(panel.textContent).toContain('+750 XP')
+    expect(panel.textContent).toContain('Beat 1,130 pts with Blue')
+    update({ ...state, overlay: { ...overlay } })
+    expect(root.querySelector('.mastery-result')).toBe(panel)
+    expect(root.querySelectorAll('.mastery-result')).toHaveLength(1)
+    expect(document.activeElement).toBe(retry)
+  })
+
   it('refreshes Drift conditions on the mounted setup without rebuilding the UI', () => {
     const { root, port, update, host } = setup('home')
     document.body.append(root)

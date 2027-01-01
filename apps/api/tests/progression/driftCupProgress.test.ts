@@ -63,28 +63,31 @@ it('merges durable completed round facts without double-counting or accepting co
   expect(validDriftCompletionRounds([fact, fact])).toBe(false)
 })
 
-it('awards Solo Drift stars once per distinct car, with a strict same-car improvement', () => {
+const scored = { clean: false, skill: false }
+const precise = { clean: true, skill: true }
+
+it('records each car without paying per-car XP and rewards strict same-car improvement', () => {
   const player = createProgress('111', now)
-  const first = awardSoloDrift(player, course, 'blue', 40)
+  const first = awardSoloDrift(player, course, 'blue', 40, scored)
   expect(first.driverProgress).toMatchObject({ totalXp: 250,
     driftMastery: { [course]: { stars: 1, bestScore: 40, soloBests: { blue: 40 } } } })
-  expect(awardSoloDrift(first, course, 'blue', 40)).toBe(first)
-  expect(awardSoloDrift(first, course, 'blue', 0)).toBe(first)
-  expect(awardSoloDrift(first, course, 'blue', 39)).toBe(first)
-  const improved = awardSoloDrift(first, course, 'blue', 41)
+  expect(awardSoloDrift(first, course, 'blue', 40, scored)).toBe(first)
+  expect(awardSoloDrift(first, course, 'blue', 0, scored)).toBe(first)
+  expect(awardSoloDrift(first, course, 'blue', 39, scored)).toBe(first)
+  const improved = awardSoloDrift(first, course, 'blue', 41, scored)
   expect(improved.driverProgress).toMatchObject({ totalXp: 500,
     driftMastery: { [course]: { stars: 2, bestScore: 41, soloBests: { blue: 41 }, improved: true } } })
-  expect(awardSoloDrift(improved, course, 'red', 1).driverProgress).toMatchObject({ totalXp: 750,
-    driftMastery: { [course]: { stars: 3, soloBests: { blue: 41, red: 1 }, improved: true } } })
+  expect(awardSoloDrift(improved, course, 'red', 1, scored).driverProgress).toMatchObject({ totalXp: 500,
+    driftMastery: { [course]: { stars: 2, soloBests: { blue: 41, red: 1 }, improved: true } } })
 })
 
 it('combines Cup and Solo objectives without changing the Cup improvement reference', () => {
   const player = createProgress('111', now)
   const cup = applyCupDriftProgress(player, fact, now)
-  const solo = awardSoloDrift(cup, course, 'blue', 20)
+  const solo = awardSoloDrift(cup, course, 'blue', 20, scored)
   expect(solo.driverProgress).toMatchObject({ totalXp: 750,
     driftMastery: { [course]: { stars: 3, bestScore: 50, cupBestScore: 50, soloBests: { blue: 20 } } } })
-  const soloFirst = awardSoloDrift(player, course, 'blue', 100)
+  const soloFirst = awardSoloDrift(player, course, 'blue', 100, scored)
   const firstCup = applyCupDriftProgress(soloFirst, fact, now)
   expect(firstCup.driverProgress).toMatchObject({ driftMastery: { [course]: { bestScore: 100, cupBestScore: 50 } } })
   expect(firstCup.ledger.daily.counts.ghost).toBe(0)
@@ -96,14 +99,16 @@ it('combines Cup and Solo objectives without changing the Cup improvement refere
 
 it('caps Solo Drift mastery at five stars and awards the full-mastery bonus once', () => {
   let player = createProgress('111', now)
-  for (const car of ['blue', 'red', 'green', 'yellow'] as const) player = awardSoloDrift(player, course, car, 10)
+  for (const car of ['blue', 'red', 'green', 'yellow'] as const) player = awardSoloDrift(player, course, car, 10, scored)
+  expect(player.driverProgress?.totalXp).toBe(500)
+  player = awardSoloDrift(player, course, 'blue', 8, precise)
   expect(player.driverProgress?.totalXp).toBe(1000)
-  player = awardSoloDrift(player, course, 'blue', 11)
+  player = awardSoloDrift(player, course, 'blue', 11, scored)
   expect(player.driverProgress).toMatchObject({ totalXp: 1750,
     driftMastery: { [course]: { stars: 5, bestScore: 11, improved: true } } })
-  const later = awardSoloDrift(player, course, 'red', 11)
+  const later = awardSoloDrift(player, course, 'red', 11, scored)
   expect(later.driverProgress?.driftMastery?.[course]?.soloBests?.red).toBe(11)
-  expect(awardSoloDrift(later, course, 'red', 11)).toBe(later)
+  expect(awardSoloDrift(later, course, 'red', 11, scored)).toBe(later)
   expect(later.driverProgress?.totalXp).toBe(1750)
 })
 
@@ -111,5 +116,20 @@ it('fails closed on a new Solo course when bounded mastery storage is full', () 
   const driftMastery = Object.fromEntries(Array.from({ length: 4096 }, (_, index) =>
     [`v3:${index.toString(16).padStart(16, '0')}`, { stars: 1, bestScore: 1 }]))
   const player = { ...createProgress('111', now), driverProgress: { ...emptyDriverProgress(), driftMastery } }
-  expect(() => awardSoloDrift(player, course, 'blue', 10)).toThrow('Drift mastery storage limit reached.')
+  expect(() => awardSoloDrift(player, course, 'blue', 10, scored)).toThrow('Drift mastery storage limit reached.')
+})
+
+it('pays only beyond an existing Cup rank even when a finish completes three objectives together', () => {
+  const cup = applyCupDriftProgress(createProgress('111', now), fact, now)
+  const shared = awardSoloDrift(cup, course, 'green', 120, precise)
+  expect(shared.driverProgress).toMatchObject({ totalXp: 750, driftMastery: {
+    [course]: { stars: 3, cupBestScore: 50, clean: true, skill: true, soloBests: { green: 120 } },
+  } })
+  const improved = awardSoloDrift(shared, course, 'green', 121, scored)
+  expect(improved.driverProgress?.totalXp).toBe(1000)
+  const full = applyCupDriftProgress(improved, { ...fact, score: 100, jobId: 'e'.repeat(64) }, now)
+  expect(full.driverProgress?.totalXp).toBe(1750)
+  let again = full
+  for (const car of ['blue', 'red', 'yellow'] as const) again = awardSoloDrift(again, course, car, 1, scored)
+  expect(again.driverProgress?.totalXp).toBe(1750)
 })
