@@ -203,6 +203,11 @@ export class SceneryZoneRenderer {
 
   constructor(private readonly scene: ZoneScene, private readonly environment?: TrackEnvironmentId) {}
 
+  /** The race and its wet material share one resolved layout, including preview handoff. */
+  get raceItems(): readonly ZoneItem[] | undefined {
+    return this.source && !('itemsIn' in this.source) ? this.source : undefined
+  }
+
   /** Bake every race tile before the countdown so driving only binds ready artwork. */
   render(items: readonly ZoneItem[], night: boolean, animate: boolean, coverage?: ZoneRaceCoverage): void {
     for (const _step of this.prepare(items, night, animate, coverage)) { /* Finish before countdown. */ }

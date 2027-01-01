@@ -67,6 +67,18 @@ describe('Kids’ Room roadside bands', () => {
     expect(key([])).toBeUndefined()
   })
 
+  it('mirrors the painted verge on wet asphalt even when no tower fits', () => {
+    const local = cellAt(street, 0, 78, 0, 'kids-bricks')
+    const sides = requireFixture(roomRoadside([local], true, geometry.path))
+    const asphalt = { ...street, surface: 'street' } as const
+    expect(sides.reflections([asphalt])).toBeTypeOf('function')
+    expect(sides.reflections([{ ...asphalt, surface: 'ice' }])).toBeUndefined()
+    expect(sides.reflections([{ ...asphalt, surface: 'dirt' }])).toBeUndefined()
+    expect(sides.reflections([{ ...asphalt, to: { ...street.to, structure: 'jump' } }])).toBeUndefined()
+    const distant = paint(street.to.x + 4096, street.to.y + 4096)
+    expect(roomRoadside([distant], false, geometry.path)?.reflections([asphalt])).toBeUndefined()
+  })
+
   it('ignores roadside paint on bridges and jumps', () => {
     const local = cellAt(street, 0, 78)
     const overpassStructure: 'overpass' = 'overpass'

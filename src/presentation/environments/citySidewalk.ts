@@ -1,5 +1,5 @@
 import { isMeadowVerge, MEADOW_VERGES, paintMeadowVerge } from './meadow/verge'
-import { insidePromenade, paintPromenade, promenadeCoverage, promenadeFixture } from './desert/promenade'
+import { insidePromenade, paintPromenade, promenadeCoverage, promenadeFixture, promenadeLightColor } from './desert/promenade'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
 import { type SceneryZones, ZONE_CELL_SIZE, ZONE_CELL_HALF_SIZE, type ZoneKind } from '@/domain/track/sceneryZones'
@@ -7,8 +7,8 @@ import { zoneCellIndex, type ZoneCellIndex } from '@/domain/track/zoneCellIndex'
 import type { RoadRibbonQuad } from './roadRibbonQuads'
 import { fillRoadPolygon } from './roadShoulder'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
-import { boulevardFixture, streetFixture, type Fixture } from './boulevardFixtures'
-import { drawDockFence } from './dockFence'
+import { BOULEVARD_LENS, boulevardFixture, streetFixture, type Fixture } from './boulevardFixtures'
+import { DOCK_LENS, drawDockFence } from './dockFence'
 import { repeatPattern } from './terrainBitmapPrimitives'
 import { CITY_WALK_WIDTH, DOWNTOWN_WALK_WIDTH, FRONT_ROW_SETBACK, streetSpan } from './streetFrontages'
 
@@ -218,6 +218,20 @@ function streetPaint(ctx: CanvasRenderingContext2D, night: boolean, road: HTMLCa
   } }
 }
 
+export interface WalkLight {
+  readonly at: Vector2
+  readonly angle: number
+  readonly color: string
+}
+
+const WET_LIGHT_INSET = 19
+function addWalkLight(output: WalkLight[], quad: RoadRibbonQuad, [a]: Side, detail?: Furniture): void {
+  if (detail !== 'neon' && detail !== 'light' && detail !== 'lamp') return
+  const color = detail === 'neon' ? promenadeLightColor(quad.from.distance) : detail === 'lamp' ? BOULEVARD_LENS : DOCK_LENS
+  const at = extend(quad.edge[a], quad.from, -WET_LIGHT_INSET)
+  output.push({ at, angle: Math.atan2(quad.to.y - quad.from.y, quad.to.x - quad.from.x), color })
+}
+
 export function citySidewalks(zones?: SceneryZones, path?: RoadPath) {
   if (!zones?.length) return
   const index = zoneCellIndex(zones)
@@ -241,6 +255,15 @@ export function citySidewalks(zones?: SceneryZones, path?: RoadPath) {
     return pair
   }
   return {
+    lights(items: readonly RoadRibbonQuad[]): WalkLight[] {
+      const result: WalkLight[] = []
+      for (const quad of items) {
+        if (quad.surface !== 'street') continue
+        const { fixtures } = edges(quad)
+        for (const [i, side] of SIDES.entries()) addWalkLight(result, quad, side, fixtures[i])
+      }
+      return result
+    },
     overview: (quad: WalkSegment, night: boolean) => {
       const materials = sampleEdges(index, quad)
       const widths = widthsFor(quad, materials)

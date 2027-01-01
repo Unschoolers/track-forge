@@ -38,6 +38,25 @@ describe('puddle reflection projection', () => {
     expect(planPuddleReflections(road.ribbon, [{ ...source, y: 10 }, { ...source, y: 900 }])).toEqual([])
   })
 
+  it.each([-1, 1])('keeps a full-size resort reflection on its side of the asphalt (%i)', side => {
+    const casino = { x: 300, y: side * 182, kind: 'desert-strip', feature: 'casino', size: 176, angle: 0, variant: 4, phase: 0 } as const
+    const rear = { ...casino, y: side * 360 }
+    const reflections = planPuddleReflections(road.ribbon, [casino, rear])
+    expect(reflections).toHaveLength(1)
+    const [mirror] = reflections
+    expect(mirror?.source).toBe(casino)
+    if (!mirror) throw new Error('No reflection')
+    expect(mirror.center.y * side).toBeGreaterThan(0)
+    expect(mirror.center.y * side).toBeLessThan(36)
+    expect(mirror.matrix[0]).toBeCloseTo(1)
+    expect(mirror.matrix[3]).toBeLessThan(0)
+  })
+
+  it('includes even the narrowest art desk at the front of a large Kids’ Room lot', () => {
+    const pad = { x: 300, y: 246, kind: 'kids-crafts', feature: 'art-pad', size: 198, angle: 0, variant: 1, phase: 0 } as const
+    expect(planPuddleReflections(road.ribbon, [pad])).toHaveLength(1)
+  })
+
   it('does not project scenery onto dirt or bridge surfaces', () => {
     expect(planPuddleReflections(road.ribbon.map(sample => ({ ...sample, surface: 'dirt' })), [source])).toEqual([])
     expect(planPuddleReflections(road.ribbon.map(sample => ({ ...sample, center: { ...sample.center, structure: 'overpass' } })), [source])).toEqual([])
