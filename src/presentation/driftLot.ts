@@ -3,14 +3,15 @@ import { DRIFT_HALF_WIDTH, type DriftCourse, type DriftGate } from '@/domain/rac
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { buildRoadRibbon, type RoadRibbonSample } from '@/domain/track/trackGeometry'
 import { HALF } from '@/domain/race/driftLayouts'
-import { RoadStamp, STAMPS } from '@/presentation/roadDecorationArt'
+import type { PlaceCone } from './courseCones'
+import { CONE_STAMP_OFFSET, RoadStamp, STAMPS } from '@/presentation/roadDecorationArt'
 import asphalt from '@/assets/environments/cityscape/service-asphalt.webp'
 import blue from '@/assets/vehicles/blue.webp'
 import green from '@/assets/vehicles/green.webp'
 import red from '@/assets/vehicles/red.webp'
 import yellow from '@/assets/vehicles/yellow.webp'
 
-const CONE = { stampOffset: 34, radius: 12, size: 24, density: 2, stride: 5 }
+export const CONE = { radius: 12, size: 24, density: 2, stride: 5 }
 const HEX = { radix: 16, digits: 6 }
 const GATE = { offset: 61, width: 10, length: 12, stroke: 2, square: 8, pairs: 2 }
 const EDGE = { overview: 5, world: 1.6 }
@@ -51,13 +52,13 @@ export function trace(positions: readonly Vector2[], closed: boolean): Path2D {
   return path
 }
 
-function coneSprite(sample: RoadRibbonSample) {
+export function coneSprite(sample: RoadRibbonSample) {
   const tile = document.createElement('canvas')
   tile.width = tile.height = CONE.size * CONE.density
   const ctx = context(tile)
   const stamp = new RoadStamp(sample, 1, false)
   STAMPS['cones-right'].draw(stamp, 0)
-  const origin = stamp.point([CONE.stampOffset, 0])
+  const origin = stamp.point([CONE_STAMP_OFFSET, 0])
   ctx.translate(tile.width * HALF, tile.height * HALF)
   ctx.scale(CONE.density, CONE.density)
   ctx.rotate(-Math.PI * HALF - Math.atan2(sample.tangent.y, sample.tangent.x))
@@ -113,14 +114,17 @@ function drawArrow(ctx: CanvasRenderingContext2D, point: RoadRibbonSample, overv
 }
 
 /** Only the Solo overview supplies its parking texture. Race and editor paint at world scale. */
-export function lot(path: RoadPath, course: DriftCourse, overview?: CanvasPattern) {
+export function lot(path: RoadPath, course: DriftCourse, overview?: CanvasPattern, placeCone?: PlaceCone) {
   const samples = buildRoadRibbon(path)
   if (!samples[0]) throw new Error('Missing ribbon')
-  const sprite = coneSprite(samples[0])
+  const sprite = placeCone ? undefined : coneSprite(samples[0])
   const border = [-DRIFT_HALF_WIDTH, DRIFT_HALF_WIDTH].map(side => ({
     line: trace(samples.map(sample => offset(sample, side)), path.closed),
     cones: samples.filter((_, i) => i % CONE.stride === 0).map(sample => offset(sample, side)),
   }))
+  if (placeCone) {
+    for (const edge of border) for (const position of edge.cones) placeCone(position, 0)
+  }
   const lane = trace(path.points, path.closed)
   const arrows = samples.filter((_, i) => i % ARROW.stride === ARROW.first)
   return (ctx: CanvasRenderingContext2D, center: Vector2, radius: number) => {
@@ -139,6 +143,7 @@ export function lot(path: RoadPath, course: DriftCourse, overview?: CanvasPatter
     ctx.lineWidth = overview ? EDGE.overview : EDGE.world
     for (const edge of border) {
       ctx.stroke(edge.line)
+      if (!sprite) continue
       for (const cone of edge.cones) {
         if (Math.abs(cone.x - center.x) < radius && Math.abs(cone.y - center.y) < radius)
           ctx.drawImage(sprite, cone.x - CONE.radius, cone.y - CONE.radius, CONE.size, CONE.size)

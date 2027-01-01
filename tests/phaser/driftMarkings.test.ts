@@ -41,7 +41,7 @@ describe('Drift markings raster', () => {
     const [left, top] = sprite.setPosition.mock.lastCall ?? [NaN, NaN]
     expect(left).toBeLessThan(1_200)
     expect(top).toBeLessThan(-300)
-    expect(prepare).toHaveBeenCalledWith(path, expect.objectContaining({ closed: false }))
+    expect(prepare).toHaveBeenCalledWith(path, expect.objectContaining({ closed: false }), undefined, undefined)
     markings.render({ ...phone, centerX: 2_350, rotation: Math.PI / 2 })
     expect(sprite.visible).toBe(true)
     expect(textures.createCanvas).toHaveBeenCalledTimes(1)

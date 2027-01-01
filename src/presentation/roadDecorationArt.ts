@@ -110,8 +110,9 @@ const CROSSWALK_ACCENT = [
 ] as const
 
 // Small bevelled rubber foot, tapered body, reflective stripe and hollow tip.
+export const CONE_STAMP_OFFSET = 34
 const CONE = {
-  offset: 34,
+  offset: CONE_STAMP_OFFSET,
   art: [
     { color: INK, points: [{ x: -5, y: -5 }, { x: 4, y: -7 }, { x: 10, y: -5 }, { x: 8, y: 0 }, { x: -3, y: 3 }], alpha: 0.47 },
     { color: INK, x: 0, y: -1, width: 11, height: 9 },

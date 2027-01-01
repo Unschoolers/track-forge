@@ -624,7 +624,13 @@ describe('race road ribbon culling', () => {
     ])
 
     const { scene, graphics } = createRecordingScene()
-    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'cityscape', { track: { points: paintedPoints } })
+    const placeCone = vi.fn()
+    const update = renderRaceTrackGeometryBase(scene, geometry, false, 'cityscape', {
+      track: { points: paintedPoints }, placeCone,
+    })
+    expect(placeCone).toHaveBeenCalledWith(expect.objectContaining({ y: -34 }), Math.PI / 2)
+    expect(direct.paints.some(([, color]) => color === 0xff661c)).toBe(true)
+    expect(graphics.some(batch => batch.paints.some(([, color]) => color === 0xff661c))).toBe(false)
     if (!update) throw new Error('Expected batched decorations')
     const decorationBatch = graphics.find(object => object.paints.some(command =>
       command.length === paint.length && command.every((value, index) => value === paint[index]),
