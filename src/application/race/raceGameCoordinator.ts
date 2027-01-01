@@ -270,7 +270,8 @@ export class RaceGameCoordinator {
     if (!this.startEditorTestDriveSession(track, ghost ? { ...setup, soloDriftGhost: ghost } : setup)) throw new Error('Drift preview unavailable')
     this.driftReturn = { ...attempt, capture }
     if (context.solo) this.soloDrift.begin(context.owner, context.layout, context.car, build)
-    this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, editorTestDrive: true,
+    this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false,
+      previewOrigin: context.solo ? 'solo-drift' : 'editor',
       overlay: { type: 'none' }, notice: null })
   }
 
@@ -307,12 +308,12 @@ export class RaceGameCoordinator {
     const { currentTrack } = context
     const warning = result?.finished ? this.retainDriftProof(context) : undefined
     if (state.driftEditor) {
-      const restored: AppSnapshot = { ...state, currentTrack, mode: 'editor', editorTestDrive: undefined,
+      const restored: AppSnapshot = { ...state, currentTrack, mode: 'editor', previewOrigin: undefined,
         paused: false, overlay: { type: 'none' }, notice: warning ?? driftTestResult(result) }
       return restored
     }
     const overlay = this.driftFinishOverlay(context, result)
-    return { ...state, currentTrack, mode: 'home', editorTestDrive: undefined, paused: false, overlay, notice: warning ?? null }
+    return { ...state, currentTrack, mode: 'home', previewOrigin: undefined, paused: false, overlay, notice: warning ?? null }
   }
 
   private driftFinishOverlay(context: DriftReturn, result: ReturnType<typeof driftResult>): AppSnapshot['overlay'] {
@@ -477,7 +478,7 @@ export class RaceGameCoordinator {
       return
     }
     this.editorTestDriveReturn = { currentTrack, editor, editorUi }
-    update({ ...this.state, currentTrack: prepared.track, editorTestDrive: true,
+    update({ ...this.state, currentTrack: prepared.track, previewOrigin: 'editor',
       mode: 'race', paused: false, overlay: { type: 'none' }, notice: null })
   }
 
@@ -521,7 +522,7 @@ export class RaceGameCoordinator {
 
   private normalizeEditorTestDrive(state: AppSnapshot): AppSnapshot {
     if (this.driftReturn && !this.sameDriftOwner(this.driftReturn)) return this.leaveDrift(state, this.driftReturn)
-    return state.editorTestDrive && state.mode !== 'race' ? this.leaveEditorTestDrive(state, null) : state
+    return state.previewOrigin && state.mode !== 'race' ? this.leaveEditorTestDrive(state, null) : state
   }
 
   private leaveEditorTestDrive(state: AppSnapshot, notice: string | null): AppSnapshot {
@@ -530,7 +531,7 @@ export class RaceGameCoordinator {
     if (!draft) return state
     this.editorTestDriveReturn = undefined
     const game = this.dependencies.raceSession.snapshot().setup?.playground
-    const restored = { ...state, ...draft, mode: 'editor' as const, editorTestDrive: undefined, paused: false }
+    const restored = { ...state, ...draft, mode: 'editor' as const, previewOrigin: undefined, paused: false }
     if (game) {
       const result = game.read()
       return { ...restored, overlay: { type: 'none' }, notice: result.outcome ? previewSummary(game.rules, result) : null }

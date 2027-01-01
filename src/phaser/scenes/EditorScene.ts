@@ -255,7 +255,7 @@ export class EditorScene extends Phaser.Scene {
     this.renderSnapshot(this.currentSnapshot)
     this.unsubscribe = this.controller.subscribe(snapshot => {
       // A transient race has its own track identity. Never reframe the editor for it.
-      this.setDrivePreview(Boolean(snapshot.editorTestDrive))
+      this.setDrivePreview(Boolean(snapshot.previewOrigin))
       if (snapshot.mode !== 'editor') return
       // Opening a different race type replaces the scene's road renderer and its caches.
       if (Boolean(snapshot.driftEditor) !== Boolean(this.driftLayer)) {

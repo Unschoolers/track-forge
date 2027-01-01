@@ -273,7 +273,7 @@ export function bindRaceDriverInput(
   const unbindAction = controls.onDriverAction(action => {
     if (!drivingIsOpen()) return
     if (action === 'pause') {
-      controller.dispatch({ type: controller.snapshot().editorTestDrive ? 'exit-editor-test-drive' : 'pause-race' })
+      controller.dispatch({ type: controller.snapshot().previewOrigin === 'editor' ? 'exit-editor-test-drive' : 'pause-race' })
     } else if (canRequestManualRecovery(session.snapshot())) {
       controls.reset()
       session.resetPlayer()

@@ -378,11 +378,11 @@ export class AppController {
   }
 
   private isTransientPractice(training: boolean): boolean {
-    return Boolean(this.state.shopTrial || this.state.editorTestDrive || this.state.arcade || training)
+    return Boolean(this.state.shopTrial || this.state.previewOrigin || this.state.arcade || training)
   }
 
   private editorPresentation(state: AppSnapshot): AppSnapshot {
-    if (state.editorTestDrive || this.state.editorTestDrive) return state
+    if (state.previewOrigin || this.state.previewOrigin) return state
     const track = state.currentTrack
     const canonical = track?.inboxChallengeOrigin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
       ? this.dependencies.trackStore.find(track.id) : undefined

@@ -187,8 +187,8 @@ export interface AppSnapshot {
   readonly selectedSeasonBackground?: SeasonBackgroundAward | undefined
   readonly raceShopAppearances?: Readonly<Record<CarId, ShopAppearance>> | undefined
   readonly shopTrial?: true | undefined
-  /** Practice on the current editor draft, held only in memory. */
-  readonly editorTestDrive?: true | undefined
+  /** Where a transient drive returns. Solo Drift supports normal pause and resume. */
+  readonly previewOrigin?: 'editor' | 'solo-drift' | undefined
   /** Fixed published Arcade challenge while a run is active. */
   readonly arcade?: ArcadeCard | undefined
   readonly driftAvailable?: true | undefined

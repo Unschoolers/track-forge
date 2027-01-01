@@ -134,9 +134,11 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
 }
 
 function watchFriendActivity(signal: AbortSignal, refresh: () => void): void {
-  document.addEventListener('visibilitychange', () => {
+  const onResume = () => {
     if (document.visibilityState === 'visible') refresh()
-  }, { signal })
+  }
+  document.addEventListener('visibilitychange', onResume, { signal })
+  window.addEventListener('trackforge:resume', onResume, { signal })
 }
 
 function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actions: {

@@ -91,14 +91,14 @@ function signAtlasFixture() {
   return { textures, sheet, image }
 }
 
-function createScene(controls: RaceInputController, session: Pick<RaceSessionPort, 'snapshot'>, steeringSensitivity?: 0.75 | 1 | 1.5, pixelRatio = 1, editorTestDrive?: true) {
+function createScene(controls: RaceInputController, session: Pick<RaceSessionPort, 'snapshot'>, steeringSensitivity?: 0.75 | 1 | 1.5, pixelRatio = 1, previewOrigin?: 'editor' | 'solo-drift') {
   const canvas = document.createElement('canvas')
   canvas.width = 2000
   canvas.style.width = '500px'
   document.body.append(canvas)
   const track = { ...createStarterTrack(asTrackId('steering-fixture'), 1), trees: [] }
   let overlay: AppOverlay = { type: 'none' }
-  const controller = { snapshot: () => ({ mode: 'race', overlay, currentTrack: track, editorTestDrive, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
+  const controller = { snapshot: () => ({ mode: 'race', overlay, currentTrack: track, previewOrigin, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
   const trackGeometry = buildTrackGeometry(track)
   const geometry = { get: () => trackGeometry }
   // Exercise the real sign renderer and scene lifecycle without a WebGL context.
@@ -166,7 +166,7 @@ it('sleeps the editor before preparing the test drive zone layer', () => {
   const { session } = recoverySession()
   vi.mocked(raceZones).mockClear()
   reserveShadows.mockClear()
-  const { editorSleep, shutdown } = createScene(new RaceInputController(), session, undefined, 1, true)
+  const { editorSleep, shutdown } = createScene(new RaceInputController(), session, undefined, 1, 'editor')
   try {
     expect(reserveShadows).toHaveBeenCalledExactlyOnceWith(session.snapshot().state?.vehicles.length, false)
     expect(editorSleep).toHaveBeenCalledExactlyOnceWith('EditorScene')
@@ -666,6 +666,22 @@ describe('race canvas steering', () => {
       hud.destroy()
       shutdown()
     }
+  })
+
+  it.each([
+    ['solo-drift', 'pause-race'],
+    ['editor', 'exit-editor-test-drive'],
+  ] as const)('routes keyboard and gamepad Pause for %s', (origin, type) => {
+    const controls = new RaceInputController()
+    const { session } = recoverySession()
+    const { canvas, dispatch, shutdown } = createScene(controls, session, undefined, 1, origin)
+    try {
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type })
+      dispatch.mockClear()
+      controls.setGamepad({ axes: [], buttons: [] }, DEFAULT_BINDINGS.gamepad.pause)
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type })
+    } finally { shutdown() }
   })
 
   it('keeps keyboard navigation available and isolates pause from open or closing overlays', () => {

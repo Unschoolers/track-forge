@@ -464,7 +464,7 @@ export class DomUiHost implements UiHost {
 
   private returningThroughDrift(state: AppSnapshot, previous: AppSnapshot | undefined): boolean {
     return !!state.driftEditor || (state.overlay.type === 'track-library' && !!previous?.driftEditor) ||
-      (!!state.editorTestDrive && !!this.runtime.raceSession.snapshot().setup?.driftTrial)
+      (!!state.previewOrigin && !!this.runtime.raceSession.snapshot().setup?.driftTrial)
   }
 
   private captureTrackLibraryView(state: AppSnapshot, previous: AppSnapshot | undefined): void {
@@ -945,7 +945,7 @@ export class DomUiHost implements UiHost {
       )
     }
     if (state.arcade) return createPauseModal({ ...this.pauseActions(), arcade: true, abandon: () => this.controller.dispatch({ type: 'abandon-race' }) })
-    if (state.editorTestDrive) {
+    if (state.previewOrigin) {
       return createPauseModal({ ...this.pauseActions(), editorTestDrive: true, drift: !!race.setup?.driftTrial,
         abandon: () => this.controller.dispatch({ type: 'exit-editor-test-drive' }) })
     }

@@ -266,7 +266,7 @@ export class PhaserSceneHost implements SceneHost {
     } else if (this.mode === 'race') {
       this.game.scene.stop('BootScene')
       // Keep the road visible until the race has loaded its artwork.
-      if (!this.controller.snapshot().editorTestDrive) this.game.scene.stop('EditorScene')
+      if (!this.controller.snapshot().previewOrigin) this.game.scene.stop('EditorScene')
       this.game.scene.start('RaceScene')
     } else {
       this.game.scene.stop('EditorScene')
