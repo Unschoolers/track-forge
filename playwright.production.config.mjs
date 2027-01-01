@@ -11,7 +11,7 @@ export default defineConfig({
   reporter: 'list',
   use: { ...mobile.use, baseURL },
   webServer: {
-    // GitHub Actions downloads the exact verified web-build artifact. Fail if
+    // GitHub Actions downloads the exact web-assets artifact. Fail if
     // it is missing instead of rebuilding a different bundle. Local QA still
     // builds from source before starting preview.
     command: process.env.GITHUB_ACTIONS === 'true'
