@@ -3,6 +3,13 @@ import { CareerFinishRecovery, readCareerFinishRejection } from '@/application/p
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { CloudProgressPort } from '@/application/progression/cloudProgressWire'
 
+it('distinguishes temporary storage contention from a rejected Drift ticket', async () => {
+  const conflict = (error: string) => readCareerFinishRejection(Response.json({ error }, { status: 409 }))
+  expect(await conflict('Inventory changed; retry.')).toBeUndefined()
+  expect(await conflict('No matching Drift run authorization.')).toBeInstanceOf(Error)
+  expect(await conflict('Verified Drift finish facts changed.')).toBeInstanceOf(Error)
+})
+
 const finish = { raceId: '00000000-0000-4000-8000-000000000000', elapsedMs: 20_000,
   playerTime: 20, competitiveWin: true, recoveryFree: true, ghostBeaten: false }
 const receipt = { raceId: finish.raceId, xp: 50, newStars: 0, totalXp: 50 }

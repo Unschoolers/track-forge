@@ -34,6 +34,7 @@ import {
 import { ghostReference, raceCoaching, type RaceCoaching } from './raceCoaching'
 import { LapTiming } from '@/application/race/lapTiming'
 import { GhostRecording } from '@/application/race/ghostRecording'
+import { captureSoloDriftFinish, recoverSoloDriftGhost, sampleSoloDriftGhost } from './driftGhost'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { interpolateRaceState } from '@/application/race/racePresentation'
 import { RaceDiagnosticsRecording, type RaceDiagnosticsReport } from '@/application/race/raceDiagnostics'
@@ -46,7 +47,7 @@ import { ProofCapture, proofRaceSetup, type ProofCapturePurpose, type ProofCaptu
 import { finishSector, placeSectorPlayer } from './sectorPractice'
 import { placeEditorTestDrivePlayer, previewStep } from './editorTestDrive'
 
-import { usesEditorApproach, cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
+import { oneRunForOpenRoute, resolvedRaceSetup, externalTarget, showingGhost, usesEditorApproach, cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
 export type { RaceMode, RaceSetup, RaceSplit, RaceTelemetry, RaceStanding, RaceResult, RaceSessionSnapshot } from './raceSessionTypes'
 
 export interface RaceSessionPort {
@@ -153,20 +154,6 @@ const EMPTY_RACE: RaceSessionSnapshot = {
   track: null, setup: null, state: null, telemetry: EMPTY_TELEMETRY, standings: [], result: null,
 }
 
-function oneRunForOpenRoute(track: Track, setup: RaceSetup): RaceSetup {
-  return track.routeKind === 'point-to-point' && setup.laps !== 1 ? { ...setup, laps: 1 } : setup
-}
-
-function resolvedRaceSetup(track: Track, setup: RaceSetup, routeKind: RouteKind, ghost: GhostRun | null): RaceSetup & { mode: RaceMode } {
-  let mode = setup.mode ?? 'normal'
-  if (mode === 'ghost' && !ghost) mode = routeKind === 'point-to-point' ? 'time-trial' : 'normal'
-  return { ...setup, lighting: setup.lighting ?? track.lighting, mode }
-}
-
-function externalTarget(track: Track, setup: RaceSetup): boolean {
-  return Boolean(track.inboxChallengeOrigin) || setup.ghostOpponent === 'creator'
-}
-
 function landingImpact(before: RaceState['vehicles'][number] | undefined, after: RaceState['vehicles'][number] | undefined): number {
   return before && after && !before.grounded && after.grounded ? after.landingIntensity : 0
 }
@@ -257,7 +244,8 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private initializeOpponent(track: Track, setup: RaceSetup, nearby: boolean, boostPractice: boolean): void {
-    const opponent = this.resolveBestGhost(track, setup, nearby, boostPractice)
+    const opponent = setup.soloDriftGhost ? { run: setup.soloDriftGhost.previous, origin: undefined }
+      : this.resolveBestGhost(track, setup, nearby, boostPractice)
     this.bestGhost = opponent?.run ?? null
     this.ghostOrigin = opponent?.origin
     this.personalGhostTime = opponent?.origin === 'creator'
@@ -341,12 +329,13 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private initializeRunRecordings(state: RaceState, setup: RaceSetup, nearby: boolean, boostPractice: boolean): void {
+    const player = state.vehicles.find((vehicle) => vehicle.player)
     if (setup.mixedCup || isTransientPreview(setup)) {
+      setup.soloDriftGhost?.start(setup.car, player)
       this.recording = null
       this.diagnostics = null
       return
     }
-    const player = state.vehicles.find((vehicle) => vehicle.player)
     this.recording = !nearby && !boostPractice && !isRaceTestDrive(setup) && player && (this.dependencies.ghostStore || setup.cupPractice)
       ? new GhostRecording(player, this.dependencies.captureAppearance?.(setup.car)) : null
     this.diagnostics = nearby ? null : new RaceDiagnosticsRecording(state)
@@ -506,6 +495,7 @@ export class RaceSession implements RaceSessionPort {
     if (!before || !after) return
     this.playerRecoveryRevision++
     this.recording?.recover(before, after, state.elapsed)
+    recoverSoloDriftGhost(this.current.setup, before, after, state.elapsed)
     this.proofCapture?.acceptedRecovery()
     this.diagnostics?.manualReset(recovered, after.id)
     if (this.current.setup?.mode === 'nearby') this.dependencies.nearby?.recovered()
@@ -645,6 +635,7 @@ export class RaceSession implements RaceSessionPort {
     this.flushDrivingTime()
     this.proofCapture?.finish(result.outcome === 'finished' && result.playerTime !== null)
     this.updateTrainingBestRace(result)
+    captureSoloDriftFinish(this.current.setup, result, state)
     if (result.outcome === 'finished' && state.vehicles.some(isRivalRacing)) {
       this.rivalFinishRemaining = RIVAL_FINISH_SECONDS
       result = { ...result, rivalsFinishing: true }
@@ -773,7 +764,10 @@ export class RaceSession implements RaceSessionPort {
     this.observePlayerTransition(state, before, player)
     const nearbyFinishTime = this.processPlayerEvents(next, state, before, player, nearby)
     this.diagnostics?.record(state, next.events, input)
-    if (player && state.phase !== 'finished') this.recording?.sample(player, state.elapsed)
+    if (player && state.phase !== 'finished') {
+      this.recording?.sample(player, state.elapsed)
+      sampleSoloDriftGhost(this.current.setup, player, state.elapsed)
+    }
     const peakLanding = landingImpact(before, player)
     this.remainder = Math.max(0, this.remainder - RACE_TICK_SECONDS)
     return { state, events: next.events, boostIgnited, peakLanding, nearbyFinishTime }
@@ -934,7 +928,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private snapshotGhost(setup: RaceSetup | null, elapsed: number): Pick<RaceSessionSnapshot, 'ghost'> & Partial<Pick<RaceSessionSnapshot, 'ghostTime' | 'ghostOrigin'>> {
-    const showing = setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null
+    const showing = showingGhost(setup)
     const ghost = showing && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed, this.ghostCursor) : null
     return { ghost, ...(showing && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
       ...(showing && this.ghostOrigin ? { ghostOrigin: this.ghostOrigin } : {}) }

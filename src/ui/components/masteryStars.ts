@@ -1,7 +1,9 @@
 import type { AppSnapshot } from '@/application/appState'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { emptyTrackMastery, masteryObjectiveStates, masteryStars, type TrackMastery } from '@/domain/progression/driverXp'
-import { DRIFT_MASTERY_THRESHOLDS } from '@/domain/progression/driftMastery'
+import { driftMasteryStars, soloDriftStars, type DriftMastery } from '@/domain/progression/driftMastery'
+import { CAR_IDS, type CarId } from '@/domain/carId'
+import { CAR_SPECS } from '@/domain/config'
 import type { Track } from '@/domain/model'
 import { button, createUiSurface, element } from '@/ui/dom'
 
@@ -47,17 +49,25 @@ export function createMapMastery(mastery: TrackMastery, readOnly: boolean): HTML
   return createObjectiveMapMastery(masteryObjectives(mastery), readOnly ? 'Online account required to earn stars' : undefined)
 }
 
-/** Drift scores and race victories are independent mastery objectives. */
-export function createDriftMapMastery(stars: number, readOnly: boolean): HTMLElement {
-  const objectives = DRIFT_MASTERY_THRESHOLDS.map((fraction, index) => {
-    const percent = `${fraction * 100}%`
-    return { label: fraction ? `Score ${percent} of the Cup reference` : 'Finish with Drift points',
-      short: fraction ? percent : 'Finish', earned: stars > index }
-  })
-  const next = objectives.find(objective => !objective.earned)
-  const message = readOnly ? 'Online account required to earn stars'
-    : next ? `Verified Cup · Next: ${next.label}` : 'All five objectives complete'
-  return createObjectiveMapMastery(objectives, message)
+function driftGoal(mastery: DriftMastery | undefined, car: CarId) {
+  const best = mastery?.soloBests?.[car]
+  if (best && !mastery?.improved) return `Beat ${best.toLocaleString('en-US')} pts with ${CAR_SPECS[car].name}`
+  const next = best ? CAR_IDS.find(id => !mastery?.soloBests?.[id]) : car
+  return next ? `Finish with points in ${CAR_SPECS[next].name}` : 'All Solo goals complete'
+}
+
+/** Cup rank and Solo goals share a high-water mark. Only verified Solo cars get a tile badge. */
+export function createDriftMapMastery(mastery: DriftMastery | undefined, readOnly: boolean, car: CarId): HTMLElement {
+  const total = driftMasteryStars(mastery)
+  const solo = soloDriftStars(mastery)
+  const panel = element('div', 'map-mastery')
+  const heading = total === 5 ? 'TRACK MASTERED' : `TRACK MASTERY · ${total}/5`
+  const goal = driftGoal(mastery, car)
+  const next = total > solo ? `Solo ${solo}/5 · ${goal}` : goal
+  const hint = readOnly ? 'Online account required to earn stars' : next
+  panel.append(element('strong', 'mastery-map-heading', heading), createMasteryStrip(total),
+    element('p', 'mastery-next-goal', hint))
+  return panel
 }
 
 function createObjectiveMapMastery(objectives: ReturnType<typeof masteryObjectives>, message?: string): HTMLElement {

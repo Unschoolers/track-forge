@@ -48,6 +48,12 @@
 .drift-best-label { grid-column: 1 / -1; font-size: .9rem; color: var(--menu-muted); }
 .drift-hint strong { font: italic 800 clamp(1.6rem, 7vw, 2.4rem)/1 'Track Forge Title', system-ui, sans-serif; color: var(--menu-accent); }
 .drift-hint time { font-size: clamp(1rem, 4.6vw, 1.5rem); }
+.drift-verification {
+  margin: 0;
+  color: var(--menu-muted);
+  font: 700 clamp(.82rem, 3.5vw, 1rem)/1.2 var(--menu-control-font);
+  font-variant-numeric: tabular-nums;
+}
 .drift-retained { margin: 0; font-weight: 650; }
 .drift-comparison { margin: 0; font: 750 clamp(1rem, 4.25vw, 1.25rem)/1.15 var(--menu-control-font); color: var(--menu-accent); }
 .drift-stats {

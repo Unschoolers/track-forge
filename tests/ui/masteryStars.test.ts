@@ -28,13 +28,13 @@ it('shows each actual mastery objective independently, including chassis progres
   expect(createMasteryStrip(3).getAttribute('aria-label')).toBe('3 of five mastery stars')
 })
 
-it('labels only verified Drift mastery stars and gives the next reference target', () => {
-  const panel = createDriftMapMastery(3, false)
+it('keeps Cup credit without inventing Solo finishes and targets the selected car', () => {
+  const panel = createDriftMapMastery({ stars: 3, bestScore: 600 }, false, 'blue')
   expect(panel.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
   expect(panel.querySelectorAll('[data-earned="true"]')).toHaveLength(3)
-  expect(panel.textContent).toContain('Verified Cup · Next: Score 75% of the Cup reference')
+  expect(panel.textContent).toContain('Solo 0/5 · Finish with points in Blue')
   expect(panel.textContent).not.toContain('Win a race')
-  expect(createDriftMapMastery(0, true).textContent).toContain('Online account required')
+  expect(createDriftMapMastery(undefined, true, 'blue').textContent).toContain('Online account required')
 })
 
 it('only celebrates a confirmed receipt, after the placement hero', () => {

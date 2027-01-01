@@ -1,3 +1,5 @@
+import { DriftGhost } from './driftGhost'
+import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import type { DriftOverlay } from '../appState'
 import type { DriftBest, DriftBestStore, DriftBestTarget } from '../ports/driftBestStore'
 import type { Preferences } from '../ports/storage'
@@ -55,17 +57,40 @@ function resumeSelection({ layout, car, source, course, solo, bests, lighting, w
     ...(lighting ? { lighting } : {}), ...(weather ? { weather } : {}) }
 }
 
+export function prepareSoloGhost(attempt: DriftAttempt, store: DriftBestStore | undefined) {
+  if (!attempt.solo || !store?.recordGhost) return
+  try {
+    return new DriftGhost(store.loadGhost?.(attempt.owner, driftMasteryCourse(attempt.layout), attempt.car) ?? null)
+  } catch {
+    // Keep driving if the ghost cannot be read. A failed read must not overwrite a stored best.
+    return new DriftGhost(null)
+  }
+}
+
+function saveSoloGhost(attempt: DriftAttempt, store: DriftBestStore, result: Result, ghost?: DriftGhost): Result {
+  if (!ghost || !result.score) return result
+  try {
+    const run = ghost.finish()
+    if (!run || run.score !== result.score || run.car !== attempt.car) return { ...result, ghostUnavailable: true }
+    store.recordGhost?.(attempt.owner, driftMasteryCourse(attempt.layout), run)
+    return result
+  } catch {
+    return { ...result, ghostUnavailable: true }
+  }
+}
+
 export function returnToDrift(
-  attempt: DriftAttempt, result: Result | undefined, store: DriftBestStore | undefined,
+  attempt: DriftAttempt, result: Result | undefined, store: DriftBestStore | undefined, ghost?: DriftGhost,
 ): DriftOverlay {
   const { owner, car, solo, bests, bestTarget } = attempt
   const overlay = resumeSelection(attempt, result)
   if (!solo || !result?.finished || !bestTarget || !store) return overlay
+  const saved = saveSoloGhost(attempt, store, result, ghost)
   try {
     const { best, improved, previous } = store.record(owner, bestTarget, { score: result.score, elapsed: result.elapsed })
-    const finish: Result = improved ? { ...result, newBest: true, ...(previous ? { previousBest: previous } : {}) } : result
+    const finish: Result = improved ? { ...saved, newBest: true, ...(previous ? { previousBest: previous } : {}) } : saved
     return { ...overlay, bests: { ...bests, [car]: best }, result: finish }
   } catch {
-    return { ...overlay, result: { ...result, bestUnavailable: true } }
+    return { ...overlay, result: { ...saved, bestUnavailable: true } }
   }
 }

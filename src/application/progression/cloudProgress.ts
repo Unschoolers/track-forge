@@ -1,3 +1,4 @@
+import { createSoloDriftClient } from './soloDriftTransport'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { syncDialogue } from './cloudDialogue'
 import { EventBus } from '@/application/eventBus'
@@ -95,6 +96,7 @@ export class CloudProgressClient implements CloudProgressPort {
     owner: () => this.account?.userId,
     epoch: () => this.generation,
   }
+  readonly soloDrift = createSoloDriftClient(this.accountAccess.request)
   private readonly marketplace = new CloudMarketplaceClient(this.accountAccess)
   private readonly ranked = new CloudRankedClient(this.accountAccess)
   private readonly cup = new CloudCupClient(this.accountAccess.request)
@@ -372,9 +374,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (method === 'GET' && path.split('?')[0] === 'vehicle-skins') return path
     return rehearsalPath(scope, path, method)
   }
-
   rememberedUserId(): string | null { return this.remembered?.read() ?? null }
-
   canRestore(): boolean {
     return Boolean(this.pendingRemembered || (this.remembered?.read() && this.identity.requestAutomaticCredential))
   }
@@ -850,7 +850,7 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}`, [SHOP_PROTOCOL_HEADER]: SHOP_PROTOCOL_VERSION }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], isChallengeRoute(logicalPath) ? readChallengeRejection : logicalPath === 'driver-finish' ? readCareerFinishRejection : logicalPath === 'initialize' ? async response => {
+        decode, [signal, this.accountAbort.signal], isChallengeRoute(logicalPath) ? readChallengeRejection : ['driver-finish', 'driver-drift-finish'].includes(logicalPath) ? readCareerFinishRejection : logicalPath === 'initialize' ? async response => {
           if (response.status !== 403) return undefined
           // Only this documented authorization error has a specialized message.
           const failure: unknown = await response.json().catch(() => undefined)

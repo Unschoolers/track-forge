@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { DriftGhost } from '@/application/race/driftGhost'
+import { createDriftHeader } from '@/ui/screens/driftHud'
+import { requireFixture } from '../fixtures/requireFixture'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { road, sprint } from '@/domain/race/driftLayouts'
 import { DriftTrial } from '@/domain/race/driftTrial'
@@ -48,4 +51,22 @@ it.each([false, true])('keeps the scoring cue through three light brake taps wit
   expect(visible({ ...state, paused: true })).toBe(false)
   expect(visible({ ...state, phase: 'finished' })).toBe(false)
   expect(visible(trial.recover(state))).toBe(false)
+})
+
+it('compares banked points at the same elapsed time and hides the gap without a PB', () => {
+  const trial = new DriftTrial(sprint.seconds)
+  const race = createRace({ path: road(sprint), playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  const initial = snapshot(trial, trial.initialize(race))
+  const ghost = new DriftGhost({ car: 'blue', score: 200, time: 10, frames: [], scores: [[0, 0], [2, 90], [8, 200]] })
+  const hud = createDriftHeader({ snapshot: () => initial }, vi.fn())
+  const gap = requireFixture(hud.element.querySelector<HTMLElement>('[data-race-ghost-gap]'))
+  hud.renderRaceTiming(initial)
+  expect(gap.hidden).toBe(true)
+  const setup = { ...requireFixture(initial.setup), soloDriftGhost: ghost }
+  hud.renderRaceTiming({ ...initial, setup, telemetry: { ...initial.telemetry, elapsed: 4 } })
+  expect(gap.hidden).toBe(false)
+  expect(gap.textContent).toBe('PB -90')
+  expect(gap.dataset.gapTone).toBe('behind')
+  hud.renderRaceTiming({ ...initial, setup, telemetry: { ...initial.telemetry, elapsed: 12 } })
+  expect(gap.textContent).toBe('PB -200')
 })

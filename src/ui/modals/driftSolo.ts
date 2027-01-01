@@ -2,7 +2,7 @@ import type { AppSnapshot, DriftOverlay } from '@/application/appState'
 import { LOT, type Layout } from '@/domain/race/driftLayouts'
 import { DEFAULT_DRIFT_ENVIRONMENT } from '@/domain/race/driftAppearance'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
-import { driftMasteryStars } from '@/domain/progression/driftMastery'
+import type { CarId } from '@/domain/model'
 import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import { createDriftMapMastery } from '@/ui/components/masteryStars'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -60,7 +60,10 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
   const hint = element('div', 'drift-hint')
   hint.setAttribute('aria-live', 'polite')
   target.append(hint)
-  const picker = driftCarPicker(initial.car ?? state.preferences.car, controller, selected => showDriftTarget(hint, overlay, selected))
+  const picker = driftCarPicker(initial.car ?? state.preferences.car, map.courseKey, controller, selected => {
+    showDriftTarget(hint, overlay, selected)
+    map.updateMastery(controller.snapshot().career, selected)
+  })
   const conditions = createPreparationConditions(initial.lighting ?? 'day',
     lighting => controller.dispatch({ type: 'set-drift-lighting', lighting, car: picker.car() }), {
       value: initial.weather ?? DEFAULT_WEATHER,
@@ -96,7 +99,7 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
     conditions.update(lighting, overlay.weather ?? DEFAULT_WEATHER)
     const ground = getTrackEnvironment(layout.environmentId ?? DEFAULT_DRIFT_ENVIRONMENT)[lighting].raceGround
     if (frame.overlay.style.getPropertyValue('--setup-environment-ground') !== ground) frame.overlay.style.setProperty('--setup-environment-ground', ground)
-    map.updateMastery(current.career)
+    map.updateMastery(current.career, car)
     return true
   }
 
@@ -121,14 +124,14 @@ function createDriftMap(title: string, layout: Layout) {
   const courseKey = driftMasteryCourse(layout)
   let previousMasteryKey: string | undefined
 
-  function updateMastery(career: AppSnapshot['career']): void {
-    const stars = career ? driftMasteryStars(career.progress.driftMastery?.[courseKey]) : undefined
-    const key = JSON.stringify([stars, career?.readOnly])
+  function updateMastery(career: AppSnapshot['career'], car: CarId): void {
+    const mastery = career?.progress.driftMastery?.[courseKey]
+    const key = JSON.stringify([mastery, career?.readOnly, car])
     if (key === previousMasteryKey) return
     previousMasteryKey = key
     panel.querySelector('.map-mastery')?.remove()
-    if (career && stars !== undefined) panel.prepend(createDriftMapMastery(stars, career.readOnly))
+    panel.prepend(createDriftMapMastery(mastery, career?.readOnly ?? true, car))
   }
 
-  return { panel, viewport, canvas, updateMastery }
+  return { panel, viewport, canvas, courseKey, updateMastery }
 }

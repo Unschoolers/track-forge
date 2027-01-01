@@ -54,6 +54,24 @@ function comparison({ result, best }: Summary) {
   return `Best ${points(best.score)} · ${formatRaceTime(best.elapsed)}`
 }
 
+function verificationText(result: Result): string {
+  const check = result.verification
+  if (!check) return result.finished && !result.score ? 'Finish with points to earn a star.' : ''
+  if (check.kind === 'unavailable') return check.message
+  if (check.kind === 'pending') return check.retrying ? 'Verification pending · Retrying online' : 'Verifying run…'
+  const { stars, newStars, xp, score } = check.receipt
+  const awarded = newStars ? `+${newStars} ★ · +${xp} XP` : 'Verified'
+  const status = `${awarded} · ${stars}/5 mastery`
+  const details = score === result.score ? status : `Verified ${points(score)} · ${status}`
+  return check.refreshFailed ? `${details} · Refresh Career` : details
+}
+
+export function updateDriftVerification(panel: HTMLElement, result: Result): void {
+  const message = [verificationText(result), result.ghostUnavailable ? 'Ghost unavailable.' : ''].filter(Boolean).join(' ')
+  if (panel.textContent !== message) panel.textContent = message
+  panel.hidden = !message
+}
+
 export function driftFinish(summary: Summary, actions: Actions) {
   const { title, car, result } = summary
   const frame = createModalFrame(outcome(result), title, actions.close, 'results-modal race-summary drift-result')
@@ -73,6 +91,12 @@ export function driftFinish(summary: Summary, actions: Actions) {
   if (message) frame.body.append(element('p', 'drift-comparison', message))
   if (!result.finished && summary.best) {
     frame.body.append(element('p', 'drift-retained', `Best ${points(summary.best.score)} · ${formatRaceTime(summary.best.elapsed)}`))
+  }
+  if (actions.prepare) {
+    const verification = element('p', 'drift-verification')
+    verification.setAttribute('role', 'status')
+    updateDriftVerification(verification, result)
+    frame.body.append(verification)
   }
   frame.body.append(stats)
   const primary = element('div', 'results-primary-actions')

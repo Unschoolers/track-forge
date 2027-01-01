@@ -6,7 +6,7 @@ import type { DriverInput } from '@/domain/race/raceState'
 import { MAX_REPLAY_BYTES, ReplayControls } from '@/domain/race/replayContract'
 import type { CarId } from '@/domain/model'
 
-/** Records applied inputs for the current saved-course attempt only. */
+/** One tape of applied inputs per attempt for Solo verification and eligible creator publication. */
 export class DriftPublicationCapture implements DriftTrialInputCapture {
   private tape: ReplayControls | undefined
   private recovery = false
