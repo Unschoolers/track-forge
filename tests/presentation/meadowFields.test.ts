@@ -4,6 +4,7 @@ import { MAX_ZONE_DENSITY, type ZoneCell, type ZoneKind, ZONE_CELL_HALF_SIZE, ZO
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createZonePlacement, planZones } from '@/presentation/environments/zonePlacement'
 import { ZONE_ROAD_CLEARANCE } from '@/presentation/environments/zonePlacementConstraints'
+import { BACK_ROW_SETBACK, FRONT_ROW_SETBACK } from '@/presentation/environments/streetFrontages'
 import { COTTAGE_ROOF_WIDTH } from '@/presentation/environments/meadow/villageArt'
 import { STOCK_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
@@ -36,7 +37,7 @@ describe('Meadow field brushes', () => {
     }
   })
 
-  it('keeps both rows of roofs close to two pickup lengths and cattle smaller than a stock car', () => {
+  it('keeps cottages and markets at the same scale in both street rows and cattle smaller than a car', () => {
     const pickup = STOCK_VEHICLE_ART.yellow.length * VEHICLE_VISUAL_SCALE
     const road = buildTrackGeometry({
       points: [{ x: -800, y: 0, surface: 'street' }, { x: 800, y: 0, surface: 'street' }],
@@ -50,15 +51,19 @@ describe('Meadow field brushes', () => {
     for (const market of markets) {
       expect(Math.cos(market.angle)).toBeCloseTo(-Math.sign(market.y))
       expect(market.size).toBeGreaterThan(2 * pickup)
+      expect(market.size).toBeGreaterThanOrEqual(113)
+      expect(market.size).toBeLessThanOrEqual(120)
       expect(town.every(house => Math.hypot(house.x - market.x, house.y - market.y) > market.size)).toBe(true)
     }
-    expect(new Set(town.map(item => Math.round(item.y)))).toEqual(new Set([-240, -125, 125, 240]))
+    expect(new Set(town.map(item => Math.round(item.y)))).toEqual(new Set([
+      -BACK_ROW_SETBACK, -FRONT_ROW_SETBACK, FRONT_ROW_SETBACK, BACK_ROW_SETBACK,
+    ]))
     for (const house of town) {
       expect(Math.cos(house.angle)).toBeCloseTo(-Math.sign(house.y))
       expect(house.variant >= 4).toBe(Math.abs(house.y) > 200)
       const lengths = house.size * COTTAGE_ROOF_WIDTH / (100 * pickup)
-      expect(lengths).toBeGreaterThan(1.85)
-      expect(lengths).toBeLessThan(2.05)
+      expect(lengths).toBeGreaterThan(2.30)
+      expect(lengths).toBeLessThan(2.45)
     }
     const cows = planZones(paint('pasture', -9, -9, 18, 18), open, [], []).filter(item => item.feature === 'cow')
     expect(cows.length).toBeGreaterThan(0)
