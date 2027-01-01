@@ -4,7 +4,7 @@ import { advanceQuests } from '../../../../src/domain/progression/quests.js'
 import { eligibleSeason } from '../billing/season.js'
 import { resolveAccountKind } from '../auth/identityStore.js'
 import type { ApiConfig } from '../infrastructure/config.js'
-import { advanceForgePass, refreshProgress, type PlayerProgress } from './progress.js'
+import { advanceForgePass, enrollForgePass, refreshProgress, type PlayerProgress } from './progress.js'
 import { changeProgress, currentQuestSeason } from './repository.js'
 
 export async function verifiedQuestSeason(config: ApiConfig, owner: string, now: number) {
@@ -29,6 +29,12 @@ export function applyArcadeQuest(current: PlayerProgress, now: number, evidence:
 export async function recordArcadeQuest(config: ApiConfig, owner: string, evidence: ArcadeQuestEvidence, now: number): Promise<void> {
   if (!evidence.medal) return
   const season = await verifiedQuestSeason(config, owner, now)
-  await changeProgress(config, owner, current =>
-    creditQuestDay(current, applyArcadeQuest(current, now, evidence), now, season), undefined, now)
+  await changeProgress(config, owner, current => {
+    const next = applyArcadeQuest(current, now, evidence)
+    if (season && current.ledger.daily === next.ledger.daily && current.ledger.weekly !== next.ledger.weekly &&
+        next.ledger.weekly.featured?.medals?.includes(evidence.kind)) {
+      return enrollForgePass(next, now, season)
+    }
+    return creditQuestDay(current, next, now, season)
+  }, undefined, now)
 }

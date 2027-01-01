@@ -1,7 +1,7 @@
 import { compatibleShopWallet } from './shopCompatibility.js'
 import type { ShopPurchaseTiming } from './shopPurchaseTiming.js'
 import { emptyShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
-import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
+import { advanceForgeCupProgress, advanceForgeProgress, FORGE_PASS, FORGE_DAILY_QUESTS, forgeLevel, isForgeActive, newForgeProgress, type ForgeProgress } from '../../../../src/domain/progression/forgePass.js'
 import { winterCard, winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
 import { isStudioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import type { StudioSkinOwnership } from '../../../../src/domain/progression/vehicleOwnership.js'
@@ -264,6 +264,11 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
   const ledger = advanceQuests(refreshed.ledger, now, event, occurredAt);
   if (ledger === refreshed.ledger) return refreshed;
   return { ...refreshed, ledger, activityIds: [...refreshed.activityIds, activityId] };
+}
+
+export function enrollForgePass(current: PlayerProgress, now: number, season: SeasonDefinition): PlayerProgress {
+  if (playerSeasonPass(current, season.id) || !isForgeActive(now, season)) return current
+  return grantForgeLevel(current, newForgeProgress(season), season, now)
 }
 
 export function advanceForgePass(current: PlayerProgress, now: number, season = winterSeason): PlayerProgress {

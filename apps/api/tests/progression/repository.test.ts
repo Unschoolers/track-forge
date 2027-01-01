@@ -11,7 +11,7 @@ import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publi
 import { acceptCommunityPolicy, claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from '../../src/progression/progress.js'
 import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, claimLiveEventReward, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from '../../src/progression/repository.js'
 import { dailyArcadeGame } from '../../../../src/domain/progression/featuredQuests.js'
-import { recordArcadeQuest } from '../../src/progression/featuredQuestProgress.js'
+import { recordArcadeQuest, verifiedQuestSeason } from '../../src/progression/featuredQuestProgress.js'
 import { isRewardComplete, periodIds, questClaimed } from '../../../../src/domain/progression/quests.js'
 import { audienceMember, ANNOUNCEMENT_PARTITION } from '../../src/social/announcementAudience.js'
 import type { LiveEvent } from '../../../../src/domain/progression/liveChallenge.js'
@@ -834,6 +834,55 @@ async function completeDailySet(userId: string, time: number) {
     id: `editor-${time}`, occurredAt: time, event: { kind: 'build', trackId: `track-${time}` },
   })
 }
+
+it('enrolls a weekly-only Arcade medal once and grants the daily level only after the daily objective', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const start = FORGE_PASS.startsAt
+  const periodId = periodIds(start).daily
+  expect(dailyArcadeGame(periodId)).toBe('time-bomb')
+  const initial = await initializeProgress(config, '111', start)
+  const submitWeekly = () => recordArcadeQuest(config, '111', { kind: 'coin-rush', medal: true }, start)
+  await Promise.all([submitWeekly(), submitWeekly()])
+  const enrolled = await readProgress(config, '111')
+  expect(enrolled?.forgePass).toEqual({ seasonId: FORGE_PASS.id, days: [], spins: [] })
+  expect(enrolled?.ledger.daily).toEqual(initial.ledger.daily)
+  expect(enrolled?.ledger.weekly.featured?.medals).toEqual(['coin-rush'])
+  const welcomeGrants = () => [...fake.receipts.values()].filter(row => row.sourceId === `forge-slot:${FORGE_PASS.id}:0:founder`)
+  expect(welcomeGrants()).toMatchObject([{ items: [{ kind: 'reaction', rewardId: 'happy-santa', quantity: 1 }] }])
+  await submitWeekly()
+  expect(await readProgress(config, '111')).toEqual(enrolled)
+
+  const beforeDaily = await commitVerifiedActivity(config, '111', start, {
+    id: 'friends', occurredAt: start, event: { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] },
+  })
+  expect(beforeDaily.forgePass?.days).toEqual([])
+  await recordArcadeQuest(config, '111', { kind: 'time-bomb', medal: true }, start)
+  const completed = await readProgress(config, '111')
+  expect(completed?.forgePass?.days).toEqual([periodId])
+  expect(completed?.ledger.daily.featured?.medals).toEqual(['time-bomb'])
+  expect(completed?.ledger.weekly.featured?.medals).toEqual(['coin-rush', 'time-bomb'])
+  expect(welcomeGrants()).toHaveLength(1)
+})
+
+it('enrolls a newly registered Arcade player without crediting objectives completed while a guest', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const guest = `guest_${'a'.repeat(32)}`
+  const start = FORGE_PASS.startsAt
+  const identity = { id: 'guest-identity', userId: guest, kind: 'guest', state: 'active', lastActiveAt: start, _etag: 'identity' }
+  fake.receipts.set(`${guest}:guest-identity`, identity)
+  await initializeProgress(config, guest, start)
+  const guestProgress = await completeDailySet(guest, start)
+  expect(guestProgress.forgePass).toBeUndefined()
+  await expect(verifiedQuestSeason(config, guest, start)).resolves.toBeUndefined()
+
+  fake.receipts.set(`${guest}:guest-identity`, { ...identity, kind: 'registered', linkSubject: '123' })
+  fake.receipts.set('123:google-identity', { id: 'google-identity', userId: '123', playerId: guest, state: 'bound', _etag: 'binding' })
+  await recordArcadeQuest(config, guest, { kind: 'coin-rush', medal: true }, start)
+  const enrolled = await readProgress(config, guest)
+  expect(enrolled?.forgePass).toEqual({ seasonId: FORGE_PASS.id, days: [], spins: [] })
+  expect(enrolled?.ledger.daily).toEqual(guestProgress.ledger.daily)
+  expect(enrolled?.ledger.weekly.featured?.medals).toEqual(['coin-rush'])
+})
 
 it('grants the fourth daily objective and the Arcade milestone once across concurrent medals', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
