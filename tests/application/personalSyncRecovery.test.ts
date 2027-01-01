@@ -8,7 +8,7 @@ import type { ReceivedChallengeGhost, ReceivedChallengeGhostStore } from '@/appl
 import { PersonalSync } from '@/application/progression/personalSync'
 import { personalHash, type CloudProgressPort, type PersonalSyncItem, type PersonalSyncKind, type PersonalSyncPage } from '@/application/progression/cloudProgress'
 import type { PersonalSyncWrite } from '@/application/progression/cloudProgressWire'
-import type { ScoreEntry } from '@/application/ports/storage'
+import type { ScoreEntry, TrackStore } from '@/application/ports/storage'
 import { ghostRaceKey, type GhostRun } from '@/application/race/ghostReplay'
 import type { SyncGhostStore } from '@/application/progression/personalSyncReconciliation'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
@@ -99,7 +99,8 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both', email
     cloudRun: (key: string): GhostRun | null => key === ghostKey && (recordKind === 'ghost' || recordKind === 'both') ? structuredClone(ghost) : null,
     mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
-  const reopen = (ghostStore: SyncGhostStore = ghosts, scoreStore: SyncScoreStore = scores) => new PersonalSync(cloud, storage, tracks, { scores: scoreStore, ghosts: ghostStore, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
+  const reopen = (ghostStore: SyncGhostStore = ghosts, scoreStore: SyncScoreStore = scores, trackStore: TrackStore = tracks) =>
+    new PersonalSync(cloud, storage, trackStore, { scores: scoreStore, ghosts: ghostStore, canApply: () => true, reconcileInboxTracks: undefined, receivedGhosts: received })
   return { reopen, storage, tracks, put, uploadPersonal, downloadPersonal, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
     enableDriftBackup: () => { driftTrackSync = true },
     markLegacyDrift: (trackId: Track['id']) => { legacyDrift.add(trackId) },
@@ -167,6 +168,30 @@ it('restores a backed-up unfinished Drift draft for editing', async () => {
   await f.put(JSON.stringify(encodeStoredCourse(drift)), 'track', id, true)
   await f.reopen().sync(true, true)
   expect(f.current()).toMatchObject({ id, drift: drift.drift, points: [], name: 'Unfinished' })
+})
+
+it('recovers deleted Drift only on explicit recovery and restores the original ID once', async () => {
+  const drift = requireFixture(decodeTrack({ ...trackFromDriftLayout(sprint, 'Deleted Drift'), id, origin: 'local' }, 100))
+  const f = fixture()
+  f.enableDriftBackup()
+  await f.put(JSON.stringify(encodeStoredCourse(drift)), 'track', id, true)
+  const restoreDeletedDrift = vi.fn((restored: Track, _owner: string) => { f.edit(restored); return true })
+  const sync = f.reopen(undefined, undefined, {
+    ...f.tracks, save: () => false, failureReason: () => 'drift_track_deleted', restoreDeletedDrift,
+  })
+  sync.enable('player')
+
+  expect(await sync.sync()).toBe('Cloud sync: 0 uploaded, 0 restored.')
+  expect(restoreDeletedDrift).not.toHaveBeenCalled()
+  expect(f.current()).toBeUndefined()
+  expect(await sync.sync(true)).toBe('Cloud sync: 0 uploaded, 0 restored.')
+  expect(restoreDeletedDrift).not.toHaveBeenCalled()
+  expect(await sync.sync(true, true)).toBe('Cloud sync: 0 uploaded, 1 restored.')
+  expect(restoreDeletedDrift).toHaveBeenCalledWith(expect.objectContaining({ id, drift: drift.drift }), 'player')
+  expect(await sync.sync(true, true)).toBe('Cloud sync: 0 uploaded, 0 restored.')
+  expect(restoreDeletedDrift).toHaveBeenCalledOnce()
+  expect(f.tracks.list()).toEqual([expect.objectContaining({ id, name: drift.name })])
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
 })
 
 it('merges previously seen cloud records before replacing them after local score loss', async () => {

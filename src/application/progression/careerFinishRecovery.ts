@@ -2,7 +2,9 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import type { CloudProgressPort } from './cloudProgressWire'
 import { CloudHttpError } from './cloudHttp'
 import { decodeCareerRaceId, type CareerRaceFinish, type CareerRaceReceipt } from './driverRaceTransport'
+import { backupPendingFinish, readPendingFinishValue, removePendingFinish } from './pendingFinishStorage'
 
+const PENDING_FINISH_VERSION = 1
 const RETRY_DELAYS = [1000, 2000, 4000, 8000] as const
 const DEFINITIVE_CONFLICTS = ['No active XP race authorization.', 'XP race authorization expired.', 'XP race finish facts changed.',
   'Verified Drift finish facts changed.', 'No matching Drift run authorization.', 'Drift run authorization expired.',
@@ -38,20 +40,29 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function decodePending<F>(raw: string, decode: (value: Record<string, unknown>) => F): F {
-  const value: unknown = JSON.parse(raw)
-  if (!object(value) || value.version !== 1 || !object(value.finish))
-    throw new Error('Invalid pending Career finish.')
-  return decode(value.finish)
+type PendingDecode<F> = { readonly kind: 'valid'; readonly finish: F } | { readonly kind: 'malformed' | 'unsupported' }
+
+function decodePending<F, R>(raw: string, protocol: FinishProtocol<F, R>): PendingDecode<F> {
+  let value: unknown
+  try { value = JSON.parse(raw) }
+  catch { return { kind: 'malformed' } }
+  if (!object(value)) return { kind: 'malformed' }
+  if ('version' in value && value.version !== PENDING_FINISH_VERSION) return { kind: 'unsupported' }
+  if (value.version !== PENDING_FINISH_VERSION || !object(value.finish)) return { kind: 'malformed' }
+  if (protocol.hasNewerVersion?.(value.finish)) return { kind: 'unsupported' }
+  try { return { kind: 'valid', finish: protocol.decode(value.finish) } }
+  catch { return { kind: 'malformed' } }
 }
 
 interface FinishProtocol<F, R> {
   readonly key: string
   readonly decode: (value: Record<string, unknown>) => F
+  readonly hasNewerVersion?: (value: Record<string, unknown>) => boolean
   readonly send: ((finish: F) => Promise<R>) | undefined
   readonly definitive: (error: unknown) => boolean
 }
 
+type FinishCloud = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'rehearsalKey' | 'requiresReconnect'>
 type Notify<R> = (owner: string, receipt?: R, rejected?: boolean) => void
 
 /** Only finishes captured while online are persisted here, never offline race facts. */
@@ -62,36 +73,29 @@ export class PendingFinishRecovery<F, R> {
   private timer: ReturnType<typeof setTimeout> | undefined
   private attempts = 0
   private stopped = false
-  constructor(private readonly storage: KeyValueStore | undefined, private readonly cloud: CloudProgressPort | undefined,
+  constructor(private readonly storage: KeyValueStore | undefined, private readonly cloud: FinishCloud | undefined,
     private readonly online: () => boolean, private readonly notify: Notify<R>,
     private readonly protocol: FinishProtocol<F, R>) {}
 
   private key(owner: string): string { return `${this.protocol.key}:${owner}` }
-  private read(owner: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
-    return this.readScope(owner, this.cloud?.rehearsalKey?.())
-  }
-
-  private readScope(owner: string, runId: string | undefined): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+  private readScope(owner: string, runId: string | undefined): string | null | undefined {
     if (runId) {
       const pending = this.rehearsal
-      return { ok: true, value: pending?.owner === owner && pending.runId === runId ? pending.raw : null }
+      return pending?.owner === owner && pending.runId === runId ? pending.raw : null
     }
-    if (!this.storage) return { ok: false }
-    return this.storage.getChecked?.(this.key(owner)) ?? { ok: true, value: this.storage.get(this.key(owner)) }
+    return this.storage && readPendingFinishValue(this.storage, this.key(owner))
   }
 
   blocked(owner: string): boolean {
-    const saved = this.read(owner)
-    return !saved.ok || saved.value !== null
+    return this.readScope(owner, this.cloud?.rehearsalKey?.()) !== null
   }
 
   save(owner: string, finish: F, expectedEpoch?: number): boolean {
     const runId = this.cloud?.rehearsalKey?.()
     const epoch = expectedEpoch ?? this.cloud?.accountEpoch?.()
     if (!this.current(owner, epoch, runId)) return false
-    const saved = this.readScope(owner, runId)
-    if (!saved.ok || saved.value !== null) return false
-    const raw = JSON.stringify({ version: 1, finish })
+    if (this.readScope(owner, runId) !== null) return false
+    const raw = JSON.stringify({ version: PENDING_FINISH_VERSION, finish })
     if (runId) { this.rehearsal = { owner, runId, raw }; return true }
     return this.storage?.set(this.key(owner), raw) === true
   }
@@ -104,13 +108,6 @@ export class PendingFinishRecovery<F, R> {
     this.timer = undefined
   }
 
-  private pendingFinish(owner: string, runId: string | undefined): { raw: string; finish: F } | undefined {
-    const saved = this.readScope(owner, runId)
-    if (!saved.ok || !saved.value) return
-    try { return { raw: saved.value, finish: decodePending(saved.value, this.protocol.decode) } }
-    catch (error) { console.warn('Pending Career finish could not be decoded.', error) }
-  }
-
   inFlight(): Promise<void> | undefined { return this.flight }
 
   private ready(): boolean {
@@ -118,15 +115,36 @@ export class PendingFinishRecovery<F, R> {
   }
 
   retry(): void {
-    if (!this.ready()) return
-    const runId = this.cloud?.rehearsalKey?.()
-    const owner = this.cloud?.snapshot()?.userId
-    const epoch = this.cloud?.accountEpoch?.()
+    if (!this.ready() || !this.cloud) return
+    const runId = this.cloud.rehearsalKey?.()
+    const owner = this.cloud.snapshot()?.userId
+    const epoch = this.cloud.accountEpoch?.()
     this.updateOwner(owner)
     if (!owner) return
-    const pending = this.pendingFinish(owner, runId)
-    if (!pending || !this.current(owner, epoch, runId)) return
-    this.flight = this.submit(owner, epoch, pending.finish, pending.raw, runId)
+    const raw = this.readScope(owner, runId)
+    if (typeof raw !== 'string') return
+    const pending = decodePending(raw, this.protocol)
+    if (!this.current(owner, epoch, runId)) return
+    if (pending.kind === 'valid') this.flight = this.submit(owner, epoch, pending.finish, raw, runId)
+    else if (pending.kind === 'malformed' && runId === undefined) this.scheduleRecovery(owner, epoch, raw)
+  }
+
+  private scheduleRecovery(owner: string, epoch: number | undefined, raw: string): void {
+    const recover = () => this.recoverMalformed(owner, epoch, raw)
+    if (!this.storage?.withExclusiveAccess) { recover(); return }
+    this.flight = this.storage.withExclusiveAccess(this.key(owner), recover)
+      .catch(() => { console.warn('Pending finish recovery lock unavailable.') })
+      .finally(() => { this.flight = undefined })
+  }
+
+  private recoverMalformed(owner: string, epoch: number | undefined, raw: string): void {
+    const storage = this.storage
+    if (!storage || epoch === undefined) return
+    const pending = () => this.pendingCurrent(owner, epoch, raw, undefined)
+    if (!pending()) return
+    const prefix = `${this.protocol.key}:recovery:${owner}`
+    if (!backupPendingFinish(storage, prefix, raw, pending) || !pending()) return
+    if (this.remove(owner, undefined)) this.attempts = 0
   }
 
   private current(owner: string, epoch: number | undefined, runId: string | undefined): boolean {
@@ -137,13 +155,12 @@ export class PendingFinishRecovery<F, R> {
 
   private pendingCurrent(owner: string, epoch: number | undefined, raw: string, runId: string | undefined): boolean {
     if (!this.current(owner, epoch, runId)) return false
-    const saved = this.readScope(owner, runId)
-    return saved.ok && saved.value === raw
+    return this.readScope(owner, runId) === raw && this.current(owner, epoch, runId)
   }
 
   private remove(owner: string, runId: string | undefined): boolean {
     if (runId) { this.rehearsal = undefined; return true }
-    return this.storage?.remove(this.key(owner)) === true
+    return this.storage !== undefined && removePendingFinish(this.storage, this.key(owner))
   }
 
   private send(finish: F): Promise<R> | undefined {
@@ -186,7 +203,7 @@ export class PendingFinishRecovery<F, R> {
 }
 
 export class CareerFinishRecovery extends PendingFinishRecovery<CareerRaceFinish, CareerRaceReceipt> {
-  constructor(storage: KeyValueStore | undefined, cloud: CloudProgressPort | undefined,
+  constructor(storage: KeyValueStore | undefined, cloud: (FinishCloud & Pick<CloudProgressPort, 'finishCareerRace'>) | undefined,
     online: () => boolean, notify: Notify<CareerRaceReceipt>) {
     super(storage, cloud, online, notify, { key: 'trackforge-career-pending-v1', decode: decodeFinish,
       send: cloud?.finishCareerRace?.bind(cloud), definitive: definitiveCareerFailure })

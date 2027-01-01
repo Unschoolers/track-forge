@@ -10,6 +10,8 @@ import type { RaceSetup } from '@/application/race/raceSessionTypes'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 
 export interface KeyValueStore {
+  /** Shared stores serialize destructive recovery across browser contexts. */
+  withExclusiveAccess?(key: string, action: () => void): Promise<void>
   get(key: string): string | null
   getChecked?(key: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false }
   set(key: string, value: string): boolean
@@ -34,6 +36,8 @@ export interface TrackStore {
   list(): readonly Track[]
   find(id: TrackId): Track | undefined
   save(track: Track): Persistence<boolean>
+  /** Explicit cloud recovery of a missing owner-scoped Drift course with a legacy receipt. */
+  restoreDeletedDrift?(track: Track, owner: string): Persistence<boolean>
   /** Optional optimized atomic batch for attribution changes. */
   saveMany?(tracks: readonly Track[]): Persistence<boolean>
   remove(id: TrackId): Persistence<boolean>

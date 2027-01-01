@@ -159,3 +159,74 @@ test('rolls back an interrupted promotion and keeps an explicitly deleted legacy
     leftover: [['save-1', 40], ['save-2', 40]], originalPreserved: true,
   })
 })
+
+test('restores a deleted Drift backup under its original owner and ID while retaining the legacy receipt', async ({ page }) => {
+  await storagePage(page)
+  const result = await page.evaluate(async () => {
+    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
+    const { driftReceipt } = await import('/src/infrastructure/storage/indexedDbDriftRows.ts')
+    const { BrowserDriftCourseRepository } = await import('/src/infrastructure/storage/driftCourseRepository.ts')
+    const { BrowserStorage } = await import('/src/infrastructure/storage/browserStorage.ts')
+    const { driftOwnerKey } = await import('/src/infrastructure/storage/storageKeys.ts')
+    const { createStarterTrack } = await import('/src/domain/track/starterTrack.ts')
+    const { sprint } = await import('/src/domain/race/driftLayouts.ts')
+    const owner = 'owner-a'
+    const id = 'deleted-drift'
+    const sourceKey = driftOwnerKey('adminDriftCourses', owner)
+    const legacy = new BrowserDriftCourseRepository(new BrowserStorage())
+    legacy.save(owner, { id, name: 'Original legacy course', revision: 0, layout: sprint })
+    const source = localStorage.getItem(sourceKey)
+    const repository = await IndexedDbTrackRepository.open()
+    let activeOwner = owner
+    repository.setDriftOwner(() => activeOwner)
+    await repository.save({ ...repository.find(id), name: 'Backed up course' })
+    const backup = repository.find(id)
+    await repository.remove(id)
+
+    const stale = await IndexedDbTrackRepository.open()
+    stale.setDriftOwner(() => owner)
+    const ordinaryWrite = await repository.save(backup)
+    const ordinaryFailure = repository.failureReason()
+    const pending = repository.restoreDeletedDrift(backup, owner)
+    activeOwner = 'owner-b'
+    const interrupted = await pending
+    const foreignView = repository.list()
+    activeOwner = owner
+
+    const recovered = await repository.restoreDeletedDrift(backup, owner)
+    const scopedRows = repository.list().map(track => [track.id, track.name])
+    const staleWrite = await stale.restoreDeletedDrift({ ...backup, name: 'Stale recovery' }, owner)
+    const current = await IndexedDbTrackRepository.open()
+    current.setDriftOwner(() => owner)
+    const persistedName = current.find(id)?.name
+    await repository.remove(id)
+    const hiddenAfterDelete = repository.find(id) === undefined
+
+    const raceRepository = await IndexedDbTrackRepository.open()
+    await raceRepository.save({ ...createStarterTrack(id, 20), name: 'Existing race', origin: 'local' })
+    const blockedByRace = await repository.restoreDeletedDrift(backup, owner)
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('trackforge-track-library')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const receipts = await new Promise((resolve, reject) => {
+      const request = db.transaction('legacyBackup').objectStore('legacyBackup').getAllKeys()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    db.close()
+    return {
+      ordinaryWrite, ordinaryFailure, interrupted, foreignView, recovered, scopedRows, staleWrite,
+      persistedName, hiddenAfterDelete, blockedByRace, existingRace: raceRepository.find(id)?.name,
+      receiptCount: receipts.filter(key => key === driftReceipt([owner, id])).length,
+      sourcePreserved: localStorage.getItem(sourceKey) === source,
+    }
+  })
+  expect(result).toEqual({
+    ordinaryWrite: false, ordinaryFailure: 'drift_track_deleted', interrupted: false, foreignView: [],
+    recovered: true, scopedRows: [['deleted-drift', 'Backed up course']], staleWrite: false,
+    persistedName: 'Backed up course', hiddenAfterDelete: true, blockedByRace: false, existingRace: 'Existing race',
+    receiptCount: 1, sourcePreserved: true,
+  })
+})

@@ -3,7 +3,7 @@ import { DRIFT_MASTERY_STAR_COUNT, validDriftMastery, type DriftMastery } from '
 import { DRIVER_XP } from '@/domain/progression/driverXp'
 import type { DriftBuild } from '@/domain/race/driftBuild'
 import { normalizeDriftGeometry, street } from '@/domain/race/driftLayouts'
-import { decodeDriftPublicationProof, type DriftPublicationLayout, type DriftPublicationProof } from '@/domain/race/driftPublicationProof'
+import { decodeDriftPublicationProof, DRIFT_PUBLICATION_PROOF_VERSION, type DriftPublicationLayout, type DriftPublicationProof } from '@/domain/race/driftPublicationProof'
 import { driftScore } from '@/domain/race/mixedCup'
 import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import type { CloudAccountRequest } from './cloudAccountAccess'
@@ -52,6 +52,11 @@ export function decodePendingDrift(value: Record<string, unknown>): SoloDriftFin
   const proof = decodeDriftPublicationProof(value.proof)
   if (!proof) throw new Error('Invalid saved Drift inputs.')
   return { raceId, proof, layout: driftProofLayout(normalizeDriftGeometry(value.layout)) }
+}
+
+export function hasNewerDriftProof({ proof }: Record<string, unknown>): boolean {
+  return typeof proof === 'object' && proof !== null && 'version' in proof &&
+    typeof proof.version === 'number' && proof.version > DRIFT_PUBLICATION_PROOF_VERSION
 }
 
 function starCount(value: unknown): value is number {

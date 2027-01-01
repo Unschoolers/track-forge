@@ -42,6 +42,15 @@ async function restoreRetiredSource(context: TrackMergeContext, track: Track, it
   return true
 }
 
+async function saveRestoredTrack({ tracks, owner, recoverMissing, check }: TrackMergeContext, track: Track): Promise<boolean> {
+  if (await tracks.save(track)) return true
+  if (!track.drift || tracks.failureReason?.() !== 'drift_track_deleted') throw new Error('Could not restore cloud track.')
+  if (!recoverMissing) return false
+  check()
+  if (!await tracks.restoreDeletedDrift?.(track, owner)) throw new Error('Could not restore cloud track.')
+  return true
+}
+
 async function restoreTrack(context: TrackMergeContext, track: Track, item: PersonalSyncItem, localContent: string | undefined): Promise<TrackMergeOutcome> {
   const { tracks, baseline, check, diagnostics } = context
   // Hash the intended normalized save, never a subsequent local edit.
@@ -51,14 +60,12 @@ async function restoreTrack(context: TrackMergeContext, track: Track, item: Pers
   check()
   const latestLocal = tracks.find(track.id)
   if ((latestLocal ? JSON.stringify(encodeStoredCourse(latestLocal)) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
-  if (!await tracks.save(normalized)) {
-    if (normalized.drift && tracks.failureReason?.() === 'drift_track_deleted') {
-      diagnostics.kinds.track.trackNotRestored++
-      return 'unchanged'
-    }
-    throw new Error('Could not restore cloud track.')
-  }
+  const saved = await saveRestoredTrack(context, normalized)
   check()
+  if (!saved) {
+    diagnostics.kinds.track.trackNotRestored++
+    return 'unchanged'
+  }
   baseline.set(item.key, restoredHash)
   diagnostics.kinds.track.restored++
   return 'restored'

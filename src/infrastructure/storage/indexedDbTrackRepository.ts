@@ -24,6 +24,7 @@ type TrackRowChange = {
   readonly baseline: Track | undefined
   readonly next: Track | undefined
   readonly source?: LegacyDriftSource
+  readonly requireDriftReceipt?: boolean
 }
 
 function errorName(error: unknown): string {
@@ -252,6 +253,24 @@ export class IndexedDbTrackRepository implements TrackStore {
 
   save(track: Track): Promise<boolean> { return this.saveMany([track]) }
 
+  async restoreDeletedDrift(track: Track, owner: string): Promise<boolean> {
+    const normalized = decodeTrack(track, Date.now())
+    if (!normalized?.drift || normalized.origin === 'seeded') {
+      this.failure = 'invalid_track'
+      return false
+    }
+    const key: PrivateTrackKey = [owner, normalized.id]
+    if (owner !== this.driftOwner() || this.tracks.has(normalized.id) || this.drift.stored(key) || !this.drift.wasPromoted(key)) {
+      this.failure = 'track_conflict'
+      return false
+    }
+    if (this.drift.isDamaged(key)) {
+      this.failure = 'undecodable_track_protected'
+      return false
+    }
+    return this.writeRows([{ key, baseline: undefined, next: normalized, requireDriftReceipt: true }], owner)
+  }
+
   async saveMany(tracks: readonly Track[]): Promise<boolean> {
     const normalized = tracks.map(track => decodeTrack(track, Date.now()))
     if (normalized.some(track => track === undefined)) {
@@ -396,7 +415,7 @@ export class IndexedDbTrackRepository implements TrackStore {
   private verifyPrivateWrite(
     store: IDBObjectStore,
     key: PrivateTrackKey,
-    { baseline, source }: TrackRowChange,
+    { baseline, source, requireDriftReceipt = false }: TrackRowChange,
     accept: (failure: string | null) => void,
   ): void {
     const publicRow = store.getKey(key[1])
@@ -406,7 +425,8 @@ export class IndexedDbTrackRepository implements TrackStore {
       else {
         const receipt = store.transaction.objectStore(BACKUP).getKey(driftReceipt(key))
         receipt.onsuccess = () => {
-          accept(receipt.result !== undefined || (source && !this.drift.stillCurrent(source)) ? 'track_conflict' : null)
+          const hasReceipt = receipt.result !== undefined
+          accept(hasReceipt !== requireDriftReceipt || (source && !this.drift.stillCurrent(source)) ? 'track_conflict' : null)
         }
       }
     }
