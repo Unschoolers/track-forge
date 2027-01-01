@@ -11,6 +11,7 @@ import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineu
 import { shopAppearanceWithTrial, type ShopAppearance } from '@/domain/progression/shopAppearance'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import { usesEditorApproach } from '@/application/race/raceSessionTypes'
+import { createCourseCones } from '@/phaser/rendering/courseConeSprites'
 import { createDriftRaceGround, createRaceGround, queueDriftRaceLoad, raceSceneryRenderer, renderRaceTrees } from '@/phaser/rendering/raceScenery'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
@@ -83,6 +84,8 @@ const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 
 export class RaceScene extends Phaser.Scene {
   private editorApproach = false
+  private courseCones: ReturnType<typeof createCourseCones>
+  private readonly onConeHit: ((strength: number) => void) | undefined
   private groundRenderer: ReturnType<typeof createRaceGround> | undefined
   private raceSun: RaceSun | undefined
   private terrainEffects: RaceTerrainEffects | undefined
@@ -152,7 +155,8 @@ export class RaceScene extends Phaser.Scene {
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
     private readonly controls: RaceControlsPort,
-    { geometry, racePerformance, frameDiagnostics, editorCamera, renderPixelRatio = () => 1, renderFrameSeconds }: {
+    { geometry, racePerformance, frameDiagnostics, editorCamera, renderPixelRatio = () => 1, renderFrameSeconds, onConeHit }: {
+      onConeHit?: ((strength: number) => void) | undefined
       editorCamera?: () => EditorCamera
       geometry: TrackGeometryService
       racePerformance?: RacePerformance | undefined
@@ -163,6 +167,7 @@ export class RaceScene extends Phaser.Scene {
   ) {
     super({ key: 'RaceScene' })
     this.geometry = geometry
+    this.onConeHit = onConeHit
     this.racePerformance = racePerformance
     this.frameDiagnostics = frameDiagnostics
     this.renderFrameSeconds = renderFrameSeconds
@@ -224,6 +229,9 @@ export class RaceScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
     const trial = setup?.driftTrial
+    this.courseCones = createCourseCones(this, track, geometry, {
+      drift: !!trial, reducedMotion: this.reducedMotion, onHit: this.onConeHit,
+    })
     if (trial) this.createDriftLayers(track, geometry, night, trial.read().course)
     else this.createGroundLayers(geometry, night)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
@@ -280,7 +288,7 @@ export class RaceScene extends Phaser.Scene {
 
   private createDriftLayers(track: Track, geometry: TrackGeometry, night: boolean, course: DriftCourse): void {
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
-    this.groundRenderer = createDriftRaceGround(this, track, geometry.path, course, surface)
+    this.groundRenderer = createDriftRaceGround(this, track, geometry.path, course, { surface, placeCone: this.courseCones?.place })
     if (track.scenery?.length) this.environmentSceneryRenderer = raceSceneryRenderer(this, surface)
     this.createScenery(track, geometry, night, { surface, trees: track.trees.length > 0, roadClearance: DRIFT_ZONE_ROAD_CLEARANCE })
     this.renderGroundPresentation(night)
@@ -408,7 +416,7 @@ export class RaceScene extends Phaser.Scene {
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
     this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(
       this, geometry, night, normalizeTrackEnvironmentId(track.environmentId),
-      { surface, track, motion: this.terrainMotion() },
+      { surface, track, motion: this.terrainMotion(), placeCone: this.courseCones?.place },
     )
     const bitmap = this.updateRoadRibbonVisibility?.bitmap
     this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)
@@ -612,6 +620,7 @@ export class RaceScene extends Phaser.Scene {
     if (!vehicleGraphics || !upperVehicleGraphics || !effectGraphics || !lowerRaceEffects || !upperRaceEffects) return
     vehicleGraphics.clear()
     upperVehicleGraphics.clear()
+    if (this.effectViewport) this.courseCones?.render(race, this.effectViewport, playerRecovery)
     this.beginVehicleFrame(race, frameSeconds)
     effectGraphics.clear()
     const [ground, bridge] = this.raceEffectLayers
@@ -958,6 +967,8 @@ export class RaceScene extends Phaser.Scene {
     this.turnSignGraphics = []
     this.checkpointGraphics = []
     this.bridgeGraphics = []
+    this.courseCones?.destroy()
+    this.courseCones = undefined
     this.groundRenderer?.destroy()
     this.groundRenderer = undefined
     this.zoneRenderer?.destroy()

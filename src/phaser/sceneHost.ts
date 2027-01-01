@@ -38,6 +38,7 @@ export class PhaserSceneHost implements SceneHost {
   private renderPixelRatio = 1
   private resizeObserver: ResizeObserver | undefined
 
+  private readonly onConeHit: ((strength: number) => void) | undefined
   private readonly raceControls: RaceControlsPort
   private readonly geometry: TrackGeometryService
   private readonly racePerformance: RacePerformance | undefined
@@ -47,7 +48,8 @@ export class PhaserSceneHost implements SceneHost {
     private readonly parent: HTMLElement,
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
-    { raceControls, geometry, racePerformance, frameDiagnostics }: {
+    { raceControls, geometry, racePerformance, frameDiagnostics, onConeHit }: {
+      onConeHit?: (strength: number) => void
       raceControls: RaceControlsPort
       geometry: TrackGeometryService
       racePerformance?: RacePerformance | undefined
@@ -55,6 +57,7 @@ export class PhaserSceneHost implements SceneHost {
     },
   ) {
     this.raceControls = raceControls
+    this.onConeHit = onConeHit
     this.geometry = geometry
     this.racePerformance = racePerformance
     this.frameDiagnostics = frameDiagnostics
@@ -129,7 +132,7 @@ export class PhaserSceneHost implements SceneHost {
           this.controller,
           this.raceSession,
           this.raceControls,
-          { geometry: this.geometry, editorCamera: () => editor.cameraSnapshot(),
+          { geometry: this.geometry, onConeHit: this.onConeHit, editorCamera: () => editor.cameraSnapshot(),
           racePerformance: this.racePerformance,
           frameDiagnostics: this.frameDiagnostics,
           renderPixelRatio: () => this.renderPixelRatio,

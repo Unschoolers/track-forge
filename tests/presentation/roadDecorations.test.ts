@@ -3,6 +3,7 @@ import type { TrackPoint, Vector2 } from '@/domain/model'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { ROAD_DECORATIONS } from '@/domain/track/roadDecoration'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { CONE_STAMP_OFFSET } from '@/presentation/roadDecorationArt'
 import { requireFixture } from '../fixtures/requireFixture'
 import {
   buildRoadDecorations,
@@ -82,6 +83,58 @@ describe('road decoration presentation', () => {
     expect(vertices(night)).toEqual(vertices(day))
     expect(night.map(mark => mark.polygons.map(polygon => polygon.color)))
       .not.toEqual(day.map(mark => mark.polygons.map(polygon => polygon.color)))
+  })
+
+  it.each([
+    ['cones', [-1, 1]],
+    ['cones-left', [-1]],
+    ['cones-right', [1]],
+  ] as const)('extracts %s at native stamp origins and omits its baked marks', (decoration, sides) => {
+    const points: readonly TrackPoint[] = [
+      { ...straight(0), decoration }, straight(600), straight(1_200),
+    ]
+    const placed: { position: Vector2; rotation: number }[] = []
+    const marks = buildRoadDecorations(geometry, points, false, (position, rotation) => {
+      placed.push({ position, rotation })
+    })
+    const baked = buildRoadDecorations(geometry, points, false)
+    expect(placed).toHaveLength(baked.length * sides.length)
+    expect(placed.length).toBeGreaterThan(0)
+    for (const [index, { position, rotation }] of placed.entries()) {
+      const mark = requireFixture(baked[Math.floor(index / sides.length)])
+      expect(mark.polygons.some(polygon => containsPoint(polygon.points, position))).toBe(true)
+      expect(position.y).toBe(requireFixture(sides[index % sides.length]) * CONE_STAMP_OFFSET)
+      expect(rotation).toBeCloseTo(Math.PI / 2)
+    }
+    expect(marks).toEqual([])
+  })
+
+  it('keeps other decoration marks when cone extraction is enabled', () => {
+    const points: readonly TrackPoint[] = [
+      { ...straight(0), decoration: 'arrows' }, straight(600), straight(1_200),
+    ]
+    const marks = buildRoadDecorations(geometry, points, false, () => {})
+    expect(marks.length).toBeGreaterThan(0)
+  })
+
+  it('rotates extracted cones with the reversed driving direction', () => {
+    const points: readonly TrackPoint[] = [
+      { ...straight(0), decoration: 'cones-left' }, straight(600),
+      { ...straight(600), y: 300 }, { ...straight(0), y: 300 }, straight(0),
+    ]
+    const reversed = buildTrackGeometry({
+      points, terrain: EMPTY_TERRAIN, start: { ratio: 0, reversed: true },
+    })
+    const placed: { position: Vector2; rotation: number }[] = []
+    buildRoadDecorations(reversed, points, false, (position, rotation) => placed.push({ position, rotation }))
+    const forward = buildTrackGeometry({ points, terrain: EMPTY_TERRAIN })
+    const otherSide: { position: Vector2; rotation: number }[] = []
+    buildRoadDecorations(forward, points.map(point => point.decoration
+      ? { ...point, decoration: 'cones-right' } : point), false,
+    (position, rotation) => otherSide.push({ position, rotation }))
+
+    expect(placed.length).toBeGreaterThan(0)
+    expect(placed).toEqual(otherSide.map(({ position, rotation }) => ({ position, rotation: rotation + Math.PI })))
   })
 
   it.each([

@@ -4,6 +4,7 @@ import Phaser from 'phaser'
 import { junctionMarkingMask } from '@/presentation/crossingPresentation'
 import { kidsRoomRoadDash, roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { isGroundLevelAsphalt, usesCircuitEdgePaint } from '@/presentation/environments/circuitEdgePaint'
+import type { PlaceCone } from '@/presentation/courseCones'
 import { buildRoadDecorations, type DecorationMark, roadDecorationReplacesStripe } from '@/presentation/roadDecorations'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { activeSceneryZones } from '@/domain/track/environmentAppearance'
@@ -87,7 +88,7 @@ export function renderTrackGeometryBase(
   } = {},
 ): void {
   renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, { environmentId })
-  renderTrackGeometryMarkings(markings, geometry, night, environmentId, points)
+  renderTrackGeometryMarkings(markings, geometry, night, environmentId, { points })
 }
 
 type UpdateRaceTrack = (view: GroundViewport, paddedViewport?: WorldBounds, inView?: (bounds: WorldBounds) => boolean) => void
@@ -174,7 +175,8 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
-  { surface = 'none', track, motion, rates }: {
+  { surface = 'none', track, motion, rates, placeCone }: {
+    readonly placeCone?: PlaceCone | undefined
     readonly rates?: TerrainRates | undefined
     readonly motion?: boolean | undefined
     readonly surface?: SurfaceWeathering
@@ -191,7 +193,7 @@ export function renderRaceTrackGeometryBase(
   if (!bitmap && !updateVisibility) {
     const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road)
     renderRoadRibbon(graphics, geometry.path, geometry.ribbon, night, { environmentId, wet: surface === 'wet' })
-    renderTrackGeometryMarkings(graphics, geometry, night, environmentId, points)
+    renderTrackGeometryMarkings(graphics, geometry, night, environmentId, { points, placeCone })
     renderRoadTransitions(graphics, geometry.path, night)
     return undefined
   }
@@ -200,7 +202,7 @@ export function renderRaceTrackGeometryBase(
   const markings = createMarkingBatches(scene, markingsDepth, bitmap !== undefined)
   addCurbBatches(markings, geometry, night, environmentId, bitmap !== undefined)
   const circuitPaint = usesCircuitEdgePaint(environmentId)
-  addRoadPaintBatches(markings, geometry, points, { night, environmentId, circuitPaint })
+  addRoadPaintBatches(markings, geometry, points, { night, environmentId, circuitPaint, placeCone })
   if (bitmap) {
     renderTrackMarkers(geometry, night, markings.batchGraphics)
   } else {
@@ -247,14 +249,16 @@ function atlasMarkingVisibility(bitmap: MeadowBitmapRenderer, batches: readonly 
 }
 
 function addRoadPaintBatches(markings: ReturnType<typeof createMarkingBatches>, geometry: TrackGeometry,
-  points: readonly TrackPoint[], { night, environmentId, circuitPaint }: { night: boolean; environmentId: TrackEnvironmentId; circuitPaint: boolean }): void {
+  points: readonly TrackPoint[], { night, environmentId, circuitPaint, placeCone }: {
+    night: boolean; environmentId: TrackEnvironmentId; circuitPaint: boolean; placeCone?: PlaceCone | undefined
+  }): void {
   const { batchGraphics, chunks } = markings
   const stripes = buildRoadStripes(geometry.path, points, environmentId, circuitPaint)
   for (const { items, bounds } of chunks(stripes, stripe => [stripe.previous, stripe.current])) {
     const graphics = batchGraphics(bounds)
     for (const { previous, current } of items) renderStripe(graphics, previous, current, night, environmentId)
   }
-  const decorations = buildRoadDecorations(geometry, points, night)
+  const decorations = buildRoadDecorations(geometry, points, night, placeCone)
   const corners = ({ bounds }: DecorationMark) => [
     { x: bounds.left, y: bounds.top },
     { x: bounds.right, y: bounds.bottom },
@@ -292,14 +296,14 @@ function renderTrackGeometryMarkings(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId,
-  points: readonly TrackPoint[],
+  { points, placeCone }: { points: readonly TrackPoint[]; placeCone?: PlaceCone | undefined },
 ): void {
   const { path } = geometry
   renderCurbs(graphics, path, night, environmentId)
   for (const { previous, current } of buildRoadStripes(path, points, environmentId, usesCircuitEdgePaint(environmentId))) {
     renderStripe(graphics, previous, current, night, environmentId)
   }
-  paintRoadDecorations(graphics, buildRoadDecorations(geometry, points, night))
+  paintRoadDecorations(graphics, buildRoadDecorations(geometry, points, night, placeCone))
   renderTrackMarkers(geometry, night, () => graphics)
 }
 

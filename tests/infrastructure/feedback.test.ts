@@ -34,6 +34,31 @@ describe('feedback adapters', () => {
     expect(sink.play).toHaveBeenCalledTimes(2)
   })
 
+  it('routes cone clacks through the enabled audio channel', () => {
+    const sink: ToneSink = {
+      unlock: vi.fn(), play: vi.fn(), playLanding: vi.fn(), playConeHit: vi.fn(), setEngine: vi.fn(), setSurface: vi.fn(),
+      setSlip: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn(),
+    }
+    const audio = new WebAudioAdapter(() => sink, true)
+    audio.handle({ type: 'cone-hit', strength: 0.8 })
+    expect(sink.playConeHit).not.toHaveBeenCalled()
+    audio.unlock()
+    audio.handle({ type: 'cone-hit', strength: 0.8 })
+    expect(sink.playConeHit).toHaveBeenCalledOnce()
+    expect(sink.playConeHit).toHaveBeenCalledWith(0.8)
+    audio.setEnabled(false)
+    audio.handle({ type: 'cone-hit', strength: 1 })
+    expect(sink.playConeHit).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses a brief strength-scaled pulse for cone contact', () => {
+    const vibrate = vi.fn((_pattern: number | number[]) => true)
+    const haptics = new HapticsAdapter(vibrate, true, () => 0)
+    haptics.handle({ type: 'cone-hit', strength: 0 })
+    haptics.handle({ type: 'cone-hit', strength: 1 })
+    expect(vibrate.mock.calls).toEqual([[8], [14]])
+  })
+
   it('uses one brief ignition vibration only when haptics are enabled', () => {
     const vibrate = vi.fn(() => true)
     const haptics = new HapticsAdapter(vibrate, true, () => 0)
@@ -216,6 +241,22 @@ it('uses a single beat for qualification and a double beat for the next multipli
   expect(vibrate.mock.calls).toEqual([[[23]], [[18, 28, 32]]])
 })
 
+it('keeps cone clacks from replacing active landing or drift multiplier pulses', () => {
+  let now = 0
+  const vibrate = vi.fn((_pattern: number | number[]) => true)
+  const haptics = new HapticsAdapter(vibrate, true, () => now)
+  haptics.handle({ type: 'landing', strength: 0.5 })
+  haptics.handle({ type: 'cone-hit', strength: 1 })
+  expect(vibrate.mock.calls).toEqual([[75]])
+  now = 80
+  haptics.handle({ type: 'drift-multiplier' })
+  haptics.handle({ type: 'cone-hit', strength: 0.5 })
+  expect(vibrate.mock.calls).toEqual([[75], [[18, 28, 32]]])
+  now = 159
+  haptics.handle({ type: 'cone-hit', strength: 0.5 })
+  expect(vibrate).toHaveBeenLastCalledWith(11)
+})
+
 it('renders the expiry warning as a brief noise burst', () => {
   const connect = (node: unknown) => node
   const buffer = {}
@@ -236,6 +277,28 @@ it('renders the expiry warning as a brief noise burst', () => {
   expect(filter.type).toBe('bandpass')
   expect(noise.start).toHaveBeenCalledExactlyOnceWith(2, 0, 0.068)
   expect(context.createOscillator).not.toHaveBeenCalled()
+})
+
+it('renders cone contact as a brief hollow noise clack scaled by strength', () => {
+  const connect = (node: unknown) => node
+  const buffer = {}
+  const noise = { buffer: undefined, connect, start: vi.fn() }
+  const filter = { type: '', frequency: { value: 0, setValueAtTime: vi.fn() }, Q: { value: 0 }, connect }
+  const gain = { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect }
+  const context = {
+    currentTime: 2,
+    createBufferSource: () => noise,
+    createBiquadFilter: () => filter,
+    createGain: () => gain,
+  }
+  const sink = new BrowserToneSink()
+  Object.assign(sink, { context, output: {}, road: { buffer } })
+  sink.playConeHit(1)
+  expect(noise.buffer).toBe(buffer)
+  expect(filter.type).toBe('bandpass')
+  expect(filter.frequency.setValueAtTime).toHaveBeenCalledWith(800, 2)
+  expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0.033, 2)
+  expect(noise.start).toHaveBeenCalledExactlyOnceWith(2, 0, 0.04)
 })
 
 it('rumbles gently on grass at a speed-dependent cadence and stops on pavement', () => {

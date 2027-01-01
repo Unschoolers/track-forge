@@ -303,6 +303,7 @@ const sceneHost = new PhaserSceneHost(
   controller,
   raceSession,
   { raceControls,
+  onConeHit: strength => feedback.handle({ type: 'cone-hit', strength }),
   geometry,
   racePerformance,
   frameDiagnostics },

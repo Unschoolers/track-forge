@@ -3,8 +3,9 @@ import type {
   FeedbackPort,
 } from '@/application/ports/feedback'
 
-type PulseKind = 'grass' | 'grip' | 'landing' | 'other'
+type PulseKind = 'grass' | 'grip' | 'landing' | 'drift-multiplier' | 'other'
 
+const CONE_PULSE = { minimumMs: 8, rangeMs: 6 }
 const GRIP_PULSE = { minimumMs: 8, rangeMs: 8, intervalMs: 270, intervalRangeMs: 95 }
 const JUMP_PULSE = { compressionMs: 28, compressionRangeMs: 38, reboundGapMs: 18, reboundMs: 10, reboundRangeMs: 14 }
 const DRIFT_TIMING = { qualificationMs: 23, linkMs: 18, gapMs: 28, accentMs: 32 }
@@ -50,6 +51,7 @@ export class HapticsAdapter implements FeedbackPort {
       if (event.gripLoss) this.handleGripLoss(event.gripLoss)
       return
     }
+    if (event.type === 'cone-hit' && this.hasPriorityPulse()) return
     // The Vibration API replaces an in-progress pattern on each call.
     // Do not let a curb, UI or position cue erase the landing impact.
     if (event.type !== 'landing' && event.type !== 'finish' &&
@@ -61,14 +63,24 @@ export class HapticsAdapter implements FeedbackPort {
   private handlePulse(event: Exclude<FeedbackEvent, { type: 'surface' | 'tire-slip' }>): void {
     switch (event.type) {
       case 'landing': this.handleLanding(event); break
+      case 'cone-hit': this.handleConeHit(event.strength); break
       case 'curb': this.pulse([12]); break
       case 'boost-ignition': this.pulse([18]); break
       case 'drift-qualified': this.pulse(DRIFT_PULSE.qualified); break
-      case 'drift-multiplier': this.pulse(DRIFT_PULSE.multiplier); break
+      case 'drift-multiplier': this.pulse(DRIFT_PULSE.multiplier, 'drift-multiplier'); break
       case 'finish': this.pulse(event.place === 1 ? [35, 45, 45, 45, 95] : [30, 35, 30, 35, 80]); break
       case 'position-change': this.pulse(positionPattern(event)); break
       case 'ui': this.pulse(event.emphasis === 'danger' ? [18, 25, 28] : [8]); break
     }
+  }
+
+  private handleConeHit(strength: number): void {
+    const force = Math.max(0, Math.min(1, strength))
+    this.pulse(Math.round(CONE_PULSE.minimumMs + CONE_PULSE.rangeMs * force))
+  }
+
+  private hasPriorityPulse(): boolean {
+    return (this.activeKind === 'landing' || this.activeKind === 'drift-multiplier') && this.now() < this.activeUntil
   }
 
   private handleLanding({ strength, jump }: Extract<FeedbackEvent, { type: 'landing' }>): void {
