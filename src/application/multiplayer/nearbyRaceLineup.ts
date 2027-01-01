@@ -22,6 +22,13 @@ export interface RaceVehicleFinish {
   readonly nearbyAppearance?: ShopAppearance
 }
 
+export function lineupPaints(racers: ReadonlyMap<number, PoseRacer>, localSlot: number): RaceVehicleFinish[] {
+  return [...racers].map(([slot, racer]) => ({
+    slot, local: slot === localSlot, car: racer.ghost.car, paint: racer.paint ?? 'factory',
+    ...(racer.skin ? { skin: racer.skin } : {}), ...(racer.nearbyAppearance ? { nearbyAppearance: racer.nearbyAppearance } : {}),
+  }))
+}
+
 /** Use the same Ready snapshot for the driver and every peer, even if a later account refresh changed the Garage. */
 export function localLineupAppearance(choices: readonly RaceVehicleFinish[] | undefined, car: CarId): ShopAppearance | undefined {
   const local = choices?.find(choice => choice.local && choice.car === car)

@@ -1251,13 +1251,12 @@ describe('Nearby Arcade', () => {
 })
 
 describe('Nearby track sharing and rematches', () => {
-  it('shares a Drift course while keeping it out of Nearby race and Cup hosting', async () => {
+  it('shares a Drift course while keeping it out of Nearby Cup hosting', async () => {
     const network = new NearbyNetwork()
     const host = new NearbyRace(network.endpoint('host'), () => true, undefined, nearbyTestSigner())
     const guest = new NearbyRace(network.endpoint('guest'), () => true)
     const drift = trackFromDriftLayout(sprint, 'Nearby Drift course')
     try {
-      host.host({ track: drift, laps: 1, lighting: 'day', car: 'blue' })
       host.hostCup([track, drift], 'blue', 1)
       expect(host.snapshot().phase).toBe('idle')
 
@@ -1273,7 +1272,7 @@ describe('Nearby track sharing and rematches', () => {
     }
   })
 
-  it('rejects a Drift course received for a Nearby race lobby', async () => {
+  it('rejects a Drift course substituted into an ordinary Race lobby', async () => {
     const drift = trackFromDriftLayout(sprint, 'Nearby Drift course')
     const driftPacket = requireFixture((await packTrack(drift))[0])
     const network = new NearbyNetwork((sender, _guest, bytes) =>

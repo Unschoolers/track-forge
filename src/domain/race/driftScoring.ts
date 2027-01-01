@@ -64,6 +64,11 @@ function wholePoints(weight: number): number {
 	return Math.floor((weight * POINTS_PER_SECOND) / (TICKS_PER_SECOND * BASE_MULTIPLIER_WEIGHT))
 }
 
+// A swept finish can credit the full final physics tick.
+export function maxBankedDriftPoints(seconds: number): number {
+	return wholePoints(Math.ceil(seconds * TICKS_PER_SECOND) * MAX_MULTIPLIER_WEIGHT)
+}
+
 function bankSlide(score: DriftScore): DriftScore {
 	if (score.pendingWeight === 0) return score
 	const bankedWeight = score.bankedWeight + score.pendingWeight
