@@ -1,7 +1,7 @@
 import { decodeAdminEarlyAdvance } from '@/domain/race/cupLifecycle'
 import { decodeCupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { confirmCupRelease } from './cupPublicationPreview'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 
 export type CupAdvanceRequest = (body?: Record<string, unknown>) => Promise<unknown>
 function record(value: unknown): value is Record<string, unknown> {
@@ -19,8 +19,7 @@ function utc(time: number) { return `${new Date(time).toISOString().slice(0, 16)
 
 export function createCupAdvancePanel(request: CupAdvanceRequest, current: () => boolean, week: number, completed: (message: string) => Promise<void>) {
   const panel = createUiSurface('section', 'admin-cup-review', 'dense')
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const details = element('div', 'admin-cup-review')
   const review = button('Review early Cup closure', 'admin-cup-advance-review', () => { void prepare() }, 'tf-menu-action button-danger')
   panel.append(element('h3', '', 'End Cup early & advance'), element('p', 'admin-muted',

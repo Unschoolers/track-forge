@@ -1,7 +1,7 @@
 import { seasonCollectibleKey, seasonSlots, winterSeason, type ForgeReward, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { showPublishedFraming, type ReadFraming } from '@/ui/components/seasonCardScene'
 import { previewDialog } from '../previewDialog'
 import { rewardLevel, rewardName, rewardTile } from './rewards'
@@ -54,8 +54,7 @@ function appendBackgroundChoices(choices: HTMLElement, list: ListBackgrounds | u
   backgroundTiles(builtIn, (reward, i) => { choices.append(add(reward, `season-background-choice-built-in-${i}`)) })
   if (!list) return
   const listPublished = list
-  const status = element('p', 'season-hint', 'Loading backgrounds…')
-  status.setAttribute('role', 'status')
+  const status = statusText('season-hint', 'Loading backgrounds…')
   choices.append(status)
   async function load() {
     status.textContent = 'Loading backgrounds…'

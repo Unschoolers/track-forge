@@ -7,7 +7,7 @@ import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { Friend } from '@/domain/progression/friends'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 
 interface ChallengeSenderAccess {
   cloud?: Pick<CloudProgressPort, 'snapshot' | 'acceptCommunityPolicy'>
@@ -40,8 +40,7 @@ function createRecipientView(access: ChallengeSenderAccess) {
   picker.append(label, input)
   const matchup = element('div', 'challenge-matchup')
   matchup.hidden = true
-  const notice = element('p', 'modal-subtitle', 'Loading friends…')
-  notice.setAttribute('role', 'status')
+  const notice = statusText('modal-subtitle', 'Loading friends…')
   root.append(picker, matchup, notice)
   return { root, input, picker, matchup, notice }
 }
@@ -87,8 +86,7 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   const { root, input, matchup } = view
   const actions = element('form', 'challenge-actions')
   const consent = createCommunityConsent(access.cloud, 'challenge-accept-rules', refresh)
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const send = button('Send challenge', 'challenge-send', () => { void submit() }, 'button button-primary')
   let busy = false
   const delivered = new Set<string>()

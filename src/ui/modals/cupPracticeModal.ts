@@ -1,7 +1,7 @@
 import { decodeCupPracticeDrafts, type CupPracticeDraft } from '@/application/race/cupPracticeTransport'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import type { AppSnapshot } from '@/application/appState'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createCupFinishFrame, createCupFinishHero } from './cupFinishFrame'
 import { createOfficialCupResults, cupTimeSeconds, type CupResultActions, type TrackFinish } from './officialCupResults'
@@ -37,8 +37,7 @@ export function createCupPracticePicker(state: AppSnapshot, actions: PickerActio
   frame.footer.classList.add('cup-practice-actions')
   const abort = new AbortController()
   const list = createUiSurface('div', 'cup-destination-list')
-  const status = element('p', 'cup-format-note')
-  status.setAttribute('role', 'status')
+  const status = statusText('cup-format-note')
   let selected: string | undefined
   const launch = button('Start private practice', 'start-cup-practice', () => start(), 'tf-menu-action')
   const certify = button('Certify Cup', 'certify-cup-round', () => start(true), 'tf-menu-action tf-menu-action--primary')

@@ -4,7 +4,7 @@ import type { CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { CUP_END_EDIT_BUFFER_MS, shortenCupWindow } from '@/domain/race/cupCalendarAdjustment'
 import { confirmCupRelease } from './cupPublicationPreview'
 import type { CupAdvanceRequest } from './cupAdvancePanel'
-import { button, element, createUiSurface } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 
 const DAY = 86400000
 function date(time: number) { return new Date(time).toISOString().slice(0, 10) }
@@ -31,8 +31,7 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
   input.value = date(Math.max(Date.parse(input.min), window.endsAt - 7 * DAY))
   const label = element('label', 'admin-announcement-field', 'New end date · 00:00 UTC')
   label.append(input)
-  const preview = element('p', 'admin-muted')
-  preview.setAttribute('role', 'status')
+  const preview = statusText('admin-muted')
   let busy = false
   const save = button('Change live end date', 'admin-cup-edit-end', () => { void apply() }, 'tf-menu-action button-danger')
   function selectedEnd() {

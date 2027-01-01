@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { decodeGiftHistoryPage, decodeGiftView, type GiftIssueCommand, type GiftView } from '@/domain/progression/giftWire'
 import { MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, MAX_SHOP_COIN_GIFT_QUANTITY, type GiftCatalogPage } from '@/domain/progression/gifting'
 import { VEHICLE_SKINS, vehicleSkinSelection } from '@/domain/progression/vehicleSkins'
@@ -70,8 +70,7 @@ function giftKey(): string {
 }
 
 function createGiftFields() {
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const search = element('input', 'admin-announcement-input')
   search.placeholder = 'Search rewards'
   search.setAttribute('aria-label', 'Search rewards')
@@ -91,8 +90,7 @@ function createGiftFields() {
   const review = element('p', 'admin-muted')
   review.setAttribute('aria-live', 'polite')
   const history = element('div', 'admin-list')
-  const historyStatus = element('p', 'admin-status')
-  historyStatus.setAttribute('role', 'status')
+  const historyStatus = statusText('admin-status')
   return { status, search, select, quantity, message, review, history, preview, historyStatus }
 }
 

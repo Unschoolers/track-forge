@@ -1,10 +1,12 @@
+import { createTrackSearch } from '@/ui/components/trackSearch'
+import { createTagButtons } from '@/ui/components/trackTags'
 import type { AppSnapshot } from '@/application/appState'
-import { isTrackTag, MAX_TRACK_TAGS, TRACK_TAGS, type TrackTagId } from '@/domain/track/trackDiscovery'
+import { isTrackTag, MAX_TRACK_TAGS, type TrackTagId } from '@/domain/track/trackDiscovery'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { ENVIRONMENT_NAMES } from '@/ui/components/trackSummary'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive } from '@/ui/dom'
 
 type Discipline = 'all' | 'race' | 'drift'
 export type LibraryScope = 'practice' | 'published' | 'all' | 'official' | 'mine' | 'downloaded'
@@ -62,56 +64,13 @@ function initialLibraryView(state: AppSnapshot, initial: TrackLibraryViewState |
 }
 
 function createLibrarySearch(view: MutableLibraryView, initial: TrackLibraryViewState | undefined, onChange: () => void) {
-  const search = document.createElement('input')
-  search.type = 'search'
-  search.className = 'track-library-search'
-  search.placeholder = 'Track, creator or code'
-  search.setAttribute('aria-label', 'Search tracks')
-  search.value = initial?.searchQuery ?? ''
-  search.id = 'track-library-search'
-  search.dataset.action = 'library-search-input'
-  search.hidden = !(initial?.searchOpen || search.value)
-  const searchToggle = iconAction('Open search', 'search', 'library-search-toggle', () => setSearchOpen(Boolean(search.hidden)), 'track-library-search-toggle')
-  searchToggle.classList.remove('track-mini-button')
-  searchToggle.setAttribute('aria-controls', search.id)
-  const updateSearchToggle = () => {
-    const label = search.hidden ? 'Open search' : 'Close search'
-    searchToggle.setAttribute('aria-expanded', String(!search.hidden))
-    searchToggle.setAttribute('aria-label', label)
-    searchToggle.title = label
-  }
-  const setSearchOpen = (open: boolean) => {
-    search.hidden = !open
-    updateSearchToggle()
-    if (open) search.focus()
-    else {
-      search.value = ''
-      view.page = 0
-      onChange()
-      searchToggle.focus()
-    }
-  }
-  updateSearchToggle()
-  search.addEventListener('input', () => { view.page = 0; onChange() })
-  search.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    setSearchOpen(false)
-  })
+  const apply = () => { view.page = 0; onChange() }
+  const query = initial?.searchQuery ?? ''
+  const { search, toggle: searchToggle } = createTrackSearch({
+    source: 'library', query, open: initial?.searchOpen || Boolean(query),
+  }, apply)
+  search.addEventListener('input', apply)
   return { search, searchToggle }
-}
-
-function pressed(control: HTMLButtonElement, active: boolean) {
-  control.classList.toggle('active', active)
-  control.setAttribute('aria-pressed', String(active))
-}
-
-function group(label: string, className: string) {
-  const controls = element('div', className)
-  controls.setAttribute('role', 'group')
-  controls.setAttribute('aria-label', label)
-  return controls
 }
 
 function clearIncompatible(view: MutableLibraryView) {
@@ -135,7 +94,7 @@ function sourceButton(view: MutableLibraryView, key: Source, change: () => void)
 }
 
 function modeControls(view: MutableLibraryView, drift: boolean, change: () => void) {
-  const modes = group(drift ? 'Track type' : 'Track source', 'track-library-filter')
+  const modes = labelGroup(element('div', 'track-library-filter'), drift ? 'Track type' : 'Track source')
   const active = new Map<HTMLButtonElement, () => boolean>()
   const all = button('All', 'library-filter-all', () => {
     view.discipline = 'all'
@@ -164,7 +123,7 @@ function modeControls(view: MutableLibraryView, drift: boolean, change: () => vo
       active.set(control, () => view.scope === key)
     }
   }
-  return { modes, sync: () => active.forEach((selected, control) => { pressed(control, selected()) }) }
+  return { modes, sync: () => active.forEach((selected, control) => { setChoiceActive(control, selected()) }) }
 }
 
 function visibleSource(key: Source, discipline: Discipline) {
@@ -175,7 +134,7 @@ function visibleSource(key: Source, discipline: Discipline) {
 }
 
 function sourceControls(view: MutableLibraryView, state: AppSnapshot, drift: boolean, change: () => void) {
-  const row = group('Track source', 'track-library-sources')
+  const row = labelGroup(element('div', 'track-library-sources'), 'Track source')
   const buttons = new Map<Source, HTMLButtonElement>()
   const add = (key: Source) => {
     const control = sourceButton(view, key, change)
@@ -194,7 +153,7 @@ function sourceControls(view: MutableLibraryView, state: AppSnapshot, drift: boo
   function sync() {
     for (const [key, control] of buttons) {
       control.hidden = !visibleSource(key, view.discipline)
-      pressed(control, view.scope === key)
+      setChoiceActive(control, view.scope === key)
     }
     row.hidden = !row.querySelector('button:not([hidden])')
   }
@@ -202,23 +161,8 @@ function sourceControls(view: MutableLibraryView, state: AppSnapshot, drift: boo
 }
 
 function createTags(view: MutableLibraryView, change: () => void) {
-  const row = group('Filter by tags', 'track-library-tags')
-  const buttons = new Map<TrackTagId, HTMLButtonElement>()
-  for (const tag of TRACK_TAGS) {
-    const control = button(tag.label, `library-tag-${tag.id}`, () => {
-      if (view.tags.has(tag.id)) view.tags.delete(tag.id)
-      else if (view.tags.size < MAX_TRACK_TAGS) view.tags.add(tag.id)
-      change()
-    }, 'track-library-filter-button track-library-tag-filter')
-    control.dataset.tag = tag.id
-    buttons.set(tag.id, control)
-    row.append(control)
-  }
-  const sync = () => buttons.forEach((control, tag) => {
-    const selected = view.tags.has(tag)
-    pressed(control, selected)
-    control.disabled = !selected && view.tags.size >= MAX_TRACK_TAGS
-  })
+  const row = labelGroup(element('div', 'track-library-tags'), 'Filter by tags')
+  const sync = createTagButtons(row, view.tags, { prefix: 'library-tag', className: 'track-library-tag-filter', change })
   return { row, sync }
 }
 
@@ -311,7 +255,7 @@ export function createTrackLibraryControls(state: AppSnapshot, initial: TrackLib
     modes.sync()
     filters.sync()
     favorites.hidden = view.scope === 'published'
-    pressed(favorites, view.filter === 'favorites')
+    setChoiceActive(favorites, view.filter === 'favorites')
   }
   function change() {
     view.page = 0

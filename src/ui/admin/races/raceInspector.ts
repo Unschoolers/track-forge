@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { decodeRaceDetail, decodeRaceList, type RaceList, type RaceLookup, type RaceRequest } from './raceEvidence'
 import { raceDate, raceDetail } from './raceDetail'
 import { raceSearch } from './raceSearch'
@@ -19,8 +19,7 @@ function receiptList(data: RaceList, inspect: (id: string) => void, next: () => 
 
 export function createRaceInspector(request: RaceRequest, isCurrent: () => boolean, initial?: RaceLookup): HTMLElement {
   const root = element('div', 'admin-list')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const content = element('div', 'admin-list')
   const search = raceSearch(initial, () => { void load() })
   const change = button('Change search', 'admin-race-change', () => {

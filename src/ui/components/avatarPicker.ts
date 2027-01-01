@@ -1,6 +1,6 @@
 import type { ProfileAvatar } from '@/domain/progression/profileAvatars'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, setChoiceActive } from '@/ui/dom'
 
 type AvatarChoice = { id: string | null; label: string; portrait: ProfileAvatar | undefined }
 type GalleryContext = { equipped: string | null; displayName: string }
@@ -46,8 +46,7 @@ function appendCompactChoice(item: HTMLButtonElement, choice: AvatarChoice): voi
 
 function updateSelection(grid: HTMLElement, item: HTMLButtonElement): void {
   for (const child of grid.querySelectorAll('button')) {
-    child.setAttribute('aria-pressed', String(child === item))
-    child.classList.toggle('active', child === item)
+    setChoiceActive(child, child === item)
   }
 }
 
@@ -76,8 +75,7 @@ export function createAvatarPicker(
     }, choice.portrait ? 'setup-choice avatar-picker-choice' : 'setup-choice avatar-picker-initial')
     item.disabled = disabled
     item.setAttribute('aria-label', choice.label)
-    item.setAttribute('aria-pressed', String(choice.id === selected))
-    item.classList.toggle('active', choice.id === selected)
+    setChoiceActive(item, choice.id === selected)
     if (gallery) appendGalleryChoice(item, choice, gallery)
     else appendCompactChoice(item, choice)
     grid.append(item)

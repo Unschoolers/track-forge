@@ -6,7 +6,7 @@ import { saveJsonFile } from '@/infrastructure/export/trackExport'
 import { readGameVersion } from '@/infrastructure/gameVersion'
 import { androidRelease } from '@/infrastructure/updates/androidRelease'
 import { readGamePhysicsVersion } from '@/infrastructure/updates/gamePhysicsVersion'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createPushNotificationPanel } from './pushNotificationPanel'
 import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
@@ -435,8 +435,7 @@ function renderCloudPanel(context: CloudPanelContext): void {
   const createDiagnosticsPanel = createCloudDiagnostics(context)
   function appendDeletionMessage(): void {
     if (!state.deletionStatus) return
-    const message = element('p', 'modal-subtitle', state.deletionStatus)
-    message.setAttribute('role', 'status')
+    const message = statusText('modal-subtitle', state.deletionStatus)
     root.append(message)
   }
   function renderAccountActions(info: CloudSyncInfo | undefined): void {

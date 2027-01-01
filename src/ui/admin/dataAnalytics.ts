@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, selectWithOptions } from '@/ui/dom'
 import { drivingPanel } from './drivingAnalytics'
 import { createAnalyticsPanel } from './analyticsPanel'
 import { decodeReport, type Report } from './analyticsData'
@@ -14,13 +14,7 @@ const periods = [1, 7, 30]
 const today = () => new Date().toISOString().slice(0, 10)
 
 function reportPicker(choose: (view: View) => void) {
-  const select = element('select', 'data-report-select')
-  select.setAttribute('aria-label', 'Analytics report')
-  for (const [id, title] of views) {
-    const option = element('option', '', title)
-    option.value = id
-    select.append(option)
-  }
+  const select = selectWithOptions('data-report-select', views, 'Analytics report')
   select.addEventListener('change', () => {
     const selected = views[select.selectedIndex]
     if (selected) choose(selected[0])
@@ -32,9 +26,7 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   const root = createUiSurface('section', 'data-analytics', 'dense')
   const controls = createUiSurface('div', 'data-controls')
   const reports = element('div', 'data-report-controls')
-  const tabs = createUiSurface('div', 'data-tabs data-report-tabs', 'dense')
-  tabs.setAttribute('role', 'group')
-  tabs.setAttribute('aria-label', 'Analytics report')
+  const tabs = labelGroup(createUiSurface('div', 'data-tabs data-report-tabs', 'dense'), 'Analytics report')
   const filters = createUiSurface('div', 'data-filters', 'dense')
   const range = createUiSurface('div', 'data-tabs', 'dense')
   const end = element('input', 'admin-announcement-input')

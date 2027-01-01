@@ -74,15 +74,17 @@
   overscroll-behavior-y: contain;
 }
 .inbox-modal .modal-subtitle:empty, .inbox-modal .inbox-status:empty { display: none; }
-.inbox-filters {
+.inbox-filters,
+.friends-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .25rem;
   padding: .2rem;
   border-radius: 999px;
-  margin: 0;
 }
-.inbox-filters .setup-choice { min-width: 0; min-height: 44px; padding-inline: .4rem; }
+.inbox-filters { gap: .25rem; margin: 0; }
+.friends-tabs { gap: .3rem; }
+.inbox-filters .setup-choice,
+.friends-tabs .setup-choice { min-height: 44px; min-width: 0; padding-inline: .4rem; }
 .inbox-modal .inbox-list { display: grid; align-content: start; gap: .5rem; min-width: 0; }
 #app .inbox-modal .inbox-row {
   display: grid;
@@ -222,8 +224,6 @@
   min-height: 0;
   overscroll-behavior-y: contain;
 }
-.friends-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; padding: .2rem; border-radius: 999px; }
-.friends-tabs .setup-choice { min-height: 44px; min-width: 0; padding-inline: .4rem; }
 .friends-badge { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; margin-inline-start: .35rem; padding-inline: .2rem; border-radius: 999px; background: var(--menu-control-accent); color: #21170f; font-size: .72rem; font-weight: 750; }
 .friends-list-view, .friends-list { display: grid; align-content: start; gap: .55rem; min-width: 0; }
 .friends-modal .friends-row { padding: .45rem 0; border-bottom: 1px solid rgb(220 239 255 / 12%); }

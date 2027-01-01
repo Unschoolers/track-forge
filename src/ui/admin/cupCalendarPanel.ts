@@ -13,9 +13,9 @@ import { createCupLegendaryArtwork, type CupArtworkClient } from './cupLegendary
 import { createCupRacerRewardEditor, type CupRacerRewardClient } from './cupRacerRewardEditor'
 import { cupScheduleSummary, scheduleState } from './cupScheduleSummary'
 import { createCupRoutes, type PreviewRequest } from './homeCoursePreviews'
-import { createCupSkinChoices, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
-import { button, createUiSurface, element } from '@/ui/dom'
-import { adminStatus } from './adminComponents'
+import { createCupSkinChoices, cupRankSelect, cupSkinOptions, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
+import { adminField, adminStatus } from './adminComponents'
 import { adminTime } from './adminTime'
 import './cupCalendar.css'
 
@@ -146,27 +146,15 @@ function appendRewardEditor(card: HTMLElement, slot: AdminCupCalendarSlot, apply
   const details = element('details')
   const skin = element('select', 'admin-announcement-input')
   skin.setAttribute('aria-label', 'Optional extra vehicle skin')
-  const none = element('option', '', 'No extra vehicle skin')
-  none.value = ''
-  skin.append(none)
-  for (const { id, label } of available) {
-    const option = element('option', '', label)
-    option.value = id
-    skin.append(option)
-  }
+  skin.append(...cupSkinOptions(available))
   if (expectedReward && !available.some(item => item.id === expectedReward.skinId)) {
     const existing = element('option', '', 'Current skin · unavailable in catalog')
     existing.value = expectedReward.skinId
     skin.append(existing)
   }
   skin.value = expectedReward?.skinId ?? ''
-  const rank = element('select', 'admin-announcement-input')
+  const rank = cupRankSelect()
   rank.setAttribute('aria-label', 'Extra skin placement')
-  for (const value of [1, 2, 3]) {
-    const option = element('option', '', `Top ${value}`)
-    option.value = String(value)
-    rank.append(option)
-  }
   rank.value = String(expectedReward?.topRank ?? 3)
   const save = button('Save rewards', 'admin-cup-edit-reward', () => {
     const reward = skin.value ? { skinId: skin.value, topRank: Number(rank.value) } : null
@@ -177,11 +165,8 @@ function appendRewardEditor(card: HTMLElement, slot: AdminCupCalendarSlot, apply
   const update = () => { rank.disabled = !skin.value; save.disabled = skin.value === (expectedReward?.skinId ?? '') && (!skin.value || Number(rank.value) === expectedReward?.topRank) }
   skin.addEventListener('change', update)
   rank.addEventListener('change', update)
-  const skinLabel = element('label', 'admin-announcement-field', 'Optional vehicle skin')
-  const rankLabel = element('label', 'admin-announcement-field', 'Podium placement')
-  skinLabel.append(skin)
-  rankLabel.append(rank)
-  details.append(element('summary', '', 'Edit rewards'), skinLabel, rankLabel, save)
+  details.append(element('summary', '', 'Edit rewards'),
+    adminField('Optional vehicle skin', skin), adminField('Podium placement', rank), save)
   update()
   card.append(details)
 }
@@ -281,8 +266,7 @@ function previousCalendarEntry(host: HTMLElement, selectWeek: (week: number) => 
 
 function calendarLayout() {
   const panel = createUiSurface('section', 'admin-cup-section admin-calendar', 'dense')
-  const status = element('p', 'admin-muted', 'Loading calendar…')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted', 'Loading calendar…')
   const grid = element('div', 'admin-calendar-grid')
   const operations = element('details', 'admin-calendar-operations')
   const setup = element('div', 'admin-calendar-operation-list')

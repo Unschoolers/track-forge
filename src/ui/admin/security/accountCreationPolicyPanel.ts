@@ -1,5 +1,5 @@
 import { decodeAccountCreationRules, decodeAccountCreationSettings, MAX_ACCOUNT_CREATION_LIMIT, type AccountCreationRules } from '@/domain/progression/accountCreationRules'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import './accountCreationPolicyPanel.css'
 
 const FIELDS = [
@@ -53,8 +53,7 @@ function createPanelContent(onChange: () => void, onSave: () => void, onLoad: ()
   const panel = createUiSurface('section', 'admin-case admin-creation-policy', 'dense')
   panel.setAttribute('aria-label', 'Account creation limits')
   const { fields, inputs } = createFields(onChange)
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const save = button('Save limits', 'admin-creation-policy-save', onSave, 'tf-menu-action tf-menu-action--primary')
   const reload = button('Reload latest limits', 'admin-creation-policy-reload', onLoad, 'tf-menu-action')
   const actions = element('div', 'admin-actions')

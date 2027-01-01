@@ -1,5 +1,5 @@
 import { adminTime } from './adminTime'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import './overviewRecent.css'
 
 type Route = 'market' | 'inbox'
@@ -64,10 +64,8 @@ export function overviewRecent(request: Request, open: (id: string) => void): HT
   announcements.setAttribute('aria-labelledby', announcementsTitle.id)
   const tracksRows = element('div', 'admin-overview-recent-rows')
   const announcementRows = element('div', 'admin-overview-recent-rows')
-  const tracksStatus = element('p', 'admin-muted', 'Loading published tracks…')
-  tracksStatus.setAttribute('role', 'status')
-  const announcementsStatus = element('p', 'admin-muted', 'Loading announcements…')
-  announcementsStatus.setAttribute('role', 'status')
+  const tracksStatus = statusText('admin-muted', 'Loading published tracks…')
+  const announcementsStatus = statusText('admin-muted', 'Loading announcements…')
   tracks.append(tracksTitle, tracksStatus, tracksRows,
     button('Open marketplace', 'admin-overview-recent-market', () => open('market'), 'tf-menu-action'))
   announcements.append(announcementsTitle, announcementsStatus, announcementRows,

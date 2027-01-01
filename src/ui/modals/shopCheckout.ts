@@ -4,7 +4,7 @@ import { resolveOffer } from '@/domain/progression/shopOffers'
 import type { ShopKey } from '@/domain/progression/shopCatalog'
 import { createPaintQuantity } from '@/ui/components/paintQuantity'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { ShopStorefrontModel, ShopStorefrontRequest } from './shopStorefrontModel'
 
@@ -54,8 +54,7 @@ export function createShopCheckout(model: ShopStorefrontModel, draft: ShopChecko
     const current = quoteCheckout(model, draft)
     if (current.ok && !model.unavailable) review(current.review)
   }, 'primary')
-  const status = element('p', 'shop-note')
-  status.setAttribute('role', 'status')
+  const status = statusText('shop-note')
   const quantities = element('div', 'shop-quantity-rows')
   if (needed === undefined || needed > 0) appendQuantities({ quantities, status, review: buttons }, model, draft, stacks, needed)
   else {

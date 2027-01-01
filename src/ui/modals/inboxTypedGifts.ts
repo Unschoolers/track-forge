@@ -9,7 +9,7 @@ import { PAINT_COLORS, PAINT_IDS, type PaintReward } from '@/domain/progression/
 import { vehicleSkinDefinition } from '@/domain/progression/vehicleSkins'
 import { CAREER_REACTIONS } from '@/domain/progression/careerReactions'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 
 export interface TypedGiftAccess {
   list(cursor: string | undefined, signal: AbortSignal): Promise<GiftHistoryPage>
@@ -118,8 +118,7 @@ async function loadRemainingGiftPages(
 }
 
 function giftStatus(): HTMLParagraphElement {
-  const status = element('p', 'inbox-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('inbox-status')
   return status
 }
 

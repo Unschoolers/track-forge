@@ -1,6 +1,6 @@
 import { artIdentity } from './racerIdentity'
 import './artworkManager.css'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { artworkInventory, type ArtworkRow } from './artworkInventory'
 import { artworkDetails } from './artworkDetails'
@@ -70,8 +70,7 @@ export function createArtworkManager(client: RacerClient, open: (key: string) =>
   search.type = 'search'; search.placeholder = 'Search racer, rarity or ID'
   search.setAttribute('aria-label', search.placeholder)
   const grid = element('div', 'art-manager')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const retry = createMenuAction('Reload artwork', 'art-reload', () => { void refresh() })
   retry.hidden = true
   let tab: Tab = 'active', rows: ArtworkRow[] = [], generation = 0

@@ -4,7 +4,7 @@ import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS, TOPPER_ICONS, type PlayerIdenti
 import { ANTENNA } from '@/presentation/topperAtlas'
 import { vehicleBitmapBounds, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createTopperChoices, createTopperMarker } from '@/ui/components/playerTopperPicker'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
 const notices = new WeakMap<HTMLElement, HTMLElement>()
@@ -58,8 +58,7 @@ export function createTopperSelectionModal(
     draft = identity
     renderPreview()
   })
-  const notice = element('p', 'name-error')
-  notice.setAttribute('role', 'status')
+  const notice = statusText('name-error')
   notices.set(frame.overlay, notice)
   refreshTopperSelectionModal(frame.overlay, state)
   frame.body.append(preview, choices, notice)

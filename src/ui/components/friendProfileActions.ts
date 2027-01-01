@@ -1,13 +1,12 @@
 import type { Friend } from '@/domain/progression/friends'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createRacerPortrait } from './racerPortrait'
 
 export function createFriendProfileActions(friend: Friend, onOpen: () => void) {
   const panel = createUiSurface('div', 'friends-profile-actions', 'dense')
   panel.id = `friend-profile-${friend.id}`
   panel.hidden = true
-  const status = element('p', 'friends-profile-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('friends-profile-status')
   const fallback = element('input', 'friends-profile-fallback')
   fallback.readOnly = true
   fallback.hidden = true

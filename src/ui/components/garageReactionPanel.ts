@@ -3,7 +3,7 @@ import { CAREER_REACTIONS, isCareerReaction, ownsReaction, reactionLabel, replac
 import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { createRaceReaction } from './raceReaction'
 import type { ReactionGarageActions } from './reactionGarageActions'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 function reactionRequirement(id: RaceReaction): string {
@@ -13,14 +13,9 @@ function reactionRequirement(id: RaceReaction): string {
 export function createGarageReactionPanel(actions: ReactionGarageActions) {
   const root = createUiSurface('section', 'garage-reactions-panel', 'dense')
   root.setAttribute('aria-label', 'Race reaction collection')
-  const slots = createUiSurface('div', 'garage-reaction-slots')
-  slots.setAttribute('role', 'group')
-  slots.setAttribute('aria-label', 'Equipped reaction slots')
-  const collection = createUiSurface('div', 'garage-reaction-collection')
-  collection.setAttribute('role', 'group')
-  collection.setAttribute('aria-label', 'All race reactions')
-  const status = element('p', 'garage-reaction-hint')
-  status.setAttribute('role', 'status')
+  const slots = labelGroup(createUiSurface('div', 'garage-reaction-slots'), 'Equipped reaction slots')
+  const collection = labelGroup(createUiSurface('div', 'garage-reaction-collection'), 'All race reactions')
+  const status = statusText('garage-reaction-hint')
   let selected = 0
   let error = ''
   function refresh() {

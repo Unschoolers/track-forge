@@ -6,7 +6,7 @@ import type { ArcadeBoard, ArcadeCard } from '@/domain/playground/arcade'
 import type { PlaygroundLevel } from '@/domain/playground/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { createHomeHeroIcon } from '@/ui/components/homeNavigationIcon'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { createModalFrame, type ModalFrame } from '@/ui/modals/modalFrame'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
 import { arcadeGarage } from './arcadeGarage'
@@ -82,8 +82,7 @@ export class ArcadePanel {
     const state = controller.snapshot()
     const initial = this.selectedCar ?? state.preferences.car
     const challenge = arcadeChallenge(card.name, geometry)
-    const feedback = element('p', 'play-feedback')
-    feedback.setAttribute('role', 'status')
+    const feedback = statusText('play-feedback')
     const standings = arcadeStandings(card.kind, state)
     const check = verificationStatus(frame, card.name, () => { void load(true) })
     const layout = element('div', 'arcade-layout')

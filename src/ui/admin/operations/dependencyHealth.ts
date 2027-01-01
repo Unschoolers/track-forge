@@ -1,5 +1,5 @@
 import { adminStatus } from '../adminComponents'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import './operations.css'
 import type { CheckState } from './productionStatus'
 
@@ -37,8 +37,7 @@ export function serviceRow(title: string, status: string, explanation: string, t
 
 export function createDependencyHealth(request: () => Promise<unknown>, isCurrent: () => boolean, onCheck?: (state: CheckState) => void, apiRow?: HTMLElement) {
   const section = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
-  const state = element('p', 'admin-muted', 'Checking dependencies…')
-  state.setAttribute('role', 'status')
+  const state = statusText('admin-muted', 'Checking dependencies…')
   const grid = element('div', 'admin-operations-grid')
   if (apiRow) grid.append(apiRow)
   const dependencies = element('div', 'admin-operations-grid')

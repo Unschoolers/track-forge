@@ -2,13 +2,12 @@ import { saveJsonFile } from '@/infrastructure/export/trackExport'
 import { normalizeDriftLayout } from '@/domain/race/driftLayouts'
 import type { AppSnapshot, DriftDraft } from '@/application/appState'
 import { driftLayout } from '@/application/editor/driftDraft'
-import { element } from '@/ui/dom'
+import { element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 export function driftExport(state: AppSnapshot, draft: DriftDraft) {
   const section = element('div', 'editor-drift-settings')
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const save = createMenuAction('Export for Cup Studio', 'drift-export-cup', () => { void exportCourse() })
   async function exportCourse() {
     save.disabled = true

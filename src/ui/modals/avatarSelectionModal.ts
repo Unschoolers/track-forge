@@ -2,7 +2,7 @@ import { profileAvatarContext } from '@/application/progression/profileAvatarCon
 import type { AppSnapshot } from '@/application/appState'
 import { profileAvatarOptions, selectedProfileAvatarId } from '@/domain/progression/profileAvatars'
 import { createAvatarPicker } from '@/ui/components/avatarPicker'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 type PickerState = { draft: string | null; equipped: string | null; body: HTMLElement; notice: HTMLElement; save: HTMLButtonElement }
@@ -23,8 +23,7 @@ export function refreshAvatarSelectionModal(modal: HTMLElement, state: AppSnapsh
 export function createAvatarSelectionModal(state: AppSnapshot, select: (avatarId: string | null) => void, close: () => void): HTMLElement {
   const frame = createModalFrame('Avatar', 'Choose your racer portrait.', close, 'avatar-selection-modal')
   const body = element('div', 'avatar-picker-container')
-  const notice = element('p', 'name-error')
-  notice.setAttribute('role', 'status')
+  const notice = statusText('name-error')
   const equipped = selectedProfileAvatarId(profileAvatarContext(state))
   const picker: PickerState = { draft: equipped, equipped, body, notice, save: button('Save avatar', 'save-avatar', () => select(picker.draft), 'button button-primary') }
   pickerStates.set(frame.overlay, picker)

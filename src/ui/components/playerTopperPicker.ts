@@ -1,6 +1,6 @@
 import { TOPPER_COLORS, TOPPER_ICONS, type PlayerIdentity, type TopperColor, type TopperIcon } from '@/application/multiplayer/playerIdentity'
 import { TOPPER_ATLAS_COLUMNS, TOPPER_ATLAS_ROWS, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive } from '@/ui/dom'
 
 const FULL_PERCENT = 100
 
@@ -17,9 +17,7 @@ export function createTopperMarker(identity: PlayerIdentity): HTMLSpanElement {
 }
 
 function choiceGroup(label: string, className: string): HTMLElement {
-  const group = createUiSurface('div', `topper-options ${className}`, 'dense')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', label)
+  const group = labelGroup(createUiSurface('div', `topper-options ${className}`, 'dense'), label)
   return group
 }
 
@@ -32,8 +30,7 @@ export function createTopperChoices(initial: PlayerIdentity, change: (identity: 
   const sync = () => {
     for (const choice of root.querySelectorAll<HTMLButtonElement>('button')) {
       const selected = choice.dataset.icon === draft.icon || choice.dataset.color === draft.color
-      choice.classList.toggle('active', selected)
-      choice.setAttribute('aria-pressed', String(selected))
+      setChoiceActive(choice, selected)
       const icon = choice.dataset.icon as TopperIcon | undefined
       const marker = choice.querySelector('.topper-marker')
       if (icon) marker?.replaceWith(createTopperMarker({ icon, color: draft.color }))

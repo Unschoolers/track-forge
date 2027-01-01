@@ -30,7 +30,7 @@ import { createPaintCollection, type ConvertPaint } from '@/ui/components/paintC
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
-import { element, button, createUiSurface } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 import { createModalFrame, setModalTitle } from '@/ui/modals/modalFrame'
@@ -276,8 +276,7 @@ function createGarageFooter(frame: GarageFrame, state: GarageState, mode: Garage
     reset.focus()
   }
   const reset = createGarageReset(mode.resultRematch, () => prompt.show('reset'), applyReset)
-  const status = element('p', 'garage-save-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('garage-save-status')
   const save = createMenuAction('Save', 'garage-save', saveDraft, saveStyle)
   skipMenuClick(save)
   const raceAgain = createMenuAction(startLabel, startAction, () => {

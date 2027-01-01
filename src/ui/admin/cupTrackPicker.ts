@@ -2,7 +2,7 @@ import type { DriftRules } from '@/domain/model'
 import { validDriftRules } from '@/domain/race/driftRules'
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { createTrackCardCopy, createTrackPreview } from '@/ui/components/trackSummary'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 
 export type CupTrackRequest = (body?: Record<string, unknown>) => Promise<unknown>
 type Source = 'mine' | 'community'
@@ -50,9 +50,7 @@ function selectionFrom(value: unknown, expected: Item): Selected {
 function pickerFields() {
   const root = element('details', 'admin-cup-track-picker')
   const summary = element('summary', 'admin-announcement-input admin-cup-track-summary', 'Choose a track')
-  const tabs = createUiSurface('div', 'admin-category admin-cup-track-tabs')
-  tabs.setAttribute('role', 'group')
-  tabs.setAttribute('aria-label', 'Track source')
+  const tabs = labelGroup(createUiSurface('div', 'admin-category admin-cup-track-tabs'), 'Track source')
   const form = element('form', 'admin-cup-track-search')
   const search = element('input', 'admin-announcement-input')
   search.type = 'search'
@@ -76,8 +74,7 @@ function pickerFields() {
   const submit = button('Search', 'admin-cup-track-search', () => undefined, 'tf-menu-action')
   submit.type = 'submit'
   form.append(search, submit, kind, sort)
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const results = element('div', 'admin-cup-track-results')
   const pages = element('div', 'admin-actions')
   root.append(summary, tabs, form, status, results, pages)

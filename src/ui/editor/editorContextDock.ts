@@ -29,7 +29,7 @@ import type { SceneryVariant } from '@/domain/track/sceneryTransform'
 import { sceneryThumbnail } from '@/presentation/environments/sceneryBitmapArt'
 import { sceneryVariants } from './sceneryVariants'
 import { editorIcon, editorIconButton } from './editorIcons'
-import { button, element } from '@/ui/dom'
+import { button, element, labelGroup } from '@/ui/dom'
 
 interface SegmentedButtonChoice<Value extends string | number> {
   readonly value: Value
@@ -51,9 +51,7 @@ export function createSegmentedButtons<Value extends string | number>(
   label: string,
   choices: readonly SegmentedButtonChoice<Value>[],
 ): HTMLElement {
-  const group = element('div', 'editor-segmented-buttons')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', label)
+  const group = labelGroup(element('div', 'editor-segmented-buttons'), label)
 
   for (const choice of choices) {
     const control = button(

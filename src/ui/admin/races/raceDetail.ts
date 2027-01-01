@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { receiptHeader } from './racePresentation'
 import { adminMetric } from '../adminComponents'
 import { appendStructuredValue } from '../technicalValue'
@@ -81,8 +81,7 @@ function rawEvidence(race: RaceDetail) {
     appendStructuredValue(content, race, 0)
     disclosure.append(content)
   })
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const copy = button('Copy evidence', 'admin-race-copy', () => { void copyEvidence() }, 'tf-menu-action')
   async function copyEvidence(): Promise<void> {
     try {

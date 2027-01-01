@@ -1,6 +1,6 @@
 import type { StudioRecord, StudioSummary } from '@/domain/contentStudio/catalog'
 import { createStoredZip, MAX_STORED_ZIP_BYTES, type ZipEntry } from '@/infrastructure/export/storedZip'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import type { RacerClient } from './racerClient'
 
 type ArtClient = Pick<RacerClient, 'listAssets' | 'readAsset'>
@@ -78,8 +78,7 @@ export function downloadRigArchive(bytes: Uint8Array<ArrayBuffer>, filename: str
 
 export function createLegendaryArtworkExporter(client: ArtClient) {
   const root = element('div', 'racer-rig-row')
-  const status = element('p', 'admin-status racer-rig-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status racer-rig-status')
   const action = button('Export Legendary artwork', 'racer-rig-export-legendary', () => { void run() }, 'tf-menu-action')
   let active: AbortController | undefined
   root.append(action, status)

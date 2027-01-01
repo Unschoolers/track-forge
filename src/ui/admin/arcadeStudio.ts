@@ -1,7 +1,7 @@
 import { ARCADE_KINDS, type ArcadeCard, type ArcadeDraft, type ArcadeKind, type ArcadeStudio } from '@/domain/playground/arcade'
 import { decodeArcadeLevel, decodeArcadeStudio } from '@/domain/playground/arcadeWire'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { arcadePreview } from '@/ui/playground/arcadePreview'
 import { GAMES } from '@/ui/playground/catalog'
@@ -90,8 +90,7 @@ function publicationMessage(change: Change | undefined) {
 
 export function createArcadeStudio(request: Request) {
   const root = createUiSurface('section', 'arcade-studio', 'dense')
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const slots = element('div', 'arcade-studio-slots')
   const geometry = new TrackGeometryService()
   let pending = false

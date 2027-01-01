@@ -1,6 +1,6 @@
 import { canScheduleSeason } from '@/domain/race/cupCalendarAdjustment'
 import { winterSeason, type SeasonCommand, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { FramingClient } from './cardFraming'
 import { createSeasonEditor } from './editor'
@@ -119,8 +119,7 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
   const root = createUiSurface('section', 'season-author', 'dense')
   const actions = element('div', 'season-create')
   const body = element('div', 'season-author-body')
-  const status = element('p', 'season-hint')
-  status.setAttribute('role', 'status')
+  const status = statusText('season-hint')
   const artwork = createSeasonEditor(client)
   const lineup = createSeasonLineup(client.read, () => library.current.definition, update, client.listBackgrounds)
   const controls = element('fieldset')

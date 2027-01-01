@@ -1,5 +1,5 @@
 import { lookupFields, lookupPanel } from '../playerLookup'
-import { button, element } from '@/ui/dom'
+import { button, element, selectWithOptions } from '@/ui/dom'
 import type { RaceLookup } from './raceEvidence'
 
 function input(label: string, placeholder: string, max: number) {
@@ -11,22 +11,13 @@ function input(label: string, placeholder: string, max: number) {
   field.maxLength = max
   return field
 }
-function select(label: string, options: readonly (readonly [string, string])[]) {
-  const field = element('select', 'admin-announcement-input')
-  field.setAttribute('aria-label', label)
-  for (const [value, text] of options) {
-    const option = element('option', '', text)
-    option.value = value
-    field.append(option)
-  }
-  return field
-}
 export function raceSearch(initial: RaceLookup | undefined, load: () => void) {
   const root = lookupPanel('race', 'Find a race', 'Check XP and stars for a player’s last 32 races.')
   const form = element('form', 'admin-race-search')
   const fields = lookupFields('Player lookup by', initial)
   const course = input('Canonical course key', 'Course key (optional)', 64)
-  const raceMode = select('Race mode', [['', 'All modes'], ['normal', 'Normal'], ['ghost', 'Ghost'], ['time-trial', 'Time trial']])
+  const raceMode = selectWithOptions('admin-announcement-input',
+    [['', 'All modes'], ['normal', 'Normal'], ['ghost', 'Ghost'], ['time-trial', 'Time trial']], 'Race mode')
   const raceId = input('Exact race ID', 'Race ID (optional)', 36)
   const search = button('Inspect races', 'admin-race-search', load, 'tf-menu-action tf-menu-action--primary')
   form.addEventListener('submit', event => { event.preventDefault(); load() })

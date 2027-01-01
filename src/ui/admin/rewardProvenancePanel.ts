@@ -1,6 +1,6 @@
 import { FORGE_PASS } from '@/domain/progression/winterEdition'
 import { decodeRewardGrant, type RewardGrant } from '@/domain/progression/rewardGrant'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import './rewardProvenancePanel.css'
 
 type Request = (body: Record<string, unknown>) => Promise<unknown>
@@ -73,9 +73,7 @@ function createProvenanceView(actions: ProvenanceActions) {
   body.hidden = true
   const toggle = button('Reward provenance', 'admin-provenance-toggle', actions.toggle, 'tf-menu-action')
   toggle.setAttribute('aria-expanded', 'false')
-  const filters = element('div', 'admin-actions')
-  filters.setAttribute('role', 'group')
-  filters.setAttribute('aria-label', 'Reward sources')
+  const filters = labelGroup(element('div', 'admin-actions'), 'Reward sources')
   const all = button('All sources', 'admin-provenance-all', () => actions.select(false), 'tf-menu-action')
   const winter = button(FORGE_PASS.title, 'admin-provenance-winter', () => actions.select(true), 'tf-menu-action')
   filters.append(all, winter)
@@ -84,8 +82,7 @@ function createProvenanceView(actions: ProvenanceActions) {
   const testLabel = element('label', 'admin-provenance-test')
   testLabel.append(test, element('span', '', 'Include test grants'))
   test.addEventListener('change', () => actions.setTest(test.checked))
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const list = element('ul', 'admin-provenance-list')
   const more = button('Load more', 'admin-provenance-more', actions.load, 'tf-menu-action')
   more.hidden = true

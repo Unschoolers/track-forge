@@ -1,3 +1,4 @@
+import { adminField } from './adminComponents'
 import { moveCupTrack } from '@/domain/race/cupLineup'
 import { createDriftCupPrivateDraft, MAX_DRIFT_CALIBRATION_BYTES } from '@/domain/race/driftCupPrivateDraft'
 import type { DriftCupCalibrationCourse, DriftCupCalibrationMode, DriftCupCalibrationReport } from '@/domain/race/driftLineEvidence'
@@ -5,7 +6,7 @@ import type { DriftLinePreview } from '@/domain/race/driftLinePreview'
 import { createCupLineProgress } from './cupLineProgress'
 import { createDriftCupLineMap } from './driftCupLineMap'
 import { validCupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import './driftCupStudio.css'
 
 interface StudioFile { title: string; calibration: DriftCupCalibrationReport; previews: readonly DriftLinePreview[] }
@@ -50,11 +51,6 @@ function replayProgress() {
   return { host, update, clear }
 }
 
-function field(label: string, control: HTMLElement) {
-  const wrapper = element('label', 'admin-announcement-field', label)
-  wrapper.append(control)
-  return wrapper
-}
 
 function points(value: number): string {
   return value.toLocaleString('en-CA', { maximumFractionDigits: 1 })
@@ -91,7 +87,7 @@ function roundCard(course: DriftCupCalibrationCourse, { index, count, included, 
   include.type = 'checkbox'
   include.checked = included
   include.addEventListener('change', () => actions.toggle(include.checked))
-  heading.append(field(`Round ${index + 1} · ${course.name}`, include))
+  heading.append(adminField(`Round ${index + 1} · ${course.name}`, include))
   const info = element('p', 'admin-muted', `${course.layout.laps} lap(s) · ${course.layout.seconds}s · ${course.layout.routeKind}`)
   const controls = element('div', 'admin-actions')
   const earlier = button('Earlier', `drift-move-up-${index}`, () => actions.move(-1), 'tf-menu-action')
@@ -130,12 +126,11 @@ function studioFields() {
   title.placeholder = 'Cup title'
   const form = createUiSurface('section', 'admin-cup-section', 'dense')
   const setup = element('p', 'admin-drift-setup')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   status.setAttribute('aria-label', 'Drift Studio status')
   const rounds = element('div', 'admin-cup-round-list')
   const readiness = element('p', 'admin-cup-readiness')
-  form.append(field('Cup title', title), setup, rounds, readiness)
+  form.append(adminField('Cup title', title), setup, rounds, readiness)
   form.hidden = true
   return { file, title, form, setup, status, rounds, readiness }
 }
@@ -201,7 +196,7 @@ export function createDriftCupStudio(current: () => boolean, download: Download,
   form.append(save)
   panel.append(element('h2', '', 'Drift Cup Studio'),
     element('p', 'admin-muted', 'Import line calibration to assemble a single-car Cup. Each round shows the best clean score found for each pedal mode.'),
-    field('Calibration report or private Drift draft', file), status, progress.host, form)
+    adminField('Calibration report or private Drift draft', file), status, progress.host, form)
   sync()
   return panel
 }

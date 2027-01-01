@@ -2,7 +2,7 @@ import type { CarId } from '@/domain/carId'
 import type { RacerRecord } from '@/domain/contentStudio/racers'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
 import { WINTER_DRIVER_LABEL } from '@/domain/progression/winterCards'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createSeasonCards } from '../seasonStudio/editor'
 import type { RacerClient } from './racerClient'
@@ -34,8 +34,7 @@ export function createRacerArtworkSets(client: RacerClient, car: CarId, cup: Edi
   const winter = createMenuAction(FORGE_PASS.title, 'racer-set-winter', () => select(true))
   const season = element('div', 'racer-winter-set')
   const cards = createSeasonCards(client.framing, car)
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const back = createMenuAction('‹ Racers', 'racer-back', cup.leave)
   const title = element('h3', '', `${WINTER_DRIVER_LABEL[car]} Racer`)
   const hint = element('span', '', 'Tap a card to edit its background and placement.')

@@ -1,7 +1,7 @@
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { createSocialIcon } from '@/ui/components/socialIcon'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
 interface AddFriendAccess {
@@ -35,8 +35,7 @@ function createForm(close: () => void, find: () => void, send: () => void, reset
     input.focus()
     input.select()
   })
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const search = button('Find player', 'friends-find', find, 'button button-primary')
   const request = button('Send friend request', 'friends-request', send, 'button button-primary')
   form.append(field, result, status, search, request)

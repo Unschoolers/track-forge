@@ -2,7 +2,7 @@ import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import { cardAsset, type AssetRef, type RacerCardSource, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
 import type { AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle } from '@/domain/race/weeklyCupConfiguration'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import type { RacerClient } from './contentStudio/racerClient'
 import { artIdentity, racerIdentity } from './contentStudio/racerIdentity'
 import { createCupArtworkPreview, readCupArtworkPreview } from './cupRewardArtworkPreview'
@@ -57,8 +57,7 @@ function artworkDialogView(title: string, racer: RacerRef, confirmArtwork: () =>
   const select = element('select', 'admin-announcement-input')
   const field = element('label', 'admin-announcement-field', 'Saved Legendary revision')
   field.append(select)
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const previews = element('div', 'admin-legendary-comparison')
   const before = createCupArtworkPreview('Current art', 'Loading…')
   const after = createCupArtworkPreview('Replacement', 'Choose a revision')

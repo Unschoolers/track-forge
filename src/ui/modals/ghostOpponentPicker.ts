@@ -1,6 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
-import { button, element } from '@/ui/dom'
+import { button, element, labelGroup } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
 function choice(action: string, select: () => void) {
@@ -20,9 +20,7 @@ function choice(action: string, select: () => void) {
 
 /** Explicit creator intent belongs to this preparation screen, never saved preferences. */
 export function ghostOpponentPicker(read: () => AppSnapshot, preferences: (next: AppSnapshot['preferences'], opponent?: 'personal' | 'creator') => void) {
-  const group = element('div', 'ghost-opponents')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', 'Ghost opponent')
+  const group = labelGroup(element('div', 'ghost-opponents'), 'Ghost opponent')
   const initial = read()
   let chosen: Pick<AppSnapshot['preferences'], 'car'> & { track: AppSnapshot['currentTrack'] } | undefined =
     initial.raceAgainSelection?.trackId === initial.currentTrack?.id && initial.raceAgainSelection?.ghostOpponent === 'creator'

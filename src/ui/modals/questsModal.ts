@@ -9,7 +9,7 @@ import { createRewardProgress, createRewardStatus } from '@/ui/components/reward
 import { questFeaturedPaintCar, type QuestSnapshot } from '@/application/progression/questService'
 import { appendFeaturedGoal, questLabel } from '@/ui/components/featuredQuestGoals'
 import { questClaimed, questCount, QUEST_BONUS_TARGET, claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_OBJECTIVES, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
@@ -311,8 +311,7 @@ function createLiveEventsSection(events: readonly LiveEventProgress[] | undefine
     return section
   }
   if (loading) {
-    const status = element('p', 'quest-live-events-status', 'Loading live events…')
-    status.setAttribute('role', 'status')
+    const status = statusText('quest-live-events-status', 'Loading live events…')
     section.append(status)
     return section
   }
