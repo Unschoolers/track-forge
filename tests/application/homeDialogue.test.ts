@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHomeDialogue } from '@/application/homeDialogue'
 import { RACER_REPLY_DELAY_MS } from '@/application/racerReply'
 import type { PlayerDialogueMemory } from '@/domain/dialogue/playerMemory'
-import type { KeyValueStore } from '@/application/ports/storage'
 import { BUNDLED_RACERS } from '@/domain/dialogue/identity'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
 import { BrowserDialogueRepository } from '@/infrastructure/storage/dialogueRepository'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const racer = 'blue-racer'
 const profile = { voice: 'cool' as const, topic: 'racing' as const }
@@ -20,18 +20,6 @@ function memory(id: number, story = 'late-apex'): DialogueMemory {
 	}
 }
 
-function memoryStore(): KeyValueStore {
-	const values = new Map<string, string>()
-	return {
-		get: (key) => values.get(key) ?? null,
-		set: (key, value) => {
-			values.set(key, value)
-			return true
-		},
-		remove: (key) => values.delete(key),
-	}
-}
-
 function deferred<T>() {
 	let resolve!: (value: T) => void
 	const promise = new Promise<T>((done) => {
@@ -40,7 +28,7 @@ function deferred<T>() {
 	return { promise, resolve }
 }
 
-function setup(storage = memoryStore()) {
+function setup(storage = memoryStorage()) {
 	let owner: string | undefined = 'owner-a'
 	let online = true
 	let summary: PlayerDialogueMemory | undefined
@@ -134,7 +122,7 @@ describe('home dialogue', () => {
   })
 
   it('lets the player retry a failed save and persists the choice before revealing the reaction', async () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     vi.spyOn(storage, 'set').mockReturnValueOnce(false)
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const app = setup(storage)
@@ -324,7 +312,7 @@ describe('home dialogue', () => {
     { method: 'GET', previouslySynced: true },
     { method: 'POST', previouslySynced: false },
   ])('preserves a completed abandoned-race answer after restart and stale $method history', async ({ previouslySynced }) => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     const initial = setup(storage)
     const race: PlayerDialogueMemory = {
       markdown: '## Past\n- Left the race at Overlook.',

@@ -1,6 +1,6 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { decodeWeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { gameUser } from '../../src/auth/auth.js'
@@ -17,11 +17,8 @@ vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (week?: string, method = 'GET', origin?: string) => ({
-  method, headers: new Headers(origin ? { origin } : {}),
-  query: new URLSearchParams(week === undefined ? {} : { week }),
-}) as unknown as HttpRequest
+const context = testContext()
+const request = (week?: string, method = 'GET', origin?: string) => testRequest(method, { headers: origin ? { origin } : {}, query: week === undefined ? {} : { week } })
 
 beforeEach(() => {
   vi.useFakeTimers()

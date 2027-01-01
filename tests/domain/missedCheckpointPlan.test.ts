@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { forwardRecoveryDistance, planMissedCheckpointRecovery } from '@/domain/race/recoveryCheckpoints'
 import { resetMissedCheckpoint } from '@/domain/race/raceRecovery'
-import { createRace } from '@/domain/race/raceFactory'
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { asTrackId } from '@/domain/model'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -10,7 +10,7 @@ const track = createStarterTrack(asTrackId('missed-recovery-plan'), 1)
 const path = buildRoadPath(track.points, track.terrain)
 
 describe('missed checkpoint recovery planning', () => {
-  const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 2 })
+  const race = quarterCheckpointRace(path, 2)
   const player = race.vehicles.find(vehicle => vehicle.player)
   if (!player) throw new Error('Missing race player fixture')
 

@@ -1,3 +1,4 @@
+import { cupRaceProofTape, verifiedCupRaceResult } from './cupProofScenario.js'
 import { randomUUID } from 'node:crypto'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { readVerifiedLeaderGhost } from '../../src/cups/cupVerifiedLeaderGhost.js'
@@ -17,7 +18,7 @@ import { admitStagedCupProof, releaseResolvedCupProof, requireAdmittedCupProof }
 import { finalizeVerifiedCup } from '../../src/cups/cupFinalization.js'
 import { readCupLifecycle } from '../../src/cups/cupLifecycleStore.js'
 import { readCupManifest, lockCupForResult } from '../../src/cups/weeklyCupManifestStore.js'
-import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
+import type { RaceProofSession } from '../../src/verification/replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
 import { CupVerifiedProofProcessor } from '../../src/cups/cupVerifiedProofProcessor.js'
@@ -184,7 +185,7 @@ function fixture() {
   const session: RaceProofSession = { userId, sessionId: '12345678-1234-1234-1234-123456789abc',
     trackId: authorized.trackId, revision: authorized.revision, physicsVersion: attempt.physicsVersion,
     issuedAt: attempt.issuedAt, expiresAt: attempt.issuedAt + 900000, setup: { ...authorized.race, seed: 1 } }
-  const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const raw = cupRaceProofTape(session.sessionId)
   return { attempt, session, raw, receivedAt }
 }
 
@@ -199,7 +200,7 @@ it('recovers both ambiguous persistence boundaries, preserves original receipt a
   await expect(admitStagedCupProof(config, ref, () => snapshot.endsAt + 1)).resolves.toMatchObject({ receivedAt })
   await expect(requireAdmittedCupProof(config, ref)).resolves.toMatchObject({ fingerprint: job.fingerprint })
   await expect(stageCupProofAdmission(config, { ...input, receivedAt: snapshot.endsAt + 1 })).resolves.toMatchObject({ receivedAt })
-  const changed = JSON.stringify({ version: 1, sessionId: input.session.sessionId, controls: [[61, 0, 1, 0, 0]] })
+  const changed = cupRaceProofTape(input.session.sessionId, 61)
   await expect(stageCupProofAdmission(config, { ...input, raw: changed })).rejects.toMatchObject({ status: 409 })
 })
 
@@ -236,14 +237,7 @@ async function processorFixture() {
   const verify = vi.fn(async (request: ReplayWorkerRequest): Promise<VerifiedProof> => {
     expect(request.receivedAt).toBe(receivedAt)
     expect(request.raw).toBe(job.raw)
-    const session = request.session
-    return { userId, sessionId: session.sessionId, finishedAt: receivedAt,
-      timeMicros: 100_000, proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
-      category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
-        car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
-        build: 'stock', direction: 'forward', routeKind: 'circuit' },
-      frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
-        { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+    return verifiedCupRaceResult(request, 100_000, { userId, finishedAt: receivedAt })
   })
   const processor = new CupVerifiedProofProcessor({ config, course: async () => content, verify, now: () => now })
   return { ref, job, processor, verify, advance: (ms: number) => { now += ms } }
@@ -316,9 +310,7 @@ it('fences an obsolete worker even when it returns a definitive rejection after 
 
 
 it('discovers a verified round whose ordered receipt was not committed before a crash', async () => {
-  const { attempt, ref, first, rawFor, processor } = orderedFixture()
-  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
-  await changeOrderedCupAttempt(config, ref, async () => initial)
+  const { ref, first, rawFor, processor } = await issuedFirstRoundFixture()
   const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
   const jobRef = { userId, jobId: job.id }
   await processor.process(jobRef)
@@ -358,26 +350,35 @@ function orderedFixture(verified = false, timeMicros = 100_000) {
   }
   const first = sessionFor(0, attempt.issuedAt)
   const second = sessionFor(1, receivedAt)
-  const rawFor = (session: RaceProofSession) => JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const rawFor = (session: RaceProofSession) => cupRaceProofTape(session.sessionId)
   let processingTime = receivedAt
   const processor = new CupVerifiedProofProcessor({ config, course: async job => job.session.trackId === first.trackId ? content : secondContent,
-    now: () => processingTime, verify: async request => {
-      const { session } = request
-      return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros,
-        proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
-        category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
-          car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
-          build: 'stock', direction: 'forward', routeKind: 'circuit' },
-        frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
-          { t: timeMicros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
-    } })
+    now: () => processingTime, verify: async request => verifiedCupRaceResult(request, timeMicros, { userId }) })
   return { attempt, ref, first, second, rawFor, processor, selectedRevision, afterCutoff: () => { processingTime = snapshot.endsAt + 1000 } }
 }
 
-it('atomically binds a staged tape, resumes an intermediate receipt and preserves the final score fence', async () => {
-  const { attempt, ref, first, second, rawFor, processor, selectedRevision, afterCutoff } = orderedFixture()
+async function issuedFirstRoundFixture(verified = false) {
+  const fixture = orderedFixture(verified)
+  const { attempt, ref, first } = fixture
   const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
   await changeOrderedCupAttempt(config, ref, async () => initial)
+  return fixture
+}
+
+async function pauseOrderedProofAdmission(input: Parameters<typeof submitOrderedCupProof>[1]) {
+  const entered = Promise.withResolvers<void>()
+  const paused = Promise.withResolvers<void>()
+  vi.mocked(lockCupForResult).mockImplementationOnce(async () => {
+    entered.resolve()
+    await paused.promise
+  })
+  const submission = submitOrderedCupProof(config, input, () => receivedAt)
+  await entered.promise
+  return { submission, resume: paused.resolve }
+}
+
+it('atomically binds a staged tape, resumes an intermediate receipt and preserves the final score fence', async () => {
+  const { ref, first, second, rawFor, processor, selectedRevision, afterCutoff } = await issuedFirstRoundFixture()
   const input = { ...ref, sessionId: first.sessionId, raw: rawFor(first) }
   loseBatch = true
   await expect(submitOrderedCupProof(config, input, () => receivedAt)).rejects.toThrow('Lost batch acknowledgement')
@@ -474,9 +475,7 @@ it('persists the five-restart allowance and fences replaced sessions', async () 
 })
 
 it('recovers a rejected ordered round after a crash without losing the discovery fence', async () => {
-  const { attempt, ref, first, rawFor } = orderedFixture()
-  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
-  await changeOrderedCupAttempt(config, ref, async () => initial)
+  const { ref, first, rawFor } = await issuedFirstRoundFixture()
   const job = await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
   const jobRef = { userId, jobId: job.id }
   const verify = vi.fn(async () => { throw new ReplayProofRejected('Incomplete race') })
@@ -498,9 +497,7 @@ it('recovers a rejected ordered round after a crash without losing the discovery
 
 
 async function completedVerifiedAttempt() {
-  const { attempt, ref, first, second, rawFor, processor, afterCutoff } = orderedFixture(true)
-  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
-  await changeOrderedCupAttempt(config, ref, async () => initial)
+  const { ref, first, second, rawFor, processor, afterCutoff } = await issuedFirstRoundFixture(true)
   await submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
   await resumeOfficialCupRound(config, ref, processor, () => receivedAt)
   await changeOrderedCupAttempt(config, ref, async current => {
@@ -637,16 +634,8 @@ it('recovers withdrawal when the attempt retirement committed but its acknowledg
 })
 
 it('invalidates an in-flight admission CAS even when retirement observed no reservation', async () => {
-  const { attempt, ref, first, rawFor } = orderedFixture(true)
-  const initial = issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt)
-  await changeOrderedCupAttempt(config, ref, async () => initial)
-  let entered!: () => void
-  let resume!: () => void
-  const inside = new Promise<void>(resolve => { entered = resolve })
-  const paused = new Promise<void>(resolve => { resume = resolve })
-  vi.mocked(lockCupForResult).mockImplementationOnce(async () => { entered(); await paused })
-  const submission = submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
-  await inside
+  const { ref, first, rawFor } = await issuedFirstRoundFixture(true)
+  const { submission, resume } = await pauseOrderedProofAdmission({ ...ref, sessionId: first.sessionId, raw: rawFor(first) })
   try {
     await retireOfficialCupAttempt(config, ref)
     expect((await readCupLifecycle(config, week))?.state.writers).toEqual([])
@@ -672,14 +661,7 @@ it('never writes a ghost when a verifier finishes after its proof has been cance
     verify: async request => {
       entered()
       await paused
-      const session = request.session
-      return { userId, sessionId: session.sessionId, finishedAt: request.receivedAt, timeMicros: 100_000,
-        proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, request.raw).controls),
-        category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
-          car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
-          build: 'stock', direction: 'forward', routeKind: 'circuit' },
-        frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
-          { t: 0.1, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+      return verifiedCupRaceResult(request, 100_000, { userId })
     } })
   const work = processor.process(jobRef)
   await started
@@ -858,13 +840,7 @@ it('abandons a pending round without withdrawing an existing best or resetting t
 it('cancels a staged tape on explicit abandonment before the paused admission CAS can recreate a writer', async () => {
   const { attempt, ref, first, rawFor } = orderedFixture(true)
   await changeOrderedCupAttempt(config, ref, async () => issueOrderedCupSession(newOrderedCupAttempt(attempt), first, first.issuedAt))
-  let entered!: () => void
-  let resume!: () => void
-  const inside = new Promise<void>(resolve => { entered = resolve })
-  const paused = new Promise<void>(resolve => { resume = resolve })
-  vi.mocked(lockCupForResult).mockImplementationOnce(async () => { entered(); await paused })
-  const submission = submitOrderedCupProof(config, { ...ref, sessionId: first.sessionId, raw: rawFor(first) }, () => receivedAt)
-  await inside
+  const { submission, resume } = await pauseOrderedProofAdmission({ ...ref, sessionId: first.sessionId, raw: rawFor(first) })
   try {
     expect((await abandonOfficialCupAttempt(config, ref, attempt.id)).abandoning).toBe(true)
   } finally { resume() }

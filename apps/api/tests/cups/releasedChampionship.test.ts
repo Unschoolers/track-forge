@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { newSeason, winterSeason } from '../../../../src/domain/progression/seasonDefinition.js'
 import { publishedSeasons } from '../../src/admin/seasons/registry.js'
 import { readSeasonChampionship } from '../../src/cups/seasonChampionship.js'
@@ -13,10 +13,9 @@ vi.mock('../../src/cups/seasonChampionship.js', () => ({ readSeasonChampionship:
 
 const season = { ...newSeason('76b298c4-39f0-4137-95ad-341d5ab671f4'), title: 'Spring Cup', weeks: [20850, 20857, 20864],
   startsAt: Date.UTC(2027, 0, 25), endsAt: Date.UTC(2027, 1, 15) }
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 function request(seasonId?: string) {
-  const query = new URLSearchParams(seasonId === undefined ? {} : { seasonId })
-  return { method: 'GET', query, headers: new Headers() } as HttpRequest
+  return testRequest('GET', { query: seasonId === undefined ? {} : { seasonId } })
 }
 
 beforeEach(() => {

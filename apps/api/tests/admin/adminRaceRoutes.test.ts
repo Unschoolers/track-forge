@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminRaceHandler } from '../../src/admin/races/adminRaceRoutes.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { registeredPlayerName, resolveChallengeRecipient } from '../../src/auth/playerNames.js'
@@ -16,10 +16,8 @@ vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn(() => ({
 vi.mock('../../src/progression/repository.js', () => ({ readProgress: vi.fn() }))
 vi.mock('../../src/auth/playerNames.js', () => ({ registeredPlayerName: vi.fn(), resolveChallengeRecipient: vi.fn() }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, origin = ADMIN_ORIGIN) => ({
-  method: 'POST', headers: new Headers({ origin }), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const context = testContext()
+const request = (body: unknown, origin = ADMIN_ORIGIN) => testRequest('POST', { headers: { origin }, json: body })
 const id = '12345'
 const raceId = '01234567-0123-0123-0123-0123456789ab'
 const lookup = { mode: 'name', value: 'Driver Name' }

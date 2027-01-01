@@ -1,4 +1,4 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WEEKLY_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { publishedCupRacerArtwork } from '../../src/admin/racerStore.js'
@@ -13,8 +13,8 @@ vi.mock('../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 
 const ref = { id: 'precision-driver', label: 'Precision Driver', revision: 'b'.repeat(64), avatar: { car: 'red', rarity: 'Common' } }
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (week: string, slot: string, id = ref.id, revision = ref.revision) => ({ params: { week, slot, id, revision } }) as unknown as HttpRequest
+const context = testContext()
+const request = (week: string, slot: string, id = ref.id, revision = ref.revision) => testRequest('GET', { params: { week, slot, id, revision } })
 
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')

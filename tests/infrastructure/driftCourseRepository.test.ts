@@ -1,30 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { KeyValueStore } from '@/application/ports/storage'
 import { circuit, normalizeDriftLayout, type Layout, sprint } from '@/domain/race/driftLayouts'
 import { PAINT_SAMPLES } from '@/domain/track/texturePaint'
 import { BrowserDriftCourseRepository } from '@/infrastructure/storage/driftCourseRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
-
-class MemoryStore implements KeyValueStore {
-  readonly values = new Map<string, string>()
-  failRead = false
-  failWrite = false
-
-  get(key: string): string | null {
-    return this.values.get(key) ?? null
-  }
-  getChecked(key: string) {
-    return this.failRead ? { ok: false as const } : { ok: true as const, value: this.get(key) }
-  }
-  set(key: string, value: string): boolean {
-    if (this.failWrite) return false
-    this.values.set(key, value)
-    return true
-  }
-  remove(key: string): boolean {
-    return this.values.delete(key)
-  }
-}
+import { CheckedMemoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const course = (id: string, name: string, layout: Layout = sprint) => ({
   id,
@@ -35,7 +14,7 @@ const course = (id: string, name: string, layout: Layout = sprint) => ({
 
 describe('BrowserDriftCourseRepository', () => {
   it('stores versioned owner-local coordinate-only layouts and advances revisions', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const saved = repository.save('admin-a', course('course-1', '  First   Course ', sprint))
 
@@ -71,7 +50,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('round-trips legacy routes and routes outside the old lot together without changing saved coordinates', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const shortSprint = normalizeDriftLayout({ ...sprint, points: sprint.points.slice(0, 2) })
     const shortCircuit = normalizeDriftLayout({
@@ -88,7 +67,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('promotes coordinate-only libraries that cross the old storage limit', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
     const points = Array.from({ length: 45 }, (_, i) => {
@@ -118,7 +97,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('writes version 2 when artwork is saved and preserves earlier courses on the same key', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
     const legacy = repository.save('admin-a', course('legacy', 'Legacy'))
@@ -136,7 +115,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('keeps the previous library intact when artwork exceeds the new storage budget', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
     const legacy = repository.save('admin-a', course('legacy', 'Legacy'))
@@ -148,7 +127,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('ignores unknown version 1 fields and preserves damaged version 2 data without a rewrite', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const key = `${STORAGE_KEYS.adminDriftCourses}:admin-a`
     const stored = { ...course('legacy', 'Legacy'), revision: 1, layout: { ...sprint, trees: 'bad' } }
@@ -164,7 +143,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('rejects duplicate names and stale updates or removals without changing saved data', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     const saved = repository.save('admin-a', course('course-1', 'First'))
     repository.save('admin-a', course('course-2', 'Second'))
@@ -178,7 +157,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('validates stored envelopes and does not write on unreadable or failed storage', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftCourseRepository(storage)
     storage.failRead = true
     expect(() => repository.list('admin-a')).toThrow(/read/u)
@@ -196,7 +175,7 @@ describe('BrowserDriftCourseRepository', () => {
   })
 
   it('rejects invalid identities, layouts, and revisions', () => {
-    const repository = new BrowserDriftCourseRepository(new MemoryStore())
+    const repository = new BrowserDriftCourseRepository(new CheckedMemoryStorage())
     expect(() => repository.list(' ')).toThrow(/owner/u)
     expect(() => repository.save('admin-a', course('../course', 'First'))).toThrow(/course/u)
     expect(() =>

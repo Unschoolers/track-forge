@@ -2,13 +2,12 @@
 import { assert, expect, it, vi } from 'vitest'
 import { decodeControl, encodeControl, NEARBY_WIRE_PROTOCOL_VERSION, type Control } from '@/application/multiplayer/controlProtocol'
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
-import { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { DEFAULT_PLAYER_IDENTITY as identity } from '@/application/multiplayer/playerIdentity'
 import { decodePose, encodePose, NEARBY_TIRE_ACTIVITY, Packet, POSE_BYTES, RemoteGhost } from '@/application/multiplayer/raceWire'
 import { NearbyPoseSync, type PoseRacer } from '@/application/multiplayer/nearbyPoseSync'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import { NearbyNetwork } from '../fixtures/nearbyNetwork'
-import { nearbyCar, nearbyTrack as track } from '../fixtures/nearbyRace'
+import { createNearbyPair, hostRaceRoom, joinWaitingGuests } from '../fixtures/scenarioNearby'
+import { nearbyCar } from '../fixtures/nearbyRace'
 
 const version = NEARBY_WIRE_PROTOCOL_VERSION
 const ready = { type: 'ready', car: 'blue', identity, accepted: true, choice: 1, protocolVersion: version } satisfies Control
@@ -46,21 +45,15 @@ it('rejects cosmetic data on an unassigned slot in both reliable roster and line
 })
 
 it('freezes consent for the selected car and sends the updated confirmed cosmetics in the next round', async () => {
-  const network = new NearbyNetwork()
-  const host = new NearbyRace(network.endpoint('host'), () => true)
-  const guest = new NearbyRace(network.endpoint('guest'), () => true)
+  const { host, guest } = createNearbyPair()
   const different: ShopAppearance = { car: 'blue', paint: 'silver', finish: 'chrome', streaks: 'gold', smoke: 'cyan', lightTrails: 'violet' }
   const original: ShopAppearance = { car: 'red', paint: 'gold', finish: 'metallic', neon: 'green', lightTrails: 'cyan' }
   let equipped = original
   host.setAppearanceProvider(() => different)
   guest.setAppearanceProvider(car => ({ ...equipped, car }))
   try {
-    host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-    await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-    guest.scan('red')
-    await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-    guest.connect('host')
-    await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+    await hostRaceRoom(host)
+    await joinWaitingGuests([guest])
     host.start()
     await vi.waitFor(() => expect(guest.snapshot().phase).toBe('lobby'), { interval: 5 })
 

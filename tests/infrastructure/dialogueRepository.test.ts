@@ -3,15 +3,7 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import type { DialogueMemory } from '@/domain/dialogue/memory'
 import { BrowserDialogueRepository } from '@/infrastructure/storage/dialogueRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
-
-function memoryStore(): KeyValueStore {
-  const values = new Map<string, string>()
-  return {
-    get: key => values.get(key) ?? null,
-    set: (key, value) => { values.set(key, value); return true },
-    remove: key => values.delete(key),
-  }
-}
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 function memory(id: number, story = 'snacks'): DialogueMemory {
   return {
@@ -25,7 +17,7 @@ function memory(id: number, story = 'snacks'): DialogueMemory {
 
 describe('BrowserDialogueRepository', () => {
   it('keeps each owner and racer isolated in one account store', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     const repository = new BrowserDialogueRepository(storage)
     repository.append('owner-a', 'blue', memory(1))
     repository.append('owner-a', 'red', memory(2, 'paint-name'))
@@ -38,7 +30,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('marks appended entries pending and lists only racers with pending entries', () => {
-    const repository = new BrowserDialogueRepository(memoryStore())
+    const repository = new BrowserDialogueRepository(memoryStorage())
     repository.append('owner-a', 'blue', memory(1))
     repository.append('owner-a', 'red', memory(2, 'paint-name'))
 
@@ -48,7 +40,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('keeps unsent concurrent appends and makes server records authoritative', () => {
-    const repository = new BrowserDialogueRepository(memoryStore())
+    const repository = new BrowserDialogueRepository(memoryStorage())
     const sent = memory(1)
     const concurrent = memory(2, 'paint-name')
     repository.append('owner-a', 'blue', sent)
@@ -62,7 +54,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('retains the newest combined history and requeues previously synced entries absent from the server', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     const repository = new BrowserDialogueRepository(storage)
     const synced = [memory(1), memory(51, 'paint-name')]
     repository.reconcile('owner-a', 'blue', synced)
@@ -76,7 +68,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('keeps only the latest 50 memories and their matching pending markers', () => {
-    const repository = new BrowserDialogueRepository(memoryStore())
+    const repository = new BrowserDialogueRepository(memoryStorage())
     for (let id = 1; id <= 51; id++) repository.append('owner-a', 'blue', memory(id))
 
     expect(repository.load('owner-a', 'blue')).toHaveLength(50)
@@ -85,7 +77,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('evicts an older synced racer when the bounded account store fills', () => {
-    const repository = new BrowserDialogueRepository(memoryStore())
+    const repository = new BrowserDialogueRepository(memoryStorage())
     for (let index = 0; index < 64; index++) {
       const racer = `racer-${index}`
       const entry = memory(index + 1)
@@ -100,7 +92,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('warns and recovers from malformed persisted data', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     storage.set(`${STORAGE_KEYS.dialogue}:owner-a`, '{bad json')
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const repository = new BrowserDialogueRepository(storage)
@@ -113,7 +105,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('keeps the last durable history when an append fails and permits retry', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const repository = new BrowserDialogueRepository(storage)
     expect(repository.append('owner-a', 'blue', memory(1))).toBe(true)
@@ -131,7 +123,7 @@ describe('BrowserDialogueRepository', () => {
   })
 
   it('does not expose dialogue memory through account storage keys', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     const repository = new BrowserDialogueRepository(storage)
     repository.append('owner-a', 'blue', memory(1))
 

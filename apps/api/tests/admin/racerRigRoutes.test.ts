@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminRacerRigHandler } from '../../src/admin/racerRigRoutes.js'
 import { publishRacerRig, publishRacerRigArchive, readRacerRig, readRacerRigStatuses, saveRacerRig } from '../../src/admin/racerRigStore.js'
@@ -12,13 +12,11 @@ vi.mock('../../src/admin/adminIdentity.js', async original => ({ ...(await origi
 vi.mock('../../src/admin/racerRigStore.js', () => ({ publishRacerRig: vi.fn(), publishRacerRigArchive: vi.fn(), readRacerRig: vi.fn(), readRacerRigStatuses: vi.fn(), saveRacerRig: vi.fn() }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ readStudio: vi.fn() }))
 vi.mock('../../src/admin/studioArtworkLifecycle.js', () => ({ changeRigLifecycle: vi.fn(), studioRigUsage: vi.fn() }))
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 const identity = { key: 'src/assets/avatars/s1-blue-legendary.webp', sourceSha256: 'a'.repeat(64) }
 const revision = 'b'.repeat(64)
 const record = { ...identity, revision, state: 'draft' as const, updatedAt: 1 }
-const request = (body: unknown, origin = ADMIN_ORIGIN, method = 'POST') => ({
-  method, headers: new Headers({ origin }), query: new URLSearchParams(), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const request = (body: unknown, origin = ADMIN_ORIGIN, method = 'POST') => testRequest(method, { headers: { origin }, json: body })
 afterEach(() => vi.clearAllMocks())
 
 it('requires owner and exact admin origin for all reads and writes', async () => {

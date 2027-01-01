@@ -1,3 +1,4 @@
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
@@ -75,10 +76,7 @@ describe('actual street-to-dirt driving on the creator Speed straight', () => {
         x: (last.x - first.x) / directionLength,
         y: (last.y - first.y) / directionLength,
       }
-      const starter = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-        path, routeKind: scenario.routeKind,
-        playerCar: 'blue', difficulty: 'normal', laps: 1,
-      }).vehicles[0]
+      const starter = quarterCheckpointRace(path, 1, { routeKind: scenario.routeKind }).vehicles[0]
       if (!starter) throw new Error('Missing blue race vehicle')
       let vehicle: RaceVehicle = {
         ...starter,

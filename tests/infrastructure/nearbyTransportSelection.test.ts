@@ -1,21 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
-import type { NearbyEvent, NearbyTransport } from '@/application/multiplayer/nearbyRace'
+import type { NearbyEvent } from '@/application/multiplayer/nearbyRace'
+import { nearbyTransportStub } from '../fixtures/scenarioNearbyTransport'
 
 function makeTransport() {
   let listener: ((event: NearbyEvent) => void) | undefined
   const host = vi.fn(async (_name: string) => undefined)
   const scan = vi.fn(async () => undefined)
   const stop = vi.fn(async () => undefined)
-  const transport: NearbyTransport = {
+  const transport = nearbyTransportStub({
     subscribe(callback) { listener = callback; return () => { listener = undefined } },
-    host, scan,
-    connect: async () => undefined,
-    respond: async () => undefined,
-    lock: async () => undefined,
-    send: async () => undefined,
-    stop,
-  }
+    host, scan, stop,
+  })
   return { transport, host, scan, stop, emit: (event: NearbyEvent) => listener?.(event) }
 }
 

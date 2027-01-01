@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminCupVerificationRecoveryHandler } from '../../src/admin/operations/cupVerificationRecoveryRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
@@ -20,10 +20,8 @@ vi.mock('../../src/cups/cupPracticeProofStore.js', async importOriginal => ({
 vi.mock('../../src/verification/replayVerification.js', () => ({ physicsVersion: vi.fn() }))
 
 const read = vi.fn().mockResolvedValue(null)
-const context = { error: vi.fn(), log: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, origin = ADMIN_ORIGIN) => ({
-  method: 'POST', headers: new Headers({ origin, authorization: 'Bearer valid' }), text: async () => JSON.stringify(body),
-}) as HttpRequest
+const context = testContext()
+const request = (body: unknown, origin = ADMIN_ORIGIN) => testRequest('POST', { headers: { origin, authorization: 'Bearer valid' }, json: body })
 
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'admin-audience')

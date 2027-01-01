@@ -1,16 +1,14 @@
 import { expect, it, vi } from 'vitest'
-import { CloudProgressClient, personalHash } from '@/application/progression/cloudProgress'
+import { personalHash } from '@/application/progression/cloudProgress'
+import { connectCloudProgress } from '../fixtures/scenarioCloudProgress'
 
-const identity = () => ({ requestCredential: vi.fn(async () => 'google-id-token'), clearCredentialState: vi.fn(async () => undefined) })
 const account = () => Response.json({ userId: '1001', progress: null })
 const digestId = 'a'.repeat(64)
 const content = '{"name":"Test track"}'
 const listing = async (body = content) => ({ trackId: digestId, revision: await personalHash(body), name: 'Test track', author: 'Driver', publishedAt: 1_800_000_000_000, isOwner: true })
 
 it('publishes authenticated content and rejects an acknowledgement with the wrong digest', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   fetcher.mockResolvedValueOnce(Response.json(await listing()))
   await expect(client.publishPublicTrack('local-1', content, '2026-12-03')).resolves.toMatchObject({ revision: await personalHash(content) })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public', expect.objectContaining({
@@ -21,9 +19,7 @@ it('publishes authenticated content and rejects an acknowledgement with the wron
 })
 
 it('lists discovery metadata and downloads only content matching the advertised digest', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'drifting', 'jumps'] }], cursor: 'next' }))
   await expect(client.listPublicTracks('previous')).resolves.toMatchObject({ items: [{ trackId: digestId, shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'drifting', 'jumps'] }], cursor: 'next' })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?cursor=previous', expect.anything())
@@ -34,9 +30,7 @@ it('lists discovery metadata and downloads only content matching the advertised 
 })
 
 it('validates IDs and rejects account-stale responses', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   await expect(client.downloadPublicTrack('bad-id')).rejects.toThrow('Invalid public track ID')
   let resolve!: (response: Response) => void
   fetcher.mockImplementationOnce(() => new Promise(done => { resolve = done }))
@@ -47,9 +41,7 @@ it('validates IDs and rejects account-stale responses', async () => {
 })
 
 it('does not publish under a different account if the user switches during hashing', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   const digest = vi.spyOn(crypto.subtle, 'digest')
   let release!: (value: ArrayBuffer) => void
   digest.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
@@ -66,9 +58,7 @@ it('does not publish under a different account if the user switches during hashi
 })
 
 it('validates bounded catalog previews without downloading track content', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   const preview = { environmentId: 'desert', closed: false, points: [{ x: 0, y: 0 }, { x: 1000, y: 500 }] }
   fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), preview }] }))
   await expect(client.listPublicTracks()).resolves.toMatchObject({ items: [{ preview }] })
@@ -77,9 +67,7 @@ it('validates bounded catalog previews without downloading track content', async
 })
 
 it('encodes search, sort and discovery filters in the API query and rejects owned downloads', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   fetcher.mockResolvedValueOnce(Response.json({ items: [] }))
   await client.listPublicTracks(undefined, 'top', 'A0Z19', { environment: 'desert', duration: 'medium', tag: ['high-speed', 'jumps'] })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?sort=top&q=A0Z19&environment=desert&duration=medium&tag=high-speed&tag=jumps', expect.anything())
@@ -88,9 +76,7 @@ it('encodes search, sort and discovery filters in the API query and rejects owne
 })
 
 it('rejects malformed server-issued discovery metadata', async () => {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   for (const metadata of [{ shortCode: 'lower' }, { ghostTime: 0 }, { tags: ['technical', 'technical'] }, { tags: ['made-up'] }]) {
     fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), ...metadata }] }))
     await expect(client.listPublicTracks()).rejects.toThrow('discovery metadata')

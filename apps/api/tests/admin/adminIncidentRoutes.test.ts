@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { createIncidentHandlers, createIncidentListHandler } from '../../src/admin/operations/incidentRoutes.js'
 import { incidentTrackingId, type IncidentTracking } from '../../src/admin/operations/incidentTracking.js'
 import { decodeIncidentRow, decodeOccurrences, incidentDetailQuery, incidentQuery, incidentScope } from '../../src/admin/operations/incidentQuery.js'
@@ -17,11 +17,8 @@ beforeEach(() => {
   vi.mocked(verifyGoogleUser).mockResolvedValue('123')
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
-const context = { error: vi.fn(), warn: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, origin = ADMIN_ORIGIN, authorization = 'Bearer valid') => ({
-  method: 'POST', headers: new Headers({ origin, authorization }),
-  text: async () => JSON.stringify(body),
-}) as HttpRequest
+const context = testContext()
+const request = (body: unknown, origin = ADMIN_ORIGIN, authorization = 'Bearer valid') => testRequest('POST', { headers: { origin, authorization }, json: body })
 
 it('rejects non-owner, wrong origin, invalid window and arbitrary query before reading', async () => {
   const read = vi.fn().mockResolvedValue({ status: 'unavailable', reason: 'monitoring-not-configured' })

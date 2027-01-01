@@ -1,3 +1,4 @@
+import { nearbyCrossingPoints } from '../fixtures/domainScenarioGeometry'
 import { describe, expect, it, vi } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -28,6 +29,14 @@ function cars() {
     difficulty: 'normal',
     laps: 3,
   }).vehicles
+}
+
+function adjacentGridCars(firstSlot: 0 | 1) {
+  const vehicles = cars()
+  const first = vehicles[firstSlot]
+  const second = vehicles[firstSlot + 1]
+  if (!first || !second) throw new Error('Missing race fixtures')
+  return [first, second] as const
 }
 
 function onPath(
@@ -66,16 +75,9 @@ function onPath(
 function driveWithTraffic(
   vehicle: RaceVehicle,
   traffic: ReturnType<typeof getTrafficState>,
+  reversed?: boolean,
 ) {
-  return stepAiVehicle(
-    vehicle,
-    path,
-    traffic,
-    'normal',
-    { deltaSeconds: 0.05, random: {
-    next: () => 0.5,
-  } },
-  )
+  return stepAiVehicle(vehicle, path, traffic, 'normal', { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed })
 }
 
 function yellowCornerTarget(vehicle: RaceVehicle, road: RoadPath, profile: CarDrivingProfile): number {
@@ -220,8 +222,7 @@ describe('rival tendencies', () => {
   })
 
   it('makes three distinct decisions when safely passing a human', () => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const ego = { ...first, lane: 0, pathIndex: 10, speed: 110, vx: 110 }
     const traffic = getTrafficState(ego, [{ ...second, player: true, lane: 0, pathIndex: 16, speed: 100 }], path.points.length)
     const decisions = (['cautious', 'steady', 'opportunist'] as const).map((profile) =>
@@ -310,8 +311,7 @@ describe('overtaking AI', () => {
   )
 
   it('does not brake for a safe adjacent car but keeps it for lane planning', () => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const ego = onPath(first, path, 30, -20, 120)
     const rival = onPath(second, path, 33, 20, 10)
     const traffic = getTrafficState(ego, [rival], path)
@@ -354,8 +354,7 @@ describe('overtaking AI', () => {
   })
 
   it('brakes when the human ahead overlaps the vehicle clearance corridor', () => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const ego = onPath(first, path, 30, -8, 120)
     const rival = onPath({ ...second, player: true }, path, 33, 8, 10)
     const traffic = getTrafficState(ego, [rival], path)
@@ -370,8 +369,7 @@ describe('overtaking AI', () => {
   ])(
     'keeps a side-by-side car in the same path sample for lane planning',
     ({ egoLane, rivalLane }) => {
-      const [, first, second] = cars()
-      if (!first || !second) throw new Error('Missing race fixtures')
+      const [first, second] = adjacentGridCars(1)
       const ego = onPath(first, path, 30, egoLane, 120)
       const rival = onPath(second, path, 30, rivalLane, 10)
       const traffic = getTrafficState(ego, [rival], path)
@@ -386,8 +384,7 @@ describe('overtaking AI', () => {
   )
 
   it('treats an overlapping car in the same path sample as an obstruction', () => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const ego = onPath(first, path, 30, 0, 120)
     const rival = onPath(second, path, 30, 0, 10)
     const traffic = getTrafficState(ego, [rival], path)
@@ -400,8 +397,7 @@ describe('overtaking AI', () => {
   it.each(['height', 'off road'] as const)(
     'does not react to a phantom obstruction separated by %s',
     (separation) => {
-      const [, first, second] = cars()
-      if (!first || !second) throw new Error('Missing race fixtures')
+      const [first, second] = adjacentGridCars(1)
       const ego = onPath(first, path, 30, 0, 120)
       const placed = onPath(second, path, 33, 0, 10)
       const rival =
@@ -421,20 +417,7 @@ describe('overtaking AI', () => {
   )
 
   it('does not classify the other branch of a crossing as traffic ahead', () => {
-    const crossingPath = buildRoadPath(
-      [
-        { x: -84, y: -70, surface: 'street' },
-        { x: 84, y: 70, surface: 'street' },
-        { x: -84, y: 70, surface: 'street' },
-        { x: 84, y: -70, surface: 'street' },
-        { x: 300, y: -70, surface: 'street' },
-        { x: 300, y: -300, surface: 'street' },
-        { x: -300, y: -300, surface: 'street' },
-        { x: -300, y: -70, surface: 'street' },
-        { x: -84, y: -70, surface: 'street' },
-      ],
-      EMPTY_TERRAIN,
-    )
+    const crossingPath = buildRoadPath(nearbyCrossingPoints(false), EMPTY_TERRAIN)
     const crossing = crossingPath.crossings.find(({ key }) => key === '0:2')
     const [, first, second] = cars()
     if (!crossing || !first || !second)
@@ -460,8 +443,7 @@ describe('overtaking AI', () => {
       ],
       EMPTY_TERRAIN,
     )
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const ego = onPath(first, ramp, 85, 0, 120)
     const rival = onPath(second, ramp, 95, 0, 10)
     const traffic = getTrafficState(ego, [rival], ramp)
@@ -474,8 +456,7 @@ describe('overtaking AI', () => {
   it.each([false, true])(
     'finds a car just ahead in the same path sample (reversed: %s)',
     (reversed) => {
-      const [, first, second] = cars()
-      if (!first || !second) throw new Error('Missing race fixtures')
+      const [first, second] = adjacentGridCars(1)
       const ego = onPath(first, path, 30, 0, 120, reversed)
       const rival = {
         ...onPath(second, path, 30, 0, 10, reversed),
@@ -483,13 +464,7 @@ describe('overtaking AI', () => {
         y: ego.y + Math.sin(ego.angle) * 2,
       }
       const traffic = getTrafficState(ego, [rival], path, reversed)
-      const stepped = stepAiVehicle(
-        ego,
-        path,
-        traffic,
-        'normal',
-        { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed },
-      )
+      const stepped = driveWithTraffic(ego, traffic, reversed)
 
       expect(traffic.ahead?.distance).toBeCloseTo(2)
       expect(stepped.braking).toBe(true)
@@ -499,8 +474,7 @@ describe('overtaking AI', () => {
   it.each([false, true])(
     'does not brake for a car just behind in the same path sample (reversed: %s)',
     (reversed) => {
-      const [, first, second] = cars()
-      if (!first || !second) throw new Error('Missing race fixtures')
+      const [first, second] = adjacentGridCars(1)
       const ego = onPath(first, path, 30, 0, 120, reversed)
       const rival = {
         ...onPath(second, path, 30, 0, 10, reversed),
@@ -508,13 +482,7 @@ describe('overtaking AI', () => {
         y: ego.y - Math.sin(ego.angle) * 2,
       }
       const traffic = getTrafficState(ego, [rival], path, reversed)
-      const stepped = stepAiVehicle(
-        ego,
-        path,
-        traffic,
-        'normal',
-        { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed },
-      )
+      const stepped = driveWithTraffic(ego, traffic, reversed)
 
       expect(traffic.ahead).toBeNull()
       expect(traffic.nearby[0]?.signedDistance).toBeLessThan(0)
@@ -525,20 +493,13 @@ describe('overtaking AI', () => {
   it.each([false, true])(
     'brakes for a closing human-driven car across the physical path wrap (reversed: %s)',
     (reversed) => {
-      const [, first, second] = cars()
-      if (!first || !second) throw new Error('Missing race fixtures')
+      const [first, second] = adjacentGridCars(1)
       const egoIndex = reversed ? 1 : path.points.length - 2
       const rivalIndex = reversed ? path.points.length - 2 : 1
       const ego = onPath(first, path, egoIndex, 0, 120, reversed)
       const rival = onPath({ ...second, player: true }, path, rivalIndex, 0, 10, reversed)
       const traffic = getTrafficState(ego, [rival], path, reversed)
-      const stepped = stepAiVehicle(
-        ego,
-        path,
-        traffic,
-        'normal',
-        { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed },
-      )
+      const stepped = driveWithTraffic(ego, traffic, reversed)
 
       expect(traffic.ahead?.vehicle.id).toBe(rival.id)
       expect(traffic.ahead?.distance).toBeCloseTo(18, 0)
@@ -548,8 +509,7 @@ describe('overtaking AI', () => {
   )
 
   it('finds traffic ahead across the path wrap boundary', () => {
-    const [ego, rival] = cars()
-    if (!ego || !rival) throw new Error('Missing race fixtures')
+    const [ego, rival] = adjacentGridCars(0)
     const traffic = getTrafficState(
       { ...ego, pathIndex: path.points.length - 4, lane: 0 },
       [{ ...rival, pathIndex: 3, lane: 0 }],
@@ -561,8 +521,7 @@ describe('overtaking AI', () => {
   })
 
   it('rejects an occupied lane and chooses the clearest alternative', () => {
-    const [ego, rival] = cars()
-    if (!ego || !rival) throw new Error('Missing race fixtures')
+    const [ego, rival] = adjacentGridCars(0)
     const traffic = getTrafficState(
       { ...ego, lane: 0, pathIndex: 10 },
       [{ ...rival, lane: -24, pathIndex: 15 }],
@@ -576,8 +535,7 @@ describe('overtaking AI', () => {
   })
 
   it('steers an AI car toward the path and brakes for emergency traffic', () => {
-    const [ego, rival] = cars()
-    if (!ego || !rival) throw new Error('Missing race fixtures')
+    const [ego, rival] = adjacentGridCars(0)
     const moving = { ...ego, player: false, speed: 120, pathIndex: 10 }
     const traffic = getTrafficState(
       moving,
@@ -601,8 +559,7 @@ describe('overtaking AI', () => {
   })
 
   it('commits to a lane when passing a human and does not oscillate', () => {
-    const [, ego, rival] = cars()
-    if (!ego || !rival) throw new Error('Missing race fixtures')
+    const [ego, rival] = adjacentGridCars(1)
     const moving = {
       ...ego,
       speed: 110,
@@ -686,8 +643,7 @@ describe('overtaking AI', () => {
   })
 
   it('does not cut back while the passed human is still ahead in the base lane', () => {
-    const [, ego, rival] = cars()
-    if (!ego || !rival) throw new Error('Missing race fixtures')
+    const [ego, rival] = adjacentGridCars(1)
     const passing = { ...ego, lane: 40, pathIndex: 10, ai: {
       ...createAiDriverState(0), phase: 'passing' as const, targetLane: 40,
       passLane: 40, holdRemaining: 0, clearTime: 0.3, passTargetId: rival.id,
@@ -698,8 +654,7 @@ describe('overtaking AI', () => {
   })
 
   it.each(['passing', 'rejoin'] as const)('keeps clear of near-edge human traffic during %s', (phase) => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const ego = onPath(first, path, 30, 35, 100)
     const passing = { ...ego, ai: { ...createAiDriverState(0), phase, passLane: 35,
       targetLane: phase === 'rejoin' ? 0 : 35, holdRemaining: 0, clearTime: 0.3 } }
@@ -710,8 +665,7 @@ describe('overtaking AI', () => {
   })
 
   it('does not wrap gaps on an open road', () => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const open = { ...path, closed: false }
     const ego = onPath(first, open, 30, 0, 100)
     const behind = onPath(second, open, 20, 0, 100)
@@ -721,8 +675,7 @@ describe('overtaking AI', () => {
   })
 
   it('ignores distant traffic behind on an open road and scores nearby traffic by proximity', () => {
-    const [, first, second] = cars()
-    if (!first || !second) throw new Error('Missing race fixtures')
+    const [first, second] = adjacentGridCars(1)
     const open = { ...path, closed: false }
     const ego = onPath(first, open, 80, 0, 100)
     const near = onPath(second, open, 75, 20, 100)

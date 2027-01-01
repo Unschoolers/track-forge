@@ -7,32 +7,20 @@ import { createRace } from '@/domain/race/raceFactory'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { nearbyCar, nearbyTrack } from '../fixtures/nearbyRace'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
+import { createNearbyPair, hostRaceRoom, joinWaitingGuests, readyEveryone, waitForStaging } from '../fixtures/scenarioNearby'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const driftTrack = requireFixture(DRIFT_PRACTICE[0])
 
 async function startPair(host: NearbyRace, guest: NearbyRace): Promise<void> {
-  host.host({ track: driftTrack, laps: 3, lighting: 'day', car: 'blue' })
-  await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-  guest.scan('red')
-  await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-  guest.connect('host')
-  await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+  await hostRaceRoom(host, { track: driftTrack, laps: 3, lighting: 'day', car: 'blue' })
+  await joinWaitingGuests([guest])
   await startRound(host, guest)
 }
 
 async function startRound(host: NearbyRace, guest: NearbyRace): Promise<void> {
-  host.start()
-  await vi.waitFor(() => {
-    expect(host.snapshot().phase).toBe('lobby')
-    expect(guest.snapshot().phase).toBe('lobby')
-  }, { interval: 5 })
-  guest.setLobbyReady(true)
-  host.setLobbyReady(true)
-  await vi.waitFor(() => {
-    expect(host.snapshot().phase).toBe('staging')
-    expect(guest.snapshot().phase).toBe('staging')
-  }, { interval: 5 })
+  await readyEveryone(host, [guest])
+  await waitForStaging(host, guest)
   host.sceneReady()
   guest.sceneReady()
   await vi.waitFor(() => {
@@ -43,10 +31,8 @@ async function startRound(host: NearbyRace, guest: NearbyRace): Promise<void> {
 
 describe('Nearby drift races', () => {
   it('uses the saved drift rules, rejects lap overrides, and ranks banked points before time', async () => {
-    const network = new NearbyNetwork()
     let now = 1000
-    const host = new NearbyRace(network.endpoint('host'), () => true, () => now)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true, () => now)
+    const { host, guest } = createNearbyPair(undefined, () => now)
     try {
       await startPair(host, guest)
       expect(host.snapshot()).toMatchObject({ laps: driftTrack.drift?.laps, drift: driftTrack.drift })
@@ -83,9 +69,7 @@ describe('Nearby drift races', () => {
   })
 
   it('uses time for equal drift scores and records null finishes as DNF', async () => {
-    const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair()
     try {
       await startPair(host, guest)
       guest.finish(20, 240)
@@ -119,8 +103,7 @@ describe('Nearby drift races', () => {
       if (mode === 'missing') return encodeControl({ type: 'finish', slot: message.slot, time: message.time, round: 0 })
       return encodeControl({ ...message, driftPoints: mode === 'impossible' ? 7_000 : 999_999 })
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     try {
       await startPair(host, guest)
       guest.finish(20, 200)
@@ -133,9 +116,7 @@ describe('Nearby drift races', () => {
   })
 
   it('resets drift rules and result scores across Race to Drift rematches', async () => {
-    const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair()
     try {
       await startPair(host, guest)
       expect(host.snapshot().drift).toEqual(driftTrack.drift)

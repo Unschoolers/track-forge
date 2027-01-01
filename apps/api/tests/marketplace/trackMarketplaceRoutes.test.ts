@@ -1,5 +1,6 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { HttpRequest } from '@azure/functions'
 import { HttpError } from '../../src/http/http.js'
 import { encodeContent } from '../../src/infrastructure/compressedContent.js'
 import { digest } from '../../src/tracks/trackBackup.js'
@@ -30,9 +31,9 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 function request(method: string, text = '', params: Record<string, string> = {}): HttpRequest {
-  return { method, headers: new Headers(), params, query: new URLSearchParams(), text: async () => text } as unknown as HttpRequest
+  return testRequest(method, { rawBody: text, params })
 }
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 
 it('requires authentication before marketplace storage, even for public browse', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
