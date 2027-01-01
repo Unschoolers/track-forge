@@ -1,5 +1,6 @@
 import { CAREER_REACTIONS, isCareerReactionId, type CareerReaction } from './careerReactions.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
+import { validDriftMastery, type DriftMastery } from './driftMastery.js'
 
 /** Compiled road centerline length for one lap or stage, not total race distance. */
 export const MIN_DRIVER_XP_COURSE_LENGTH = 3000
@@ -83,6 +84,12 @@ export interface DriverProgressSnapshot {
   /** Highest reaction milestone reached before the XP curve changed. */
   readonly legacyReactionLevel?: number
   readonly mastery: Readonly<Record<string, TrackMastery>>
+  readonly driftMastery?: Readonly<Record<string, DriftMastery>>
+}
+
+/** The existing bounded Career collection now covers both disciplines. */
+export function hasDriverMasteryCapacity(progress: DriverProgressSnapshot): boolean {
+  return Object.keys(progress.mastery).length + Object.keys(progress.driftMastery ?? {}).length < MAX_DRIVER_MASTERY_COURSES
 }
 
 /** Only used to grandfather existing reaction entitlements; never awards XP or paint. */
@@ -144,15 +151,35 @@ export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | u
   if (claimed !== undefined && (!Array.isArray(claimed) ||
       !claimed.every(level => isDriverRewardLevel(level) && level <= highestClaimable) ||
       new Set(claimed).size !== claimed.length)) return undefined
-  const entries = Object.entries(value.mastery)
+  const maps = decodeMasteryMaps(value.mastery, value.driftMastery)
+  if (!maps) return undefined
+  return { totalXp: value.totalXp, ...maps, ...(gifted === undefined ? {} : { giftedReactionIds: gifted }), ...(claimed === undefined ? {} : { claimedLevels: claimed }),
+    ...(legacyReactionLevel === undefined ? {} : { legacyReactionLevel }) }
+}
+
+function decodeMasteryMaps(race: Record<string, unknown>, drift: unknown): Pick<DriverProgressSnapshot, 'mastery' | 'driftMastery'> | undefined {
+  const entries = Object.entries(race)
   if (entries.length > MAX_DRIVER_MASTERY_COURSES) return undefined
   const mastery: Record<string, TrackMastery> = {}
   for (const [course, progress] of entries) {
     if (!validDriverCourse(course) || !validTrackMastery(progress)) return undefined
     mastery[course] = progress
   }
-  return { totalXp: value.totalXp, mastery, ...(gifted === undefined ? {} : { giftedReactionIds: gifted }), ...(claimed === undefined ? {} : { claimedLevels: claimed }),
-    ...(legacyReactionLevel === undefined ? {} : { legacyReactionLevel }) }
+  if (drift === undefined) return { mastery }
+  const driftMastery = decodeDriftMastery(drift, entries.length)
+  return driftMastery ? { mastery, driftMastery } : undefined
+}
+
+function decodeDriftMastery(value: unknown, raceCount: number): Readonly<Record<string, DriftMastery>> | undefined {
+  if (!object(value)) return undefined
+  const entries = Object.entries(value)
+  if (raceCount + entries.length > MAX_DRIVER_MASTERY_COURSES) return undefined
+  const mastery: Record<string, DriftMastery> = {}
+  for (const [course, progress] of entries) {
+    if (!validDriverCourse(course) || !validDriftMastery(progress)) return undefined
+    mastery[course] = progress
+  }
+  return mastery
 }
 
 export function emptyTrackMastery(): TrackMastery {

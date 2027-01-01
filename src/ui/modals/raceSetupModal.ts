@@ -7,7 +7,7 @@ import { createFriendChallengeModal } from './friendChallengeModal'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
-import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
+import { updateWeatherToggle } from '@/ui/components/weatherToggle'
 import type { LightingMode } from '@/domain/model'
 import { DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
@@ -19,7 +19,8 @@ import { updateCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
-import { createLightingToggle, updateLightingToggle } from '@/ui/components/lightingToggle'
+import { updateLightingToggle } from '@/ui/components/lightingToggle'
+import { createPreparationConditions } from '@/ui/components/preparationConditions'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 
 type Actions = PreparationActions & {
@@ -181,20 +182,8 @@ type SetupFrame = ReturnType<typeof createModalFrame>
 type RaceModeState = ReturnType<ReturnType<typeof createSetupMode>['updateMode']>
 
 function createSetupLighting(state: AppSnapshot, actions: Actions) {
-  const lightingSection = createUiSurface('section', 'setup-section setup-lighting-section', 'artwork')
-  lightingSection.append(element('h3', 'setup-label', 'Lighting'))
-  const lightingToggle = createLightingToggle(state.raceLighting ?? state.currentTrack?.lighting ?? 'day', actions.lighting)
-  const weatherToggle = actions.weather ? createWeatherToggle(state.raceWeather ?? DEFAULT_WEATHER, actions.weather) : undefined
-  const lightingRow = element('div', 'setup-lighting-weather-row')
-  lightingRow.append(lightingToggle)
-  if (weatherToggle) {
-    const heading = lightingSection.querySelector('h3')
-    if (heading) heading.textContent = 'Lighting & Weather'
-    lightingRow.append(weatherToggle)
-  }
-  lightingSection.append(lightingRow)
-
-  return { lightingSection, lightingToggle, weatherToggle }
+  return createPreparationConditions(state.raceLighting ?? state.currentTrack?.lighting ?? 'day', actions.lighting,
+    actions.weather ? { value: state.raceWeather ?? DEFAULT_WEATHER, select: actions.weather } : undefined)
 }
 
 function createSetupMode(actions: Actions, read: () => AppSnapshot) {

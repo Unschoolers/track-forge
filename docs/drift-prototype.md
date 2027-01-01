@@ -2,7 +2,7 @@
 
 ## Solo Drift
 
-Sign in or continue as a guest. Open **Tracks → Choose track**. The orange skidding car marks Drift courses. Tap **Drift** to see only saved courses and the two practice layouts, S-bend and Parking loop. Select a car, adjust its separate Drift setup and tap **Start run**. The map is read-only here. The **Edit course** icon opens the full Track Editor with the selected car.
+Sign in or continue as a guest. Open **Tracks → Choose track**. The orange skidding car marks Drift courses. Tap **Drift** to see only saved courses and the two practice layouts, S-bend and Parking loop. Select a car, adjust its separate Drift setup with **Tune**, or change its equipped cosmetics with **Appearance**. Choose Day or Night and Clear, Thunderstorm or Snowstorm using the same controls as Race Setup, then tap **Start run**. The map is read-only here. The **Edit course** icon opens the full Track Editor with the selected car.
 
 - The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
 - The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
@@ -17,7 +17,13 @@ The score under the selected car is the target for that Drift setup on this devi
 
 The key includes the player ID, Drift scoring revision, preset or saved course ID, route geometry and direction, lap count, time limit, car and four Drift settings. A rename keeps the best. Saving a copy starts fresh. Restoring the previous route, rules or tune brings its best back. Pedal mode, regular garage settings, environment changes, paint, zones, trees and props all keep the same record.
 
-Only score and elapsed time are stored with a format version. No replay or cloud sync is involved. Setup loads the current four targets and launch captures the active one. The result compares with storage again before writing. If a read or write fails, the run still finishes and the old record stays untouched. Clearing app or site data removes these local records.
+Only score and elapsed time are stored with a format version. No replay or cloud sync is involved. Lighting and weather are presentation only, don't affect grip, and don't split personal bests. Setup loads the current four targets and launch captures the active one. The result compares with storage again before writing. If a read or write fails, the run still finishes and the old record stays untouched. Clearing app or site data removes these local records.
+
+## Verified Drift mastery and challenges
+
+Track mastery is distinct from a device-local best and uses the existing online Career XP and reward progression. A scoring finish in a completed verified Weekly Cup earns the first Drift star; reaching 25%, 50%, 75% and 100% of that round's frozen calibration reference earns the remaining four. Higher earned ranks are retained by canonical Drift course identity. The Solo setup and library read the confirmed Career snapshot; editor, training and unverified Solo finishes never grant stars or rewards.
+
+Existing daily and weekly challenge slots also credit eligible verified Drift finishes, reference targets and improvements on a verified best. Reward amounts and existing claimed challenge identities are unchanged. A verified Solo progression flow is not part of this release; the local publication proof does not authorize repeated Career or economy grants.
 
 ## Creating and sharing tracks
 

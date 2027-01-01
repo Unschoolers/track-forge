@@ -8,6 +8,9 @@ import { GAME_NAME } from '@/domain/gameBrand'
 import { createSavedTagEditor } from '@/ui/components/trackTags'
 import { createMasteryStrip, trackMastery } from '@/ui/components/masteryStars'
 import { isDriverXpCourseLengthEligible, masteryStars } from '@/domain/progression/driverXp'
+import { driftMasteryStars } from '@/domain/progression/driftMastery'
+import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
+import { layoutFromRoad } from '@/domain/track/driftTrack'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { isSeededTrack, TRACK_FORGE_CREATOR } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -278,7 +281,12 @@ function cardGhostTime(track: Track, context: TrackCardContext) {
 }
 
 function appendMastery(copy: HTMLElement, track: Track, length: number, context: TrackCardContext) {
-  if (track.drift || !isDriverXpCourseLengthEligible(length)) return
+  if (track.drift) {
+    const mastery = context.state.career?.progress.driftMastery?.[driftMasteryCourse(layoutFromRoad(track, track.drift))]
+    if (mastery) copy.append(createMasteryStrip(driftMasteryStars(mastery)))
+    return
+  }
+  if (!isDriverXpCourseLengthEligible(length)) return
   const mastery = trackMastery(context.state.career, track)
   if (mastery) copy.append(createMasteryStrip(masteryStars(mastery)))
 }

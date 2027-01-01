@@ -8,12 +8,13 @@ import { acceptedCupSeason, cupHasSeason } from './cupSeasonEntitlement.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { createCupRepository } from './cupPartitionRepository.js'
 import { PARTITION_RETRIES, partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
-import { completionId, type CompletionIntent } from './cupCompletionIntent.js'
+import { cupTargets } from '../../../../src/domain/race/mixedCup.js'
+import { applyCupDriftProgress } from '../progression/driftCupProgress.js'
+import { completionId, validCompletionIntent, type CompletionIntent } from './cupCompletionIntent.js'
 import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
 import type { StoredScore } from './cupVerifiedScoreRetirement.js'
 import { UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { CupFinalizingError } from './cupEffectiveSchedule.js'
-import { isDigest } from '../tracks/trackBackup.js'
 import { cupOwnerRewardFence, markCupCompletionChecked, cupOwnerInventoryId } from './cupOwnerInventory.js'
 import { changeFencedProgress } from '../progression/repository.js'
 import { grantWeeklyCupRewards } from './weeklyCupXp.js'
@@ -29,9 +30,7 @@ async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   if (!isVerifiedCup(selection.snapshot)) throw new Error('Invalid Cup reward selection.')
   const id = completionId(ref)
   const intent = (await repository.read<CompletionIntent>(id, gate.sessionToken))?.document
-  if (intent && (intent.id !== id || intent.kind !== 'cup-completion-intent' || intent.ttl !== -1 ||
-      intent.userId !== ref.userId || intent.week !== ref.week || intent.revision !== selection.revision ||
-      !isDigest(intent.projectionId))) throw new Error('Invalid Cup completion entitlement.')
+  if (intent && !validCompletionIntent(intent, ref, selection.revision)) throw new Error('Invalid Cup completion entitlement.')
   const forgeSeason = intent ? await eligibleSeason(config, ref.userId, await acceptedCupSeason(config, intent)) : undefined
   return { repository, gate, selection, intent, manifest, forgeSeason }
 }
@@ -84,19 +83,21 @@ function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAt
 }
 
 async function reconcileCompletion(config: ApiConfig, ref: OrderedAttemptRef, now: number) {
-  const { intent, gate, forgeSeason } = await rewardEvidence(config, ref)
+  const { intent, gate, forgeSeason, selection } = await rewardEvidence(config, ref)
   let granted = false
   if (intent) {
     await changeFencedProgress(config, ref.userId, current => {
-      const next = grantWeeklyCupRewards(current, ref.week, intent.forgeAcceptedAt, undefined, forgeSeason)
+      const rewarded = grantWeeklyCupRewards(current, ref.week, intent.forgeAcceptedAt, undefined, forgeSeason)
+      const next = (intent.driftRounds ?? []).reduce((progress, fact) => applyCupDriftProgress(progress, fact, now), rewarded)
       granted = next !== current
       return next
-    }, () => cupOwnerRewardFence(config, ref))
+    }, () => cupOwnerRewardFence(config, ref), { now, ...(intent.driftRounds?.length ? { verifiedQuestProgress: true } : {}) })
   }
   const { effectiveWindow, state } = gate.document
   // A previously delivered XP award does not close a Cup that still overlaps the Pass.
+  const driftCup = selection.snapshot.calibration && cupTargets(selection.snapshot.calibration).some(target => target.kind === 'drift')
   const terminal = state.finalization?.frozenTimes !== undefined ||
-    Boolean(intent && (intent.forgeAcceptedAt !== undefined || !await cupHasSeason(config, effectiveWindow)))
+    Boolean(!driftCup && intent && (intent.forgeAcceptedAt !== undefined || !await cupHasSeason(config, effectiveWindow)))
   await markCupCompletionChecked(config, ref, terminal, now)
   return granted
 }
@@ -127,3 +128,4 @@ export async function reconcilePartitionedCompletions(config: ApiConfig, userId:
   }
   return { recovered, more: rows.length > LIMIT }
 }
+

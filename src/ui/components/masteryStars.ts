@@ -1,6 +1,7 @@
 import type { AppSnapshot } from '@/application/appState'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { emptyTrackMastery, masteryObjectiveStates, masteryStars, type TrackMastery } from '@/domain/progression/driverXp'
+import { DRIFT_MASTERY_THRESHOLDS } from '@/domain/progression/driftMastery'
 import type { Track } from '@/domain/model'
 import { button, createUiSurface, element } from '@/ui/dom'
 
@@ -43,11 +44,27 @@ export function createMasteryStrip(count: number): HTMLElement {
 }
 
 export function createMapMastery(mastery: TrackMastery, readOnly: boolean): HTMLElement {
+  return createObjectiveMapMastery(masteryObjectives(mastery), readOnly ? 'Online account required to earn stars' : undefined)
+}
+
+/** Drift scores and race victories are independent mastery objectives. */
+export function createDriftMapMastery(stars: number, readOnly: boolean): HTMLElement {
+  const objectives = DRIFT_MASTERY_THRESHOLDS.map((fraction, index) => {
+    const percent = `${fraction * 100}%`
+    return { label: fraction ? `Score ${percent} of the Cup reference` : 'Finish with Drift points',
+      short: fraction ? percent : 'Finish', earned: stars > index }
+  })
+  const next = objectives.find(objective => !objective.earned)
+  const message = readOnly ? 'Online account required to earn stars'
+    : next ? `Verified Cup · Next: ${next.label}` : 'All five objectives complete'
+  return createObjectiveMapMastery(objectives, message)
+}
+
+function createObjectiveMapMastery(objectives: ReturnType<typeof masteryObjectives>, message?: string): HTMLElement {
   const panel = element('div', 'map-mastery')
-  const count = masteryStars(mastery)
+  const count = objectives.filter(objective => objective.earned).length
   panel.append(element('strong', 'mastery-map-heading', count === 5 ? 'TRACK MASTERED' : `TRACK MASTERY · ${count}/5`))
   const strip = element('div', 'mastery-star-strip')
-  const objectives = masteryObjectives(mastery)
   for (const objective of objectives) {
     const slot = star(objective.earned, objective.short)
     slot.title = objective.label
@@ -56,7 +73,7 @@ export function createMapMastery(mastery: TrackMastery, readOnly: boolean): HTML
     strip.append(slot)
   }
   const next = objectives.find(objective => !objective.earned)
-  panel.append(strip, element('p', 'mastery-next-goal', readOnly ? 'Online account required to earn stars' : next ? `Next challenge: ${next.label}` : 'All five objectives complete'))
+  panel.append(strip, element('p', 'mastery-next-goal', message ?? (next ? `Next challenge: ${next.label}` : 'All five objectives complete')))
   return panel
 }
 

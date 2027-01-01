@@ -79,7 +79,7 @@ vi.mock('../../src/cups/cupEffectiveSchedule.js', async importOriginal => ({
 }))
 vi.mock('../../src/cups/cupPodium.js', { spy: true })
 vi.mock('../../src/cups/cupLeaderboardAvatars.js', () => ({ cupLeaderboardAvatars: vi.fn(async () => new Map()) }))
-vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ registerCupOwner: vi.fn(async () => {}), markCupOwnerErasure: vi.fn(async () => {}) }))
+vi.mock('../../src/cups/cupOwnerInventory.js', () => ({ registerCupOwner: vi.fn(async () => {}), markCupOwnerErasure: vi.fn(async () => {}), reopenDriftCompletion: vi.fn(async () => {}) }))
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('../../src/account/accountDeletionStore.js', () => ({ requireAccountNotDeleting: vi.fn(async () => {}) }))
 vi.mock('../../src/moderation/publicContentSafety.js', async importOriginal => ({
@@ -105,6 +105,10 @@ vi.mock('../../src/verification/replayVerification.js', async importOriginal => 
 vi.mock('../../src/cups/weeklyCupCourseStore.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../src/cups/weeklyCupCourseStore.js')>(),
   readRemoteCupCourse: vi.fn(async () => course),
+}))
+vi.mock('../../src/tracks/publicationValidation.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/tracks/publicationValidation.js')>(),
+  frozenDriftMasteryCourse: vi.fn(async (_content: string, id: string) => `v3:${digest(id).slice(0, 16)}`),
 }))
 const config = {} as ApiConfig
 const week = FIRST_PARTITIONED_CUP_WEEK
@@ -1320,6 +1324,11 @@ it('verifies Drift first, independent clocks and consecutive rounds before posti
     await commitPartitionedCupOutcome(config, proofRef)
   }
   expect(rows.get(address.id)).toMatchObject({ scoring: LINEUP_CUP_SCORING, points: 2_500_000, timeMs: 9_500_001 })
+  const completion = requireFixture([...rows.values()].find(row => row.kind === 'cup-completion-intent' && row.userId === ref.userId))
+  expect(completion.driftRounds).toEqual([0, 1, 4].map(index => ({
+    jobId: expect.any(String), course: `v3:${digest(requireFixture(trackIds[index])).slice(0, 16)}`,
+    score: 500, reference: 500, occurredAt: expect.any(Number),
+  })))
   const board = decodeCupLeaderboard((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody)
   expect(board).toMatchObject({ ranking: LINEUP_CUP_SCORING, personalRank: 1, personalBest: { mixedPoints: 2_500_000 } })
   const results = rounds.map(({ kind }) => kind === 'race' ? { kind, timeMicros: 1_000_000 } : { kind, score: 500 })
@@ -1328,3 +1337,4 @@ it('verifies Drift first, independent clocks and consecutive rounds before posti
   })
   await expect(finalizePartitionedCup(config, week, () => effectiveWindow.endsAt)).resolves.toEqual([9_500_001])
 })
+

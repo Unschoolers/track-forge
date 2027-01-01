@@ -10,10 +10,10 @@ export type QuestCounts = Readonly<Record<QuestKind, number>>
 
 export const QUEST_RULES = {
   build: { label: 'Build a track', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
-  finish: { label: 'Finish races', daily: { target: 3, reward: 5 }, weekly: { target: 15, reward: 25 } },
-  win: { label: 'Win races', daily: { target: 1, reward: 10 }, weekly: { target: 5, reward: 25 } },
+  finish: { label: 'Finish races or score in verified Drift', daily: { target: 3, reward: 5 }, weekly: { target: 15, reward: 25 } },
+  win: { label: 'Win races or meet a verified Drift target', daily: { target: 1, reward: 10 }, weekly: { target: 5, reward: 25 } },
   multiplayer: { label: 'Finish multiplayer races or friend challenges', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
-  ghost: { label: 'Beat a ghost', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
+  ghost: { label: 'Beat a ghost or improve a verified Drift best', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
 } as const satisfies Record<QuestKind, { label: string; daily: { target: number; reward: number }; weekly: { target: number; reward: number } }>
 export const QUEST_COMPLETION_BONUS = 10
 const DAY_MS = 86_400_000
@@ -115,11 +115,14 @@ function advancePeriod(progress: QuestProgress, period: QuestPeriod, event: Ques
     builtTracks: event.kind === 'build' ? [...progress.builtTracks, event.trackId] : progress.builtTracks } : progress
 }
 
-export function advanceQuests(ledger: QuestLedger, now: number, event: QuestEvent): QuestLedger {
+/** A delayed verified event can only advance its still-current periods.
+ * Ordinary local/casual activities keep the existing current-time behavior. */
+export function advanceQuests(ledger: QuestLedger, now: number, event: QuestEvent, occurredAt = now): QuestLedger {
   const ids = periodIds(now)
-  if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id) return ledger
+  if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id || occurredAt > now) return ledger
+  const occurred = periodIds(occurredAt)
   const current = refreshQuestLedger(ledger, now)
-  const daily = advancePeriod(current.daily, 'daily', event)
-  const weekly = advancePeriod(current.weekly, 'weekly', event)
+  const daily = occurred.daily === ids.daily ? advancePeriod(current.daily, 'daily', event) : current.daily
+  const weekly = occurred.weekly === ids.weekly ? advancePeriod(current.weekly, 'weekly', event) : current.weekly
   return daily === current.daily && weekly === current.weekly ? current : { ...current, daily, weekly }
 }

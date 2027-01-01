@@ -36,11 +36,12 @@
 #app .drift-solo .modal-body, .drift-solo .drift-options {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-content: safe center;
-  gap: clamp(.65rem, 2.5dvh, 1.5rem);
+  align-content: start;
+  gap: .65rem;
 }
 .drift-map { display: grid; place-items: center; min-width: 0; }
 .drift-map canvas { width: min(100%, 61dvh); aspect-ratio: 16 / 11; border-radius: .9rem; }
+.drift-solo .drift-map .map-mastery { position: static; justify-self: stretch; margin-bottom: .3rem; }
 #app .drift-solo .race-preparation-picker { padding: 0; }
 .drift-solo .car-choice-tuning { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .drift-solo .race-preparation-picker .car-choice { white-space: nowrap; }

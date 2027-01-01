@@ -5,6 +5,7 @@ import { showEditorMenu } from '@/ui/editor/showEditorMenu'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { reduceEditor } from '@/domain/editor/editorState'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
+import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import { createDriftModal } from '@/ui/modals/driftModal'
 import { createTrackLibraryModal, captureTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -277,12 +278,46 @@ it('uses the four Drift settings on each race picker tile, including after selec
     { snapshot: () => state, dispatch: vi.fn() }, vi.fn())
   const green = requireFixture(modal.querySelector<HTMLButtonElement>('[data-car="green"]'))
   const tune = requireFixture(modal.querySelector('[data-action="drift-tune"]'))
-  const icon = requireFixture(tune.querySelector('svg'))
   green.click()
-  expect(tune.querySelector('svg')).toBe(icon)
+  expect(modal.querySelector('[data-action="drift-tune"]')).toBe(tune)
   expect(green.getAttribute('aria-pressed')).toBe('true')
   expect(modal.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
   expect([...green.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => stat.dataset.attribute))
     .toEqual(['steering', 'rearGrip', 'power', 'braking'])
-  expect(modal.querySelector('[data-action="drift-tune"]')?.textContent).toBe('Tune Green')
+  expect(tune.textContent).toBe('Tune')
+  expect(tune.getAttribute('aria-label')).toBe('Tune Green')
+})
+
+it('uses the Race setup condition and car actions with the selected Drift car', () => {
+  const dispatch = vi.fn()
+  const create = (lighting: 'day' | 'night' = 'day', weather: 'clear' | 'snowstorm' = 'clear') =>
+    createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint, lighting, weather },
+      { snapshot: menuState, dispatch }, vi.fn())
+  const modal = create()
+  const click = (action: string) =>
+    requireFixture(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)).click()
+  click('car-red')
+  click('drift-tune')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'tune-drift', car: 'red' })
+  click('drift-appearance')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'appearance-drift', car: 'red' })
+  click('lighting-toggle')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-lighting', lighting: 'night', car: 'red' })
+  click('weather-toggle')
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-drift-weather', weather: 'thunderstorm', car: 'red' })
+  const restored = create('night', 'snowstorm')
+  expect(restored.querySelector('[data-action="lighting-toggle"]')?.getAttribute('aria-pressed')).toBe('true')
+  expect(restored.querySelector('[data-action="weather-toggle"]')?.getAttribute('data-weather')).toBe('snowstorm')
+})
+
+it('shows authoritative Drift stars independently of the local personal best', () => {
+  const state = { ...menuState(), career: { owner: 'owner', readOnly: false, error: null, progress: {
+    totalXp: 750, mastery: {}, driftMastery: { [driftMasteryCourse(sprint)]: { stars: 3, bestScore: 600 } },
+  } } }
+  const modal = createDriftModal({ type: 'drift', solo: true, car: 'blue', layout: sprint,
+    bests: { blue: { score: 3000, elapsed: 12 } } }, { snapshot: () => state, dispatch: vi.fn() }, vi.fn())
+  const mastery = requireFixture(modal.querySelector('.map-mastery'))
+  expect(mastery.textContent).toContain('TRACK MASTERY · 3/5')
+  expect(mastery.textContent).toContain('Score 75% of the Cup reference')
+  expect(modal.querySelector('.drift-hint')?.textContent).toContain('3,000 pts')
 })

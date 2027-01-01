@@ -5,6 +5,7 @@ import { attachRoadSplits } from '@/domain/track/roadSplits'
 import { CUP_REPLAY_TRACK_LIMITS } from '@/domain/race/replayContract'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { courseIdentity } from '@/domain/track/courseIdentity'
+import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { buildOfficialCupTracks } from '@/domain/track/officialCupTracks'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
@@ -168,4 +169,13 @@ export function previewFrozenCupCourse(content: string, id: string) {
   if (!points.length) throw new Error('Invalid frozen Cup route.')
   const road = attachRoadSplits(buildRoadPath(points, track.terrain, MAX_CROSSING_PAIR_CHECKS, track.routeKind, track.start?.reversed), track.splits)
   return { name: track.name, preview: createCatalogPreview(road, track.environmentId) }
+}
+
+
+/** The frozen course has a Race-format wire envelope; restore its exact Drift
+ * clock and laps before deriving permanent mastery identity. */
+export function frozenDriftMasteryCourse(content: string, id: string, laps: number, seconds: number): string {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  if (!track || track.id !== id || track.origin !== 'seeded') throw new Error('Invalid frozen Drift course.')
+  return driftMasteryCourse(mixedDriftGeometry(track, laps, seconds))
 }

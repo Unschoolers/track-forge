@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { createMapMastery, createMasteryStrip, MasteryResultPresenter } from '@/ui/components/masteryStars'
+import { createDriftMapMastery, createMapMastery, createMasteryStrip, MasteryResultPresenter } from '@/ui/components/masteryStars'
 import { emptyTrackMastery } from '@/domain/progression/driverXp'
 import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
 
@@ -26,6 +26,15 @@ it('shows each actual mastery objective independently, including chassis progres
   expect(panel.textContent).toContain('Next challenge: Win on Hard')
   expect(createMapMastery(emptyTrackMastery(), true).textContent).toContain('Online account required')
   expect(createMasteryStrip(3).getAttribute('aria-label')).toBe('3 of five mastery stars')
+})
+
+it('labels only verified Drift mastery stars and gives the next reference target', () => {
+  const panel = createDriftMapMastery(3, false)
+  expect(panel.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
+  expect(panel.querySelectorAll('[data-earned="true"]')).toHaveLength(3)
+  expect(panel.textContent).toContain('Verified Cup · Next: Score 75% of the Cup reference')
+  expect(panel.textContent).not.toContain('Win a race')
+  expect(createDriftMapMastery(0, true).textContent).toContain('Online account required')
 })
 
 it('only celebrates a confirmed receipt, after the placement hero', () => {

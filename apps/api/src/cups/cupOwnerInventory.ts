@@ -115,3 +115,18 @@ export async function markCupCompletionChecked(config: ApiConfig, ref: OrderedAt
   }
   throw new Error('Cup completion inventory changed repeatedly.')
 }
+
+
+/** A Cup completed before Drift mastery shipped may already have had its
+ * ordinary completion marked delivered. Reopen discovery before persisting
+ * a new positive Drift result. A crash before the result is harmless. */
+export async function reopenDriftCompletion(config: ApiConfig, ref: OrderedAttemptRef): Promise<void> {
+  for (let retry = 0; retry < 5; retry++) {
+    const row = requireLive(await readCupOwnerInventory(config, ref))
+    if (!row.completionDelivered) return
+    const { _etag, completionDelivered: _delivered, completionCheckedAt: _checked, ...document } = row
+    if (await writePlayerOwnerBatch(config, ref.userId, [{ operationType: 'Replace', id: row.id,
+      ifMatch: _etag, resourceBody: JSON.parse(JSON.stringify(document)) }])) return
+  }
+  throw new Error('Cup completion inventory changed repeatedly.')
+}
