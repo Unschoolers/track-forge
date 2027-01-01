@@ -35,7 +35,6 @@ function casinos(items: readonly ZoneItem[]): ZoneItem[] {
 }
 
 const wideResort = (item: ZoneItem) => item.size >= 172 && item.size <= 178
-const narrowResort = (item: ZoneItem) => item.size >= 95 && item.size <= 98
 
 it('fills both sides of a broad Casino Strip with wide resorts and preserves tile-window placement', () => {
   const cells = stripCells(-8, 7)
@@ -107,36 +106,41 @@ it('keeps Desert fans compact and pit crews large enough to read', () => {
   expect(paddocks.every(item => item.size >= 123 && item.size <= 153)).toBe(true)
 })
 
-it('places smaller road-facing casinos when the stroke reaches only the narrow front rows', () => {
-  const cells = [...stripCells(-4, -4), ...stripCells(3, 3)]
+it('keeps the full resort size when a narrow stroke reaches a frontage', () => {
+  const cells = [...stripCells(-6, -6), ...stripCells(5, 5)]
   const lots = casinos(planZones(cells, boulevard, [], [], 'desert'))
   expect(new Set(lots.map(item => Math.sign(item.y)))).toEqual(new Set([-1, 1]))
   for (const lot of lots) {
-    expect(narrowResort(lot)).toBe(true)
-    expect(Math.abs(lot.y)).toBeCloseTo(125)
+    expect(wideResort(lot)).toBe(true)
+    expect(Math.abs(lot.y)).toBeCloseTo(182)
     expect(Math.cos(lot.angle)).toBeCloseTo(-Math.sign(lot.y))
   }
+  const shoulder = [...stripCells(-4, -4), ...stripCells(3, 3)]
+  expect(casinos(planZones(shoulder, boulevard, [], [], 'desert'))).toEqual([])
 })
 
-it('clears the opposing road in a tight boulevard corridor while retaining smaller frontage', () => {
+it.each([340, 390])('keeps road clearance and full-scale resorts in a %i-unit boulevard corridor', width => {
   const returnRoad = buildTrackGeometry({
     routeKind: 'point-to-point',
     terrain,
     points: [
       { x: -2048, y: 0, surface: 'street' },
       { x: 900, y: 0, surface: 'street' },
-      { x: 1220, y: 170, surface: 'street' },
-      { x: 900, y: 340, surface: 'street' },
-      { x: -2048, y: 340, surface: 'street' },
+      { x: 1220, y: width / 2, surface: 'street' },
+      { x: 900, y: width, surface: 'street' },
+      { x: -2048, y: width, surface: 'street' },
     ],
   })
   const lots = casinos(planZones(stripCells(-8, 17), returnRoad, [], [], 'desert'))
-  const inside = lots.filter(item => Math.abs(item.x) < 512 && item.y > 0 && item.y < 340)
-  expect(inside.length).toBeGreaterThan(0)
-  expect(inside.every(narrowResort)).toBe(true)
-  expect(lots.some(wideResort)).toBe(true)
+  const inside = lots.filter(item => Math.abs(item.x) < 512 && item.y > 0 && item.y < width)
+  expect(inside.length > 0).toBe(width === 390)
+  expect(lots.some(item => item.y < 0)).toBe(true)
+  expect(lots.every(wideResort)).toBe(true)
   const sample = zoneRoadLookup(returnRoad.path)
-  for (const lot of lots) expect(sample(lot).distance).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + lot.size * Math.SQRT1_2)
+  for (const [index, lot] of lots.entries()) {
+    expect(sample(lot).distance).toBeGreaterThanOrEqual(ZONE_ROAD_CLEARANCE + lot.size * Math.SQRT1_2)
+    expect(lots.slice(index + 1).every(other => !lotsOverlap(lot, other))).toBe(true)
+  }
 })
 
 it('keeps resort footprints apart and clears a scaled manual boulder without moving distant lots', () => {

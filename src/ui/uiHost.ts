@@ -8,7 +8,6 @@ import { downloadNearbyDiagnostics } from './nearbyDiagnosticsExport'
 import { guestNavigationController } from './guestNavigation'
 import { GuestAccountPrompt, guestAccountActions } from './guestAccountPrompt'
 import { raceShopAppearance, raceShopAppearances } from '@/application/race/raceShopAppearance'
-import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { reactionGarageActions } from '@/ui/components/reactionGarageActions'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { garageEquipmentActions } from './garageEquipmentActions'
@@ -36,6 +35,7 @@ import { captureEditorDockFocus, restoreEditorDockFocus } from '@/ui/editor/edit
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import type { HomeMode } from './screens/homeActions'
+import { HomeRacerMotion } from './screens/homeRacerMotion'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal, trackShareMessage } from '@/ui/modals/trackShareModal'
@@ -45,7 +45,7 @@ import { isProfileCollectionOverlay, ProfileCollectionPresenter } from './profil
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
-import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
+import { flyoverAppearance, RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
 import { activeSeasonRehearsal, offerHomePromotion, renderCampaign, reuseCampaign } from './forgePassPresenter'
 import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -73,19 +73,17 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { ToastNotifications } from '@/ui/toast'
 import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
-import { createHostScreen } from './uiHostScreen'
+import { createHostScreen, mountHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returningThroughRaceSetup, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
-function flyoverAppearance(look: ShopAppearance) {
-  return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
-}
 export class DomUiHost implements UiHost {
   private readonly controller: UiControllerPort
   private readonly guestPrompt = new GuestAccountPrompt()
   private readonly inboxIndicator: InboxIndicator
   private readonly cupResults: CupResultsPresenter
   private unsubscribe: Unsubscribe | undefined
+  readonly homeRacer = new HomeRacerMotion()
   private homeLobby: { mode?: HomeMode } = {}
   private screenCleanup: (() => void) | undefined
   private overlayCleanup: (() => void) | undefined
@@ -132,9 +130,7 @@ export class DomUiHost implements UiHost {
   ) {
     this.controller = guestNavigationController(controller, () =>
       runtime.cloudProgress?.snapshot()?.accountKind === 'guest',
-    () => {
-      this.secureGuestAccount()
-    })
+    () => this.secureGuestAccount())
     this.cupResults = new CupResultsPresenter(this.controller, runtime, {
       getCleanup: () => this.overlayCleanup,
       setCleanup: cleanup => { this.overlayCleanup = cleanup },
@@ -162,12 +158,11 @@ export class DomUiHost implements UiHost {
     this.updates.mount()
     this.inboxIndicator.mount()
     this.render(this.controller.snapshot())
-    this.unsubscribe = this.controller.subscribe((snapshot) =>
-      this.render(snapshot),
-    )
+    this.unsubscribe = this.controller.subscribe(snapshot => this.render(snapshot))
   }
   destroy(): void {
     this.runtime.homeDialogue?.leave()
+    this.homeRacer.clear()
     this.inboxIndicator.destroy()
     this.unsubscribe?.()
     this.unsubscribe = undefined
@@ -510,12 +505,11 @@ export class DomUiHost implements UiHost {
 
   private mountRenderedUi(state: AppSnapshot, screen: HTMLElement, overlay: HTMLElement | undefined): void {
     this.flyover.end()
-    const nodes: Node[] = overlay?.dataset.requiredUpdate || overlay?.querySelector('[data-navigation-screen]') ? [] : [screen]
-    if (overlay) nodes.push(overlay)
-    nodes.push(this.notifications.stack)
     const editorOnly = !overlay && state.mode === 'editor'
     const editorDockFocus = editorOnly ? captureEditorDockFocus(this.root) : undefined
-    this.root.replaceChildren(...nodes)
+    mountHostScreen(this.root, state, screen, overlay, {
+      notices: this.notifications.stack, homeRacer: this.homeRacer, runtime: this.runtime,
+    })
     this.victoryCleanup = this.victoryCelebration.attachForResults(overlay, state, this.runtime.raceSession.snapshot().runId, this.runtime.playVictoryFireworks)
     this.materialCleanup = editorOnly
       ? attachEditorGlass(this.root, screen)
@@ -525,7 +519,12 @@ export class DomUiHost implements UiHost {
     )
     restoreEditorDockFocus(screen, editorDockFocus)
     this.victoryCleanup ??= this.careerPresenter.attach(overlay, state, this.previousOverlayType, this.runtime.playVictoryFireworks)
-    // Apply modal-owned scroll after attachment and dialog focus management.
+    this.restoreBufferedScroll(state, overlay)
+    this.previousOverlayType = state.overlay.type
+    if (state.mode === 'home') this.updates.check()
+  }
+
+  private restoreBufferedScroll(state: AppSnapshot, overlay: HTMLElement | undefined): void {
     if (state.overlay.type === 'track-library' && this.trackLibraryViewState) {
       const library = this.root.querySelector<HTMLElement>('.track-library-modal')
       if (library) restoreTrackLibraryViewState(library, this.trackLibraryViewState)
@@ -533,8 +532,6 @@ export class DomUiHost implements UiHost {
     if (overlay?.classList.contains('nearby-lobby-modal') && this.nearbyLobbyViewState) {
       restoreNearbyLobbyScroll(overlay, this.nearbyLobbyViewState)
     }
-    this.previousOverlayType = state.overlay.type
-    if (state.mode === 'home') this.updates.check()
   }
 
   private renderProgressOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {

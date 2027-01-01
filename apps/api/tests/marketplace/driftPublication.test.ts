@@ -20,10 +20,10 @@ const compiledMarketplace = new URL('../../dist/apps/api/src/marketplace/trackMa
 const layout: Layout = { routeKind: 'point-to-point', laps: 1, seconds: 25,
   points: street([{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 950, y: 0 }, { x: 1500, y: 0 }]) }
 
-function finishSavedDrift() {
+function finishSavedDrift(course: Layout) {
   const blue = { steering: 6, rearGrip: 5, power: 5, braking: 4 }
   const capture = new DriftPublicationCapture('blue', blue)
-  const { track, setup } = prepareDriftPreview(layout, 'blue', { driftBuilds: { ...DEFAULT_DRIFT_BUILDS, blue }, pedalMode: 'auto' }, capture)
+  const { track, setup } = prepareDriftPreview(course, 'blue', { driftBuilds: { ...DEFAULT_DRIFT_BUILDS, blue }, pedalMode: 'auto' }, capture)
   const race = new RaceSession({
     scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
     feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
@@ -42,12 +42,14 @@ function finishSavedDrift() {
   return proof
 }
 
-it('publishes a signed Drift course after replaying the real applied controls through the packaged worker', async () => {
+it('publishes a densely drawn Drift course after replaying the applied controls through the packaged worker', async () => {
   const { validatePublication, validateCareerTrack }: typeof PublicationValidator = await import(compiled)
   const { TrackMarketplace }: typeof Marketplace = await import(compiledMarketplace)
-  const track = { ...trackFromDriftLayout(layout, 'Drift test gate'), id: asTrackId('drift-publish-test'), origin: 'local' as const }
+  // At 2× zoom the Race editor inserts a control at most every 60 world units.
+  const dense = { ...layout, points: street(Array.from({ length: 26 }, (_, i) => ({ x: i * 60, y: 0 }))) }
+  const track = { ...trackFromDriftLayout(dense, 'Drift test gate'), id: asTrackId('drift-publish-test'), origin: 'local' as const }
   const content = await serializeSignedTrack(track, createTrackSigningKey)
-  const proof = finishSavedDrift()
+  const proof = finishSavedDrift(dense)
   expect(proof.controls.some(([, , throttle]) => throttle < 1)).toBe(true)
   expect(proof.controls.some(([, , , , recover]) => recover === 1)).toBe(true)
   let saved: PublicTrackRow | null = null

@@ -51,6 +51,7 @@ it('uses a capped portrait canvas, a single renderer, and at most 30fps draws', 
   expect(canvas.width).toBe(360)
   expect(canvas.height).toBe(720)
   expect(renderer.draw).toHaveBeenCalledOnce()
+  expect(callback).toBeUndefined()
   preview.play()
   for (let frame = 1; frame <= 120; frame++) tick(frame * 1000 / 120)
   expect(renderer.draw.mock.calls.length).toBeGreaterThanOrEqual(29)

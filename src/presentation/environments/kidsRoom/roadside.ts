@@ -64,7 +64,7 @@ function across(center: Vector2, edge: Vector2, distance: number): Vector2 {
 
 // Anchor motifs to the offset curve rather than the tile. Match both ends of
 // each short segment at the rail centre, including the last closed-loop join.
-function project(quad: RoadRibbonQuad, side: Side, repeat: number): DOMMatrix2DInit | undefined {
+function project(quad: RoadRibbonQuad, side: Side, repeat: number, mirror: boolean): DOMMatrix2DInit | undefined {
   const { from, to, edge } = quad
   const distance = to.distance - from.distance
   if (distance < MIN_LENGTH) return
@@ -76,24 +76,32 @@ function project(quad: RoadRibbonQuad, side: Side, repeat: number): DOMMatrix2DI
   if (tx * (to.x - from.x) + ty * (to.y - from.y) < MIN_LENGTH) return
   const along = repeat / ROOM_STRIP.length / ROOM_STRIP.density
   const phase = from.distance % repeat + distance * HALF
+  const scale = (mirror ? -MIRROR.scale : 1) / ROOM_STRIP.density
+  const offset = mirror ? MIRROR.edge + ROOM_STRIP.inside * MIRROR.scale : 0
   return {
-    a: tx * along, b: ty * along, c: nx / ROOM_STRIP.density, d: ny / ROOM_STRIP.density,
-    e: (from.x + to.x) * HALF - tx * phase, f: (from.y + to.y) * HALF - ty * phase,
+    a: tx * along, b: ty * along, c: nx * scale, d: ny * scale,
+    e: (from.x + to.x) * HALF - tx * phase + nx * offset,
+    f: (from.y + to.y) * HALF - ty * phase + ny * offset,
   }
 }
 
-function paintBand(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, band: Band, pattern: CanvasPattern, repeat: number): void {
+// Fold the same curb artwork inward, stopping short of the center dashes.
+const MIRROR = { edge: ROAD_GEOMETRY.surfaceWidth * HALF, scale: .4, opacity: .78 }
+function paintBand(ctx: CanvasRenderingContext2D, quad: RoadRibbonQuad, band: Band, pattern: CanvasPattern,
+  { repeat, mirror }: { repeat: number; mirror: boolean }): void {
   const { from, to, edge } = quad
   const { side, opacity } = band
-  const transform = project(quad, side, repeat)
+  const transform = project(quad, side, repeat, mirror)
   if (!transform) return
   pattern.setTransform(transform)
   ctx.fillStyle = pattern
-  ctx.globalAlpha = opacity
-  const start = across(from, edge[side[0]], ROOM_STRIP.depth)
-  const end = across(to, edge[side[1]], ROOM_STRIP.depth)
-  const innerStart = across(from, edge[side[0]], ROOM_STRIP.inside)
-  const innerEnd = across(to, edge[side[1]], ROOM_STRIP.inside)
+  ctx.globalAlpha = mirror ? opacity * MIRROR.opacity : opacity
+  const near = mirror ? MIRROR.edge : ROOM_STRIP.inside
+  const far = mirror ? near - (ROOM_STRIP.depth - ROOM_STRIP.inside) * MIRROR.scale : ROOM_STRIP.depth
+  const start = across(from, edge[side[0]], far)
+  const end = across(to, edge[side[1]], far)
+  const innerStart = across(from, edge[side[0]], near)
+  const innerEnd = across(to, edge[side[1]], near)
   fillRoadPolygon(ctx, [innerStart, innerEnd, end, start], quad)
 }
 
@@ -124,6 +132,7 @@ export function roomRoadside(zones: SceneryZones | undefined, night: boolean, pa
   const { totalLength, closed } = path
   const repeat = closed && totalLength > 0
     ? totalLength / Math.max(1, Math.round(totalLength / ROOM_STRIP.length)) : ROOM_STRIP.length
+  const surface = { repeat, mirror: false }
   const index = zoneCellIndex(zones)
   const sampled = new WeakMap<RoadRibbonQuad, readonly Band[]>()
   const bands = (quad: RoadRibbonQuad) => {
@@ -145,6 +154,19 @@ export function roomRoadside(zones: SceneryZones | undefined, night: boolean, pa
     return cached
   }
   return {
+    reflections(items: readonly RoadRibbonQuad[]) {
+      const street = (quad: RoadRibbonQuad) => quad.surface === 'street' && bands(quad).length > 0
+      if (!items.some(street)) return
+      const reflection = { repeat, mirror: true }
+      return (ctx: CanvasRenderingContext2D) => {
+        ctx.save()
+        for (const quad of items) {
+          if (!street(quad)) continue
+          for (const band of bands(quad)) paintBand(ctx, quad, band, pattern(ctx, band.kind), reflection)
+        }
+        ctx.restore()
+      }
+    },
     key: (items: readonly RoadRibbonQuad[]) => JSON.stringify([repeat, items.map(bands)]),
     paint(ctx: CanvasRenderingContext2D, items: readonly RoadRibbonQuad[], land?: Path2D) {
       ctx.save()
@@ -155,7 +177,7 @@ export function roomRoadside(zones: SceneryZones | undefined, night: boolean, pa
       const lanes = new Map<string, Path2D>()
       for (const quad of items) {
         for (const band of bands(quad)) {
-          paintBand(ctx, quad, band, pattern(ctx, band.kind), repeat)
+          paintBand(ctx, quad, band, pattern(ctx, band.kind), surface)
           appendLane(lanes, quad, band)
         }
       }

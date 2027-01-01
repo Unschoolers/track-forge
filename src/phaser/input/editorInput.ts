@@ -1,4 +1,3 @@
-import { MIN_SPACING } from '@/domain/race/driftLayouts'
 import { beginArcadeGesture, type ArcadeInput } from './arcadeInput'
 import type { EditorRoadInput, PointerSample } from './editorRoadInput'
 import { EditorTextureInput, type EditorTextureInputDependencies } from './editorTextureInput'
@@ -765,8 +764,7 @@ export class EditorInputController {
       world,
       this.dependencies.surface(),
       this.dependencies.camera.zoom,
-      { keepLast: phase === 'stroke' && editor.points.length <= this.drawStartIndex, includeEndpoint,
-        ...(editor.drift ? { minimumGapWorld: MIN_SPACING } : {}) },
+      { keepLast: phase === 'stroke' && editor.points.length <= this.drawStartIndex, includeEndpoint },
     )
     if (points === editor.points) return
     const point = points.at(-1)

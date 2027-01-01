@@ -103,6 +103,10 @@ function planter(ctx: Context, index: number, night: boolean): void {
     -PALM.half, -PALM.half, PALM.width, PALM.width)
 }
 
+export function promenadeLightColor(distance: number): string {
+  return ACCENTS[Math.floor(distance / LIGHT.interval) % ACCENTS.length] ?? ACCENTS[0]
+}
+
 // Painted in road tiles, including the light spill. No live light objects.
 export function promenadeFixture(ctx: Context, at: Vector2, kind: 'neon' | 'palm', distance: number, night: boolean): void {
   const index = Math.floor(distance / LIGHT.interval)
@@ -110,7 +114,7 @@ export function promenadeFixture(ctx: Context, at: Vector2, kind: 'neon' | 'palm
   ctx.translate(at.x, at.y)
   if (kind === 'palm') planter(ctx, index, night)
   else {
-    const color = ACCENTS[index % ACCENTS.length] ?? ACCENTS[0]
+    const color = promenadeLightColor(distance)
     if (night) glow(ctx, 0, 0, LIGHT.reach, color)
     square(ctx, LIGHT.base, '#2d2135')
     square(ctx, LIGHT.lens, night ? color : '#bd8352')

@@ -39,7 +39,7 @@ import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChalleng
 import { interpolateRaceState } from '@/application/race/racePresentation'
 import { RaceDiagnosticsRecording, type RaceDiagnosticsReport } from '@/application/race/raceDiagnostics'
 import { createRaceResult, toRaceStanding } from '@/application/race/raceResultRecorder'
-import { routeRaceFeedback } from '@/application/race/raceFeedback'
+import { type DriftFeedbackCues, driftFeedbackForTick, routeRaceFeedback } from '@/application/race/raceFeedback'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 import type { ReplaySetup } from '@/domain/race/replayContract'
@@ -97,14 +97,11 @@ export interface RaceSessionDependencies {
   readonly captureAppearance?: (car: CarId) => GhostAppearance
 }
 
-interface RaceTickProgress {
-  state: RaceState
+interface RaceTickProgress extends Omit<RaceTickResult, 'events'> {
   events: ReturnType<RaceStep>['events'][number][]
   stepped: boolean
   peakShake: number
-  peakLanding: number
-  boostIgnited: boolean
-  nearbyFinishTime: number | undefined
+  drift?: DriftFeedbackCues | undefined
 }
 
 interface RaceTickResult {
@@ -719,9 +716,12 @@ export class RaceSession implements RaceSessionPort {
       state, events: [], stepped: false, peakShake: 0, peakLanding: 0,
       boostIgnited: false, nearbyFinishTime: undefined,
     }
+    const trial = this.current.setup?.driftTrial
     while (progress.state.phase === 'running' && this.remainder + TICK_EPSILON >= RACE_TICK_SECONDS) {
       const tickInput = progress.stepped ? { ...input, boostRequested: false } : input
+      const before = trial?.read().score
       const result = this.stepOneRaceTick(progress.state, tickInput, nearby)
+      if (trial && before) progress.drift = driftFeedbackForTick(before, trial.read().score, progress.drift)
       progress.state = result.state
       progress.events.push(...result.events)
       progress.boostIgnited ||= result.boostIgnited

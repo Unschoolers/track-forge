@@ -170,8 +170,8 @@ describe('saved Drift layouts', () => {
     expect(() => normalizeDriftLayout({ ...circuit, laps })).toThrow('Invalid drift lap count')
   })
 
-  it.each([undefined, { x: NaN, y: 960 }, { x: Number.MAX_SAFE_INTEGER, y: 960 }, { x: 295, y: 960 }])(
-    'rejects missing, non-finite, numerically unsafe or overly close controls %j', point => {
+  it.each([undefined, { x: NaN, y: 960 }, { x: Number.MAX_SAFE_INTEGER, y: 960 }, { x: 390, y: 960 }])(
+    'rejects missing, non-finite, numerically unsafe or duplicate controls %j', point => {
       const points = [point, ...sprint.points.slice(1)]
       expect(() => normalizeDriftLayout({ ...sprint, points })).toThrow('Invalid drift')
     },
@@ -197,9 +197,19 @@ describe('saved Drift layouts', () => {
     expect(() => normalizeDriftLayout({ ...layout, points })).toThrow('Drift course is too long')
   })
 
-  it('checks spacing between the last and first controls on a one-lap circuit', () => {
+  it('accepts dense controls including the circuit seam and keeps sprint gates distinct', () => {
     const points = [...circuit.points.slice(0, -1), { x: 575, y: 860 }]
-    expect(() => normalizeDriftLayout({ ...circuit, laps: 1, points })).toThrow('Invalid drift point placement')
+    expect(normalizeDriftLayout({ ...circuit, laps: 1, points }).points).toHaveLength(points.length)
+    const dense = Array.from({ length: 101 }, (_, index) => ({ x: index * 10, y: 0 }))
+    expect(normalizeDriftLayout({ ...sprint, points: dense }).points).toHaveLength(dense.length)
+    expect(() => normalizeDriftLayout({ ...sprint, points: dense.slice(0, 10) })).toThrow('Invalid drift point placement')
+    expect(() => normalizeDriftLayout({ ...circuit, points: [...points, points[0]] })).toThrow('Invalid drift point placement')
+  })
+
+  it('rejects a dense return along the same corridor', () => {
+    const out = Array.from({ length: 21 }, (_, index) => ({ x: index * 35, y: 0 }))
+    const back = out.slice(4).reverse().map(({ x }) => ({ x, y: 40 }))
+    expect(() => normalizeDriftLayout({ ...sprint, points: [...out, ...back] })).toThrow('Drift sections overlap')
   })
 
   it('rejects an edited route through a nonadjacent lane', () => {

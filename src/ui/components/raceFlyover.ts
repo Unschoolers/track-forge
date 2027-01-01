@@ -1,3 +1,4 @@
+import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { appendTrackMarker } from '@/ui/components/trackSummary'
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -15,6 +16,10 @@ type PlaybackSpeed = 0 | typeof DEFAULT_SPEED | typeof FAST_SPEED
 export interface RaceFlyoverPlayback {
   elapsedSeconds: number
   speed?: PlaybackSpeed
+}
+
+export function flyoverAppearance(look: ShopAppearance): FlyoverAppearance {
+  return { skin: look.skin, paint: look.paint, finish: look.finish, neonColor: look.neon }
 }
 
 interface FlyoverOptions extends FlyoverAppearance {

@@ -7,6 +7,7 @@ import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { raceProgress } from '@/domain/race/ranking'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
+import { planRivalSplit } from '@/domain/race/splitRouteGuidance'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
 
@@ -223,22 +224,22 @@ describe('split route simulation', () => {
   })
 
   it.each([
-    { reversed: false, draw: 0.1, arm: 'alternate' },
-    { reversed: false, draw: 0.9, arm: 'original' },
-    { reversed: true, draw: 0.1, arm: 'alternate' },
-    { reversed: true, draw: 0.9, arm: 'original' },
-  ])('rivals take a seeded choice through the fork and merge ($reversed, $arm)', ({ reversed, draw, arm }) => {
+    { reversed: false, arm: 'alternate' },
+    { reversed: false, arm: 'original' },
+    { reversed: true, arm: 'alternate' },
+    { reversed: true, arm: 'original' },
+  ] as const)('rivals follow their committed arm through the fork and merge ($reversed, $arm)', ({ reversed, arm }) => {
     const { race, entryIndex, exitIndex } = course(reversed)
     const grid = createRace({ path: race.path, playerCar: 'blue', difficulty: 'normal', laps: 2, reversed })
     const startIndex = reversed ? exitIndex + 25 : entryIndex - 25
     const position = requireFixture(race.path.points[startIndex])
     const initial = { ...requireFixture(grid.vehicles[1]), x: position.x, y: position.y, pathIndex: startIndex,
-      pathDistance: position.distance, lane: 0, ai: null, nextSector: reversed ? 3 : 1, angle: reversed ? Math.PI : 0, gridApproach: false }
+      pathDistance: position.distance, lane: 0, ai: null, nextSector: reversed ? 3 : 1, angle: reversed ? Math.PI : 0,
+      gridApproach: false, splitPlan: { splitId: 'bypass', arm } }
     let current: RaceState = { ...race, vehicles: [initial] }
-    const rng = { next: () => draw }
     const entered = new Set<string>()
     for (let tick = 0; tick < 800; tick++) {
-      const result = stepRace(current, input, 1 / 60, rng)
+      const result = stepRace(current, input, 1 / 60, random)
       expect(result.events.some(event => event.type === 'vehicle-recovered')).toBe(false)
       current = result.state
       const rival = requireFixture(current.vehicles[0])
@@ -250,5 +251,15 @@ describe('split route simulation', () => {
     const merged = requireFixture(current.vehicles[0])
     expect(merged.splitArm).toBeUndefined()
     expect(reversed ? merged.pathIndex < entryIndex : merged.pathIndex > exitIndex).toBe(true)
+  })
+
+  it.each([false, true])('keeps the first live decision and draws once (reverse=%s)', reversed => {
+    const { race } = course(reversed)
+    const rival = { ...requireFixture(race.vehicles[0]), player: false }
+    const rng = { next: vi.fn(() => 0.1) }
+    const chosen = planRivalSplit(race, rival, rng)
+    expect(chosen.splitPlan?.arm).toBeDefined()
+    expect(planRivalSplit(race, chosen, rng)).toBe(chosen)
+    expect(rng.next).toHaveBeenCalledTimes(1)
   })
 })

@@ -135,7 +135,6 @@ export function finalizeDrawGesture(
   points: readonly TrackPoint[],
   startIndex: number,
   zoom: number,
-  minimumGapWorld = 0,
 ): readonly TrackPoint[] {
   if (points.length < 3 || startIndex >= points.length) return points
   const safeZoom = Math.max(0.01, zoom)
@@ -146,29 +145,7 @@ export function finalizeDrawGesture(
     gesture,
     EDITOR_LIMITS.strokeSimplifyScreenPixels / safeZoom,
   )
-  const normalized = normalizeStrokeSpacing(
-    simplified,
-    Math.max(EDITOR_LIMITS.maximumControlGapScreenPixels / safeZoom, minimumGapWorld * 2),
-  )
-  return minimumGapWorld > 0
-    ? [...prefix, ...spaceStrokeMinimum(normalized, minimumGapWorld)]
-    : [...prefix, ...normalized]
-}
-
-function spaceStrokeMinimum(points: readonly TrackPoint[], minimumGap: number): readonly TrackPoint[] {
-  const first = points[0]
-  const last = points.at(-1)
-  if (!first || points.length < 2) return points
-  const spaced: TrackPoint[] = [first]
-  for (const point of points.slice(1, -1)) {
-    const previous = spaced.at(-1)
-    if (previous && distance(point, previous) > minimumGap) spaced.push(point)
-  }
-  if (!last) return spaced
-  const previous = spaced.at(-1)
-  if (!previous || distance(last, previous) > minimumGap) spaced.push(last)
-  else if (spaced.length > 1) spaced[spaced.length - 1] = last
-  return spaced
+  return [...prefix, ...normalizeStrokeSpacing(simplified, EDITOR_LIMITS.maximumControlGapScreenPixels / safeZoom)]
 }
 
 export function surfaceForIndex(
@@ -187,13 +164,13 @@ export function appendDrawPoint(
   position: Vector2,
   surface: EditorSurface,
   zoom: number,
-  options?: { readonly keepLast: boolean; readonly includeEndpoint: boolean; readonly minimumGapWorld?: number },
+  options?: { readonly keepLast: boolean; readonly includeEndpoint: boolean },
 ): readonly TrackPoint[] {
   const safeZoom = Math.max(0.01, zoom)
   const last = points.at(-1)
   const nextSurface = surfaceForIndex(surface, points.length)
   if (!last) return [{ ...position, surface: nextSurface }]
-  const minimumGap = Math.max(EDITOR_LIMITS.drawGapScreenPixels / safeZoom, options?.minimumGapWorld ?? 0)
+  const minimumGap = EDITOR_LIMITS.drawGapScreenPixels / safeZoom
   if (distance(position, last) <= (options?.includeEndpoint ? 0 : minimumGap)) return points
 
   const previous = points.at(-2)
