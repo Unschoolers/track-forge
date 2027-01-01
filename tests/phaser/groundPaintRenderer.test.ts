@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { mockCanvasContexts } from '../fixtures/visualCanvas'
+import { createCanvasImageData, mockCanvasContexts } from '../fixtures/visualCanvas'
 import Phaser from 'phaser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activeTexturePaint } from '@/domain/track/environmentAppearance'
@@ -37,7 +37,7 @@ function setup({ drawMaterials = false } = {}) {
     return {
       canvas, clearRect, save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
       drawImage: vi.fn(), fillRect: vi.fn(), putImageData: vi.fn(), scale: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
-      createImageData: vi.fn((width: number, height: number) => new ImageData(width, height)),
+      createImageData: vi.fn(createCanvasImageData),
       moveTo: vi.fn(), quadraticCurveTo: vi.fn(), stroke: vi.fn(),
       arc: vi.fn(), fill: vi.fn(), createPattern: vi.fn(() => ({ setTransform: vi.fn() })),
     }

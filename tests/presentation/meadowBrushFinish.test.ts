@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { mockCanvasContexts } from '../fixtures/visualCanvas'
+import { createCanvasImageData, mockCanvasContexts } from '../fixtures/visualCanvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GRASS_MATERIALS, PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { paintMeadowBrush } from '@/presentation/environments/meadow/brushFinish'
@@ -14,7 +14,7 @@ function recordFinish(material: GrassMaterial, chunk: { x: number; y: number }, 
   }
   const ctx = {
     save: vi.fn(), restore: vi.fn(), scale: vi.fn(), translate: vi.fn(position), rotate: vi.fn(),
-    createImageData: vi.fn((width: number, height: number) => new ImageData(width, height)),
+    createImageData: vi.fn(createCanvasImageData),
     putImageData: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     beginPath: vi.fn(), moveTo: vi.fn(material === 0 ? position : undefined), quadraticCurveTo: vi.fn(),
     stroke: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), ellipse: vi.fn(position), arc: vi.fn(),

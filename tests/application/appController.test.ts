@@ -169,8 +169,19 @@ async function finishNearbyRound(scenario: ReturnType<typeof appNearbyPair>) {
   await waitForUpdate(() => expect(scenario.host.snapshot().canRematch).toBe(true))
 }
 
-function setupCupPublishing(store: CupStore, userId: string, publishCupResult: CloudProgressPort['publishCupResult']) {
-  const cloud = { snapshot: () => ({ userId }), publishCupResult } as unknown as CloudProgressPort
+function successfulCupPublish(points: number, timeMs: number) {
+  return vi.fn<NonNullable<CloudProgressPort['publishCupResult']>>().mockResolvedValue({
+    entries: [], personalBest: { name: 'Player', car: 'blue', points, timeMs, mine: true },
+  })
+}
+
+function setupCupPublishing(store: CupStore, userId: string, publishCupResult: NonNullable<CloudProgressPort['publishCupResult']>) {
+  function unexpected(): never { throw new Error('Unexpected cloud operation during Cup publication') }
+  const cloud: CloudProgressPort = {
+    snapshot: () => ({ userId, progress: null }), publishCupResult,
+    signIn: unexpected, refresh: unexpected, initialize: unexpected, equipOutfit: unexpected,
+    claim: unexpected, paint: unexpected, signOut: unexpected,
+  }
   return setup(undefined, false, store, undefined, undefined, undefined, cloud)
 }
 
@@ -1560,7 +1571,7 @@ describe('AppController', () => {
     const cup = finishCupRounds(solo ? createSoloWeeklyCup(week) : createWeeklyCup('blue', 'normal', week), 3, standings)
     const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true } }))
+    const publish = successfulCupPublish(30, 30000)
     const { controller } = setupCupPublishing(store, '111', publish)
     try {
       controller.dispatch({ type: 'resume-cup' })
@@ -1601,7 +1612,7 @@ describe('AppController', () => {
     offline.controller.dispatch({ type: 'next-cup-race' })
     offline.controller.destroy()
     expect(store.load().pendingPublications).toEqual([first, second])
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
+    const publish = successfulCupPublish(40, 40000)
     const { controller } = setupCupPublishing(store, '111', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-cup' })
@@ -1626,7 +1637,7 @@ describe('AppController', () => {
     if (!firstClosed) throw new Error('Expected the closed weekly archive fixture.')
     const current = finishCupRounds(createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222'), DEFAULT_CUP_TRACK_IDS.length, cupWinningStandings('blue', 12))
     store.save({ checkpoint: current, bestPlacement: null, lastCompleted: firstClosed, pendingPublications: closed })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
+    const publish = successfulCupPublish(40, 40000)
     const { controller } = setupCupPublishing(store, '222', publish)
     try {
       controller.dispatch({ type: 'resume-cup' })
@@ -1676,7 +1687,7 @@ describe('AppController', () => {
     })
     const cup = finishCupRounds(createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111'), DEFAULT_CUP_TRACK_IDS.length)
     store.save({ checkpoint: cup, bestPlacement: null })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
+    const publish = successfulCupPublish(40, 40000)
     const { controller } = setupCupPublishing(store, '111', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'resume-cup' })
