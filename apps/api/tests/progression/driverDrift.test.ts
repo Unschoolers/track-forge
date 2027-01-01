@@ -132,6 +132,11 @@ it('awards the packaged replay result once across concurrent finishes and retain
   expect((await send(request(finish), context)).status).toBe(400)
   expect(readPlayer().soloDrift?.active?.raceId).toBe(raceId)
   vi.mocked(Date.now).mockReturnValue(now + 15_000)
+  // A tape must end exactly on the finish, even inside a compressed input segment.
+  const extended = proof.controls.map(([count, ...input], index) =>
+    [index === proof.controls.length - 1 ? count + 1 : count, ...input])
+  expect((await send(request({ ...finish, proof: { ...proof, controls: extended } }), context)).status).toBe(400)
+  expect(readPlayer().soloDrift?.active?.raceId).toBe(raceId)
   const result = { raceId, course, car: 'blue', score: 1130, stars: 1, newStars: 1, xp: DRIVER_XP.masteryStar }
   const responses = await Promise.all([send(request(finish), context), send(request(finish), context)])
   expect(responses).toMatchObject([{ status: 200, jsonBody: result }, { status: 200, jsonBody: result }])

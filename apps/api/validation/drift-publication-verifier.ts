@@ -2,13 +2,19 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { MANUAL_RECOVERY_COOLDOWN_SECONDS } from '@/application/race/manualRecoveryAvailability'
 import { normalizeDriftGeometry, road, type Layout } from '@/domain/race/driftLayouts'
 import { decodeDriftPublicationProof } from '@/domain/race/driftPublicationProof'
-import { recoverDriftRun, startDriftRun, stepDriftRun } from '@/domain/race/driftRun'
+import type { DriverInput } from '@/domain/race/raceState'
+import { recoverDriftRun, startDriftRun, stepDriftRun, type DriftRun } from '@/domain/race/driftRun'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import { DRIFT_PUBLICATION_WORKER, type DriftPublicationJob, type DriftVerificationJob, type VerifiedDriftFinish } from '../src/marketplace/driftPublicationWorker'
 
 const RECOVERY_COOLDOWN_TICKS = Math.ceil(MANUAL_RECOVERY_COOLDOWN_SECONDS / RACE_TICK_SECONDS)
 const MS_PER_SECOND = 1000
+
+function replaySegment(run: DriftRun, input: DriverInput, count: number): DriftRun {
+  for (let index = 0; index < count && run.status === 'driving'; index++) run = stepDriftRun(run, input)
+  return run
+}
 
 function replayDrift({ layout, proof: raw }: DriftPublicationJob) {
   const proof = decodeDriftPublicationProof(raw)
@@ -24,13 +30,10 @@ function replayDrift({ layout, proof: raw }: DriftPublicationJob) {
       run = recoverDriftRun(run)
       recoveryAvailable = run.ticks + RECOVERY_COOLDOWN_TICKS
     }
-    const input = { steering, throttle, braking: braking === 1 }
-    for (let index = 0; index < count; index++) {
-      run = stepDriftRun(run, input)
-      if (run.status !== 'driving') return run.status === 'finished' && run.ticks === ticks ? { run, normalized } : null
-    }
+    run = replaySegment(run, { steering, throttle, braking: braking === 1 }, count)
+    if (run.status !== 'driving') break
   }
-  return null
+  return run.status === 'finished' && run.ticks === ticks ? { run, normalized } : null
 }
 
 export function verifyDriftPublicationProof(job: DriftPublicationJob): boolean {
