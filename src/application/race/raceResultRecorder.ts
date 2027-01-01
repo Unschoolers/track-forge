@@ -75,6 +75,19 @@ function isPracticeOnlySetup(setup: RaceSetup): boolean {
   return Boolean(setup.cupTraining || setup.cupPractice || isRaceTestDrive(setup))
 }
 
+export function withoutPlayerFinish(state: RaceState): RaceState {
+  const player = state.vehicles.find((vehicle) => vehicle.player)
+  if (!player || player.finishedAt === null) return state
+  return { ...state, vehicles: state.vehicles.map((vehicle) =>
+    vehicle.player ? { ...vehicle, finishedAt: null } : vehicle) }
+}
+
+function raceOutcome(setup: RaceSetup, terminalReason: RaceResult['outcome'] | undefined, player: RaceVehicle) {
+  if (terminalReason) return terminalReason
+  if ((setup.mode === 'nearby' || setup.mixedCup) && setup.driftTrial?.read().status === 'dnf') return 'timeout'
+  return player.finishedAt !== null ? 'finished' : null
+}
+
 /** Record a completed race once, preserving category matching and write failures. */
 export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const { track, setup, state, terminalReason, splits } = input
@@ -82,7 +95,7 @@ export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track.routeKind))
     const player = ranked.find((vehicle) => vehicle.player)
     if (!player) return null
-    const outcome = terminalReason ?? (player.finishedAt !== null ? 'finished' : null)
+    const outcome = raceOutcome(setup, terminalReason, player)
     if (!outcome) return null
     const playerTime = outcome === 'finished' ? player.finishedAt : null
     const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }

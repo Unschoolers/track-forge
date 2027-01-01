@@ -1,3 +1,4 @@
+import { DRIFT_PRACTICE } from '@/application/race/driftPractice'
 import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import type { AppSnapshot } from '@/application/appState'
 import { clearSceneryCopy } from '@/application/editor/editorUiReducer'
@@ -97,18 +98,21 @@ export class TrackSelectionFlow {
   }
 
   selectTrackForRace(id: TrackId): void {
-    const track = OFFICIAL_COURSES.find((entry) => entry.track.id === id)?.track ?? this.library.select(id)
-    if (!track) return
-    if (track.drift) {
-      const overlay = this.state.overlay
-      if (overlay.type === 'track-library' && overlay.purpose !== 'race' && overlay.purpose !== 'edit') return
-      this.dependencies.selectDrift?.(track)
-      return
-    }
-    this.selectStandardRace(track)
+    const overlay = this.state.overlay
+    const purpose = overlay.type === 'track-library' ? overlay.purpose : undefined
+    const nearby = purpose === 'nearby-host' || purpose === 'nearby'
+    const practice = nearby ? DRIFT_PRACTICE.find(entry => entry.id === id) : undefined
+    const track = practice ?? this.resolveTrack(id)
+    if (!track || (track.drift && purpose === 'cup')) return
+    if (track.drift && !nearby) this.dependencies.selectDrift?.(track)
+    else this.selectRace(track)
   }
 
-  private selectStandardRace(track: Track) {
+  private resolveTrack(id: TrackId) {
+    return OFFICIAL_COURSES.find(entry => entry.track.id === id)?.track ?? this.library.select(id)
+  }
+
+  private selectRace(track: Track) {
     const { path } = this.dependencies.geometry.get(track)
     const validation = validateTrack(track, path.totalLength, path)
     const overlay = this.state.overlay

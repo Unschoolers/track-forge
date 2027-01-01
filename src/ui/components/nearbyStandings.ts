@@ -32,7 +32,8 @@ function createPlayerTile(racer: NearbyStanding, stage: HTMLElement): PlayerTile
   return { row, name, car, status, topper }
 }
 
-function resultText({ time, left }: NearbyStanding): string {
+function resultText({ time, left, driftPoints }: NearbyStanding): string {
+  if (driftPoints !== undefined) return `${driftPoints} pts`
   if (typeof time === 'number') return formatRaceTime(time)
   if (left) return 'LEFT'
   return time === null ? 'UNFINISHED' : 'RACING…'
@@ -47,7 +48,8 @@ function updatePlayerTile(tile: PlayerTile, racer: NearbyStanding, index: number
   tile.row.classList.toggle('player', racer.local)
   updateText(tile.name, typeof racer.time === 'number' ? `${index + 1}. ${label}` : label)
   if (tile.name.title !== label) tile.name.title = label
-  updateText(tile.car, CAR_SPECS[racer.car].name)
+  const tieBreak = racer.driftPoints !== undefined && typeof racer.time === 'number' ? ` · ${formatRaceTime(racer.time)}` : ''
+  updateText(tile.car, CAR_SPECS[racer.car].name + tieBreak)
   updateText(tile.status, resultText(racer))
 }
 

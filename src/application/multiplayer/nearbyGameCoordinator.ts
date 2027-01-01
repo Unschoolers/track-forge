@@ -7,6 +7,7 @@ import type { TrackLibraryService } from '@/application/library/trackLibraryServ
 import { isNearbyQuestWin } from '@/application/progression/questService'
 import type { QuestEvent } from '@/domain/progression/quests'
 import { getCarPaint } from '@/domain/progression/carPaint'
+import { DriftTrial } from '@/domain/race/driftTrial'
 import { gridPositionsForPlayer } from '@/domain/race/startGrid'
 import { createEditorState } from '@/domain/editor/editorState'
 import { isSeededTrack } from '@/domain/track/trackCreator'
@@ -81,6 +82,7 @@ export class NearbyGameCoordinator {
       dependencies.raceSession.start(track, {
         car, laps, lighting, weather, difficulty: this.state.preferences.difficulty, mode: 'nearby',
         gridPositions: gridPositionsForPlayer(gridSlot),
+        ...(track.drift ? { driftTrial: new DriftTrial(track.drift.seconds, undefined, this.state.preferences.pedalMode !== 'manual') } : {}),
       }, startsAt)
       this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, cup: null, overlay: { type: 'none' }, notice: null })
     })
@@ -297,10 +299,11 @@ export class NearbyGameCoordinator {
   recordNearbyQuestWin(): boolean {
     const { nearby } = this.dependencies
     if (!this.dependencies.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
-        this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
-        !isNearbyQuestWin(nearby.standings())) return false
+        this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing') return false
+    const setup = this.dependencies.raceSession.snapshot().setup
+    if (setup?.driftTrial || !isNearbyQuestWin(nearby.standings())) return false
     this.nearbyQuestWinRecorded = true
-    const car = this.dependencies.raceSession.snapshot().setup?.car
+    const car = setup?.car
     this.dependencies.recordQuestActivity({ kind: 'race', activities: ['win'], ...(car ? { car } : {}) })
     return true
   }

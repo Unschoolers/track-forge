@@ -6,6 +6,7 @@ import { CAR_SPECS } from '@/domain/config'
 import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
 import { addGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { describeDrift } from '@/ui/modals/driftSolo'
 import type { ModalFrame } from '@/ui/modals/modalFrame'
 
 type LobbySnapshot = ReturnType<NearbyRace['snapshot']>
@@ -31,13 +32,16 @@ function lobbyFeedback(snapshot: LobbySnapshot): string {
   if (snapshot.readyPending) return 'Confirming your readiness with the host…'
   if (snapshot.hostCar) return snapshot.localReady ? 'You’re ready. Waiting for the other players.' : 'Everyone races the host’s car and paint. Confirm when ready.'
   if (snapshot.localReady) return 'You’re ready. Waiting for the other players. Cancel Ready to change your car.'
+  if (snapshot.drift) return 'Highest score wins. Beat the clock.'
   return 'Choose your car. The race starts when everyone is ready.'
 }
 
 function lobbyMetadata(snapshot: LobbySnapshot): string[] {
   const laps = snapshot.laps ?? 1
+  const routeKind = snapshot.lobbyTrack?.routeKind ?? 'circuit'
   const metadata = [
-    snapshot.lobbyTrack?.routeKind === 'point-to-point' ? 'Single run' : laps + (laps === 1 ? ' lap' : ' laps'),
+    snapshot.drift ? describeDrift({ routeKind, ...snapshot.drift })
+      : routeKind === 'point-to-point' ? 'Single run' : laps + (laps === 1 ? ' lap' : ' laps'),
     snapshot.lighting === 'night' ? 'Night race' : 'Day race',
     weatherDefinition(snapshot.weather).label,
     ...(snapshot.hostCar ? ['Host car'] : []),

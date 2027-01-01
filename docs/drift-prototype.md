@@ -1,5 +1,9 @@
 # Drift tracks and Solo runs
 
+## Live multiplayer
+
+In **Multiplayer → Host Race → Drift**, select a course and prepare the room. Everyone drives together with the saved timer and laps. Finish before zero with the highest banked score. See [live Drift](lan-multiplayer.md#live-drift) for tiebreaks and rematches.
+
 ## Solo Drift
 
 Sign in or continue as a guest. Open **Tracks → Choose track**. The orange skidding car marks Drift courses. Tap **Drift** to see only saved courses and the two practice layouts, S-bend and Parking loop. Select a car, adjust its separate Drift setup with **Tune**, or change its equipped cosmetics with **Appearance**. Choose Day or Night and Clear, Thunderstorm or Snowstorm using the same controls as Race Setup, then tap **Start run**. The map is read-only here. The **Edit course** icon opens the full Track Editor with the selected car.

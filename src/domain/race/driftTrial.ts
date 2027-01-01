@@ -32,6 +32,23 @@ export interface DriftTrialInputCapture {
 	tick(input: Parameters<RaceStep>[1], status: DriftRun['status']): void
 }
 
+function stepDriftWithinDeadline(
+	run: DriftRun,
+	input: Parameters<RaceStep>[1],
+	secondsLeft: number,
+): DriftRun {
+	if (secondsLeft > RACE_TICK_SECONDS) return stepDriftRun(run, input)
+	// Give the existing swept finish check the fraction still available on the shared clock.
+	const limitTicks = Math.min(
+		run.limitTicks,
+		run.ticks + Math.max(0, secondsLeft) / RACE_TICK_SECONDS,
+	)
+	const next = stepDriftRun({ ...run, limitTicks }, input)
+	return next.status === 'dnf'
+		? { ...run, status: next.status, score: next.score }
+		: { ...next, limitTicks: run.limitTicks }
+}
+
 export class DriftTrial {
 	private run: DriftRun | undefined
 	private readonly build: DriftBuild
@@ -40,7 +57,7 @@ export class DriftTrial {
 		this.advance(state, input, random)
 
 	constructor(
-		private readonly seconds: number,
+		readonly timeLimitSeconds: number,
 		build = DEFAULT_DRIFT_BUILD,
 		private readonly autoAccelerate = false,
 		private readonly capture?: DriftTrialInputCapture,
@@ -55,7 +72,7 @@ export class DriftTrial {
 			state.path,
 			player.car,
 			state.totalLaps,
-			this.seconds,
+			this.timeLimitSeconds,
 			{ reversed: state.reversed, build: this.build },
 		)
 		this.capture?.reset()
@@ -78,17 +95,32 @@ export class DriftTrial {
 		return this.run
 	}
 
+	stepToDeadline(
+		state: RaceState,
+		input: Parameters<RaceStep>[1],
+		random: RandomSource,
+		secondsLeft: number,
+	): RaceStepResult {
+		return this.advance(state, input, random, secondsLeft)
+	}
+
 	private advance(
 		state: RaceState,
 		input: Parameters<RaceStep>[1],
 		random: RandomSource,
+		secondsLeft?: number,
 	): RaceStepResult {
 		if (state.phase !== 'running') return { state, events: [] }
 		const previous = this.read()
 		// Sample speed and tire slip on each physics tick, including frame catch-up.
 		const controls = this.autoAccelerate ? applyDriftAutoThrottle(previous, input) : input
-		const run = stepDriftRun(previous, controls)
+		const run =
+			secondsLeft === undefined
+				? stepDriftRun(previous, controls)
+				: stepDriftWithinDeadline(previous, controls, secondsLeft)
 		this.run = run
+		if (secondsLeft !== undefined && run.ticks === previous.ticks)
+			return { state: this.project(state, run, state.elapsed), events: [] }
 		this.capture?.tick(controls, run.status)
 		const elapsed =
 			state.elapsed +

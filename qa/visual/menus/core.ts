@@ -112,7 +112,7 @@ function options(tab: OptionsTab, connected = false, controls: Partial<AppSnapsh
   return onDispose(activate(panel, `options-tab-${tab}`), () => cleanup())
 }
 
-function library(purpose: 'edit' | 'race', player = false) {
+function library(purpose: 'edit' | 'race' | 'nearby-host', player = false) {
   const base = menuState()
   return createTrackLibraryModal({ ...base, driftAvailable: player ? true : undefined,
     tracks: player ? [driftExample, ...base.tracks] : base.tracks, overlay: { type: 'track-library', purpose } }, {
@@ -155,6 +155,7 @@ function playerName(edit: boolean) {
 export const coreMenus = {
   home, 'home-tracks': () => activate(home(), 'tracks'), 'home-cup': () => home('cup'),
   'home-multiplayer': () => home('multiplayer'), 'home-arcade': () => home('arcade'), title,
+  'nearby-drift-picker': () => activate(library('nearby-host', true), 'library-mode-drift'),
   'drift-picker': () => library('race', true), 'drift-workshop': () => library('edit', true),
   library: () => library('race'), 'library-filters': () => activate(library('race'), 'library-discovery-toggle'),
   workshop: () => library('edit'), 'race-setup': raceSetup,

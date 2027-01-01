@@ -20,6 +20,7 @@ const imageQuality = 88
 async function settle(page, name) {
   await page.locator(`#ui-root[data-preview="${name}"]`).waitFor({ state: 'attached', timeout })
   if (name === 'drift' || name === 'drift-solo') await page.locator('[data-action="drift-start"]:enabled').waitFor({ timeout })
+  if (name === 'nearby-drift-lobby') await page.locator('.drift-map canvas:not([aria-busy])').waitFor({ timeout })
   if (name === 'drift-blank' || name === 'drift-drawing') await page.locator('.editor-screen[data-editor-game="drift"]').waitFor({ timeout })
   if (name.startsWith('editor-review')) {
     if (name === 'editor-review-detail') await page.locator('[data-action="review-zoom"]').click({ timeout })

@@ -117,7 +117,7 @@ function libraryTitle(mode: LibraryMode): string {
 
 function libraryDescription(mode: LibraryMode): string {
   if (mode.cupSelection) return 'Choose a track to add to your Cup.'
-  if (mode.nearbyHosting) return 'Select a circuit to open your nearby room.'
+  if (mode.nearbyHosting) return 'Choose a Race or Drift track for your room.'
   if (mode.nearbySelection) return 'Pick a track for everyone in the room.'
   return ''
 }
@@ -254,7 +254,7 @@ function trackCardAction(context: TrackCardContext, readOnly: boolean): string {
 
 function trackSelect(track: Track, context: TrackCardContext, action: string) {
   const { actions, race } = context
-  const practice = driftPractice(track)
+  const practice = !context.choosingNearby && driftPractice(track)
   const key = practice ? (track.routeKind === 'circuit' ? 'drift-new-circuit' : 'drift-new-sprint')
     : `select-${race ? 'race' : 'edit'}-${track.id}`
   const control = button('', key, () => {
@@ -387,8 +387,8 @@ function createFavoriteButton(track: Track, context: TrackCardContext): HTMLButt
   return control
 }
 
-function libraryCourses(state: AppSnapshot, { race, racePicker }: LibraryMode, actions: TrackLibraryActions) {
-  const drift = Boolean(state.driftAvailable && actions.drift && (racePicker || !race))
+function libraryCourses(state: AppSnapshot, { race, cupSelection }: LibraryMode, actions: TrackLibraryActions) {
+  const drift = Boolean(state.driftAvailable && actions.drift && !cupSelection)
   const regular = race ? [...state.tracks, ...OFFICIAL_TRACKS] : state.tracks
   const libraryTracks = drift ? [...regular, ...DRIFT_PRACTICE] : regular.filter(track => !track.drift)
   return { drift, libraryTracks }

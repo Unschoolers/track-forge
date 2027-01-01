@@ -8,9 +8,9 @@ import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 
 type Racer = ReturnType<NearbyRace['standings']>[number]
 
-function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2) {
+function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2, points?: number) {
   const local: Racer = { slot: 0, car: 'blue', identity: DEFAULT_PLAYER_IDENTITY,
-    name: undefined, local: true, time: outcome === 'finished' ? 42 : null, left: false }
+    ...(points !== undefined ? { driftPoints: points } : {}), name: undefined, local: true, time: outcome === 'finished' ? 42 : null, left: false }
   const rival: Racer = { slot: 1, car: 'red', identity: DEFAULT_PLAYER_IDENTITY,
     name: undefined, local: false, time: undefined, left: false }
   const racers = [local, rival, ...Array.from({ length: playerCount - 2 }, (_, index): Racer => ({
@@ -24,7 +24,7 @@ function setup(outcome: RaceResult['outcome'] = 'finished', playerCount = 2) {
     }),
     snapshot: () => ({ role: 'host', track: 'Test Rally', phase: 'racing',
       canRematch: rival.time !== undefined }),
-    standings: () => [...racers].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot),
+    standings: () => [...racers].sort((a, b) => (b.driftPoints ?? -1) - (a.driftPoints ?? -1) || (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot),
     subscribe: (listener: () => void) => { changed = listener; return () => { changed = () => undefined } },
   } as unknown as NearbyRace
   const result: RaceResult = {
@@ -61,6 +61,19 @@ describe('nearby race result celebration', () => {
     expect(view.querySelector('[data-medal="SILVER"]')?.textContent).toContain('SILVER MEDAL')
     expect(view.querySelector('[data-result-celebration="victory"]')).toBeNull()
     expect(view.textContent).toContain('+00:04.000 to winner')
+    cleanup()
+  })
+
+  it('shows points and the score deficit when a slower rival banks more', () => {
+    const { view, rival, update, cleanup } = setup('finished', 2, 1200)
+    expect(view.querySelector('.race-finish-time')?.textContent).toBe('1200 PTS')
+    rival.time = 44
+    rival.driftPoints = 1500
+    update()
+    expect(view.querySelector('.modal-title')?.textContent).toBe('FINISHED 2ND')
+    expect(view.querySelector('.nearby-results-margin')?.textContent).toBe('300 pts behind')
+    expect(view.querySelector('.nearby-player-time')?.textContent).toBe('1500 pts')
+    expect(view.querySelector('.nearby-player-car')?.textContent).toContain('00:44.000')
     cleanup()
   })
 
