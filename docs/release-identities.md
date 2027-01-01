@@ -20,7 +20,7 @@ Future web bundle delivery must authenticate the actual bytes (a separate signed
 
 Release and rollback continue using the existing GitHub and Play release workflows and their current server version-promotion policies. See [Google Play builds](google-play-build.md).
 
-For GitHub releases, the verified web artifact owns the shared run/attempt identity. Android packaging derives its native version from the web-build job outputs, not the current retry attempt. Retrying a failed native job therefore preserves the browser/Windows compatibility floor; a full web rebuild creates a new identity. Artifact names may still use the current job attempt for uniqueness. Browser compatibility verification remains mandatory before promotion.
+For GitHub releases, the verified web artifact owns the shared run/attempt identity. Android packaging derives its native version from the web-assets job outputs, not the current retry attempt. Retrying a failed native job therefore preserves the browser/Windows compatibility floor; a full web rebuild creates a new identity. Artifact names may still use the current job attempt for uniqueness. Browser compatibility verification remains mandatory before promotion.
 
 ## Manual recovery at pending gates
 

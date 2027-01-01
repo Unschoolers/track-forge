@@ -153,7 +153,7 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {4}types:.*\n {2}workflow_dispatch:/)
   // CI typechecks once up front, then bundles the same verified sources.
   expect(workflow.match(/^ +run: npx --no-install vite build[ \t]*$/gm)).toHaveLength(1)
-  const verifyJob = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const verifyJob = workflow.split('\n  frontend-checks:\n')[1]?.split('\n  web-build:')[0] ?? ''
   expect(verifyJob.match(/npm ci/g)).toHaveLength(1)
   expect(verifyJob).toContain('npm run test:ai:matrix')
   expect(workflow).not.toContain('\n  verify:\n')
@@ -181,8 +181,8 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('github.event.pull_request.number || github.run_id')
   expect(workflow).toContain('group: android-release-main')
   expect(workflow).toContain('github.event.pull_request.base.sha || github.event.before')
-  expect(workflow).toContain("if: needs.web-build.outputs.android == 'true'")
-  expect(workflow).toContain("if: needs.web-build.outputs.windows == 'true'")
+  expect(workflow).toContain("if: needs.web-assets.outputs.android == 'true'")
+  expect(workflow).toContain("if: needs.web-assets.outputs.windows == 'true'")
   expect(workflow).toContain(`artifact-ids: \${{ needs.web-build.outputs.web_artifact_id }}`)
   expect(workflow).toContain('bash ../scripts/gradle-ci-retry.sh testDebugUnitTest assembleDebug --build-cache')
   expect(readFileSync('.github/workflows/play-aab.yml', 'utf8')).toContain('bash ../scripts/gradle-ci-retry.sh :app:bundleRelease --build-cache')
@@ -274,12 +274,12 @@ it('publishes only filtered player notes from the previous published APK', () =>
 
 it('smoke-tests the exact verified web artifact rather than rebuilding it in CI', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
-  const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const web = workflow.split('\n  web-assets:\n')[1]?.split('\n  frontend-checks:')[0] ?? ''
   const smoke = workflow.split('\n  production-smoke:\n')[1]?.split('\n  matched-physics:')[0] ?? ''
-  expect(web).toContain("if: steps.changes.outputs.android == 'true' || steps.changes.outputs.windows == 'true' || steps.changes.outputs.mobile == 'true'")
+  expect(web).toContain("if: needs.build-scope.outputs.android == 'true' || needs.build-scope.outputs.windows == 'true' || needs.build-scope.outputs.mobile == 'true'")
   expect(web).toContain('id: web-artifact')
-  expect(smoke).toContain('needs: web-build')
-  expect(smoke).toContain(`artifact-ids: \${{ needs.web-build.outputs.web_artifact_id }}`)
+  expect(smoke).toContain('needs: web-assets')
+  expect(smoke).toContain(`artifact-ids: \${{ needs.web-assets.outputs.web_artifact_id }}`)
   expect(smoke).toContain('path: dist')
   expect(smoke.indexOf('actions/download-artifact@')).toBeGreaterThanOrEqual(0)
   expect(smoke.indexOf('actions/download-artifact@')).toBeLessThan(smoke.indexOf('npm run qa:mobile:production'))
@@ -296,19 +296,19 @@ it('resolves Windows dependencies before restoring a profile-specific cache', ()
   const cache = windows.indexOf('Swatinem/rust-cache@v2')
   expect(resolve).toBeGreaterThanOrEqual(0)
   expect(cache).toBeGreaterThan(resolve)
-  expect(windows).toContain(`key: \${{ needs.web-build.outputs.release == 'true' && 'release' || 'debug' }}`)
+  expect(windows).toContain(`key: \${{ needs.web-assets.outputs.release == 'true' && 'release' || 'debug' }}`)
   expect(windows).toContain('path: src-tauri/target/cargo-timings/*.html')
 })
 
 it('keeps Windows packaging release-only and scopes Play validation to Android inputs', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
-  const releaseOnly = "if: needs.web-build.outputs.release == 'true'"
+  const releaseOnly = "if: needs.web-assets.outputs.release == 'true'"
   for (const step of ['Compile portable Windows application with embedded game assets',
     'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
     expect(workflow).toContain(`- name: ${step}\n        ${releaseOnly}`)
   }
-  expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --timings")
-  expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge --locked --timings")
+  expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-assets.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --timings")
+  expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-assets.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge --locked --timings")
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   expect(play).not.toContain("'src/main.ts'")
   expect(play).not.toContain("'src/ui/modals/optionsModal.ts'")
@@ -320,7 +320,7 @@ it('keeps Windows packaging release-only and scopes Play validation to Android i
 
 it('stamps the packaged verifier digest before producing each game bundle', () => {
   const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
-  const web = frontend.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const web = frontend.split('\n  web-assets:\n')[1]?.split('\n  frontend-checks:')[0] ?? ''
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   const stamp = 'run: bash scripts/stamp-physics-version.sh'
   for (const [job, builds] of [[web, ['run: npx --no-install vite build']],
@@ -445,7 +445,7 @@ describe('Scoped admin build and deployment', () => {
   it('reuses the verified admin artifact and keeps the manual recovery workflow', () => {
     const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
     const admin = readFileSync('.github/workflows/admin-pages.yml', 'utf8')
-    expect(frontend).toContain('if: steps.changes.outputs.admin == \'true\'')
+    expect(frontend).toContain('if: needs.build-scope.outputs.admin == \'true\'')
     expect(frontend).toContain('deploy-admin:\n    needs: web-build')
     expect(frontend).toContain("github.event_name == 'push' && github.ref == 'refs/heads/main'")
     expect(frontend).toContain('actions/upload-pages-artifact@v3')
@@ -469,22 +469,27 @@ it('skips matched physics for known non-simulation changes but keeps mixed gamep
 })
 
 
-it('starts development browser shards independently of frontend verification while retaining release gates', () => {
+it('starts browser, lane and matched physics checks from one scope calculation while retaining release gates', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
-  const scope = workflow.split('\n  browser-scope:\n')[1]?.split('\n  mobile-chromium:')[0] ?? ''
+  const scope = workflow.split('\n  build-scope:\n')[1]?.split('\n  web-assets:')[0] ?? ''
   const mobile = workflow.split('\n  mobile-chromium:\n')[1]?.split('\n  production-smoke:')[0] ?? ''
   const smoke = workflow.split('\n  production-smoke:\n')[1]?.split('\n  matched-physics:')[0] ?? ''
-  expect(scope).toContain("if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'")
+  expect(scope).not.toMatch(/^ {4}if:/m)
   expect(scope).toContain('node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"')
   expect(scope).toContain('github.event.pull_request.base.sha || github.event.before')
   expect(scope).toContain('git fetch --no-tags --depth=1 origin "$BASE_SHA"')
-  expect(scope).toContain(`mobile: \${{ steps.changes.outputs.mobile }}`)
+  for (const name of ['android', 'windows', 'lanes', 'mobile', 'physics', 'admin', 'release']) {
+    expect(scope).toContain(`${name}: \${{ steps.changes.outputs.${name} }}`)
+  }
+  expect(workflow.match(/node scripts\/android-ci-native-required\.mjs >>/g)).toHaveLength(1)
   expect(scope).not.toContain('npm ci')
   expect(scope).not.toContain('needs:')
-  expect(mobile).toContain('needs: browser-scope')
-  expect(mobile).toContain("if: needs.browser-scope.outputs.mobile == 'true'")
+  expect(mobile).toContain('needs: build-scope')
+  expect(mobile).toContain("if: needs.build-scope.outputs.mobile == 'true'")
   expect(mobile).not.toContain('needs: web-build')
-  expect(smoke).toContain('needs: web-build')
+  expect(smoke).toContain('needs: web-assets')
+  expect(workflow).toContain("lanes:\n    needs: build-scope\n    if: needs.build-scope.outputs.lanes == 'true'")
+  expect(workflow).toContain("matched-physics:\n    needs: build-scope\n    if: needs.build-scope.outputs.physics == 'true'")
   expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
   expect(qaScope('workflow_dispatch', '')).toEqual({ lanes: true, mobile: true, physics: false })
   expect(qaScope('push', baseSha)).toEqual({ lanes: false, mobile: false, physics: false })
@@ -492,9 +497,9 @@ it('starts development browser shards independently of frontend verification whi
 
 it('reports independent frontend static failures before expensive tests and avoids a redundant typecheck', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
-  const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const web = workflow.split('\n  frontend-checks:\n')[1]?.split('\n  web-build:')[0] ?? ''
   const steps = ['npm ci', 'run: npm run typecheck', 'run: npm run lint', 'run: npm run verify:complexity',
-    'run: npm run test:fast -- --maxWorkers=4', 'run: npm run test:ai:matrix', 'run: npx --no-install vite build']
+    'run: npm run test:fast -- --maxWorkers=4', 'run: npm run test:ai:matrix']
   let previous = -1
   for (const step of steps) {
     const position = web.indexOf(step)
@@ -513,13 +518,39 @@ it('reports independent frontend static failures before expensive tests and avoi
     const step = verificationSteps.find(candidate => candidate.includes(check)) ?? ''
     expect(step.match(/^ {8}if:.*$/gm), check).toEqual([independentCondition])
   }
-  for (const check of ['npm run qa:race:test', 'npm run qa:optimize:test', 'npm run test:fast', 'npm run test:ai:matrix', 'npx --no-install vite build']) {
+  for (const check of ['npm run qa:race:test', 'npm run qa:optimize:test', 'npm run test:fast', 'npm run test:ai:matrix']) {
     const step = verificationSteps.find(candidate => candidate.includes(check)) ?? ''
     expect(step, check).not.toBe('')
     expect(step, check).not.toMatch(/^ {8}if:/m)
   }
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
   expect(scripts.build).toBe('npm run typecheck && vite build')
+})
+
+it('retains the required web-build gate while packaging starts from the exact asset job', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const assets = workflow.split('\n  web-assets:\n')[1]?.split('\n  frontend-checks:')[0] ?? ''
+  const verify = workflow.split('\n  frontend-checks:\n')[1]?.split('\n  web-build:')[0] ?? ''
+  const gate = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  expect(assets).toContain('needs: build-scope')
+  expect(verify).toContain('needs: build-scope')
+  expect(assets).toContain('run: npx --no-install vite build')
+  expect(assets).not.toContain('npm run typecheck')
+  expect(gate).toContain('needs: [build-scope, web-assets, frontend-checks]')
+  expect(gate).toContain(`if: \${{ always() }}`)
+  expect(gate).toContain(`SCOPE_RESULT: \${{ needs.build-scope.result }}`)
+  expect(gate).toContain(`ASSETS_RESULT: \${{ needs.web-assets.result }}`)
+  expect(gate).toContain(`CHECKS_RESULT: \${{ needs.frontend-checks.result }}`)
+  expect(gate).toContain('[[ "$SCOPE_RESULT" == success && "$ASSETS_RESULT" == success && "$CHECKS_RESULT" == success ]]')
+  expect(gate).not.toContain('continue-on-error')
+  for (const name of ['build_run', 'build_attempt', 'version_name', 'play_version_code', 'web_artifact_id']) {
+    expect(gate).toContain(`${name}: \${{ needs.web-assets.outputs.${name} }}`)
+  }
+  for (const [job, next] of [['android', 'windows'], ['windows', 'lanes'], ['production-smoke', 'matched-physics']]) {
+    const packaging = workflow.split(`\n  ${job}:\n`)[1]?.split(`\n  ${next}:\n`)[0] ?? ''
+    expect(packaging).toContain('needs: web-assets')
+    expect(packaging).toContain(`artifact-ids: \${{ needs.web-assets.outputs.web_artifact_id }}`)
+  }
 })
 
 describe('Native GitHub release provenance', () => {
@@ -558,8 +589,8 @@ it('includes optional public Firebase configuration in unsigned GitHub and Play 
 it('keeps the Android release identity aligned with the reused web artifact on partial reruns', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const android = workflow.split('\n  android:\n')[1]?.split('\n  windows:')[0] ?? ''
-  expect(android).toContain(`WEB_BUILD_RUN: \${{ needs.web-build.outputs.build_run }}`)
-  expect(android).toContain(`WEB_BUILD_ATTEMPT: \${{ needs.web-build.outputs.build_attempt }}`)
+  expect(android).toContain(`WEB_BUILD_RUN: \${{ needs.web-assets.outputs.build_run }}`)
+  expect(android).toContain(`WEB_BUILD_ATTEMPT: \${{ needs.web-assets.outputs.build_attempt }}`)
   expect(android).toContain('android-build-policy.mjs version "$WEB_BUILD_RUN" "$WEB_BUILD_ATTEMPT"')
   expect(android).not.toContain('android-build-policy.mjs version "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT"')
   const promotion = workflow.split('\n  promote-client-version:\n')[1] ?? ''
@@ -579,6 +610,15 @@ it('promotes the lineup Cup floor only for compatible published native clients',
   expect(play.indexOf('contract=cup-mixed-v1')).toBeGreaterThan(play.indexOf('contract=cup-tuned-v1'))
   expect(play).toContain("grep -Fxq 'export const CUP_TUNED_CLIENT_CONTRACT = 1'")
   expect(play.indexOf('contract=cup-tuned-v1')).toBeGreaterThan(play.indexOf('contract=cup-verified-v2'))
+})
+
+it('checks the pinned Android SDK before installing it in both unsigned packaging jobs', () => {
+  const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  const sdk = (workflow: string) => workflow.split('      - name: Ensure Android SDK 37.0\n')[1]?.split('\n      - ')[0] ?? ''
+  expect(sdk(play)).toBe(sdk(frontend))
+  expect(sdk(play)).toContain('if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar"')
+  expect(sdk(play)).toContain('test -x "$ANDROID_HOME/build-tools/37.0.0/aapt"')
 })
 
 it('automatically builds a signed Play artifact only for a verified official release', () => {

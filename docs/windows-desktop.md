@@ -3,7 +3,7 @@
 ## Contract
 
 - **One executable:** `TrackForge.exe`, built on `windows-latest` with Tauri 2, no installer or ZIP for the user.
-- **One game build:** reuse the verified Vite `dist/` from `web-build`. The Rust/Tauri build embeds those assets inside the EXE; it does **not** launch a local HTTP server or need a browser tab.
+- **One game build:** reuse the Vite `dist/` from `web-assets`, with release gated by `web-build`. The Rust/Tauri build embeds those assets inside the EXE; it does **not** launch a local HTTP server or need a browser tab.
 - **Offline first:** racing, editing, local tracks and local records work without an internet connection. Online-only services are not made offline by the desktop wrapper.
 - **Data survives upgrades:** the stable `io.trackforge.desktop` app identity keeps the WebView2 profile/localStorage separate from Chrome and Android. Replacing/moving the EXE must not clear local saves. Do not change the identifier without an explicit data migration.
 - **LAN Nearby Race:** Windows uses the native Tauri TCP/UDP LAN transport on the local Wi-Fi network. Android users select **LOCAL WI-FI** in Nearby Race; Android Nearby remains available as a separate fallback mode. The multiplayer state machine and binary packet protocol are unchanged. See [LAN multiplayer](lan-multiplayer.md).
