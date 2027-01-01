@@ -38,13 +38,18 @@ export const createDriftHeader: typeof createRaceHudHeader = (session, pauseRace
   return { element: hud, fps, minimap, renderRacePosition: () => undefined, renderRaceTiming(snapshot) {
     const run = snapshot.setup?.driftTrial?.read()
     if (!run) return
-    const remaining = (run.limitTicks - run.ticks) * RACE_TICK_SECONDS
+    const nearby = snapshot.setup?.mode === 'nearby'
+    const remaining = nearby ? Math.max(0, run.limitTicks * RACE_TICK_SECONDS - snapshot.telemetry.elapsed)
+      : (run.limitTicks - run.ticks) * RACE_TICK_SECONDS
     setTextIfChanged(stage, progressLabel(run))
     setTextIfChanged(clock, `${remaining.toFixed(1)} s`)
     setTextIfChanged(score, String(run.score.banked))
     const reference = snapshot.setup?.soloDriftGhost?.scoreAt(snapshot.telemetry.elapsed)
-    setHiddenIfChanged(gap, reference === undefined)
-    if (reference !== undefined) renderDriftGap(gap, run.score.banked - reference)
+    setHiddenIfChanged(gap, !nearby && reference === undefined)
+    if (nearby) {
+      const { position, vehicleCount, positionKnown } = snapshot.telemetry
+      setTextIfChanged(gap, positionKnown ? `POS ${position}/${vehicleCount}` : 'LIVE')
+    } else if (reference !== undefined) renderDriftGap(gap, run.score.banked - reference)
     setTextIfChanged(multiplier, `${run.score.multiplier}×`)
     setTextIfChanged(pending, `+${run.score.pending}`)
     setAttributeIfChanged(clock, 'data-urgent', String(remaining <= ALERT_SECONDS))

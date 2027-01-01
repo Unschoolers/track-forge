@@ -70,3 +70,18 @@ it('compares banked points at the same elapsed time and hides the gap without a 
   hud.renderRaceTiming({ ...initial, setup, telemetry: { ...initial.telemetry, elapsed: 12 } })
   expect(gap.textContent).toBe('PB -200')
 })
+
+it('uses the shared Nearby clock and leaves the bank and pending slide visible beside live position', () => {
+  const trial = new DriftTrial(sprint.seconds)
+  const state = trial.initialize(createRace({ path: road(sprint), playerCar: 'blue', difficulty: 'normal', laps: 1 }))
+  const initial = snapshot(trial, state)
+  const live = { ...initial, setup: { ...requireFixture(initial.setup), mode: 'nearby' as const },
+    telemetry: { ...initial.telemetry, elapsed: sprint.seconds - 2.5, positionKnown: false } }
+  const hud = createDriftHeader({ snapshot: () => live }, vi.fn())
+  hud.renderRaceTiming(live)
+  expect(hud.element.textContent).toContain('LIVE')
+  expect(hud.element.querySelector('.race-clock')?.textContent).toBe('2.5 s')
+  hud.renderRaceTiming({ ...live, telemetry: { ...live.telemetry, positionKnown: true, position: 2, vehicleCount: 8 } })
+  expect(hud.element.textContent).toContain('POS 2/8')
+  expect(hud.element.querySelector('.race-lap-value')?.textContent).toBe('+0')
+})

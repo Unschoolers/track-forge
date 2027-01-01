@@ -16,17 +16,17 @@ import { raceProgress } from '@/domain/race/ranking'
 import { decodeProgress, Packet } from './raceWire'
 import { NearbyRaceClock } from './nearbyRaceClock'
 import { NearbyCountdown } from './nearbyCountdown'
-import { NearbyRanking, rankNearby } from './nearbyRanking'
+import { NearbyRanking, nearbyStandings, rankNearby, validDriftProgress, validRoundResult } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
 import { NearbyCupState } from './nearbyCupState'
 import { NearbyPoseSync, type NearbyVehiclePose, type PoseRacer } from './nearbyPoseSync'
 import { NearbyRaceDiagnostics } from './nearbyRaceDiagnostics'
 import { TrackReceiver } from './trackTransfer'
 import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, type PlayerIdentity } from './playerIdentity'
-import { createHostLineup, populateLineupRacers, type RaceLineup, type RaceVehicleFinish } from './nearbyRaceLineup'
+import { createHostLineup, lineupPaints, populateLineupRacers, type RaceLineup, type RaceVehicleFinish } from './nearbyRaceLineup'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { DEFAULT_WEATHER, isWeatherId, type WeatherId } from '@/domain/race/weather'
-import { decodeControl, encodeControl, validLineupPositions, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
+import { decodeControl, encodeControl, validLineupPositions, nearbyProtocol, NEARBY_DRIFT_PROTOCOL_VERSION, supportedNearbyProtocol, type Control, type LobbyPlayer } from './controlProtocol'
 
 import type { Course, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
 import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError, nearbyErrorKind } from './nearbyLobbyDelivery'
@@ -83,7 +83,7 @@ export class NearbyRace {
   private readonly countdown: NearbyCountdown
   private readonly racers = new Map<number, PoseRacer>()
   private receiver: TrackReceiver | null = null
-  private prepared: Pick<Course, 'laps' | 'lighting' | 'weather' | 'hostCar'> | null = null
+  private prepared: (Pick<Course, 'laps' | 'lighting' | 'weather' | 'hostCar'> & { drift: boolean }) | null = null
   private readonly raceClock: NearbyRaceClock
   private readonly ranking = new NearbyRanking()
   private localProgress: number | null = null
@@ -180,7 +180,7 @@ export class NearbyRace {
   }
 
   private configurableLapCount(): number | null {
-    if (!this.course || !this.canConfigure()) return null
+    if (!this.course || this.course.track.drift || !this.canConfigure()) return null
     if (this.cup.total > 0) {
       const track = this.phase === 'hosting' ? this.course.track : this.cup.next
       return track?.routeKind === 'point-to-point' ? null : this.cup.laps
@@ -188,13 +188,19 @@ export class NearbyRace {
     return this.course.track.routeKind === 'point-to-point' ? null : this.course.laps
   }
 
-  private roundSettings() {
+  private get drift() { return this.course?.track.drift }
+
+  private roundLighting() {
     const next = this.canRematch() ? this.cup.next : undefined
+    return this.lightingOverride ?? next?.lighting ?? this.course?.lighting ?? null
+  }
+
+  private roundSettings() {
     return {
-      lighting: this.lightingOverride ?? next?.lighting ?? this.course?.lighting ?? null,
+      lighting: this.roundLighting(),
       weather: this.course?.weather ?? DEFAULT_WEATHER,
       hostCar: this.course?.hostCar ?? null,
-      laps: this.course?.laps ?? null,
+      laps: this.course?.laps ?? null, drift: this.drift, routeKind: this.course?.track.routeKind,
       configurableLaps: this.configurableLapCount(),
     }
   }
@@ -250,10 +256,7 @@ export class NearbyRace {
   setAppearanceProvider(provider: (car: CarId) => ShopAppearance | undefined): void { this.appearance.committed = provider }
 
   paintChoices(): readonly RaceVehicleFinish[] {
-    return [...this.racers].map(([slot, racer]) => ({
-      slot, local: slot === this.slot, car: racer.ghost.car, paint: racer.paint ?? 'factory',
-      ...(racer.skin ? { skin: racer.skin } : {}), ...(racer.nearbyAppearance ? { nearbyAppearance: racer.nearbyAppearance } : {}),
-    }))
+    return lineupPaints(this.racers, this.slot)
   }
 
   setDisplayName(name: unknown): void {
@@ -261,6 +264,7 @@ export class NearbyRace {
   }
 
   host(course: Course): void {
+    if (this.phase !== 'idle' || (course.track.drift && !this.validateTrack(course.track))) return
     this.cup.reset()
     this.openHost(course, 'race')
   }
@@ -268,7 +272,7 @@ export class NearbyRace {
   /** All selected tracks run in order in the same room; no saved multiplayer presets. */
   hostCup(tracks: readonly Track[], car: CarId, laps: number): void {
     if (this.phase !== 'idle' || !isRaceLapCount(laps) || tracks.length < 1 || tracks.length > 12 ||
-        !tracks.every(track => this.canRaceTrack(track))) return
+        !tracks.every(track => !track.drift && this.validateTrack(track))) return
     const first = tracks[0]
     if (!first) return
     this.cup.reset(tracks, laps)
@@ -312,11 +316,10 @@ export class NearbyRace {
   }
 
   private openHost(course: Course, purpose: Purpose): void {
-    if (this.phase !== 'idle' || (purpose === 'race' && course.track.drift)) return
     this.purpose = purpose
     this.lightingOverride = null
     this.role = 'host'
-    this.course = { ...course, weather: course.weather ?? DEFAULT_WEATHER }
+    this.course = { ...course, laps: course.track.drift?.laps ?? course.laps, weather: course.weather ?? DEFAULT_WEATHER }
     this.localCar = course.car
     const room = this.connection.createRoom(purpose)
     const active = this.begin('opening')
@@ -340,17 +343,15 @@ export class NearbyRace {
 
   /** The host can select the next circuit without releasing any peer connection. */
   selectNextTrack(track: Track): boolean {
-    if (!this.canRematch() || this.cup.total > 0 || !this.course || !this.canRaceTrack(track)) return false
+    if (!this.canRematch() || this.cup.total > 0 || !this.course || !this.validateTrack(track)) return false
     this.archiveRace()
     this.course = {
       ...this.course, track, lighting: this.lightingOverride ?? track.lighting,
-      laps: track.routeKind === 'point-to-point' ? 1 : this.course.laps,
+      laps: track.drift?.laps ?? (track.routeKind === 'point-to-point' ? 1 : this.course.laps),
     }
     this.changed()
     return true
   }
-
-  private canRaceTrack(track: Track): boolean { return !track.drift && this.validateTrack(track) }
 
   private canRematch(): boolean {
     return this.role === 'host' && this.purpose === 'race' && this.phase === 'racing' &&
@@ -450,7 +451,7 @@ export class NearbyRace {
     this.sendControl([this.hostId], {
       type: 'ready', car: this.localCar, identity: this.localIdentity, round: this.round,
       ...this.appearance.forCar(this.localCar),
-      protocolVersion: NEARBY_WIRE_PROTOCOL_VERSION, accepted: this.lobby.localAccepted, choice: this.lobby.localChoice,
+      protocolVersion: nearbyProtocol(!!this.drift), accepted: this.lobby.localAccepted, choice: this.lobby.localChoice,
       ...(this.localDisplayName ? { name: this.localDisplayName } : {}),
     })
   }
@@ -486,7 +487,7 @@ export class NearbyRace {
   }
 
 
-  update(vehicle: RaceVehicle, state?: RaceState): void {
+  update(vehicle: RaceVehicle, state?: RaceState, driftPoints?: number): void {
     if (this.phase !== 'racing') return
     this.raceClock.advanceClockAudit()
     if (state) this.diagnostic.captureTraceFrame(vehicle, state)
@@ -494,7 +495,7 @@ export class NearbyRace {
     this.poseSync.update(vehicle, this.slot, this.hostId, recipients, this.racers)
     if (state) {
       this.raceClock.recordSimulationElapsed(state.elapsed)
-      this.localProgress = raceProgress(vehicle, state.path.points.length, state.startPathIndex,
+      this.localProgress = driftPoints ?? raceProgress(vehicle, state.path.points.length, state.startPathIndex,
         state.reversed, normalizeRouteKind(state.routeKind))
       if (state.path.splits?.length) this.localProgress = Math.fround(this.localProgress)
       this.progressSync.update(this.slot, this.localProgress, recipients)
@@ -520,9 +521,9 @@ export class NearbyRace {
   private publishRanking(): void {
     if (this.role !== 'host' || this.phase !== 'racing') return
     const order = rankNearby([...this.racers].map(([slot, racer]) => ({
-      slot, progress: slot === this.slot ? this.localProgress : this.progressSync.latest(slot),
+      slot, progress: racer.driftPoints ?? (slot === this.slot ? this.localProgress : this.progressSync.latest(slot)),
       finish: racer.time, left: !!racer.left,
-    })))
+    })), !!this.drift)
     const round = this.round
     this.ranking.publish(order, this.now(), (sequence, order) =>
       this.transport.send(this.connection.endpoints(), encodeControl({ type: 'ranking', round, sequence, order })),
@@ -578,22 +579,17 @@ export class NearbyRace {
     return this.poseSync.remotePoses(this.racers, this.slot)
   }
 
-  finish(time: number | null): void {
-    if (this.phase !== 'racing' || !this.canRecordFinish(this.slot)) return
-    this.sendControl(this.connection.endpoints(), { type: 'finish', slot: this.slot, time, round: this.round })
-    this.recordFinish(this.slot, time)
+  finish(time: number | null, driftPoints?: number): void {
+    if (this.phase !== 'racing') return
+    this.recordFinish({ type: 'finish', slot: this.slot, time, round: this.round,
+      ...(driftPoints !== undefined ? { driftPoints } : {}) }, this.connection.endpoints())
   }
 
   cupStandings(): { slot: number; points: number }[] {
     return this.cup.standings(this.racers.keys())
   }
 
-  standings() {
-    return [...this.racers].map(([slot, racer]) => ({
-      slot, car: racer.ghost.car, identity: racer.identity, name: racer.name, local: slot === this.slot,
-      time: racer.time, left: racer.left ?? false,
-    })).sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot)
-  }
+  standings() { return nearbyStandings(this.racers, this.slot) }
 
   close(): void {
     if (this.phase === 'idle' && this.error === null) return
@@ -627,17 +623,15 @@ export class NearbyRace {
 
   private receiveProgress(id: string, bytes: Uint8Array<ArrayBuffer>, fromHost: boolean, guestSlot: number | undefined): boolean {
     if (this.phase !== 'racing' || bytes[0] !== Packet.Progress) return false
-      const packet = decodeProgress(bytes)
-      const racer = packet && this.racers.get(packet.slot)
-      if (packet && racer && packet.slot !== this.slot && !racer.left &&
-          racer.time === undefined && (fromHost || guestSlot === packet.slot)) {
-        const accepted = this.progressSync.receive(packet)
-        this.diagnostic.recordProgress(packet.slot, packet.sequence, accepted, this.now())
-        if (accepted && !fromHost) {
-          this.progressSync.relay(bytes, this.connection.endpoints(id))
-          this.publishRanking()
-        }
-      }
+    const packet = decodeProgress(bytes)
+    if (!packet || packet.slot === this.slot || (!fromHost && guestSlot !== packet.slot)) return true
+    if (!this.activeRacer(packet.slot) || (this.drift && !validDriftProgress(packet.progress, this.drift.seconds))) return true
+    const accepted = this.progressSync.receive(packet)
+    this.diagnostic.recordProgress(packet.slot, packet.sequence, accepted, this.now())
+    if (accepted && !fromHost) {
+      this.progressSync.relay(bytes, this.connection.endpoints(id))
+      this.publishRanking()
+    }
     return true
   }
 
@@ -666,8 +660,10 @@ export class NearbyRace {
           return
         }
         if (!this.prepared) throw new Error('Nearby race was not prepared.')
-        if (!this.canRaceTrack(track)) throw new Error('The nearby track is not ready to race.')
-        this.course = { ...this.prepared, track, car: this.localCar }
+        const { drift, ...settings } = this.prepared
+        if (drift !== !!track.drift || (track.drift && settings.laps !== track.drift.laps) || !this.validateTrack(track))
+          throw new Error('The nearby track is not ready to race.')
+        this.course = { ...settings, track, car: this.localCar }
         this.clearTimeout()
         this.setPhase('lobby')
         this.sendLobbyChoice()
@@ -707,11 +703,15 @@ export class NearbyRace {
     else this.receiveResult(id, message, fromHost, guestSlot, incomingRound)
   }
 
+  private expectsRound(round: number): boolean {
+    return this.phase === 'waiting' && round === this.round ||
+      this.phase === 'racing' && round === ((this.round + 1) & 0xffff)
+  }
+
   private receivePrepare(message: Control, fromHost: boolean, incomingRound: number): boolean {
-    if (!fromHost || message.type !== 'prepare' ||
-        !(this.phase === 'waiting' && incomingRound === this.round ||
-          this.phase === 'racing' && incomingRound === ((this.round + 1) & 0xffff))) return false
-    if (message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION || !message.weather) {
+    if (!fromHost || message.type !== 'prepare' || !this.expectsRound(incomingRound)) return false
+    const drift = message.protocolVersion === NEARBY_DRIFT_PROTOCOL_VERSION
+    if (!supportedNearbyProtocol(message.protocolVersion) || !message.weather || (drift && message.cupTotal)) {
       this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
       return true
     }
@@ -724,9 +724,8 @@ export class NearbyRace {
     this.cup.index = message.cupIndex ?? 0
     this.cup.total = message.cupTotal ?? 0
     this.slot = message.slot
-    this.unlockedCar ??= this.localCar
-    this.localCar = message.hostCar ?? this.unlockedCar
-    this.prepared = { laps: message.laps, lighting: message.lighting, weather: message.weather,
+    this.applyHostCar(message.hostCar)
+    this.prepared = { drift, laps: message.laps, lighting: message.lighting, weather: message.weather,
       ...(message.hostCar ? { hostCar: message.hostCar } : {}) }
     this.receiver = new TrackReceiver()
     this.setPhase('preparing')
@@ -734,26 +733,21 @@ export class NearbyRace {
     return true
   }
 
+  private applyHostCar(hostCar: CarId | undefined): void {
+    this.unlockedCar ??= this.localCar
+    this.localCar = hostCar ?? this.unlockedCar
+  }
+
   private receiveReady(id: string, message: Control, guestSlot: number | undefined, incomingRound: number): boolean {
     if (guestSlot === undefined || this.phase !== 'lobby' || message.type !== 'ready' || incomingRound !== this.round) return false
-      if (message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION) {
-        this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
-        return true
-      }
-      if (message.accepted === undefined || message.choice === undefined) {
-        this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
-        return true
-      }
-      if (!this.lobby.receiveChoice(id, { car: message.car, identity: message.identity,
-        ...(message.name ? { name: message.name } : {}),
-        ...(message.paint ? { paint: message.paint } : {}),
-        ...(message.skin ? { skin: message.skin } : {}),
-        ...(message.neonColor ? { neonColor: message.neonColor } : {}),
-        ...(message.appearance ? { appearance: message.appearance } : {}),
-        accepted: message.accepted, choice: message.choice })) return true
-      if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
-      this.publishLobby()
-      this.startHost()
+    if (message.protocolVersion !== nearbyProtocol(!!this.drift) || message.accepted === undefined || message.choice === undefined) {
+      this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
+      return true
+    }
+    if (!this.lobby.receiveChoice(id, { ...message, accepted: message.accepted, choice: message.choice })) return true
+    if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
+    this.publishLobby()
+    this.startHost()
     return true
   }
 
@@ -798,13 +792,10 @@ export class NearbyRace {
   }
 
   private receiveResult(id: string, message: Control, fromHost: boolean, guestSlot: number | undefined, incomingRound: number): void {
-    if (this.phase === 'racing' && incomingRound === this.round && message.type === 'finish' &&
-        message.slot !== this.slot && (fromHost || message.slot === guestSlot)) {
-      if (this.canRecordFinish(message.slot)) {
-        if (!fromHost) this.sendControl(this.connection.endpoints(id), message)
-        this.recordFinish(message.slot, message.time)
-      }
-    } else if (this.phase === 'racing' && incomingRound === this.round && fromHost && message.type === 'left' && message.slot !== this.slot) {
+    if (this.phase !== 'racing' || incomingRound !== this.round) return
+    if (message.type === 'finish' && message.slot !== this.slot && (fromHost || message.slot === guestSlot)) {
+      this.recordFinish(message, fromHost ? [] : this.connection.endpoints(id))
+    } else if (message.type === 'left' && fromHost && message.slot !== this.slot) {
       this.markLeft(message.slot)
     }
   }
@@ -853,23 +844,25 @@ export class NearbyRace {
     this.countdownStarts.publish(startsAt)
   }
 
-  private recordFinish(slot: number, time: number | null): boolean {
+  private activeRacer(slot: number): PoseRacer | undefined {
     const racer = this.racers.get(slot)
-    if (!racer || racer.time !== undefined || racer.left) return false
+    return racer && racer.time === undefined && !racer.left ? racer : undefined
+  }
+
+  private recordFinish(message: Extract<Control, { type: 'finish' }>, recipients: string[]): void {
+    const { slot, time, driftPoints } = message
+    const racer = this.activeRacer(slot)
+    if (!racer || !validRoundResult(this.drift, time, driftPoints)) return
+    if (recipients.length) this.sendControl(recipients, message)
     racer.time = time
+    if (driftPoints !== undefined) racer.driftPoints = driftPoints
     this.publishStandings()
-    return true
   }
 
   private publishStandings(): void {
     this.publishRanking()
     this.cup.score(this.standings())
     this.changed()
-  }
-
-  private canRecordFinish(slot: number): boolean {
-    const racer = this.racers.get(slot)
-    return !!racer && racer.time === undefined && !racer.left
   }
 
   private disconnected(id: string): void {

@@ -1,3 +1,4 @@
+import { driftScore } from '@/domain/race/mixedCup'
 import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
@@ -12,8 +13,18 @@ import { isWeatherId, type WeatherId } from '@/domain/race/weather'
 import { validNearbyAppearance, type NearbyAppearance } from './nearbyAppearance'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
-/** Version 10 appends a validated cosmetic activity byte to race poses. */
+/** Existing Race rooms keep v11. Only Drift requires score-aware peers. */
 export const NEARBY_WIRE_PROTOCOL_VERSION = 11
+export const NEARBY_DRIFT_PROTOCOL_VERSION = 12
+
+export function nearbyProtocol(drift: boolean) {
+  return drift ? NEARBY_DRIFT_PROTOCOL_VERSION : NEARBY_WIRE_PROTOCOL_VERSION
+}
+
+export function supportedNearbyProtocol(version: unknown): boolean {
+  return version === NEARBY_WIRE_PROTOCOL_VERSION || version === NEARBY_DRIFT_PROTOCOL_VERSION
+}
+
 // Eight named racers may have full Studio IDs and independent equipped effects.
 const MAX_CONTROL_BYTES = 4096
 const encoder = new TextEncoder()
@@ -39,7 +50,7 @@ export type Control =
   | { type: 'armed'; round?: number }
   | { type: 'start' | 'start-ready'; round: number }
   | { type: 'start-commit' | 'start-ack'; hostStartsAt: number; round: number }
-  | { type: 'finish'; slot: number; time: number | null; round?: number }
+  | { type: 'finish'; slot: number; time: number | null; driftPoints?: number; round?: number }
   | { type: 'reaction'; slot: number; round: number; sequence: number; reaction: RaceReaction }
   | { type: 'left'; slot: number; round?: number }
   | { type: 'share-offer' }
@@ -173,7 +184,7 @@ function validPrepare(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1) &&
     isRaceLapCount(message.laps) &&
     (message.lighting === 'day' || message.lighting === 'night') &&
-    (isWeatherId(message.weather) || (message.weather === undefined && message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION)) &&
+    (isWeatherId(message.weather) || (message.weather === undefined && !supportedNearbyProtocol(message.protocolVersion))) &&
     (message.hostCar === undefined || isCar(message.hostCar)) &&
     validCupMetadata(message.cupIndex, message.cupTotal) &&
     validProtocolVersion(message.protocolVersion)
@@ -220,6 +231,7 @@ function validRanking(message: ControlRecord): boolean {
 
 function validFinish(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
+    (message.driftPoints === undefined || (message.time !== null && driftScore(message.driftPoints))) &&
     (message.time === null || (typeof message.time === 'number' &&
       Number.isFinite(message.time) && message.time > 0 && message.time < 86_400))
 }

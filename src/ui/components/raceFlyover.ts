@@ -1,4 +1,6 @@
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import { layoutFromRoad } from '@/domain/track/driftTrack'
+import { createDriftOverview } from './driftOverview'
 import { appendTrackMarker } from '@/ui/components/trackSummary'
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -112,6 +114,11 @@ export function createRaceFlyover(
 }
 
 
+function samePresentation(a: FlyoverOptions, b: FlyoverOptions): boolean {
+  return a.lighting === b.lighting && a.ghost === b.ghost && a.vintage === b.vintage &&
+    a.skin === b.skin && a.paint === b.paint && a.finish === b.finish && a.neonColor === b.neonColor
+}
+
 /** Retain the canvas, prepared materials and observers across unrelated UI renders. */
 export class RaceFlyoverLifecycle {
   private key: string | undefined
@@ -120,6 +127,7 @@ export class RaceFlyoverLifecycle {
     track: Track; geometry: TrackGeometry; car: CarId
     view: ReturnType<typeof createRaceFlyover>
   } | undefined
+  private drift: { track: Track; panel: HTMLElement } | undefined
   private used = false
 
   begin(key: string | undefined): void {
@@ -133,13 +141,19 @@ export class RaceFlyoverLifecycle {
 
   get(track: Track, geometry: TrackGeometry, car: CarId, { retainCanvas, ...options }: FlyoverOptions & { retainCanvas?: boolean }): HTMLElement {
     this.used = true
+    if (track.drift) {
+      if (this.drift?.track !== track) {
+        this.release()
+        const { panel } = createDriftOverview(track.name, layoutFromRoad(track, track.drift))
+        this.drift = { track, panel }
+      }
+      return this.drift.panel
+    }
     const current = this.current
     if (current && current.track === track && current.geometry === geometry) {
-      const { lighting, ghost, ...appearance } = options
-      if (current.car === car && current.lighting === lighting && current.ghost === ghost &&
-          current.vintage === appearance.vintage && current.skin === appearance.skin &&
-          current.paint === appearance.paint && current.finish === appearance.finish && current.neonColor === appearance.neonColor) return current.view.element
+      if (current.car === car && samePresentation(current, options)) return current.view.element
       if (retainCanvas) {
+        const { lighting, ghost, ...appearance } = options
         current.view.setPresentation(car, lighting, ghost, appearance)
         this.current = { track, geometry, car, ...options, view: current.view }
         return current.view.element
@@ -163,6 +177,7 @@ export class RaceFlyoverLifecycle {
   }
 
   private release(): void {
+    this.drift = undefined
     this.current?.view.destroy()
     this.current = undefined
   }

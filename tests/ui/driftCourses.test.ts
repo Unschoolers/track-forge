@@ -120,8 +120,18 @@ it('keeps the Drift selection, search and environment when returning to the list
   expect(restored.modal.querySelector('.track-card-name')?.textContent).toBe('Harbor Loop')
 })
 
-it.each(['cup', 'nearby', 'nearby-host'] as const)('never offers Drift in %s selection', purpose => {
-  const { modal } = library(purpose)
+it.each(['nearby', 'nearby-host'] as const)('uses room selection for saved and practice Drift in %s', purpose => {
+  const { click, select, drift } = library(purpose)
+  click('library-mode-drift')
+  click('select-race-loop')
+  expect(select).toHaveBeenCalledWith(savedTrack.id)
+  click('select-race-drift-circuit')
+  expect(select).toHaveBeenCalledWith('drift-circuit')
+  expect(drift).not.toHaveBeenCalled()
+})
+
+it('keeps the existing Race-only Cup picker', () => {
+  const { modal } = library('cup')
   expect(modal.querySelector('.drift-course-card, [data-action="library-mode-drift"]')).toBeNull()
 })
 

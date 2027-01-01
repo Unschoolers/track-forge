@@ -1,3 +1,4 @@
+import { DRIFT_PRACTICE } from '@/application/race/driftPractice'
 import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { requireFixture } from '../fixtures/requireFixture'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
@@ -900,6 +901,55 @@ describe('AppController', () => {
     } finally {
       h.controller.destroy()
       g.controller.destroy()
+    }
+  })
+
+  it('stages a Drift circuit from Host Race for both drivers and returns timeouts to the shared results', async () => {
+    const network = new NearbyNetwork()
+    let clock = 100
+    const now = () => clock
+    const track = requireFixture(DRIFT_PRACTICE[1])
+    const host = new NearbyRace(network.endpoint('host'), () => true, now)
+    const guest = new NearbyRace(network.endpoint('guest'), () => true, now)
+    const h = setup(undefined, true, undefined, host, now)
+    const g = setup(undefined, true, undefined, guest, now)
+    const clients = [h, g]
+    try {
+      for (const { controller } of clients) controller.dispatch({ type: 'open-nearby' })
+      h.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' })
+      h.controller.dispatch({ type: 'select-track-for-race', id: track.id })
+      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
+      expect(host.setLaps(4)).toBe(false)
+      host.setLighting('night')
+      host.setWeather('thunderstorm')
+      guest.scan('green')
+      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
+      guest.connect('host')
+      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
+      host.start()
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
+      host.setLobbyReady(true)
+      guest.setLobbyReady(true)
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('staging'))
+      for (const { controller, raceSession } of clients) {
+        const { setup, state } = raceSession.snapshot()
+        expect(setup).toMatchObject({ mode: 'nearby', laps: 2, lighting: 'night', weather: 'thunderstorm' })
+        expect(setup?.driftTrial?.read().course.laps).toBe(2)
+        expect(state?.vehicles).toHaveLength(1)
+        expect(state?.vehicles[0]?.player).toBe(true)
+        controller.dispatch({ type: 'nearby-scene-ready' })
+      }
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
+      clock += 60_000
+      for (const { controller, raceSession, scoreStore } of clients) {
+        raceSession.advance(0.05, { steering: 0, throttle: 1, braking: false })
+        expect(raceSession.snapshot().result).toMatchObject({ mode: 'nearby', outcome: 'timeout', playerTime: null })
+        expect(controller.snapshot().overlay.type).toBe('results')
+        expect(scoreStore.record).not.toHaveBeenCalled()
+      }
+      await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
+    } finally {
+      for (const client of clients) client.controller.destroy()
     }
   })
 

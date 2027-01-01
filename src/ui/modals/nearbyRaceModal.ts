@@ -13,6 +13,7 @@ import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
+import { describeDrift } from './driftSolo'
 import { addResultSheet } from './resultSheet'
 import { createNearbyStandings, nearbyRacerLabel } from '@/ui/components/nearbyStandings'
 
@@ -90,10 +91,10 @@ export function createNearbyRaceModal(
   return frame.overlay
 }
 
-function nearbyModalTitle({ phase, cup, canRematch }: NearbyModalSnapshot): string {
+function nearbyModalTitle({ phase, cup, canRematch, drift }: NearbyModalSnapshot): string {
   if (canRematch) return 'Next race'
   if (phase === 'idle') return 'Multiplayer'
-  if (phase === 'lobby') return 'Race Lobby'
+  if (phase === 'lobby') return drift ? 'Drift Lobby' : 'Race Lobby'
   return cup ? 'Nearby Cup' : 'Nearby Race'
 }
 
@@ -186,13 +187,18 @@ function appendNearbyHostAddress(frame: NearbyModalContext['frame'], snapshot: N
       : 'Local Wi-Fi · Share this device’s Wi-Fi IPv4 address with your friends.'))
 }
 
+function hostingSummary({ purpose, track, players, drift, routeKind, cup, canRematch }: NearbyModalSnapshot): string {
+  if (purpose === 'share') return `${track} · Sharing with ${players - 1}/3 nearby friends`
+  const round = cup ? ` · Cup ${cup.index + (canRematch ? 2 : 1)}/${cup.total}` : ''
+  const name = canRematch ? cup?.nextTrack ?? track : track
+  const rules = drift ? ` · Drift · ${describeDrift({ routeKind: routeKind ?? 'circuit', ...drift })}` : ''
+  return `${name}${rules} · ${players}/${MAX_PLAYERS} players${round}`
+}
+
 function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyModalContext): void {
-  const { track, purpose, players, canStart, cup, sharedCount } = snapshot
+  const { purpose, players, canStart, sharedCount } = snapshot
   appendNearbyHostAddress(frame, snapshot, connections)
-  const round = cup ? ` · Cup ${cup.index + (snapshot.canRematch ? 2 : 1)}/${cup.total}` : ''
-  const name = snapshot.canRematch ? cup?.nextTrack ?? track : track
-  const roster = purpose === 'share' ? `Sharing with ${players - 1}/3 nearby friends` : `${players}/${MAX_PLAYERS} players`
-  frame.body.append(element('p', 'modal-subtitle', `${name} · ${roster}${round}`))
+  frame.body.append(element('p', 'modal-subtitle', hostingSummary(snapshot)))
   if (purpose === 'share') {
     frame.body.append(element('p', 'modal-subtitle',
       `${sharedCount} friend${sharedCount === 1 ? '' : 's'} saved the track. Keep this screen open to share with more devices.`))
@@ -317,7 +323,9 @@ export function createNearbyRaceResults(nearby: NearbyRace, result: RaceResult, 
   frame.body.append(title)
   if (result.playerTime !== null) {
     const time = element('p', 'race-finish-time')
-    time.append(element('span', 'visually-hidden', 'Your time '), formatRaceTime(result.playerTime))
+    const points = nearby.standings().find(racer => racer.local)?.driftPoints
+    if (points === undefined) time.append(element('span', 'visually-hidden', 'Your time '), formatRaceTime(result.playerTime))
+    else time.textContent = `${points} PTS`
     frame.body.append(time)
   }
   const celebration = element('div', 'nearby-celebration')
@@ -376,6 +384,7 @@ type NearbyFinishState = {
   complete: boolean
   localTime: number | null | undefined
   winnerTime: number | null | undefined
+  pointsBehind: number | undefined
   place: number
   outcome: RaceResult['outcome']
   medal: ReturnType<typeof medalForFinish> | null
@@ -388,10 +397,12 @@ function nearbyFinishState(
   const complete = standings.length > 0 && standings.every(({ time, left }) => time !== undefined || left)
   const localIndex = standings.findIndex(({ local }) => local)
   const localTime = standings[localIndex]?.time
-  const winnerTime = standings.find(({ time }) => typeof time === 'number')?.time
+  const winner = standings.find(({ time }) => typeof time === 'number')
+  const localPoints = standings[localIndex]?.driftPoints
+  const pointsBehind = localPoints !== undefined && winner?.driftPoints !== undefined ? winner.driftPoints - localPoints : undefined
   const place = localIndex + 1
   return {
-    complete, localTime, winnerTime, place, outcome,
+    complete, localTime, winnerTime: winner?.time, pointsBehind, place, outcome,
     medal: complete && typeof localTime === 'number' && outcome === 'finished'
       ? medalForFinish('finished', place) : null,
   }
@@ -421,7 +432,9 @@ function updateResultCelebration(celebration: HTMLElement, finish: NearbyFinishS
   const nodes: HTMLElement[] = []
   if (medal) nodes.push(createFinishCelebration(medal, false, true))
   if (complete && typeof localTime === 'number' && place > 1 && typeof winnerTime === 'number') {
-    nodes.push(element('p', 'nearby-results-margin', `+${formatRaceTime(Math.max(0, localTime - winnerTime))} to winner`))
+    const margin = finish.pointsBehind ? `${finish.pointsBehind} pts behind`
+      : `+${formatRaceTime(Math.max(0, localTime - winnerTime))} to winner`
+    nodes.push(element('p', 'nearby-results-margin', margin))
   }
   celebration.replaceChildren(...nodes)
   return key

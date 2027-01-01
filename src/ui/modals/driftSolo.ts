@@ -1,6 +1,7 @@
 import type { AppSnapshot, DriftOverlay } from '@/application/appState'
-import { driftSkillGoal, type DriftSkillGoal } from '@/domain/race/driftSkillGoal'
-import { LOT, type Layout } from '@/domain/race/driftLayouts'
+import type { DriftSkillGoal } from '@/domain/race/driftSkillGoal'
+import { createDriftOverview } from '@/ui/components/driftOverview'
+import type { Layout } from '@/domain/race/driftLayouts'
 import { DEFAULT_DRIFT_ENVIRONMENT } from '@/domain/race/driftAppearance'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import type { CarId } from '@/domain/model'
@@ -27,13 +28,6 @@ export function presetTitle(layout: Layout) {
 export function describeDrift(layout: Pick<Layout, 'routeKind' | 'seconds' | 'laps'>): string {
   const kind = layout.routeKind === 'circuit' ? `${layout.laps} lap${layout.laps === 1 ? '' : 's'}` : 'Point to point'
   return `${kind} · ${layout.seconds} s`
-}
-
-async function drawMap(canvas: HTMLCanvasElement, layout: Layout) {
-  const { driftMapSurface, renderDriftLot, context } = await import('@/ui/driftEditor')
-  canvas.width = LOT.width
-  canvas.height = LOT.height
-  return driftSkillGoal(renderDriftLot(context(canvas), await driftMapSurface(layout), layout))
 }
 
 export function createDriftSolo(overlay: DriftOverlay, layout: Layout, controller: Controller, close: () => void, existing?: HTMLElement) {
@@ -82,12 +76,10 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
   frame.footer.append(drive)
   showDriftTarget(hint, initial, picker.car())
   drive.disabled = true
-  void drawMap(map.canvas, layout).then(goal => {
+  void map.ready.then(goal => {
+    if (!goal) return
     map.updateMastery(controller.snapshot().career, picker.car(), goal)
-    map.canvas.removeAttribute('aria-busy')
     drive.disabled = false
-  }).catch(() => {
-    map.viewport.replaceChildren(element('span', '', 'Could not load Drift. Close and reopen to retry.'))
   })
 
   function syncPresentation(next: DriftOverlay, nextLayout: Layout): boolean {
@@ -115,14 +107,7 @@ function sameDriftCourse(initial: DriftOverlay, next: DriftOverlay): boolean {
 }
 
 function createDriftMap(title: string, layout: Layout) {
-  const panel = createUiSurface('div', 'race-flyover-panel drift-map', 'artwork')
-  const viewport = element('div', 'race-overview-shell')
-  const canvas = element('canvas', 'race-flyover-overview')
-  canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', `${title} course map`)
-  canvas.setAttribute('aria-busy', 'true')
-  viewport.append(canvas)
-  panel.append(viewport)
+  const { panel, ready } = createDriftOverview(title, layout)
   const courseKey = driftMasteryCourse(layout)
   let previousMasteryKey: string | undefined
 
@@ -138,5 +123,5 @@ function createDriftMap(title: string, layout: Layout) {
     panel.prepend(createDriftMapMastery(mastery, career?.readOnly ?? true, car, goal))
   }
 
-  return { panel, viewport, canvas, courseKey, updateMastery }
+  return { panel, ready, courseKey, updateMastery }
 }
