@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { Track } from '@/domain/model'
 import type { DriftCourse } from '@/domain/race/driftCourse'
-import type { SurfaceWeathering } from '@/domain/race/weather'
+import { weatherDefinition, type SurfaceWeathering } from '@/domain/race/weather'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -34,33 +34,34 @@ interface GroundLoadOptions {
 export function queueDriftRaceLoad(scene: Phaser.Scene, session: RaceSessionPort, track: Track, options: GroundLoadOptions): void {
   const environment = normalizeTrackEnvironmentId(track.environmentId)
   const { night, lowQuality, geometry } = options
-  const parking = environment === 'cityscape'
+  const surface = weatherDefinition(session.snapshot().setup?.weather).surfaceWeathering
+  const prepareGround = environment !== 'cityscape' && surface !== 'snow'
   const zones = activeSceneryZones(track).length ? raceZonePreview(scene, {
     track, geometry: geometry.get(track), night,
     roadClearance: DRIFT_ZONE_ROAD_CLEARANCE,
     animate: !lowQuality && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   }) : undefined
-  if (parking && !zones) return
+  if (!prepareGround && !zones) return
   const textures = scene.textures
   function* prepare(): RaceLoadWork {
-    if (!parking) {
+    if (prepareGround) {
       const paint = activeTexturePaint(track)
-      for (const _step of prepareRaceGround(textures, environment, night, { lowQuality, paint, wet: false })) yield 0
+      for (const _step of prepareRaceGround(textures, environment, night, { lowQuality, paint, wet: surface === 'wet' })) yield 0
     }
     if (zones) for (const _step of zones.prepare()) yield 0
   }
   queueRaceLoad(scene, session, prepare(), () => {
     zones?.cancel()
-    if (!parking) discardGroundPreview(textures)
+    if (prepareGround) discardGroundPreview(textures)
   })
 }
 
-function createParkingGround(scene: Phaser.Scene, track: Track): GroundRenderer {
-  const parking = createDriftParking(scene)
-  const paintLayer = activeTexturePaint(track).length ? new GroundPaintRenderer(scene, false) : undefined
+function createParkingGround(scene: Phaser.Scene, track: Track, wet: boolean): GroundRenderer {
+  const parking = createDriftParking(scene, wet)
+  const paintLayer = activeTexturePaint(track).length ? new GroundPaintRenderer(scene, wet) : undefined
   return {
     render(view, night, environment, _quality, paint) {
-      parking.render(view)
+      parking.render(view, night)
       if (paintLayer && paint?.length) paintLayer.render(view, paint, night, environment)
     },
     destroy() {
@@ -70,10 +71,10 @@ function createParkingGround(scene: Phaser.Scene, track: Track): GroundRenderer 
   }
 }
 
-export function createDriftRaceGround(scene: Phaser.Scene, track: Track, path: RoadPath, course: DriftCourse): GroundRenderer {
-  const ground = normalizeTrackEnvironmentId(track.environmentId) === 'cityscape'
-    ? createParkingGround(scene, track)
-    : createRaceGround(scene, 'none')
+export function createDriftRaceGround(scene: Phaser.Scene, track: Track, path: RoadPath, course: DriftCourse, surface: SurfaceWeathering = 'none'): GroundRenderer {
+  const ground = normalizeTrackEnvironmentId(track.environmentId) === 'cityscape' && surface !== 'snow'
+    ? createParkingGround(scene, track, surface === 'wet')
+    : createRaceGround(scene, surface)
   const markings = new DriftMarkings(scene, 'drift-course')
   markings.setCourse(path, course)
   return {

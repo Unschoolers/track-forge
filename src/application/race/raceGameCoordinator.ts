@@ -74,7 +74,7 @@ const DRIVE_TIME_DECIMALS = 2
 
 type EditorTestDriveReturn = Pick<AppSnapshot, 'currentTrack' | 'editor' | 'editorUi'>
 type DriftCommand = Extract<AppCommand, { type: 'start-drift' }>
-type DriftEditorCommand = Extract<AppCommand, { type: 'open-drift' | 'start-drift' | 'tune-drift' }>
+type DriftEditorCommand = Extract<AppCommand, { type: 'open-drift' | 'start-drift' | 'tune-drift' | 'appearance-drift' }>
 type DriftReturn = DriftAttempt & Pick<AppSnapshot, 'currentTrack'> & {
   readonly capture?: DriftPublicationCapture | undefined
   readonly epoch: number | undefined
@@ -85,7 +85,7 @@ type PreparedArcadeAttempt = Exclude<ReturnType<typeof prepareArcadeAttempt>, { 
 
 function isDriftEditorCommand(command: AppCommand): command is DriftEditorCommand {
   return command.type === 'open-drift' || command.type === 'start-drift' ||
-      command.type === 'tune-drift'
+      command.type === 'tune-drift' || command.type === 'appearance-drift'
 }
 
 /** Orchestrates solo starts, race lifecycle, last-race persistence and terminal presentation. */
@@ -196,12 +196,17 @@ export class RaceGameCoordinator {
     if (command.type === 'open-drift') {
       if (state.overlay.type === 'none') this.courses.openEditor(state)
     } else if (state.overlay.type === 'drift' && isCarId(command.car)) {
-      if (command.type === 'tune-drift') {
-        this.dependencies.update({ ...state, overlay: { type: 'garage', returnTo: 'drift', car: command.car, editor: state.overlay }, notice: null })
-        return
-      }
-      this.startDrift(state.overlay, owner, command)
+      if (command.type === 'start-drift') this.startDrift(state.overlay, owner, command)
+      else this.openDriftGarage(state, command)
     }
+  }
+
+  private openDriftGarage(state: AppSnapshot, command: Extract<DriftEditorCommand, { type: 'tune-drift' | 'appearance-drift' }>): void {
+    const editor = state.overlay
+    if (editor.type !== 'drift') return
+    if (command.type === 'appearance-drift' && (!editor.solo || editor.result)) return
+    this.dependencies.update({ ...state, overlay: { type: 'garage', returnTo: 'drift', car: command.car, editor,
+      ...(command.type === 'appearance-drift' ? { restoreTab: 'paint' as const } : {}) }, notice: null })
   }
 
   private startDrift(overlay: import('../appState').DriftOverlay, owner: string, command: DriftCommand): void {
@@ -243,7 +248,7 @@ export class RaceGameCoordinator {
       if (driftEditor && (driftEditor !== this.state.driftEditor || editor !== this.state.editor)) return
       if (!this.canLaunchDrift(overlay, context)) return
       const capture = this.driftCapture(context)
-      const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences, capture)
+      const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences, capture, context)
       const attempt = context.solo && this.dependencies.driftBests
         ? { ...context, bestTarget: driftBestTargets(context, this.state.preferences)(context.car) } : context
       if (!this.startEditorTestDriveSession(track, setup)) throw new Error('Drift preview unavailable')

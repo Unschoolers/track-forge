@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cupLineupReleasePolicy, requireCupLineupRelease, cupMixedReleasePolicy, requireCupMixedRelease, cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
+import { cupDriftConditionsReleasePolicy, requireCupDriftConditionsRelease, cupLineupReleasePolicy, requireCupLineupRelease, cupMixedReleasePolicy, requireCupMixedRelease, cupPublicationReleasePolicy, requireCupPublicationRelease, cupAdvanceReleasePolicy, requireCupAdvanceRelease, cupRoundRulesReleasePolicy, requireCupRoundRulesRelease, cupVerifiedReleasePolicy, requireCupVerifiedRelease, cupTunedReleasePolicy, requireCupTunedRelease } from '../../src/cups/cupPublicationRelease.js'
 
 const policy = { github: '4031.1', play: '1250600' }
 beforeEach(() => {
@@ -132,4 +132,22 @@ it('requires promotion of lineup-aware clients separately from the fixed mixed p
   expect(() => requireCupLineupRelease(body)).toThrow(expect.objectContaining({ status: 409 }))
   vi.stubEnv('TRACKFORGE_CUP_LINEUP_PLAY_BUILD', policy.play)
   expect(() => requireCupLineupRelease(body)).not.toThrow()
+})
+
+it('requires an updated minimum for custom Drift conditions without changing clear/day lineup policy', () => {
+  for (const prefix of ['ADVANCE', 'CALENDAR', 'ROUND_RULES', 'VERIFIED', 'SHIFTED', 'TUNED', 'MIXED', 'LINEUP']) {
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_GITHUB_BUILD`, policy.github)
+    vi.stubEnv(`TRACKFORGE_CUP_${prefix}_PLAY_BUILD`, policy.play)
+  }
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_GITHUB_BUILD', '')
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_PLAY_BUILD', '')
+  expect(cupLineupReleasePolicy()).toEqual(policy)
+  expect(cupDriftConditionsReleasePolicy()).toBeNull()
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_GITHUB_BUILD', policy.github)
+  const body = { releasePolicy: policy, releaseVerified: true }
+  expect(() => requireCupDriftConditionsRelease(body)).toThrow(expect.objectContaining({ status: 409 }))
+  vi.stubEnv('TRACKFORGE_CUP_DRIFT_CONDITIONS_PLAY_BUILD', policy.play)
+  expect(() => requireCupDriftConditionsRelease(body)).not.toThrow()
+  vi.stubEnv('TRACKFORGE_MIN_PLAY_VERSION_CODE', '')
+  expect(cupDriftConditionsReleasePolicy()).toEqual({ github: policy.github, play: null })
 })

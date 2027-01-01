@@ -8,6 +8,7 @@ import { validCupReward, type CupReward } from './weeklyEvents.js'
 
 export const CUP_VERIFIED_CLIENT_CONTRACT = 2
 export const CUP_LINEUP_CLIENT_CONTRACT = 2
+export const CUP_DRIFT_CONDITIONS_CLIENT_CONTRACT = 1
 export const CUP_MIXED_CLIENT_CONTRACT = 1
 export const CUP_TUNED_CLIENT_CONTRACT = 1
 /** Protocol 1 clients reject a larger remainingSessions hint. */

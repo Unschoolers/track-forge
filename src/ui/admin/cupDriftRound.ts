@@ -1,6 +1,6 @@
-import { isRaceLapCount } from '@/domain/race/raceLaps'
+import { type RaceLapCount, isRaceLapCount } from '@/domain/race/raceLaps'
 import { MAX_CUP_ROUNDS } from '@/domain/race/cupLineup'
-import { type CupRoundSettings, MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
+import { MAX_CUP_ROUND_LAPS } from '@/domain/race/cupRoundSettings'
 import { MAX_DRIFT_CALIBRATION_BYTES } from '@/domain/race/driftCupPrivateDraft'
 import { circuit, driftTrack, type Layout, normalizeDriftLayout, sprint } from '@/domain/race/driftLayouts'
 import { encodeTrackFile } from '@/domain/track/trackFile'
@@ -8,14 +8,14 @@ import { element } from '@/ui/dom'
 
 interface Course {
   name: string
-  settings: CupRoundSettings
+  laps: RaceLapCount
   seconds: number
   content: string
 }
 
 function course(name: string, layout: Layout): Course {
   if (!isRaceLapCount(layout.laps) || layout.laps > MAX_CUP_ROUND_LAPS) throw new Error('Choose a Drift course with at most five laps.')
-  return { name, settings: { laps: layout.laps, weather: 'clear', lighting: 'day' },
+  return { name, laps: layout.laps,
     seconds: layout.seconds, content: encodeTrackFile({ ...driftTrack(layout), name }) }
 }
 
@@ -57,7 +57,7 @@ export function createCupDriftRound(changed: () => void) {
   const selected = () => courses[picker.selectedIndex - 1]
   function updateDescription() {
     const row = selected()
-    detail.textContent = row ? `${row.settings.laps} lap${row.settings.laps === 1 ? '' : 's'} · ${row.seconds}s limit · Day · Clear` : ''
+    detail.textContent = row ? `${row.laps} lap${row.laps === 1 ? '' : 's'} · ${row.seconds}s limit` : ''
   }
   function fill(imports: Course[]) {
     courses = [...imports, course('S-bend', sprint), course('Parking loop', circuit)]

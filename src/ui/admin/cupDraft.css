@@ -50,12 +50,12 @@
 .admin-cup-round-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: .65rem .4rem; }
 .admin-cup-round-settings .admin-announcement-field { min-width: 0; margin: 0; }
 @container (width < 25rem) {
-  .admin-cup-round-settings > :last-child { grid-column: 1 / -1; }
+  .admin-cup-round-settings:not(.admin-cup-round-settings--drift) > :last-child { grid-column: 1 / -1; }
 }
 .admin-cup-round-settings select { min-width: 0; width: 100%; }
 .admin-cup-track-order small { grid-column: 2; }
 @container (min-width: 25rem) {
-  .admin-cup-round-settings { grid-template-columns: 1fr 1.5fr 2fr; }
+  .admin-cup-round-settings:not(.admin-cup-round-settings--drift) { grid-template-columns: 1fr 1.5fr 2fr; }
 }
 
 .admin-cup-track-picker, .admin-cup-track-import { min-width: 0; }

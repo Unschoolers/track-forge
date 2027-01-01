@@ -75,6 +75,9 @@ jobs:
           if git show "$source:src/domain/race/weeklyCupConfiguration.ts" 2>/dev/null | grep -Fxq 'export const CUP_LINEUP_CLIENT_CONTRACT = 2'; then
             contract=cup-lineup-v2
           fi
+          if git show "$source:src/domain/race/weeklyCupConfiguration.ts" 2>/dev/null | grep -Fxq 'export const CUP_DRIFT_CONDITIONS_CLIENT_CONTRACT = 1'; then
+            contract=cup-drift-conditions-v1
+          fi
           echo "CUP_RELEASE_CONTRACT=$contract" >> "$GITHUB_ENV"
       - uses: azure/login@v2
         with:

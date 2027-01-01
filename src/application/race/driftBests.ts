@@ -43,15 +43,16 @@ export function withDriftBests(
   return { ...overlay, bests }
 }
 
-export type DriftAttempt = Selection & Pick<DriftOverlay, 'bests' | 'solo' | 'source'> & {
+export type DriftAttempt = Selection & Pick<DriftOverlay, 'bests' | 'solo' | 'source' | 'lighting' | 'weather'> & {
   readonly owner: string
   readonly car: CarId
   readonly bestTarget?: DriftBestTarget
 }
 
-function resumeSelection({ layout, car, source, course, solo, bests }: DriftAttempt, result?: Result): DriftOverlay {
+function resumeSelection({ layout, car, source, course, solo, bests, lighting, weather }: DriftAttempt, result?: Result): DriftOverlay {
   return { type: 'drift', layout, car, ...(source ? { source } : {}), ...(course ? { course } : {}),
-    ...(solo ? { solo } : {}), ...(result ? { result } : {}), ...(bests ? { bests } : {}) }
+    ...(solo ? { solo } : {}), ...(result ? { result } : {}), ...(bests ? { bests } : {}),
+    ...(lighting ? { lighting } : {}), ...(weather ? { weather } : {}) }
 }
 
 export function returnToDrift(

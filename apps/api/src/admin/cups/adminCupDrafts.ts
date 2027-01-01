@@ -95,7 +95,7 @@ export function cupDraftRevision(definition: CupDraft['definition'], tracks: rea
 function mixedDraftCalibration(scoring: unknown, value: unknown, settings: readonly CupRoundSettings[] | undefined) {
   const targets = decodeMixedCupCalibration(value)
   if (!targets || !settings || !validCupCalibration(scoring, targets, settings))
-    throw new HttpError(HTTP_STATUS.badRequest, 'Provide a target for each round. Drift requires daylight and clear weather.')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Provide a target and valid conditions for each round.')
   return targets
 }
 

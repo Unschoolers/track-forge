@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { decodeCupLeaderboard, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { decodeCupSnapshot, cupSnapshotRevisionPayload } from '@/domain/race/weeklyCupConfiguration'
-import { LINEUP_CUP_SCORING, scoredCupResult, decodeMixedCupCalibration, decodeMixedCupRoundResult, mixedCupBreakdown, mixedCupScore, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
+import { cupDriftUsesCustomConditions, LINEUP_CUP_SCORING, scoredCupResult, decodeMixedCupCalibration, decodeMixedCupRoundResult, mixedCupBreakdown, mixedCupScore, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { circuit, driftTrack, sprint } from '@/domain/race/driftLayouts'
 import { mixedDriftLayout } from '@/domain/race/mixedDriftLayout'
 import { driftLineCourseKey } from '@/domain/race/driftLineEvidence'
@@ -79,12 +79,19 @@ it('adds equal round contributions for single-discipline and unequal lineups thr
   }
 })
 
-it('binds ordered targets and rejects invalid versions, weather, clocks, and result kinds', () => {
+it('binds ordered targets and rejects invalid versions, clocks, and result kinds', () => {
   const lineup = { ...cup, scoring: LINEUP_CUP_SCORING, calibration: { rounds: [drift, race] } }
   expect(decodeCupSnapshot(lineup)).toMatchObject(lineup)
   expect(cupSnapshotRevisionPayload(lineup)).not.toEqual(cupSnapshotRevisionPayload({ ...lineup, calibration: { rounds: [race, drift] } }))
   expect(decodeCupSnapshot({ ...lineup, scoring: MIXED_CUP_SCORING })).toBeUndefined()
-  expect(decodeCupSnapshot({ ...lineup, roundSettings: [{ ...settings, lighting: 'night' }, settings] })).toBeUndefined()
+  const night = { ...lineup, roundSettings: [{ ...settings, lighting: 'night', weather: 'snowstorm' }, settings] } as const
+  expect(decodeCupSnapshot(night)).toMatchObject(night)
+  expect(cupSnapshotRevisionPayload(night)).not.toEqual(cupSnapshotRevisionPayload(lineup))
+  expect(cupDriftUsesCustomConditions(night.calibration, night.roundSettings)).toBe(true)
+  expect(cupDriftUsesCustomConditions(lineup.calibration, lineup.roundSettings)).toBe(false)
+  expect(cupDriftUsesCustomConditions(lineup.calibration, [settings, { ...settings, lighting: 'night' }])).toBe(false)
+  expect(decodeCupSnapshot({ ...night, roundSettings: [{ ...settings, weather: 'fog' }, settings] })).toBeUndefined()
+  expect(decodeCupSnapshot({ ...cup, roundSettings: [settings, { ...settings, lighting: 'night' }] })).toBeUndefined()
   for (const rounds of [[], [race], [drift, { ...race, driftPoints: 0 }], [race, { ...drift, driftSeconds: 9 }], Array(13).fill(race)])
     expect(decodeCupSnapshot({ ...lineup, calibration: { rounds } })).toBeUndefined()
   expect(() => scoredCupResult(lineup.calibration, [{ kind: 'race', timeMicros: 1 }, { kind: 'drift', score: 1 }])).toThrow()

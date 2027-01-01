@@ -120,6 +120,8 @@ export interface DriftOverlay {
   readonly layout?: import('@/domain/race/driftLayouts').Layout
   readonly car?: CarId
   readonly solo?: true
+  readonly lighting?: LightingMode
+  readonly weather?: WeatherId
   /** Missing means no finish yet, null means a read failed for this build. */
   readonly bests?: Readonly<Partial<Record<CarId, import('./ports/driftBestStore').DriftBest | null>>>
   readonly result?: {
@@ -298,6 +300,9 @@ export type AppCommand =
   | { readonly type: 'new-drift-course'; readonly route: 'circuit' | 'point-to-point' }
   | { readonly type: 'select-editor-test-car'; readonly car: CarId }
   | { readonly type: 'tune-drift'; readonly car: CarId }
+  | { readonly type: 'appearance-drift'; readonly car: CarId }
+  | { readonly type: 'set-drift-lighting'; readonly lighting: LightingMode; readonly car: CarId }
+  | { readonly type: 'set-drift-weather'; readonly weather: WeatherId; readonly car: CarId }
   | { readonly type: 'start-drift'; readonly layout: import('@/domain/race/driftLayouts').Layout; readonly car: CarId }
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly driftDraft?: GarageDriftDraft; readonly exchange?: boolean }
   | { readonly type: 'open-garage-appearance'; readonly car: CarId }
