@@ -10,10 +10,19 @@ const home: Pick<AppSnapshot, 'mode' | 'paused' | 'overlay' | 'cup' | 'tracks'> 
   mode: 'home', paused: false, overlay: { type: 'none' }, tracks: [],
 }
 describe('soundtrack routing', () => {
-  it('keeps menu music through race setup and stops it in the editor', () => {
+  it('keeps menu music through race setup', () => {
     expect(selectSoundtrack(home, raceTrack)).toEqual({ track: 'menu', gain: 1 })
     expect(selectSoundtrack({ ...home, overlay: { type: 'race-setup' } }, raceTrack)).toEqual({ track: 'menu', gain: 1 })
-    expect(selectSoundtrack({ ...home, mode: 'editor' }, raceTrack)).toEqual({ track: null, gain: 1 })
+  })
+
+  it('keeps the editor song through editing and restores it after a test drive', () => {
+    const editor = { ...home, mode: 'editor' } as const
+    const song = { track: 'editor', gain: 1 }
+    expect(selectSoundtrack(editor, null)).toEqual(song)
+    expect(selectSoundtrack({ ...editor, overlay: { type: 'editor-menu' } }, null)).toEqual(song)
+    const drive = { ...raceTrack, environmentId: 'desert' as const }
+    expect(selectSoundtrack({ ...home, mode: 'race' }, drive)).toEqual({ track: 'desert', gain: 1 })
+    expect(selectSoundtrack(editor, drive)).toEqual(song)
   })
 
   it.each(['grass', 'cityscape', 'desert', 'kids-room'] as const)('selects %s for race and pause without changing song', environmentId => {

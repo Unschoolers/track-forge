@@ -8,7 +8,7 @@ type SoundtrackState = Pick<AppSnapshot, 'mode' | 'paused' | 'overlay' | 'cup' |
 
 /** Select the soundtrack and its mix independently of the browser audio player. */
 export function selectSoundtrack(snapshot: SoundtrackState, raceTrack: Track | null): {
-  readonly track: 'menu' | TrackEnvironmentId | null
+  readonly track: 'menu' | 'editor' | TrackEnvironmentId | null
   readonly gain: number
 } {
   const cupFinal = snapshot.overlay.type === 'cup-final'
@@ -20,7 +20,7 @@ export function selectSoundtrack(snapshot: SoundtrackState, raceTrack: Track | n
   return {
     track: snapshot.mode === 'race' || cupFinal
       ? normalizeTrackEnvironmentId(track?.environmentId)
-      : snapshot.mode === 'home' ? 'menu' : null,
+      : snapshot.mode === 'editor' ? 'editor' : 'menu',
     gain: snapshot.paused || cupFinal ? .65 : 1,
   }
 }
