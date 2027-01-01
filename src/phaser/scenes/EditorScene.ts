@@ -557,6 +557,10 @@ export class EditorScene extends Phaser.Scene {
     if (this.driftLayer) return
     renderTrackStartGridPreview(this.roadMarkingGraphics, geometry)
     this.renderRoadStructures(geometry, night, snapshot.editor.environmentId)
+    this.invalidateRoadRasters()
+  }
+
+  private invalidateRoadRasters(): void {
     this.roadRaster?.invalidate()
     this.bitmapRoadRaster?.invalidate()
     this.bitmapMarkingRaster?.invalidate()
@@ -802,23 +806,27 @@ export class EditorScene extends Phaser.Scene {
       selectedCrossing: snapshot.editorUi.selectedCrossing,
       zoom: this.editorCamera.zoom },
     )
+    if (!this.driftLayer) this.renderRaceTools(snapshot, geometry, this.overlayGraphics)
     this.renderSelectedScenery(snapshot)
     this.lastOverlayZoom = this.editorCamera.zoom
     if (this.driftLayer) return
-    if (snapshot.editorUi.tool === 'split' && this.editorInput) {
-      renderSplitPreview(this.overlayGraphics, this.editorInput, this.editorCamera.zoom, geometry.start.reversed)
-    }
-    if (snapshot.editorUi.tool === 'select' && this.editorInput) {
-      renderJunctions(this.overlayGraphics, this.editorInput, 1 / this.editorCamera.zoom, geometry.start.reversed)
-      const preview = this.editorInput.splitPreview()
-      if (preview) renderSplitDrag(this.overlayGraphics, preview, this.editorCamera.zoom)
-    }
-    if (!openStrokeHint(snapshot.editor, geometry.path)) {
-      renderEditorIssues(this.overlayGraphics, geometry.path, editorIssues(snapshot, geometry.path), this.editorCamera.zoom)
-    }
-    if (snapshot.editor.objectives) drawArcadeEditor(this.overlayGraphics, snapshot, geometry, this.editorCamera.zoom)
     renderRecoveryCheckpoints(this.overlayGraphics, geometry.path,
       resolveRecoveryCheckpoints(geometry.path, snapshot.editor.recoveryCheckpoints), this.editorCamera.zoom)
+  }
+
+  private renderRaceTools(snapshot: AppSnapshot, geometry: TrackGeometry, graphics: Phaser.GameObjects.Graphics): void {
+    if (snapshot.editorUi.tool === 'split' && this.editorInput) {
+      renderSplitPreview(graphics, this.editorInput, this.editorCamera.zoom, geometry.start.reversed)
+    }
+    if (snapshot.editorUi.tool === 'select' && this.editorInput) {
+      renderJunctions(graphics, this.editorInput, 1 / this.editorCamera.zoom, geometry.start.reversed)
+      const preview = this.editorInput.splitPreview()
+      if (preview) renderSplitDrag(graphics, preview, this.editorCamera.zoom)
+    }
+    if (!openStrokeHint(snapshot.editor, geometry.path)) {
+      renderEditorIssues(graphics, geometry.path, editorIssues(snapshot, geometry.path), this.editorCamera.zoom)
+    }
+    if (snapshot.editor.objectives) drawArcadeEditor(graphics, snapshot, geometry, this.editorCamera.zoom)
   }
 
   private scenerySelection(snapshot: AppSnapshot) {
@@ -930,9 +938,7 @@ export class EditorScene extends Phaser.Scene {
     this.driftLayer?.invalidate()
     this.zones.destroy()
     this.terrainPresentation?.invalidateRaster()
-    this.roadRaster?.invalidate()
-    this.bitmapRoadRaster?.invalidate()
-    this.bitmapMarkingRaster?.invalidate()
+    this.invalidateRoadRasters()
   }
 
   private readonly suspendZonePresentation = (): void => {

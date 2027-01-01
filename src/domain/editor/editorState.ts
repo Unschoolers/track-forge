@@ -905,12 +905,12 @@ const editorCommandHandlers: EditorCommandHandlers = {
     })
   },
   'finalize-draw'(state, command) {
-    const drawn = finalizeDrawGesture(
-      state.points,
-      command.startIndex,
-      command.zoom,
-      state.drift ? MIN_SPACING : 0,
-    )
+    const drawn = finalizeDrawGesture(state.points, command.startIndex, command.zoom, state.drift ? MIN_SPACING : 0)
+    // A short stroke can collapse back to the existing anchor. Keep redo intact.
+    const initial = state.gestureStart?.points
+    if (state.drift && initial && drawn.length === initial.length && drawn.every((point, i) => initial[i] === point)) {
+      return editorCommandHandlers['cancel-gesture'](state, { type: 'cancel-gesture' })
+    }
     const points = state.drift ? drawn.map(driftStreetPoint) : drawn
     return points === state.points
       ? state

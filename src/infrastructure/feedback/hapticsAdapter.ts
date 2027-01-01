@@ -7,7 +7,11 @@ type PulseKind = 'grass' | 'grip' | 'landing' | 'other'
 
 const GRIP_PULSE = { minimumMs: 8, rangeMs: 8, intervalMs: 270, intervalRangeMs: 95 }
 const JUMP_PULSE = { compressionMs: 28, compressionRangeMs: 38, reboundGapMs: 18, reboundMs: 10, reboundRangeMs: 14 }
-const DRIFT_PULSE = { qualified: [23], multiplier: [18, 28, 32] }
+const DRIFT_TIMING = { qualificationMs: 23, linkMs: 18, gapMs: 28, accentMs: 32 }
+const DRIFT_PULSE = {
+  qualified: [DRIFT_TIMING.qualificationMs],
+  multiplier: [DRIFT_TIMING.linkMs, DRIFT_TIMING.gapMs, DRIFT_TIMING.accentMs],
+}
 
 function positionPattern({ direction, place }: Extract<FeedbackEvent, { type: 'position-change' }>): number[] {
   if (direction === 'loss') return [42]

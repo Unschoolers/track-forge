@@ -54,7 +54,7 @@ describe('shared Drift drawing', () => {
     expect(onePoint.points).toEqual(street([first]))
     expect(layoutIssue(layoutWithPoints(sprint, onePoint))).toBe('Add at least 2 points.')
 
-    expect(draw(onePoint, [{ x: first.x + MIN_SPACING, y: first.y }]).points).toEqual(onePoint.points)
+    expect(draw(onePoint, [{ x: first.x + MIN_SPACING, y: first.y }])).toEqual(onePoint)
     const finished = draw(onePoint, [second])
     expect(finished.points).toEqual(street([first, second]))
     expect(layoutIssue(layoutWithPoints(sprint, finished))).toBeUndefined()

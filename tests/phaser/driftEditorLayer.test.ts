@@ -62,6 +62,20 @@ describe('Drift editor framing', () => {
     expect(showDriftCones({ ...state, editor: reduceEditor(edited, { type: 'cancel-gesture' }) })).toBe(true)
   })
 
+  it('hides cones during a road stroke and restores them on cancellation without recompiling', () => {
+    const { layer, markings } = fixture()
+    const view = { centerX: 200, centerY: 0, width: 390, height: 844, zoom: 1, rotation: 0 }
+    const state = draft([{ x: 0, y: 0 }, { x: 400, y: 0 }], undefined)
+    layer.render(state, view)
+    const editor = reduceEditor(reduceEditor(state.editor, { type: 'begin-gesture' }),
+      { type: 'add-point', point: { x: 490, y: 0, surface: 'street' } })
+    layer.render({ ...state, editor }, view)
+    expect(markings.hide).toHaveBeenCalledOnce()
+    layer.render({ ...state, editor: reduceEditor(editor, { type: 'cancel-gesture' }) }, view)
+    expect(markings.setCourse).toHaveBeenCalledOnce()
+    expect(markings.render).toHaveBeenCalledTimes(2)
+  })
+
   it('shares a stable closed control array with editor geometry and zone placement for circuits', () => {
     const state = draft([{ x: 5_300, y: 400 }, { x: 6_200, y: 400 }, { x: 6_200, y: 1_100 }], undefined)
     const open = reduceEditor(state.editor, { type: 'set-route-kind', routeKind: 'circuit' })
