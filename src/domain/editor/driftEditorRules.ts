@@ -24,7 +24,7 @@ export function validDriftRoad(routeKind: RouteKind, points: readonly TrackPoint
 
 export function driftRoutePoints(points: readonly TrackPoint[], routeKind: RouteKind): readonly TrackPoint[] {
   if (routeKind === 'point-to-point') return driftControls(points, 'circuit')
-  return normalizeClosedLoop(points, true)
+  return normalizeClosedLoop(points)
 }
 
 export function driftStreetPoint(point: TrackPoint): TrackPoint {

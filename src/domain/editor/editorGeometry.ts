@@ -135,10 +135,8 @@ export function finalizeDrawGesture(
   points: readonly TrackPoint[],
   startIndex: number,
   zoom: number,
-  minimumGapWorld = 0,
 ): readonly TrackPoint[] {
-  if (startIndex >= points.length) return points
-  if (points.length < 3) return minimumGapWorld > 0 ? spaceStrokeMinimum(points, minimumGapWorld) : points
+  if (points.length < 3 || startIndex >= points.length) return points
   const safeZoom = Math.max(0.01, zoom)
   const anchorIndex = Math.max(0, Math.min(points.length - 1, startIndex - 1))
   const prefix = points.slice(0, anchorIndex)
@@ -147,29 +145,7 @@ export function finalizeDrawGesture(
     gesture,
     EDITOR_LIMITS.strokeSimplifyScreenPixels / safeZoom,
   )
-  const normalized = normalizeStrokeSpacing(
-    simplified,
-    Math.max(EDITOR_LIMITS.maximumControlGapScreenPixels / safeZoom, minimumGapWorld * 2),
-  )
-  return minimumGapWorld > 0
-    ? [...prefix, ...spaceStrokeMinimum(normalized, minimumGapWorld)]
-    : [...prefix, ...normalized]
-}
-
-function spaceStrokeMinimum(points: readonly TrackPoint[], minimumGap: number): readonly TrackPoint[] {
-  const first = points[0]
-  const last = points.at(-1)
-  if (!first || points.length < 2) return points
-  const spaced: TrackPoint[] = [first]
-  for (const point of points.slice(1, -1)) {
-    const previous = spaced.at(-1)
-    if (previous && distance(point, previous) > minimumGap) spaced.push(point)
-  }
-  if (!last) return spaced
-  const previous = spaced.at(-1)
-  if (!previous || distance(last, previous) > minimumGap) spaced.push(last)
-  else if (spaced.length > 1) spaced[spaced.length - 1] = last
-  return spaced
+  return [...prefix, ...normalizeStrokeSpacing(simplified, EDITOR_LIMITS.maximumControlGapScreenPixels / safeZoom)]
 }
 
 export function surfaceForIndex(
@@ -334,25 +310,21 @@ export function planPointInsertion(
   }
 }
 
-// Drift accepts short closed drafts. Race still needs its full control count.
-const DRIFT_SNAP_CONTROLS = 3
-
-export function circuitWithinSnapRange(points: readonly TrackPoint[], drift = false): boolean {
+export function circuitWithinSnapRange(points: readonly TrackPoint[]): boolean {
   const first = points[0]
   const last = points.at(-1)
-  return points.length >= (drift ? DRIFT_SNAP_CONTROLS : EDITOR_LIMITS.minimumPoints) && Boolean(first && last && distance(first, last) < EDITOR_LIMITS.closeDistance)
+  return points.length >= EDITOR_LIMITS.minimumPoints && Boolean(first && last && distance(first, last) < EDITOR_LIMITS.closeDistance)
 }
 
 export function normalizeClosedLoop(
   points: readonly TrackPoint[],
-  drift = false,
 ): readonly TrackPoint[] {
   const first = points[0]
   const last = points.at(-1)
   if (
     !first ||
     !last ||
-    !circuitWithinSnapRange(points, drift) ||
+    !circuitWithinSnapRange(points) ||
     (first.x === last.x && first.y === last.y)
   ) {
     return points

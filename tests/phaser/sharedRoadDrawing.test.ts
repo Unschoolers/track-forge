@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createEditorState, reduceEditor } from '@/domain/editor/editorState'
 import { EditorInputController } from '@/phaser/input/editorInput'
+import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { driftRoadIssue } from '@/domain/track/driftTrack'
 
-function roadEditor(zoom: number, drift: boolean) {
+function roadEditor(zoom: number, drift: boolean, routeKind: 'point-to-point' | 'circuit' = 'point-to-point') {
   let state = createEditorState([], [], undefined, undefined, {
-    routeKind: 'point-to-point',
+    routeKind,
     ...(drift ? { drift: { seconds: 60, laps: 1 } } : {}),
   })
   const input = new EditorInputController({
@@ -38,8 +39,27 @@ describe('Race and Drift road input', () => {
       expect(editor.state().history).toHaveLength(1)
       expect(reduceEditor(editor.state(), { type: 'undo' }).points).toEqual([])
     }
-    expect(drift.controls().at(-1)).toEqual(race.controls().at(-1))
+    expect(drift.controls()).toEqual(race.controls())
     expect(driftRoadIssue(drift.state(), { seconds: 60, laps: 1 })).toBeUndefined()
+  })
+
+  it('snaps a zoomed circuit to the same seam and builds the same centerline', () => {
+    const drawLoop = (drift: boolean) => {
+      const { input, state, controls } = roadEditor(2, drift, 'circuit')
+      input.pointerDown({ id: 1, x: 100, y: 100 })
+      for (const [x, y] of [[900, 100], [900, 800], [100, 800], [110, 110]] as const) {
+        input.pointerMove({ id: 1, x, y })
+      }
+      input.pointerUp({ id: 1, x: 110, y: 110 })
+      const road = state()
+      expect(controls().at(-1)).toEqual(controls()[0])
+      expect(road.history).toHaveLength(1)
+      if (drift) expect(driftRoadIssue(road, { seconds: 60, laps: 1 })).toBeUndefined()
+      const path = buildRoadPath(road.points, road.terrain, undefined, 'circuit')
+      expect(path.closed).toBe(true)
+      return { controls: controls(), samples: path.points.map(({ x, y }) => ({ x, y })) }
+    }
+    expect(drawLoop(true)).toEqual(drawLoop(false))
   })
 
   it.each([true, false])('cancels a stroke on a second finger without writing history (drift=%s)', drift => {

@@ -93,7 +93,7 @@ export function renderEditorOverlay(
 ): void {
   const screenScale = 1 / Math.max(0.01, zoom)
   if (tool !== 'tree') pointHandles(graphics, state, selectedPoint, screenScale)
-  if (tool === 'draw' && !circuitWithinSnapRange(state.points, Boolean(state.drift))) drawReturnTarget(graphics, state, screenScale)
+  if (tool === 'draw' && !circuitWithinSnapRange(state.points)) drawReturnTarget(graphics, state, screenScale)
   const crossing = selectedCrossing
     ? geometry.crossings.find(
         (candidate) => candidate.key === selectedCrossing,

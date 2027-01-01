@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { layoutIssue } from '@/domain/editor/driftDrawing'
 import { applyEditorCommand, copyTrackRoute, createEditorState, type EditorState } from '@/domain/editor/editorState'
-import { appendDrawPoint } from '@/domain/editor/editorGeometry'
+import { appendDrawPoint, EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
-import { circuit, distance, MIN_SPACING, sprint, street } from '@/domain/race/driftLayouts'
+import { circuit, distance, sprint, street } from '@/domain/race/driftLayouts'
 import type { Layout } from '@/domain/race/driftLayouts'
 import { asTrackId, type Vector2 } from '@/domain/model'
 
@@ -54,21 +54,25 @@ describe('shared Drift drawing', () => {
     expect(onePoint.points).toEqual(street([first]))
     expect(layoutIssue(layoutWithPoints(sprint, onePoint))).toBe('Add at least 2 points.')
 
-    expect(draw(onePoint, [{ x: first.x + MIN_SPACING, y: first.y }])).toEqual(onePoint)
+    expect(draw(onePoint, [{ x: first.x + 20, y: first.y }])).toEqual(onePoint)
+    const close = draw(onePoint, [{ x: first.x + 60, y: first.y }])
+    expect(close.points).toHaveLength(2)
+    expectUndo(close, onePoint)
     const finished = draw(onePoint, [second])
     expect(finished.points).toEqual(street([first, second]))
     expect(layoutIssue(layoutWithPoints(sprint, finished))).toBeUndefined()
     expectUndo(finished, onePoint)
   })
 
-  it('finalizes bent strokes with endpoints and at least 95 units between controls', () => {
-    const finished = draw(blank(), [first, { x: 400, y: 202 }, second, { x: 701, y: 430 }, third], 2)
+  it('preserves endpoints and closely spaced controls through a zoomed bend', () => {
+    const zoom = 2
+    const finished = draw(blank(), [first, { x: 400, y: 202 }, second, { x: 701, y: 430 }, third], zoom)
     expect(finished.points.length).toBeGreaterThan(3)
     expect(finished.points[0]).toEqual(street([first])[0])
     expect(finished.points.at(-1)).toEqual(street([third])[0])
     expect(finished.points).toContainEqual(street([second])[0])
     expect(finished.points.slice(1).every((point, index) =>
-      distance(point, finished.points[index] ?? point) > MIN_SPACING)).toBe(true)
+      distance(point, finished.points[index] ?? point) <= EDITOR_LIMITS.maximumControlGapScreenPixels / zoom + 0.001)).toBe(true)
     expect(finished.points.every(point => point.surface === 'street')).toBe(true)
     expect(layoutIssue(layoutWithPoints(sprint, finished))).toBeUndefined()
     expect(finished.history).toHaveLength(1)
