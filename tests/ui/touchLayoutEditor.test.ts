@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Preferences } from '@/application/ports/storage'
+import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
+import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import { rewardBackControl } from '@/ui/dialogController'
@@ -76,6 +78,17 @@ function drag(control: HTMLElement, dx: number, dy: number) {
   send('pointerdown', 40, 40)
   send('pointermove', 40 + dx, 40 + dy)
   send('pointerup', 40 + dx, 40 + dy)
+}
+
+function positionedBounds(root: HTMLElement, control: HTMLElement) {
+  const area = requireFixture(root.querySelector('.race-controls')).getBoundingClientRect()
+  const css = (name: string) => Number.parseFloat(control.style.getPropertyValue(`--control-${name}`))
+  return new DOMRect(area.left + css('x'), area.top + css('y'), css('width'), css('height'))
+}
+
+function mapClearance(map: DOMRect, control: DOMRect): number {
+  return Math.max(map.left - control.right, control.left - map.right,
+    map.top - control.bottom, control.top - map.bottom)
 }
 
 describe('Custom HUD layout', () => {
@@ -166,6 +179,49 @@ describe('Custom HUD layout', () => {
     expect(gap()).toBeCloseTo(4)
     wheel.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
     expect(gap()).toBeCloseTo(4)
+  })
+
+  it('restores a saved Recover position without overlapping the minimap in a fresh race HUD', () => {
+    window.localStorage.clear()
+    onTestFinished(() => window.localStorage.clear())
+    const repository = new BrowserPreferencesRepository(new BrowserStorage())
+    const { modal, preferences, resize } = editor(repository.load(), 844, 390)
+    const recover = action(modal, 'position-recover')
+    const map = requireFixture(modal.querySelector('.touch-layout-minimap')).getBoundingClientRect()
+    const before = positionedBounds(modal, recover)
+    drag(recover, map.left + map.width / 2 - before.left - before.width / 2,
+      map.top + map.height / 2 - before.top - before.height / 2)
+    const saved = positionedBounds(modal, recover)
+    expect([saved.x, saved.y]).not.toEqual([before.x, before.y])
+    expect(mapClearance(map, saved)).toBeGreaterThanOrEqual(4)
+    action(modal, 'save-touch-layout').click()
+    expect(preferences).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ controlSize: 'custom' }))
+    expect(repository.save(requireFixture(preferences.mock.calls[0]?.[0]))).toBe(true)
+    modal.remove()
+
+    const restored = new BrowserPreferencesRepository(new BrowserStorage()).load()
+    expect(restored.controlSize).toBe('custom')
+    expect(restored.touchLayouts?.['landscape-drag-auto-left']?.recover).toBeDefined()
+    const runtime = createUiRuntime()
+    const race = createRaceHud({ ...menuState(), preferences: restored }, runtime.raceSession, runtime.raceControls, { pause: noop })
+    document.body.append(race.element)
+    try {
+      // Rendering itself is covered by browser smoke and raceMinimap tests.
+      // Reveal the map in the fake viewport when the fresh HUD becomes ready.
+      const raceMap = requireFixture(race.element.querySelector<HTMLElement>('.race-minimap'))
+      raceMap.hidden = false
+      resize()
+      expect(race.element.querySelector('.race-controls[data-positioned]')).not.toBeNull()
+      const actual = positionedBounds(race.element, action(race.element, 'recover'))
+      // Persisted position fractions are rounded to four decimal places.
+      expect(actual.x).toBeCloseTo(saved.x, 0)
+      expect(actual.y).toBeCloseTo(saved.y, 0)
+      expect(actual.width).toBe(saved.width)
+      expect(actual.height).toBe(saved.height)
+      expect(mapClearance(raceMap.getBoundingClientRect(), actual)).toBeGreaterThanOrEqual(4)
+    } finally {
+      race.destroy()
+    }
   })
 
   it('moves a conflicting saved wheel when the race map appears without rewriting the layout', () => {

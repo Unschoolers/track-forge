@@ -7,6 +7,8 @@ export default defineConfig({
   // Still runnable on demand; don't spend every PR shard on a 5s sample.
   testIgnore: process.env.CI && process.env.TRACKFORGE_PERFORMANCE_QA !== '1'
     ? ['**/race-performance.spec.mjs', ...(process.env.TRACKFORGE_EDITOR_PERF_TRACK ? [] : ['**/editor-drag-performance.spec.mjs'])] : undefined,
+  // Extended Shop Studio screenshot permutations remain locally runnable.
+  grepInvert: process.env.CI ? /@shop-visual/ : undefined,
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,

@@ -259,8 +259,9 @@ test('taller button steering fits manual pedals on narrow and landscape screens'
   }
 })
 
-test('a custom control stays clear of the minimap after resuming and reloading Race Again', async ({ page }) => {
-  // Two complete mobile boots and two race starts, including the remembered track.
+test('a custom control stays clear of the minimap after resuming', async ({ page }) => {
+  // Keep actual browser drag and resume geometry; the saved-layout reload is covered
+  // by the touchLayoutEditor component test using the real preferences repository.
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 844, height: 390 })
   await page.goto('/?qa')
@@ -312,10 +313,5 @@ test('a custom control stays clear of the minimap after resuming and reloading R
   await expect(action('controlSize-custom')).toHaveAttribute('aria-pressed', 'true')
   await action('options-done').click()
   await action('resume-race').click()
-  await verify()
-  await page.reload()
-  await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Race again · Harbor Grid', exact: true }).tap()
-  await start()
   await verify()
 })

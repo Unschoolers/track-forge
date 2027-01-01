@@ -79,15 +79,42 @@ async function capture(page, testInfo, name) {
   await testInfo.attach(name, { path, contentType: 'image/png' })
 }
 
-test('captures Shop Studio rehearsal and draft terms on mobile Chromium', async ({ page, baseURL }, testInfo) => {
+async function enterShopStudio(page, baseURL) {
   const shopRequests = await mockRaceControl(page, new URL(baseURL).origin)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/apps/admin/')
   await page.getByRole('button', { name: 'Sign in as QA owner' }).tap()
   await page.getByRole('button', { name: 'More', exact: true }).tap()
   await page.locator('.admin-nav-mobile-panel').getByRole('button', { name: 'Shop Studio', exact: true }).tap()
-
   await expect(page.getByRole('heading', { name: 'Shop Studio', exact: true })).toBeVisible()
+  return shopRequests
+}
+
+test('Shop Studio opens real mobile artwork with a read-only admin session', async ({ page, baseURL }, testInfo) => {
+  const shopRequests = await enterShopStudio(page, baseURL)
+  await expect(page.getByLabel('Metallic for all colors')).toHaveValue('200')
+  await page.getByRole('button', { name: 'Metallic by color', exact: true }).tap()
+  await expect(page.getByRole('img', { name: 'Blue · Metallic finish' })).toBeVisible()
+  // Keep one real datetime input and layout/scroll checks at both mobile sizes.
+  const sale = page.getByText('On sale · 150 coins (base 200) · Featured', { exact: true })
+  await page.getByLabel('Preview time (UTC)').fill('2027-01-02T10:15')
+  await expect(sale).toBeVisible()
+  await capture(page, testInfo, 'shop-studio-sale-390x844')
+  await page.setViewportSize({ width: 320, height: 680 })
+  const price = page.getByRole('region', { name: 'Blue · Metallic' }).getByLabel('Sale price (coins)')
+  await price.scrollIntoViewIfNeeded()
+  await expect(price).toBeVisible()
+  await page.setViewportSize({ width: 780, height: 360 })
+  await sale.scrollIntoViewIfNeeded()
+  await expect(sale).toBeVisible()
+  expect(shopRequests).toContain('GET')
+  expect(shopRequests.every(method => method === 'GET')).toBe(true)
+})
+
+// Extended captures are visual review, not a second functional CI gate.
+// Exact schedule, rate and draft invariants run in tests/ui/shopSchedule.test.ts.
+test('captures Shop Studio rehearsal and draft terms on mobile Chromium', { tag: '@shop-visual' }, async ({ page, baseURL }, testInfo) => {
+  const shopRequests = await enterShopStudio(page, baseURL)
   await expect(page.getByLabel('Metallic for all colors')).toHaveValue('200')
   await capture(page, testInfo, 'shop-studio-prices-390x844')
   await page.getByRole('button', { name: 'Metallic by color', exact: true }).tap()
