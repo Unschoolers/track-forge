@@ -950,7 +950,7 @@ describe('Arcade editor previews', () => {
     expect(game.read().outcome).toBe('complete')
     expect(game.read().remaining).toBeGreaterThan(0)
     if (context === 'editor') expect(controller.snapshot()).toMatchObject({ mode: 'editor', notice: expect.stringContaining('Finished!') })
-    else expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'arcade', card, proof: { version: 3 } } })
+    else expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'arcade', card, proof: { version: 4 } } })
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 

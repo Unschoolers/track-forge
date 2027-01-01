@@ -140,6 +140,15 @@ describe('Playground preparation', () => {
     }
   })
 
+  it.each([56, 57, 64])('applies the total fuse limit with %i uniform checkpoint bonuses', count => {
+    const { track, rules } = starterLevel('time-bomb', 'grass')
+    const recoveryCheckpoints = Array.from({ length: count }, (_, index) => (index + 1) / (count + 1))
+    const level = { track: { ...track, recoveryCheckpoints }, rules }
+    const result = preparePlayground(level, preferences, new TrackGeometryService())
+    if (count === 56) expect(result).toHaveProperty('track')
+    else expect(result).toMatchObject({ error: 'Reduce the total time to 300 seconds or less.' })
+  })
+
   it('returns objective positions for each Playground rule', () => {
     expect(objectivePoints({ kind: 'coin-rush', coins: [{ x: 2, y: 3 }] })).toEqual([{ x: 2, y: 3 }])
     expect(objectivePoints({ kind: 'precision-jump', target: { x: 4, y: 5 } })).toEqual([{ x: 4, y: 5 }])

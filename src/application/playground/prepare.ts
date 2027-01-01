@@ -29,8 +29,7 @@ function checkFuse(level: PlaygroundLevel, prepared: Track, geometry: TrackGeome
   if (prepared.recoveryCheckpoints !== track.recoveryCheckpoints) return INVALID_TIME_BOMB
   const count = playgroundGates(track, geometry.get(track)).length
   if (!count) return INVALID_TIME_BOMB
-  if (!rules.gateSeconds) return
-  if (rules.gateSeconds.length !== count) return 'Check the section times after changing checkpoints.'
+  if (rules.gateSeconds && rules.gateSeconds.length !== count) return 'Check the section times after changing checkpoints.'
   if (totalFuse(rules, count) > PLAYGROUND_TIME_LIMIT.max) return 'Reduce the total time to 300 seconds or less.'
 }
 

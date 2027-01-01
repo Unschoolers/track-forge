@@ -9,6 +9,7 @@ import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { COIN_RADIUS } from '@/domain/playground/model'
+import { COIN_DEADLINE_PROOF_VERSION } from '@/domain/playground/proof'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const COAST = { steering: 0, throttle: 0, braking: false }
@@ -261,12 +262,58 @@ describe('Coin Rush playground run', () => {
     expect(crossed.state.phase).toBe('finished')
   })
 
-  it('keeps driving when the first pickup occurs beyond a zero-coin crossing on the same tick', () => {
+  it.each([-0.5, 0, 0.5])('only counts a final-tick pickup before the deadline, with a %f-unit offset', offset => {
+    const duration = 5
+    const approach = withPlayer({ ...soloStage(), elapsed: duration - RACE_TICK_SECONDS / 2 }, {
+      x: 100, y: 0, angle: 0, speed: 180, vx: 180,
+    })
+    const end = requireFixture(stepRace(approach, COAST, RACE_TICK_SECONDS, RANDOM).state.vehicles[0])
+    const start = requireFixture(approach.vehicles[0])
+    const cutoffX = (start.x + end.x) / 2
+    const run = createPlaygroundRun({
+      kind: 'coin-rush', seconds: duration, coins: [{ x: cutoffX + COIN_RADIUS + offset, y: start.y }],
+    }, COIN_DEADLINE_PROOF_VERSION)
+
+    const frame = run.step(approach, COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(run.read()).toMatchObject({ count: offset < 0 ? 1 : 0, remaining: 0, outcome: offset < 0 ? 'complete' : 'timeout' })
+    expect(frame.state.phase).toBe('finished')
+  })
+
+  it('finishes at a pre-deadline stripe and excludes pickups beyond it on the same tick', () => {
+    const stage = soloStage()
+    const stripe = requireFixture(stage.path.points.at(-1))
+    const approach = approachGate({ ...stage, elapsed: 5 - RACE_TICK_SECONDS }, finishGateNumber(stage))
+    const coins = [{ x: stripe.x + COIN_RADIUS, y: stripe.y }, { x: stripe.x + COIN_RADIUS + 1, y: stripe.y }]
+    const rules = { kind: 'coin-rush', seconds: 5, coins } as const
+    const withStripe = createPlaygroundRun(rules, COIN_DEADLINE_PROOF_VERSION, true)
+    const withoutStripe = createPlaygroundRun(rules, COIN_DEADLINE_PROOF_VERSION, false)
+    const legacy = createPlaygroundRun(rules)
+
+    withStripe.step(approach, COAST, RACE_TICK_SECONDS, RANDOM)
+    withoutStripe.step(approach, COAST, RACE_TICK_SECONDS, RANDOM)
+    legacy.step(approach, COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(withStripe.read()).toMatchObject({ count: 1, collected: new Set([0]), outcome: 'complete' })
+    expect(withoutStripe.read()).toMatchObject({ count: 2, collected: new Set([0, 1]), outcome: 'complete' })
+    expect(legacy.read()).toMatchObject({ count: 0, outcome: 'timeout' })
+  })
+
+  it('keeps prior coins but excludes pickups reached after the deadline and before the stripe', () => {
+    const stage = soloStage()
+    const stripe = requireFixture(stage.path.points.at(-1))
+    const run = createPlaygroundRun({ kind: 'coin-rush', seconds: 5, coins: [
+      { x: 0, y: 0 }, { x: stripe.x + COIN_RADIUS, y: stripe.y },
+    ] }, COIN_DEADLINE_PROOF_VERSION, true)
+    run.step(withPlayer(stage, { x: 0, y: 0 }), COAST, RACE_TICK_SECONDS, RANDOM)
+    run.step(approachGate({ ...stage, elapsed: 4.999 }, finishGateNumber(stage)), COAST, RACE_TICK_SECONDS, RANDOM)
+    expect(run.read()).toMatchObject({ count: 1, collected: new Set([0]), remaining: 0, outcome: 'complete' })
+  })
+
+  it.each([3, COIN_DEADLINE_PROOF_VERSION] as const)('keeps driving when the first pickup occurs beyond a zero-coin crossing in proof v%i', version => {
     const stage = soloStage()
     const stripe = requireFixture(stage.path.points.at(-1))
     const run = createPlaygroundRun({ kind: 'coin-rush', coins: [
       { x: stripe.x + COIN_RADIUS + 1, y: stripe.y }, { x: 500, y: 300 },
-    ] })
+    ] }, version, true)
     const crossed = run.step(approachGate(stage, finishGateNumber(stage)), COAST, RACE_TICK_SECONDS, RANDOM)
     expect(run.read()).toMatchObject({ count: 1, outcome: undefined })
     expect(crossed.state.phase).toBe('running')
@@ -320,6 +367,9 @@ describe('Coin Rush playground run', () => {
     const run = createPlaygroundRun({ kind: 'coin-rush', coins: [coin] })
     run.step(stuck, DRIVE, RACE_TICK_SECONDS, RANDOM)
     expect(run.read().count).toBe(0)
+    const finalTick = createPlaygroundRun({ kind: 'coin-rush', seconds: 3, coins: [coin] }, COIN_DEADLINE_PROOF_VERSION)
+    finalTick.step({ ...stuck, elapsed: 3 - RACE_TICK_SECONDS }, DRIVE, RACE_TICK_SECONDS, RANDOM)
+    expect(finalTick.read()).toMatchObject({ count: 0, outcome: 'timeout' })
   })
 
   it('does not complete empty-handed at the finish or start a missed-checkpoint countdown', () => {
