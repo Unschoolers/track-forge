@@ -537,10 +537,10 @@ it('retains the required web-build gate while packaging starts from the exact as
   expect(assets).toContain('run: npx --no-install vite build')
   expect(assets).not.toContain('npm run typecheck')
   expect(gate).toContain('needs: [build-scope, web-assets, frontend-checks]')
-  expect(gate).toContain('if: ${{ always() }}')
-  expect(gate).toContain('SCOPE_RESULT: ${{ needs.build-scope.result }}')
-  expect(gate).toContain('ASSETS_RESULT: ${{ needs.web-assets.result }}')
-  expect(gate).toContain('CHECKS_RESULT: ${{ needs.frontend-checks.result }}')
+  expect(gate).toContain(`if: \${{ always() }}`)
+  expect(gate).toContain(`SCOPE_RESULT: \${{ needs.build-scope.result }}`)
+  expect(gate).toContain(`ASSETS_RESULT: \${{ needs.web-assets.result }}`)
+  expect(gate).toContain(`CHECKS_RESULT: \${{ needs.frontend-checks.result }}`)
   expect(gate).toContain('[[ "$SCOPE_RESULT" == success && "$ASSETS_RESULT" == success && "$CHECKS_RESULT" == success ]]')
   expect(gate).not.toContain('continue-on-error')
   for (const name of ['build_run', 'build_attempt', 'version_name', 'play_version_code', 'web_artifact_id']) {
@@ -549,7 +549,7 @@ it('retains the required web-build gate while packaging starts from the exact as
   for (const [job, next] of [['android', 'windows'], ['windows', 'lanes'], ['production-smoke', 'matched-physics']]) {
     const packaging = workflow.split(`\n  ${job}:\n`)[1]?.split(`\n  ${next}:\n`)[0] ?? ''
     expect(packaging).toContain('needs: web-assets')
-    expect(packaging).toContain('artifact-ids: ${{ needs.web-assets.outputs.web_artifact_id }}')
+    expect(packaging).toContain(`artifact-ids: \${{ needs.web-assets.outputs.web_artifact_id }}`)
   }
 })
 
