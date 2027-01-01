@@ -1,8 +1,8 @@
 import type { LightingMode } from '@/domain/model'
 import type { WeatherId } from '@/domain/race/weather'
 import { createUiSurface, element } from '@/ui/dom'
-import { createLightingToggle } from './lightingToggle'
-import { createWeatherToggle } from './weatherToggle'
+import { createLightingToggle, updateLightingToggle } from './lightingToggle'
+import { createWeatherToggle, updateWeatherToggle } from './weatherToggle'
 
 interface WeatherControl {
   readonly value: WeatherId
@@ -20,5 +20,11 @@ export function createPreparationConditions(lighting: LightingMode, selectLighti
   lightingRow.append(lightingToggle)
   if (weatherToggle) lightingRow.append(weatherToggle)
   lightingSection.append(lightingRow)
-  return { lightingSection, lightingToggle, weatherToggle }
+  return {
+    lightingSection, lightingToggle, weatherToggle,
+    update(nextLighting: LightingMode, nextWeather?: WeatherId) {
+      updateLightingToggle(lightingToggle, nextLighting)
+      if (weatherToggle && nextWeather) updateWeatherToggle(weatherToggle, nextWeather)
+    },
+  }
 }

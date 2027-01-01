@@ -1,47 +1,47 @@
 import { CAR_SPECS } from '@/domain/config'
-import { DEFAULT_DRIFT_BUILD, DRIFT_ATTRIBUTES, DRIFT_MAX } from '@/domain/race/driftBuild'
-import { CAR_IDS, type CarId } from '@/domain/model'
+import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
+import type { CarId } from '@/domain/model'
 import { raceShopAppearances } from '@/application/race/raceShopAppearance'
+import type { AppSnapshot } from '@/application/appState'
 import { createCarPicker, updateCarPicker } from '@/ui/components/carPicker'
-import { createAllocationMeter, DRIFT_LABELS } from '@/ui/components/tuningStatPresentation'
-import { button, element } from '@/ui/dom'
+import { createPreparationCarActions } from '@/ui/components/racePreparationLayout'
 import type { UiControllerPort } from '@/ui/uiHostPorts'
+
+function pickerOptions(state: AppSnapshot) {
+  return { showSummary: false, appearances: raceShopAppearances(state), tuning: state.preferences.driftBuilds ?? DEFAULT_DRIFT_BUILDS }
+}
 
 export function driftCarPicker(initial: CarId, controller: Pick<UiControllerPort, 'dispatch' | 'snapshot'>,
   selected: (car: CarId) => void) {
   let car = initial
-  const tune = button('Tune', 'drift-tune', () => controller.dispatch({ type: 'tune-drift', car }))
-  const appearance = button('Appearance', 'drift-appearance', () => controller.dispatch({ type: 'appearance-drift', car }))
-  const actions = element('div', 'setup-car-actions')
-  actions.setAttribute('role', 'group')
-  actions.setAttribute('aria-label', 'Selected car actions')
-  actions.append(tune, appearance)
-  const state = controller.snapshot()
-  const options = { showSummary: false, appearances: raceShopAppearances(state) }
+  let options = pickerOptions(controller.snapshot())
+  let optionsKey = JSON.stringify(options)
+  const { group, tuneButton, appearanceButton } = createPreparationCarActions(
+    { action: 'drift-tune', activate: () => controller.dispatch({ type: 'tune-drift', car }) },
+    { action: 'drift-appearance', activate: () => controller.dispatch({ type: 'appearance-drift', car }) },
+  )
   const vehicles = createCarPicker(car, value => {
-    car = value
-    updateCarPicker(vehicles, car, options)
-    refresh()
-  }, options)
-  vehicles.classList.add('race-preparation-picker')
-
-  const builds = state.preferences.driftBuilds
-  for (const id of CAR_IDS) {
-    const choice = vehicles.querySelector(`[data-car="${id}"]`)
-    const build = builds?.[id] ?? DEFAULT_DRIFT_BUILD
-    const { meter, description } = createAllocationMeter(DRIFT_ATTRIBUTES, build, DRIFT_LABELS, DRIFT_MAX)
-    meter.removeAttribute('aria-hidden')
-    meter.setAttribute('role', 'img')
-    meter.setAttribute('aria-label', description)
-    choice?.append(meter)
-  }
-
-  function refresh() {
-    tune.setAttribute('aria-label', `Tune ${CAR_SPECS[car].name}`)
-    appearance.setAttribute('aria-label', `Appearance for ${CAR_SPECS[car].name}`)
+    update(value, controller.snapshot())
     selected(car)
+  }, options)
+  vehicles.append(group)
+
+  function refreshLabels(): void {
+    tuneButton?.setAttribute('aria-label', `Tune ${CAR_SPECS[car].name}`)
+    appearanceButton?.setAttribute('aria-label', `Appearance for ${CAR_SPECS[car].name}`)
   }
 
-  refresh()
-  return { vehicles, actions, car: () => car }
+  function update(value: CarId, state: AppSnapshot): void {
+    const next = pickerOptions(state)
+    const key = JSON.stringify(next)
+    if (value === car && key === optionsKey) return
+    car = value
+    options = next
+    optionsKey = key
+    updateCarPicker(vehicles, car, options)
+    refreshLabels()
+  }
+
+  refreshLabels()
+  return { vehicles, update, car: () => car }
 }
