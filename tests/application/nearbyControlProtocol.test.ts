@@ -165,3 +165,12 @@ it('validates bounded post-race reaction IDs, sender slots and sequences', () =>
     expect(decodeControl(packet({ ...reaction, ...invalid }))).toBeNull()
   }
 })
+
+it('bounds reliable Drift results and rejects a score on a DNF', () => {
+  const finish = { type: 'finish', round: 1, slot: 2, time: 5, driftPoints: 0 } satisfies Control
+  expect(decodeControl(encodeControl(finish))).toEqual(finish)
+  for (const driftPoints of [-1, 0.5, 90_001, '20', null]) {
+    expect(decodeControl(packet({ ...finish, driftPoints }))).toBeNull()
+  }
+  expect(decodeControl(packet({ ...finish, time: null }))).toBeNull()
+})

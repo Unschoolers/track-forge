@@ -117,6 +117,16 @@ Nearby and LAN share the existing reliable control channel for the six preset ra
 
 Nearby results keep the track, outcome, finish time, room status and Liquid Glass reaction picker visible over the static menu artwork. The newest reaction briefly appears above the picker. Open Standings to see the live ranked player tiles, Cup points and diagnostics. Hosts and guests share the same ranked tiles, with one active reaction animation and at most one pending reaction per player. The tiles use two columns on phones and up to four on wider screens. Effects last three seconds, respect reduced motion, and are disposed when leaving results or starting another round. The picker uses static sprite previews and touch targets of at least 44px.
 
+## Live Drift
+
+Choose **Host race → Drift**, pick a saved course or a practice layout, then prepare the room as usual. Android Nearby and local Wi-Fi share the lobby, Ready checks, synchronized start, stock builds, cosmetics, reactions and rematches. The course sets laps and time. Bank the most points and finish before zero. Equal scores go to the earlier finish, then the lower room slot. Leaving without finishing or timing out earns no place. A host can switch between Race and Drift with **Select track**. Nearby Cups keep their existing Race lineup.
+
+The session runs the same Drift trial as Solo. Each device simulates one driver. Rivals are interpolated poses and never enter the local collision or scoring simulation. The HUD uses the shared GO clock even after a slow frame. The host ranks banked points on the existing eight-byte progress stream and accepts the final score and time together through reliable result delivery. These are casual peer results. They do not write Solo records, mastery, quests or verified Cup results.
+
+Drift rounds negotiate control version 12 in prepare and ready. Race remains on version 11. The receiver checks that the version and lap count match the transferred course. Older clients reject the new round before staging. Pose size, cadence, transport, physics, replays and stored formats are unchanged. Rollback is a client revert, with no migration.
+
+For device QA, compare eight players on Medium at 120 Hz in a Race and on Parking loop. Check frame pacing at a crowded start and during slides, a late finish, a timeout, then a Race rematch. Check Android Nearby and Android/Windows LAN separately.
+
 ## Garage in multiplayer
 
 The Multiplayer menu and an unready race lobby open the existing Garage.

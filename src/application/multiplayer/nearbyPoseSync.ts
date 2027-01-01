@@ -43,6 +43,7 @@ export interface PoseRacer {
   nearbyAppearance?: ShopAppearance
   name?: string
   time?: number | null
+  driftPoints?: number
   left?: boolean
 }
 

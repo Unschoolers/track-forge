@@ -156,6 +156,7 @@ export class RaceGameCoordinator {
   }
 
   private recordRaceQuest(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): void {
+    if (result.mode === 'nearby' && snapshot.setup?.driftTrial) return
     const questEvent = questEventForRace(result, snapshot.setup?.car, snapshot.ghostOrigin)
     if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
       this.lastQuestRunId = snapshot.runId

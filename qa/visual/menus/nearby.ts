@@ -1,9 +1,16 @@
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
-import type { CarId } from '@/domain/model'
+import type { CarId, Track } from '@/domain/model'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
-import { createRaceFlyover } from '@/ui/components/raceFlyover'
+import { circuit, sprint } from '@/domain/race/driftLayouts'
+import { DriftTrial } from '@/domain/race/driftTrial'
+import { createRace } from '@/domain/race/raceFactory'
+import type { RaceSessionSnapshot } from '@/application/race/raceSession'
+import { createDriftHeader } from '@/ui/screens/driftHud'
+import { element } from '@/ui/dom'
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
+import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
 import { createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { activate, noop, onDispose, track } from './fixtures'
 
@@ -21,27 +28,29 @@ const racers: readonly { name: string; car: CarId; time: number }[] = [
   { name: 'Mara Velo', car: 'red', time: 73.420 },
   { name: 'Northstar', car: 'green', time: 75.802 },
 ]
-const localTime = racers[0]?.time ?? null
 const geometry = new TrackGeometryService()
+const driftTrack = trackFromDriftLayout(circuit, 'Parking loop')
 
 /** Supply only the presentation state. No room is opened and no game is started. */
 class FixtureNearbyRace extends NearbyRace {
-  constructor(private readonly view: 'lobby' | 'racing') {
+  constructor(private readonly view: 'hosting' | 'lobby' | 'racing', readonly previewCourse: Track = track) {
     super(adapter, () => false, () => 0)
   }
 
   override snapshot(): ReturnType<NearbyRace['snapshot']> {
     const lobby = this.view === 'lobby'
     return {
-      ...super.snapshot(), phase: this.view, role: 'host', room: 'Room 0421', track: track.name,
-      lighting: 'night', laps: 2, players: racers.length, canRematch: !lobby,
-      lobbyTrack: lobby ? track : undefined,
+      ...super.snapshot(), phase: this.view, role: 'host', room: 'Room 0421', track: this.previewCourse.name, drift: this.previewCourse.drift,
+      routeKind: this.previewCourse.routeKind, lighting: 'night', laps: this.previewCourse.drift?.laps ?? 2,
+      players: racers.length, canStart: this.view === 'hosting', canRematch: this.view === 'racing',
+      lobbyTrack: lobby ? this.previewCourse : undefined,
       lobbyPlayers: lobby ? racers.map(({ name, car }, slot) => ({ name, car, slot, accepted: slot > 0, choice: 0 })) : [],
     }
   }
 
   override standings(): ReturnType<NearbyRace['standings']> {
-    return racers.map((racer, slot) => ({ ...racer, slot, local: slot === 0, identity: DEFAULT_PLAYER_IDENTITY, left: false }))
+    return racers.map((racer, slot) => ({ ...racer, slot, local: slot === 0, identity: DEFAULT_PLAYER_IDENTITY, left: false,
+      ...(this.previewCourse.drift ? { time: racer.time / 2, driftPoints: [1180, 1340, 980][slot] ?? 0 } : {}) }))
       .sort((a, b) => a.time - b.time)
   }
 }
@@ -52,30 +61,57 @@ function nearby(): HTMLElement {
   return onDispose(createNearbyRaceModal(race, actions, modes), () => race.destroy())
 }
 
-function lobby(): HTMLElement {
-  const race = new FixtureNearbyRace('lobby')
-  const view = createRaceFlyover(track, geometry.get(track), 'blue', {
-    lighting: 'night', ghost: false, playback: { elapsedSeconds: 0, speed: 0 },
-  })
-  return onDispose(createNearbyRaceModal(race, actions, undefined, view.element), () => {
-    view.destroy()
+function lobby(course: Track = track): HTMLElement {
+  const race = new FixtureNearbyRace('lobby', course)
+  const preview = new RaceFlyoverLifecycle()
+  const view = preview.get(course, geometry.get(course), 'blue', { lighting: 'night', ghost: false })
+  return onDispose(createNearbyRaceModal(race, actions, undefined, view), () => {
+    preview.destroy()
     race.destroy()
   })
 }
 
-function results(showStandings = false): HTMLElement {
-  const race = new FixtureNearbyRace('racing')
+function results(showStandings = false, course: Track = track): HTMLElement {
+  const race = new FixtureNearbyRace('racing', course)
   const modal = createNearbyRaceResults(race, {
-    mode: 'nearby', trackId: track.id, trackName: track.name, outcome: 'finished',
-    playerPlace: 2, playerTime: localTime, newRecord: false, standings: [], highScores: [],
+    mode: 'nearby', trackId: course.id, trackName: course.name, outcome: 'finished',
+    playerPlace: 2, playerTime: race.standings().find(row => row.local)?.time ?? null, newRecord: false, standings: [], highScores: [],
   }, { leave: noop, race: noop, selectTrack: noop, downloadDiagnostics: actions.downloadDiagnostics })
   if (showStandings) activate(modal.element, 'nearby-open-standings')
   return onDispose(modal.element, () => { modal.cleanup(); race.destroy() })
 }
 
+function driftHosting() {
+  const race = new FixtureNearbyRace('hosting', trackFromDriftLayout(sprint, 'S-bend'))
+  return onDispose(createNearbyRaceModal(race, actions), () => race.destroy())
+}
+
+function driftHud() {
+  const driftTrial = new DriftTrial(circuit.seconds)
+  const setup = { car: 'blue', difficulty: 'normal', mode: 'nearby', laps: circuit.laps, driftTrial } as const
+  const state = driftTrial.initialize(createRace({ path: geometry.get(driftTrack).path, playerCar: setup.car,
+    difficulty: setup.difficulty, laps: setup.laps }))
+  const snapshot: RaceSessionSnapshot = {
+    track: driftTrack, state, standings: [], result: null, setup,
+    telemetry: { phase: 'running', elapsed: 18, countdown: 0, positionKnown: true, position: 2,
+      vehicleCount: 8, lap: 1, totalLaps: circuit.laps, routeKind: 'circuit', routeProgress: 0 },
+  }
+  const header = createDriftHeader({ snapshot: () => snapshot }, noop)
+  header.renderRaceTiming(snapshot)
+  header.minimap.update(snapshot, [])
+  const screen = element('section', 'screen race-screen')
+  screen.append(header.element)
+  return screen
+}
+
 export const nearbyMenus = {
   nearby,
-  'nearby-lobby': lobby,
+  'nearby-lobby': () => lobby(),
+  'nearby-drift-host': driftHosting,
+  'nearby-drift-hud': driftHud,
+  'nearby-drift-lobby': () => lobby(driftTrack),
+  'nearby-drift-results': () => results(false, driftTrack),
+  'nearby-drift-standings': () => results(true, driftTrack),
   'nearby-results': () => results(),
   'nearby-standings': () => results(true),
   'nearby-pause': () => createNearbyRaceMenu(noop, noop),

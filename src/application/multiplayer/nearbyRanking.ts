@@ -1,3 +1,6 @@
+import type { DriftRules } from '@/domain/model'
+import { maxBankedDriftPoints } from '@/domain/race/driftScoring'
+import type { PoseRacer } from './nearbyPoseSync'
 import { isNewerWireSequence } from './raceWire'
 
 export interface RankEntry {
@@ -7,9 +10,37 @@ export interface RankEntry {
   readonly left: boolean
 }
 
+export function validDriftProgress(points: number, seconds: number): boolean {
+  return Number.isSafeInteger(points) && points >= 0 && points <= maxBankedDriftPoints(seconds)
+}
+
+export function validRoundResult(rules: DriftRules | undefined, time: number | null, points?: number): boolean {
+  if (!rules || time === null) return points === undefined
+  return time > 0 && time < rules.seconds && points !== undefined && validDriftProgress(points, time)
+}
+
+export function nearbyStandings(racers: ReadonlyMap<number, PoseRacer>, localSlot: number) {
+  return [...racers].map(([slot, racer]) => ({
+    slot, car: racer.ghost.car, identity: racer.identity, name: racer.name, local: slot === localSlot,
+    time: racer.time, left: racer.left ?? false,
+    ...(racer.driftPoints !== undefined ? { driftPoints: racer.driftPoints } : {}),
+  })).sort((a, b) => (b.driftPoints ?? -1) - (a.driftPoints ?? -1) ||
+    (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot)
+}
+
+// A driver can still outscore an earlier finisher. A DNF never keeps live points.
+function banked(entry: RankEntry): number {
+  return typeof entry.finish !== 'number' && (entry.left || entry.finish === null) ? -1 : entry.progress ?? 0
+}
+
+function driftRank(a: RankEntry, b: RankEntry): number {
+  return banked(b) - banked(a) || (a.finish ?? Infinity) - (b.finish ?? Infinity) || a.slot - b.slot
+}
+
 /** Host only. An incomplete active field has no official ranking. */
-export function rankNearby(entries: readonly RankEntry[]): number[] {
+export function rankNearby(entries: readonly RankEntry[], drift = false): number[] {
   if (entries.some(entry => !entry.left && entry.finish === undefined && entry.progress === null)) return []
+  if (drift) return [...entries].sort(driftRank).map(entry => entry.slot)
   const status = (entry: RankEntry) => typeof entry.finish === 'number' ? 0 :
     entry.left || entry.finish === null ? 2 : 1
   return [...entries].sort((a, b) => status(a) - status(b) ||
