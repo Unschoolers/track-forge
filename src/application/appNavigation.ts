@@ -400,6 +400,7 @@ function garageReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'g
     case 'race-setup': return restoreRaceSetup(overlay)
     case 'cup': return { type: 'cup', view: 'weekly', ...(overlay.preparation ? { preparation: overlay.preparation } : {}) }
     case 'nearby': return { type: 'nearby' }
+    case 'arcade': return overlay.arcadeReturn
     default: return { type: 'none' }
   }
 }
