@@ -1,3 +1,4 @@
+import type { CupTiming } from './cupTiming.js'
 import { decodeMixedCupCalibration, type MixedCupCalibration, isScoredCup, validCupCalibration, type ScoredCup } from './mixedCup.js'
 import { decodeRacerRef, type RacerRef } from '../contentStudio/racers.js'
 import { decodeCupRoundSettings, validWeeklyCupLineup } from './cupRoundSettings.js'
@@ -21,9 +22,12 @@ export const TUNED_CUP_SCORING = 'verified-tuned-v1' as const
 export const TUNED_CUP_TUNING_REVISION = 'garage-v5' as const
 export type VerifiedCupScoring = typeof VERIFIED_CUP_SCORING | typeof TUNED_CUP_SCORING | ScoredCup
 /** Absence is the historical client-submitted scoring contract. */
-export type CupSnapshot = ReturnType<typeof weeklyCup> & { readonly scoring?: VerifiedCupScoring; readonly calibration?: MixedCupCalibration }
+export type CupSnapshot = ReturnType<typeof weeklyCup> & { readonly scoring?: VerifiedCupScoring; readonly timing?: CupTiming; readonly calibration?: MixedCupCalibration }
+function isRaceTimeScoring(value: unknown): value is typeof VERIFIED_CUP_SCORING | typeof TUNED_CUP_SCORING {
+  return value === VERIFIED_CUP_SCORING || value === TUNED_CUP_SCORING
+}
 function validVerifiedScoring(value: unknown): value is VerifiedCupScoring {
-  return value === VERIFIED_CUP_SCORING || value === TUNED_CUP_SCORING || isScoredCup(value)
+  return isRaceTimeScoring(value) || isScoredCup(value)
 }
 export function isVerifiedCup(snapshot: CupSnapshot | undefined): boolean {
   return validVerifiedScoring(snapshot?.scoring)
@@ -91,8 +95,13 @@ function decodeSnapshotIdentity(value: Record<string, unknown>) {
   return { week, trackIds: [...trackIds], car, special, title, startsAt, endsAt, reward, podiumReward }
 }
 
-function decodeCompetitiveRules(value: Record<string, unknown>, count: number): Pick<CupSnapshot, 'scoring' | 'calibration'> | undefined {
-  const { scoring } = value
+function decodeCompetitiveRules(value: Record<string, unknown>, count: number): Pick<CupSnapshot, 'scoring' | 'calibration' | 'timing'> | undefined {
+  const { scoring, timing } = value
+  if (timing !== undefined) {
+    if (timing !== 'microseconds' || value.calibration !== undefined) return
+    if (!isRaceTimeScoring(scoring)) return
+    return { scoring, timing }
+  }
   if (isScoredCup(scoring)) {
     const calibration = decodeMixedCupCalibration(value.calibration)
     if (!calibration || !validCupCalibration(scoring, calibration, decodeCupRoundSettings(value.roundSettings, count))) return
@@ -180,6 +189,7 @@ export function cupSnapshotRevisionPayload(cup: CupSnapshot): string {
     if ('rounds' in reference) return JSON.stringify([...legacy, ['scoring', cup.scoring, settings, reference.rounds]])
     return JSON.stringify([...legacy, ['scoring', cup.scoring, settings, reference.raceMicros, reference.driftPoints, reference.driftSeconds]])
   }
+  if (cup.timing) return JSON.stringify([...legacy, ['scoring', cup.scoring, settings ?? null, cup.timing]])
   if (isVerifiedCup(cup)) return JSON.stringify([...legacy, ['scoring', cup.scoring, settings ?? null]])
   return JSON.stringify(settings ? [...legacy, settings] : legacy)
 }

@@ -2,7 +2,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 import { expect, it } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { planEarlyCupAdvance } from '@/domain/race/cupEarlyAdvance'
-import { advanceVerifiedCup, beginCupFinalization, commitCupFinalization, reserveCupProofWriter, resolveCupProofWriter, abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
+import { validFrozenCupTimes, advanceVerifiedCup, beginCupFinalization, commitCupFinalization, reserveCupProofWriter, resolveCupProofWriter, abortCupAdvance, beginCupWriter, CUP_PREWRITE_TIMEOUT_MS, reapUnstartedCupWriters, commitCupAdvance, decodeCupLifecycle, newCupLifecycle, releaseCupWriter, reserveCupAdvance, reserveCupWriter } from '@/domain/race/cupLifecycle'
 
 const week = WEEKLY_CUP_START + 14
 const previous = { revision: 'a'.repeat(64), snapshot: weeklyCup(week) }
@@ -124,4 +124,11 @@ it('refuses verified early advance while a schedule writer or a mismatched proof
   const late = { ...proof, receivedAt: plan.previous.endsAt }
   const admitted = requireFixture(reserveCupProofWriter(initial, writer.token, late, identity, late.receivedAt))
   expect(advanceVerifiedCup(admitted, token, plan)).toBeUndefined()
+})
+
+it('freezes exact elapsed times without accepting fractional microseconds or reversed order', () => {
+  expect(validFrozenCupTimes([60_001.020, 60_001.020, 60_001.470])).toBe(true)
+  expect(validFrozenCupTimes([60_001.470, 60_001.020])).toBe(false)
+  expect(validFrozenCupTimes([60_001.0201])).toBe(false)
+  expect(validFrozenCupTimes([Number.POSITIVE_INFINITY])).toBe(false)
 })

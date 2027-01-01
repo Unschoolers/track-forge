@@ -16,6 +16,7 @@ export async function freezeCupStandings(config: ApiConfig, week: number, car: s
     query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK }, { name: '@car', value: car }],
   }, { partitionKey, sessionToken }).fetchAll())
-  if (!validFrozenCupTimes(result.resources)) throw new HttpError(HTTP_STATUS.conflict, 'Standings exceed the supported closure limit or contain invalid times.')
+  if (!validFrozenCupTimes(result.resources) || !result.resources.every(Number.isSafeInteger))
+    throw new HttpError(HTTP_STATUS.conflict, 'Standings exceed the supported closure limit or contain invalid times.')
   return result.resources
 }

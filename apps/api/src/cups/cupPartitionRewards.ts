@@ -24,6 +24,7 @@ import { usesCupPartition } from './cupStorageLocation.js'
 import type { OrderedAttemptRef } from './cupOrderedAttempt.js'
 import type { CupManifest } from './cupManifestRecord.js'
 import type { ObservedCupGate } from './cupPartitionSchedule.js'
+import { validStoredCupTime } from './cupScoreTime.js'
 
 async function rewardEvidence(config: ApiConfig, ref: OrderedAttemptRef) {
   const repository = createCupRepository(config, ref.week)
@@ -79,8 +80,8 @@ function placementTime(score: StoredScore, address: ScoreAddress, ref: OrderedAt
   if (score.id !== address.id || score.leaderboardId !== address.leaderboardId ||
       (score.kind !== 'casual-cup-best' && score.kind !== WITHDRAWN_CUP_RANK) ||
       (score.kind === 'casual-cup-best' && (score.userId !== ref.userId || score.revision !== selection.revision)) ||
-      score.car !== selection.snapshot.car || typeof score.timeMs !== 'number' ||
-      !Number.isSafeInteger(score.timeMs) || score.timeMs <= 0) throw new Error('Invalid Cup placement entitlement.')
+      score.car !== selection.snapshot.car || score.timing !== selection.snapshot.timing ||
+      !validStoredCupTime(score.timeMs, selection.snapshot.timing)) throw new Error('Invalid Cup placement entitlement.')
   return score.timeMs
 }
 

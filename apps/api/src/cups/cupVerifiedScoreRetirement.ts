@@ -4,21 +4,23 @@ import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { isCarId, type CarId } from '../../../../src/domain/carId.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import type { CupTiming } from '../../../../src/domain/race/cupTiming.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
 export { verifiedCupScoreAddress } from './cupBoardIdentity.js'
 import { isRetiredCupScore, UNRANKED_CUP_RETIREMENT, WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { readCupManifest } from './weeklyCupManifestStore.js'
+import { validStoredCupTime } from './cupScoreTime.js'
 
 export { UNRANKED_CUP_RETIREMENT } from './cupScoreRecordKinds.js'
 const MAX_ATTEMPTS = 5
 
 type Retirement = ScoreAddress & (
   { readonly kind: typeof UNRANKED_CUP_RETIREMENT } |
-  { readonly kind: typeof WITHDRAWN_CUP_RANK; readonly car: CarId; readonly timeMs: number; readonly erased?: true }
+  { readonly kind: typeof WITHDRAWN_CUP_RANK; readonly car: CarId; readonly timeMs: number; readonly timing?: CupTiming; readonly erased?: true }
 )
 export type StoredScore = ScoreAddress & { readonly kind: string; readonly userId?: string; readonly revision?: string;
-  readonly erased?: true; readonly projectionId?: string; readonly car?: CarId; readonly timeMs?: number; readonly _etag?: string }
+  readonly erased?: true; readonly projectionId?: string; readonly car?: CarId; readonly timeMs?: number; readonly timing?: CupTiming; readonly _etag?: string }
 
 async function readRecord(config: ApiConfig, address: ScoreAddress): Promise<StoredScore | undefined> {
   try {
@@ -36,18 +38,18 @@ async function readRecord(config: ApiConfig, address: ScoreAddress): Promise<Sto
 function retirementRecord(address: ScoreAddress, current: StoredScore | undefined, userId: string, revision: string): Retirement {
   if (!current) return { ...address, kind: UNRANKED_CUP_RETIREMENT }
   if (current.kind !== 'casual-cup-best' || current.userId !== userId || current.revision !== revision ||
-      !isDigest(current.projectionId) || !isCarId(current.car) || typeof current.timeMs !== 'number' ||
-      !Number.isSafeInteger(current.timeMs) || current.timeMs < 1)
+      !isDigest(current.projectionId) || !isCarId(current.car) || !validStoredCupTime(current.timeMs, current.timing))
     throw new Error('Cannot retire an unrelated Cup score.')
   // No identity, replay, proof pointer or projection ID survives retirement.
   // Already-published rank facts remain stable even across the closure boundary.
-  return { ...address, kind: WITHDRAWN_CUP_RANK, car: current.car, timeMs: current.timeMs }
+  return { ...address, kind: WITHDRAWN_CUP_RANK, car: current.car, timeMs: current.timeMs,
+    ...(current.timing ? { timing: current.timing } : {}) }
 }
 
 function sameRetirement(current: StoredScore | undefined, desired: Retirement): boolean {
   if (!current || current.kind !== desired.kind || current.userId !== undefined) return false
   return desired.kind === UNRANKED_CUP_RETIREMENT ||
-    (current.car === desired.car && current.timeMs === desired.timeMs && current.erased === desired.erased)
+    (current.car === desired.car && current.timeMs === desired.timeMs && current.timing === desired.timing && current.erased === desired.erased)
 }
 
 async function writeRetirement(config: ApiConfig, current: StoredScore | undefined, next: Retirement): Promise<boolean> {
@@ -71,9 +73,10 @@ export function nextRetirement(address: ScoreAddress, current: StoredScore | und
   if (current && isRetiredCupScore(current)) {
     if (current.userId !== undefined) throw new Error('Retired Cup score retains an owner.')
     if (!erase || current.kind === UNRANKED_CUP_RETIREMENT || current.erased === true) return
-    if (!isCarId(current.car) || typeof current.timeMs !== 'number' || !Number.isSafeInteger(current.timeMs) || current.timeMs < 1)
+    if (!isCarId(current.car) || !validStoredCupTime(current.timeMs, current.timing))
       throw new Error('Invalid retired Cup rank.')
-    return { ...address, kind: WITHDRAWN_CUP_RANK, car: current.car, timeMs: current.timeMs, erased: true }
+    return { ...address, kind: WITHDRAWN_CUP_RANK, car: current.car, timeMs: current.timeMs, erased: true,
+      ...(current.timing ? { timing: current.timing } : {}) }
   }
   const retired = retirementRecord(address, current, userId, revision)
   return erase && retired.kind === WITHDRAWN_CUP_RANK ? { ...retired, erased: true } : retired

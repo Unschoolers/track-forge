@@ -18,6 +18,7 @@ import { awardWeeklyCupCompletion, registerPodiumCandidate } from './cupPodium.j
 import { changeCupProofVerification, type CupProofJobRef } from './cupProofAdmissionStore.js'
 import { requireAdmittedCupProof, releaseResolvedCupProof } from './cupProofGate.js'
 import { deriveVerifiedCupScore, finalCupProofRef, sameCupRoundReceipt, type VerifiedCupScore } from './cupVerifiedScore.js'
+import { validStoredCupTime } from './cupScoreTime.js'
 
 export interface VerifiedCupRecord extends VerifiedCupScore {
   readonly id: string
@@ -50,7 +51,8 @@ function sameRounds(stored: VerifiedCupScore['rounds'], expected: VerifiedCupSco
 function sameScoreBoard(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
   return stored.kind === expected.kind && stored.id === expected.id && stored.leaderboardId === expected.leaderboardId &&
     stored.userId === expected.userId && stored.revision === expected.revision &&
-    stored.physicsVersion === expected.physicsVersion && stored.car === expected.car && stored.scoring === expected.scoring
+    stored.physicsVersion === expected.physicsVersion && stored.car === expected.car &&
+    stored.scoring === expected.scoring && stored.timing === expected.timing
 }
 
 function sameScoreSource(stored: VerifiedCupRecord, expected: VerifiedCupRecord): boolean {
@@ -81,7 +83,7 @@ function compatibleScoreTuning(existing: VerifiedCupRecord, candidate: VerifiedC
 
 function comparableBest(existing: VerifiedCupRecord, candidate: VerifiedCupRecord): boolean {
   return sameScoreBoard(existing, candidate) && comparablePoints(existing, candidate) && compatibleScoreTuning(existing, candidate) && isDigest(existing.projectionId) &&
-    Number.isSafeInteger(existing.timeMs) && existing.timeMs > 0 &&
+    validStoredCupTime(existing.timeMs, candidate.timing) &&
     Array.isArray(existing.rounds) && existing.rounds.length === candidate.rounds.length &&
     existing.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt))
 }
@@ -100,7 +102,7 @@ export function bestAlreadyPublished(existing: VerifiedCupRecord, candidate: Ver
   }
   if (!comparableBest(existing, candidate) || existing.attemptId === candidate.attemptId)
     throw new Error('Official Cup score conflicts with existing publication.')
-  // The indexed sort key is elapsed milliseconds for Race Cups and the
+  // The indexed sort key is elapsed time for Race Cups and the
   // inverse calibrated score for mixed Cups. Exact ties keep the first publication.
   return existing.timeMs <= candidate.timeMs
 }

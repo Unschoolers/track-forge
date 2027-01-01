@@ -54,6 +54,8 @@ it('publishes only a completed cup with measured times and replaces a retried ro
 it('derives a higher-is-better score from time only, without using rounded scores for ordering', () => {
   expect(cupPerformanceScore(90000)).toBe(11111)
   expect(cupPerformanceScore(100000)).toBe(10000)
+  expect(cupPerformanceScore(100000, 100_000_001)).toBe(9999)
+  expect(() => cupPerformanceScore(100000, 99_998_500)).toThrow('Invalid Cup elapsed time')
   expect(cupPerformanceScore(60000)).toBe(cupPerformanceScore(60001))
   expect(cupPerformanceScore(180000)).toBe(5555)
   for (const invalid of [0, -1, NaN, Infinity, 1.5]) expect(() => cupPerformanceScore(invalid)).toThrow('Invalid Cup elapsed time')
@@ -161,5 +163,15 @@ it('decodes only recognized public avatar artwork metadata without private ident
   for (const avatar of [{ car: 'blue', rarity: 'unknown' }, { car: 'invalid', rarity: 'Legendary' }, 'https://example.com/image']) {
     const invalid = { ...row, avatar }
     expect(decodeCupLeaderboard({ entries: [invalid], personalBest: invalid })?.entries[0]).toEqual(row)
+  }
+})
+
+it('keeps exact elapsed order when two verified totals display the same millisecond', () => {
+  const first = { name: 'A', car: 'blue', points: 30, timeMs: 60_001, timeMicros: 60_001_020, mine: false }
+  const second = { ...first, name: 'B', timeMicros: 60_001_470, mine: true }
+  const board = { ranking: CUP_RANKING, entries: [first, second], personalBest: second }
+  expect(decodeCupLeaderboard(board)).toEqual(board)
+  for (const timeMicros of [undefined, 0, 60_001_020.5, 60_001_501]) {
+    expect(decodeCupLeaderboard({ ...board, entries: [{ ...first, timeMicros }, second] })).toBeUndefined()
   }
 })

@@ -12,6 +12,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { cupSnapshotRevision } from './historicalCupManifest.js'
+import type { CupTiming } from '../../../../src/domain/race/cupTiming.js'
 
 export interface CupAttemptRound {
   readonly courseId: string
@@ -29,6 +30,7 @@ export interface CupAttempt {
   readonly car: CarId
   readonly playerTuning?: PlayerTuning
   readonly calibration?: MixedCupCalibration
+  readonly timing?: CupTiming
   readonly issuedAt: number
   readonly endsAt: number
   readonly rounds: readonly CupAttemptRound[]
@@ -119,6 +121,7 @@ export function createCupAttempt(source: AttemptSource): CupAttempt {
   return Object.freeze({ id: randomUUID(), userId, week: snapshot.week, revision, physicsVersion,
     car: snapshot.car, issuedAt: now, endsAt: window.endsAt, rounds: Object.freeze(rounds),
     ...(snapshot.calibration ? { calibration: freezeCalibration(snapshot.calibration) } : {}),
+    ...(snapshot.timing ? { timing: snapshot.timing } : {}),
     ...(playerTuning ? { playerTuning } : {}) })
 }
 
