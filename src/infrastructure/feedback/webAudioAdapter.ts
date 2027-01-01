@@ -18,6 +18,8 @@ const CAR_MIX = {
 
 const RIVAL = { gain: .30, panSeconds: .08, switchSeconds: .12 }
 const SHIFT_RATE = { blue: 1, red: 1.12, green: .96, yellow: .82 }
+const CHAIN_WARNING = { seconds: 0.068, pitch: 1550, resonance: 1.2, gain: 0.065, endGain: 0.001 }
+const JUMP_LANDING = { compressionGain: 0.06, decaySeconds: 0.055, tirePitchDrop: 210 }
 
 interface MusicMix {
   duck(cue: string): void
@@ -38,8 +40,9 @@ export interface ToneSink {
     type: OscillatorType,
     delaySeconds?: number,
   ): void
-  playLanding(strength: number): void
+  playLanding(strength: number, jump?: true): void
   playBoostIgnition?(): void
+  playDriftChainWarning?(): void
   playJumpTakeoff?(strength: number): void
   setEngine(
     car: CarId,
@@ -168,7 +171,7 @@ export class BrowserToneSink implements ToneSink {
       context.sampleRate,
     )
     const noise = noiseBuffer.getChannelData(0)
-    // Shared by contact, landing and boost effects.
+    // Shared by contact and one-shot effects.
     let noiseSeed = 0x4d_52_41_43
     for (let index = 0; index < noise.length; index += 1) {
       noiseSeed = (Math.imul(noiseSeed, 1_664_525) + 1_013_904_223) >>> 0
@@ -271,14 +274,34 @@ export class BrowserToneSink implements ToneSink {
     release.start(now, 0, 0.16)
   }
 
-  playLanding(strength: number): void {
+  playDriftChainWarning(): void {
+    const context = this.context
+    const output = this.output
+    const buffer = this.road?.buffer
+    if (!context || !output || !buffer) return
+    const now = context.currentTime
+    const noise = context.createBufferSource()
+    noise.buffer = buffer
+    const filter = context.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = CHAIN_WARNING.pitch
+    filter.Q.value = CHAIN_WARNING.resonance
+    const gain = context.createGain()
+    gain.gain.setValueAtTime(CHAIN_WARNING.gain, now)
+    gain.gain.exponentialRampToValueAtTime(CHAIN_WARNING.endGain, now + CHAIN_WARNING.seconds)
+    noise.connect(filter).connect(gain).connect(output)
+    noise.start(now, 0, CHAIN_WARNING.seconds)
+  }
+
+  playLanding(strength: number, jump?: true): void {
     const context = this.context
     const output = this.output
     const buffer = this.road?.buffer
     if (!context || !output || !buffer) return
     const force = Math.min(1, Math.max(0, strength))
+    const jumpLoad = jump ? force : 0
     const now = context.currentTime
-    const end = now + 0.16
+    const end = now + 0.16 + jumpLoad * JUMP_LANDING.decaySeconds
     const body = context.createOscillator()
     const bodyGain = context.createGain()
     body.type = 'triangle'
@@ -286,7 +309,8 @@ export class BrowserToneSink implements ToneSink {
     body.frequency.setValueAtTime((138 + 40 * force) * suspensionPitch, now)
     body.frequency.exponentialRampToValueAtTime(67 * suspensionPitch, now + 0.08)
     bodyGain.gain.setValueAtTime(0.001, now)
-    bodyGain.gain.linearRampToValueAtTime((0.05 + 0.20 * force) * suspensionWeight, now + 0.006)
+    const compression = 0.05 + 0.20 * force + jumpLoad * JUMP_LANDING.compressionGain
+    bodyGain.gain.linearRampToValueAtTime(compression * suspensionWeight, now + 0.006)
     bodyGain.gain.exponentialRampToValueAtTime(0.001, end)
     body.connect(bodyGain).connect(output)
     body.start(now)
@@ -296,7 +320,7 @@ export class BrowserToneSink implements ToneSink {
     tire.buffer = buffer
     const filter = context.createBiquadFilter()
     filter.type = 'bandpass'
-    filter.frequency.value = 680
+    filter.frequency.value = 680 - jumpLoad * JUMP_LANDING.tirePitchDrop
     filter.Q.value = 0.8
     const tireGain = context.createGain()
     tireGain.gain.setValueAtTime(0.04 + 0.24 * force, now)
@@ -495,22 +519,30 @@ function playMenu(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'ui' }>)
 const TAKEOFF_TONE = { pitch: 180, seconds: .09, gain: .025, range: .035 }
 const CURB_TONE = { pitch: 120, seconds: .025, gain: .015 }
 
+function playTakeoff(sink: ToneSink, strength: number): void {
+  if (sink.playJumpTakeoff) sink.playJumpTakeoff(strength)
+  else sink.play(TAKEOFF_TONE.pitch, TAKEOFF_TONE.seconds, TAKEOFF_TONE.gain + TAKEOFF_TONE.range * strength, 'triangle')
+}
+
+function playLanding(sink: ToneSink, { strength, jump }: Extract<FeedbackEvent, { type: 'landing' }>): void {
+  if (jump) sink.playLanding(strength, jump)
+  else sink.playLanding(strength)
+}
+
 function playOneShot(
   sink: ToneSink,
   event: Exclude<FeedbackEvent, { type: 'engine' | 'surface' | 'tire-slip' | 'rival' }>,
 ): void {
   switch (event.type) {
     case 'countdown': playCountdown(sink, event.cue); break
-    case 'jump-takeoff':
-      if (sink.playJumpTakeoff) sink.playJumpTakeoff(event.strength)
-      else sink.play(TAKEOFF_TONE.pitch, TAKEOFF_TONE.seconds, TAKEOFF_TONE.gain + TAKEOFF_TONE.range * event.strength, 'triangle')
-      break
-    case 'landing': sink.playLanding(event.strength); break
+    case 'jump-takeoff': playTakeoff(sink, event.strength); break
+    case 'landing': playLanding(sink, event); break
     case 'position-change': playPositionChange(sink, event); break
     case 'finish': playFinish(sink, event); break
     case 'ui': playMenu(sink, event); break
     case 'curb': sink.play(CURB_TONE.pitch, CURB_TONE.seconds, CURB_TONE.gain, 'square'); break
     case 'boost-ignition': playBoost(sink); break
+    case 'drift-chain-warning': sink.playDriftChainWarning?.(); break
   }
 }
 

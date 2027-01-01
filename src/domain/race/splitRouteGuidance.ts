@@ -1,12 +1,12 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { RaceCameraHints, RaceState, RaceVehicle } from '@/domain/race/raceState'
+import { chooseSplitArm } from '@/domain/race/ai/splitChoice'
 import type { RandomSource } from '@/domain/race/randomSource'
 import { signedTrunkSampleDelta, SPLIT_CONTACT_WINDOW, splitRoutes, splitSample, type SplitRoute } from '@/domain/race/splitRouteGeometry'
 import { buildRaceCameraHints, type VehicleStepContext } from '@/domain/race/trackContext'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
 import { nearestPathPoint } from '@/domain/track/pathBuilder'
 
-const BRANCH_CHANCE = 0.5
 const GUIDANCE_JOIN_SAMPLES = 10
 
 function missedMouth(race: RaceState, vehicle: RaceVehicle): boolean {
@@ -23,7 +23,7 @@ export function planRivalSplit(race: RaceState, vehicle: RaceVehicle, random: Ra
   if (vehicle.splitPlan && !missedMouth(race, vehicle)) return vehicle
   const next = splitSample(race.path, race.reversed, vehicle.pathIndex)?.nextFork
   if (!next) return vehicle.splitPlan ? { ...vehicle, splitPlan: undefined } : vehicle
-  const arm = random.next() < BRANCH_CHANCE ? 'alternate' : 'original'
+  const arm = chooseSplitArm(race, vehicle, next.route, random.next())
   return { ...vehicle, splitPlan: { splitId: next.route.split.id, arm } }
 }
 

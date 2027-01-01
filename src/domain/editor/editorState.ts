@@ -34,7 +34,6 @@ import { activeSceneryZones, activeTexturePaint, appearanceLayerKey, nestedAppea
 import { MAX_ZONE_CELLS, sameZoneCell, type SceneryZones } from '@/domain/track/sceneryZones'
 import { normalizeEditorZones } from '@/domain/track/sceneryZonesCodec'
 import { MAX_ROAD_CONTROL_LENGTH, recoverableCircuitPointCount, roadControlLength } from '@/domain/track/roadLength'
-import { MIN_SPACING } from '@/domain/race/driftLayouts'
 import { validDriftRules } from '@/domain/race/driftRules'
 import { driftRoutePoints, driftStreetPoint, isDriftEditorCommand, validDriftPosition, validDriftRoad } from '@/domain/editor/driftEditorRules'
 import { buildRoadPath, trackPointSectionId } from '@/domain/track/pathBuilder'
@@ -905,26 +904,16 @@ const editorCommandHandlers: EditorCommandHandlers = {
     })
   },
   'finalize-draw'(state, command) {
-    const drawn = finalizeDrawGesture(
-      state.points,
-      command.startIndex,
-      command.zoom,
-      state.drift ? MIN_SPACING : 0,
-    )
+    const drawn = finalizeDrawGesture(state.points, command.startIndex, command.zoom)
+    if (drawn === state.points) return state
     const points = state.drift ? drawn.map(driftStreetPoint) : drawn
-    return points === state.points
-      ? state
-      : patchEditorState(state, {
-          points: assignRoadSectionIds(state, points),
-          recoveryCheckpoints: firstStrokeCheckpoint(state, points),
-        })
+    return patchEditorState(state, {
+      points: assignRoadSectionIds(state, points),
+      recoveryCheckpoints: firstStrokeCheckpoint(state, points),
+    })
   },
   'normalize-loop'(state) {
     if (state.routeKind !== 'circuit') return state
-    if (state.drift) {
-      const points = driftRoutePoints(state.points, state.routeKind)
-      return points === state.points ? state : patchEditorState(state, { points })
-    }
     const points = normalizeClosedLoop(state.points)
     return points === state.points
       ? state

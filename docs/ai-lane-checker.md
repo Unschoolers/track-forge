@@ -17,6 +17,23 @@ The sections-to-inspect table groups recurring findings across runs.
 `report.json` contains the full parameters, 10 Hz samples and every finding.
 Detection still runs on **every 60 Hz physics step**, regardless of sample rate.
 
+## Rival decisions
+
+At a fork the driver estimates both travel times from the car, road surface and
+corner speed limits. The estimate uses at most 16 samples per arm and is cached
+per road, car and direction. A slower car ahead that has committed to an arm
+adds a temporary delay. The driver consumes one seeded draw per choice and uses
+it only when the two estimates are within 4% of the faster time.
+
+When approaching a corner behind a player, rivals prefer a clear outside entry
+and wait for grip during slides or direction changes. Emergency avoidance still
+takes priority. A rival under pressure can move half a clearance toward the
+inside and gives up that position when the player draws alongside.
+
+Use `tests/domain/aiSplitChoice.test.ts` to compare the driver's choice with
+timed runs on each arm. Use `tests/domain/aiCornerTraffic.test.ts` for player
+interactions that the all-AI lane batch cannot exercise.
+
 ## Repeatable batches
 
 ```sh
