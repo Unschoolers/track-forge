@@ -18,15 +18,16 @@ export const FLOOR_PLAN = {
   spectators: { scale: 1, x: 0, y: 32, sites: [] },
 } as const satisfies Record<RoomKind, { scale: number; x: number; y: number; sites: readonly { column: number; row: number }[] }>
 
-const COMPACT = { minSize: 115, maxSize: 120, gridPeriod: 4 }
-const LARGE = { minSize: 166, maxSize: 178, gridPeriod: 6, wideFrontage: true }
+const ROOM_LOT = { gridPeriod: 9, frontage: 'room' } as const
+const ROADSIDE_LOT = { gridPeriod: 6, frontage: 'roadside' } as const
+const ROADSIDE_SIZE = { minSize: 166, maxSize: 178 }
 const SIZES = {
   'wash-station': { minSize: 218, maxSize: 258 },
   'blanket-fort': { minSize: 217, maxSize: 262 },
   'brick-tower': { minSize: 201, maxSize: 224 },
   'art-pad': { minSize: 198, maxSize: 219 },
-  'toy-depot': { minSize: 124, maxSize: 138 },
-  'bed-frame': LARGE,
+  'toy-depot': ROADSIDE_SIZE,
+  'bed-frame': ROADSIDE_SIZE,
 }
 const ACCENT_RATE = { 'kids-laundry': .16, 'kids-cozy': .21, 'kids-bricks': 0, 'kids-crafts': .06, 'kids-toys': 0, 'kids-bedtime': .16 }
 
@@ -72,18 +73,19 @@ function isBroad(cell: ZoneCell, index: ZoneCellIndex): boolean {
   return spans(cell, index, 1, 0) && spans(cell, index, 0, 1)
 }
 
-// Only continuous brush interiors receive the planned buildings. Preserve
-// frontage placement and compact builds on small or irregular strokes.
+// Continuous brush interiors align with the floor plan. Narrow strokes use
+// road addresses or an inland grid at the same physical scale.
 export function roomLayout(
   kind: keyof typeof ACCENT_RATE, feature: keyof typeof SIZES & RoomLandmark, details: readonly ZoneRule[],
 ) {
-  const exterior = [{ feature, ...LARGE, chance: 1 }, { feature, ...COMPACT, chance: 1 }, ...details]
-  const buildings = [{ feature, ...SIZES[feature], chance: 1 }]
+  const building = { feature, ...SIZES[feature], chance: 1 }
+  const lot = feature === 'toy-depot' || feature === 'bed-frame' ? ROADSIDE_LOT : ROOM_LOT
+  const exterior = [{ ...building, ...lot }, ...details]
   const rate = ACCENT_RATE[kind]
   const accents = rate ? details.map(rule => ({ ...rule, chance: rule.chance * rate })) : []
-  const interior = siteGrid(kind, buildings, accents)
+  const interior = siteGrid(kind, [building], accents)
   return {
-    rules: [...exterior, ...buildings],
+    rules: exterior,
     select(cell: ZoneCell, _edge: boolean, index: ZoneCellIndex) {
       return isBroad(cell, index) ? interior(cell) : exterior
     },

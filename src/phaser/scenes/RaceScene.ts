@@ -383,6 +383,7 @@ export class RaceScene extends Phaser.Scene {
     this.raceWeather = createRaceWeather(this, this.raceSession.snapshot().setup?.weather, geometry, {
       night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
       environment: normalizeTrackEnvironmentId(track.environmentId), reducedMotion: this.reducedMotion, track,
+      zoneItems: this.zoneRenderer?.raceItems,
     })
   }
 

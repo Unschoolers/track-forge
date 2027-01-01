@@ -3,6 +3,7 @@ import { drawZonePlantingAccent } from './zoneArtPlanting'
 import type { FrontageSpan } from './streetFrontages'
 
 const PIT = { side: 11, half: 5.5, inset: 1, canopy: 20 }
+export const BOULEVARD_LENS = '#bcf7ff'
 const LAMP = { radius: 14, falloff: .32, half: 2, size: 4, lens: 2.6, edge: 1.3, core: 1 }
 const LINE = { gate: 29, light: -18, tree: 12, post: 15 }
 export type Fixture = 'rail' | 'light' | 'post' | 'tree' | 'lamp'
@@ -38,7 +39,7 @@ function lamp(ctx: CanvasRenderingContext2D, night: boolean): void {
   }
   ctx.fillStyle = '#142536'
   ctx.fillRect(-half, -half, size, size)
-  ctx.fillStyle = night ? '#bcf7ff' : '#9aa6ae'
+  ctx.fillStyle = night ? BOULEVARD_LENS : '#9aa6ae'
   ctx.fillRect(-edge, -edge, lens, lens)
   ctx.fillStyle = night ? '#ffffff' : '#e8e0c6'
   ctx.fillRect(-core, -core, core + core, core)

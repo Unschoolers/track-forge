@@ -33,7 +33,10 @@ const EXAMPLES: Readonly<Record<ZoneKind, Example>> = {
     { radius: 120, points: [{ x: -416, y: -800 }] },
   ], additionalFeatures: ['kids-book'] },
   'kids-toys': { strokes: [{ radius: 125, points: [{ x: 653, y: -228 }, { x: 684, y: 94 }] }], additionalFeatures: ['kids-top'] },
-  'kids-bedtime': { strokes: [{ radius: 98, points: [{ x: -522, y: 315 }, { x: -307, y: 335 }] }] },
+  'kids-bedtime': { strokes: [
+    { radius: 98, points: [{ x: -522, y: 315 }, { x: -307, y: 335 }] },
+    { radius: 62, points: [{ x: -560, y: 592 }] },
+  ] },
   forest: { strokes: [{ radius: 84, points: [{ x: -475, y: -66 }, { x: -340, y: -56 }] }] },
   'dark-forest': { strokes: [{ radius: 100, points: [{ x: -452, y: 320 }, { x: -330, y: 342 }] }] },
   rocky: { strokes: [{ radius: 98, points: [{ x: 294, y: -59 }, { x: 357, y: -68 }] }] },
@@ -43,7 +46,10 @@ const EXAMPLES: Readonly<Record<ZoneKind, Example>> = {
     { radius: 114, seed: 73, points: [{ x: 494, y: 308 }, { x: 575, y: 340 }] },
   ], additionalFeatures: ['cow', 'hay-bale'] },
   orchard: { strokes: [{ radius: 124, points: [{ x: -476, y: -428 }, { x: -118, y: -383 }] }] },
-  'small-town': { strokes: [{ radius: 130, points: [{ x: 32, y: -377 }, { x: 400, y: -375 }] }], additionalFeatures: ['market'] },
+  'small-town': { strokes: [
+    { radius: 130, points: [{ x: 32, y: -377 }, { x: 400, y: -375 }] },
+    { radius: 62, points: [{ x: -301, y: -479 }] },
+  ], additionalFeatures: ['market'] },
   spectators: { strokes: [{ radius: 48, points: [{ x: 213, y: 252 }, { x: 361, y: 248 }] }] },
   'city-old-town': { strokes: [{ radius: 126, points: [{ x: -575, y: -46 }, { x: -335, y: 40 }] }] },
   'city-downtown': { strokes: [{ radius: 142, points: [{ x: -114, y: -470 }, { x: 247, y: -470 }] }] },
@@ -58,8 +64,12 @@ const EXAMPLES: Readonly<Record<ZoneKind, Example>> = {
   'desert-canyon': { strokes: [{ radius: 112, points: [{ x: -540, y: -64 }, { x: -342, y: -49 }] }] },
   'desert-oasis': { strokes: [{ radius: 96, points: [{ x: -55, y: -70 }, { x: 148, y: -69 }] }], additionalFeatures: ['reeds'] },
   'desert-route': { strokes: [{ radius: 110, points: [{ x: 585, y: -185 }, { x: 610, y: 48 }] }] },
-  'desert-ghost': { strokes: [{ radius: 100, points: [{ x: -478, y: 321 }, { x: -321, y: 331 }] }] },
+  'desert-ghost': { strokes: [
+    { radius: 100, points: [{ x: -620, y: 316 }, { x: -321, y: 331 }] },
+  ] },
   'desert-strip': { strokes: [
+    // The full-size resorts fit on the outside of the north bend.
+    { radius: 72, points: [{ x: -635, y: -392 }, { x: -457, y: -428 }] },
     { radius: 60, points: [{ x: -238, y: 12 }, { x: -94, y: -3 }] },
     { radius: 64, points: [{ x: -164, y: 222 }, { x: 24, y: 212 }] },
   ] },

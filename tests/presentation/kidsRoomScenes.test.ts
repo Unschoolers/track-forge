@@ -89,7 +89,7 @@ describe('Room-scale layouts', () => {
     const room = fill('kids-bedtime')
     expect(room?.scenes?.().size).toBeGreaterThan(0)
     expect(room?.all().some(item => item.feature === 'bed-frame')).toBe(false)
-    const small = prepareSceneryZones({ environmentId: 'kids-room', trees: [], scenery: [] }, empty, [cell(4, 4, { kind: 'kids-bedtime' })])
+    const small = prepareSceneryZones({ environmentId: 'kids-room', trees: [], scenery: [] }, empty, [cell(6, 6, { kind: 'kids-bedtime' })])
     expect(small?.all().map(item => item.feature)).toContain('bed-frame')
   })
 })

@@ -3,16 +3,11 @@ import { CROWD_RULE, type ZoneDefinition, type ZoneRule } from '../zones/types'
 import { TERRAIN_MATERIAL_REFERENCES } from '../terrainMaterialReferences'
 
 const FRONTIER_CHANCE = .95
-const ADDRESS = 4
-const WIDE_ADDRESS = 6
+const LOT = { gridPeriod: 6, frontage: 'roadside' } as const
 // A 48-pixel parked compact in a 256-pixel lot is ~32 world units long
-// at these frontages, just under the 37-unit race car. Keep a smaller
-// footprint for narrow brush strokes and tight corners.
-function roadside(feature: 'roadhouse' | 'frontier' | 'hangar', chance = 1): ZoneRule[] {
-  return [
-    { feature, chance, minSize: 166, maxSize: 177, gridPeriod: WIDE_ADDRESS, wideFrontage: true },
-    { feature, chance, minSize: 111, maxSize: 119, gridPeriod: ADDRESS },
-  ]
+// at these frontages, just under the 37-unit race car.
+function roadside(feature: 'roadhouse' | 'frontier' | 'hangar', chance = 1): ZoneRule {
+  return { feature, chance, minSize: 166, maxSize: 177, ...LOT }
 }
 const SAGE = { feature: 'shrub', chance: .12, edgeChance: .18, minSize: 16, maxSize: 28 } as const
 const ROCKS = { feature: 'stones', chance: .17, minSize: 16, maxSize: 30 } as const
@@ -40,7 +35,7 @@ export const DESERT_ZONES = {
     short: 'Rt 66', full: 'Route 66', guidance: 'Add diners and gas stations', thumbnail: 'roadhouse',
     trackDecorations: ['crosswalk', 'highway', 'patches'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
-      ...roadside('roadhouse'),
+      roadside('roadhouse'),
       SAGE, ROCKS,
     ],
   },
@@ -48,7 +43,7 @@ export const DESERT_ZONES = {
     short: 'Ghost', full: 'Ghost Town', guidance: 'Place saloons and water towers', thumbnail: 'frontier',
     trackDecorations: ['arrows', 'cones', 'patches'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
-      ...roadside('frontier', FRONTIER_CHANCE),
+      roadside('frontier', FRONTIER_CHANCE),
       ROCKS, SAGE,
     ],
   },
@@ -56,9 +51,7 @@ export const DESERT_ZONES = {
     short: 'Strip', full: 'Casino Strip', guidance: 'Line the road with resorts', thumbnail: 'casino', thumbnailVariant: 1,
     trackDecorations: ['crosswalk', 'parking', 'intersection'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
-      { feature: 'casino', chance: 1, minSize: 172, maxSize: 178, gridPeriod: WIDE_ADDRESS, wideFrontage: true },
-      // Tighter bends and narrow strokes still have room for a smaller property.
-      { feature: 'casino', chance: 1, minSize: 118, maxSize: 120, gridPeriod: ADDRESS },
+      { feature: 'casino', chance: 1, minSize: 172, maxSize: 178, ...LOT },
       { feature: 'palm', chance: .47, edgeChance: .48, minSize: 38, maxSize: 56 },
     ],
   },
@@ -66,7 +59,7 @@ export const DESERT_ZONES = {
     short: 'Area 51', full: 'Area 51', guidance: 'Add hangars and landing pads', thumbnail: 'hangar', thumbnailVariant: 6,
     trackDecorations: ['highway', 'chevrons', 'cones-left', 'cones-right'], terrain: TERRAIN_MATERIAL_REFERENCES.desert,
     rules: [
-      ...roadside('hangar'),
+      roadside('hangar'),
       ROCKS,
     ],
   },

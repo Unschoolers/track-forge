@@ -14,7 +14,7 @@ import { MAX_CROWD_GROWTH, ZONE_CATALOGS } from './zones'
 import { featherZoneFringe, type ZoneBoundary, zoneBoundary, ZONE_FRINGE_REACH } from './zoneFringe'
 import { FEATURE_LAYOUTS, isKidsZoneFeature } from './zones/layouts'
 import type { ZoneDefinitions, ZoneRule } from './zones/types'
-import { CITY_WALK_WIDTH, DOWNTOWN_WALK_WIDTH, type Frontage, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
+import { CITY_WALK_WIDTH, DOWNTOWN_WALK_WIDTH, type Frontage, type FrontageLayout, streetFrontages, STREET_JOIN_REACH } from './streetFrontages'
 import { clamp, distance } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/geometry/vector2'
 import {
@@ -52,7 +52,6 @@ const OPEN_WATER_DENSITY = 0.25
 const HALF = 0.5
 const GRID_START = 311
 const DEEP_LOT = 200
-const NEAR_SCALE = .81
 const CITY_ANCHOR_JITTER = 3
 const ORCHARD_JITTER = 9
 const FINISH_NEIGHBORHOOD_CELLS = 12
@@ -154,17 +153,6 @@ function applyLotStyle(item: ZoneItem, cell: ZoneCell, lot: Frontage | undefined
   Object.assign(item, DESERT_FEATURES[feature].sheet === 'outposts' ? { variant, finish } : { variant })
 }
 
-function villageLot(feature: ZoneFeature): boolean {
-  return feature === 'cottage' || feature === 'market'
-}
-
-function candidateSize(rule: ZoneRule, lot: Frontage | undefined, roll: number): number {
-  // Both rows of cottages need room between a rear gate and the next roof.
-  const compact = villageLot(rule.feature) ? Boolean(lot) : !rule.wideFrontage && isNearFrontage(lot)
-  const scale = compact ? NEAR_SCALE : 1
-  return scale * (rule.minSize + roll * (rule.maxSize - rule.minSize))
-}
-
 function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: boolean, lot?: Frontage): Candidate | 'density' | undefined {
   if (!lot && !lotAllows(cell, rule)) return undefined
   const salt = Math.imul(cell.x, HASH_X) ^ Math.imul(cell.y, HASH_Y) ^ Math.imul(cell.seed, HASH_SEED)
@@ -175,11 +163,11 @@ function makeCandidate(cell: ZoneCell, rule: ZoneRule, ruleIndex: number, edge: 
   const { feature } = rule
   const { spacing, rotation, priority } = FEATURE_LAYOUTS[feature]
   const { x, y } = lot ?? locationInCell(cell, rule, random)
-  const size = candidateSize(rule, lot, random())
+  const size = rule.minSize + random() * (rule.maxSize - rule.minSize)
   const angle = (random() - HALF) * (rotation + rotation) + (feature === 'outcrop' ? LEDGE_ANGLE : 0)
   const roll = random()
   const phase = random()
-  const rank = priority + random() + Number(rule.wideFrontage ?? false)
+  const rank = priority + random()
   const item = { x, y, kind: cell.kind, feature, size, angle, phase, variant: candidateVariant(rule, roll) }
   applyLotStyle(item, cell, lot, salt, roll)
   if (feature === 'kids-teddy') Object.assign(item, { finish: Math.floor(random() * PLUSH_FINISHES) })
@@ -215,7 +203,8 @@ function survivesLocalSpacing(
 // Reserve the footprint of occupied buildings only. Rejected lots at
 // a bend should still admit plants in the city and small toys in the room.
 function isBuilding({ item }: Candidate): boolean {
-  return item.feature.endsWith('-block') || FEATURE_LAYOUTS[item.feature].squareLot === true
+  const { feature } = item
+  return feature === 'cottage' || feature === 'market' || feature.endsWith('-block') || FEATURE_LAYOUTS[feature].squareLot === true
 }
 
 function canFillLot({ feature, kind }: ZoneItem): boolean {
@@ -258,8 +247,8 @@ function roadBend(item: ZoneItem, road: DistanceSample, sample: RoadSample): num
   if (!Number.isFinite(road.distance) || road.distance >= GRID_START) return 0
   const dx = road.gradient.y * item.size * HALF
   const dy = -road.gradient.x * item.size * HALF
-  const a = sample({ x: item.x - dx, y: item.y - dy }).distance
-  const b = sample({ x: item.x + dx, y: item.y + dy }).distance
+  const a = sample({ x: item.x - dx, y: item.y - dy }, GRID_START).distance
+  const b = sample({ x: item.x + dx, y: item.y + dy }, GRID_START).distance
   if (!Number.isFinite(a + b)) return 0
   return clamp((a + b - road.distance - road.distance) / (item.size * HALF), -BEND_LIMIT, BEND_LIMIT)
 }
@@ -298,6 +287,7 @@ function orientCandidate(candidate: Candidate, road: DistanceSample, { sample, o
   const { item } = candidate
   if (item.feature === 'crowd') return { ...candidate, item: { ...item, angle: Math.atan2(-road.gradient.x, road.gradient.y) } }
   if (item.feature.endsWith('-block')) {
+    if (road.distance >= GRID_START + offset) return candidate
     const access = curbAccess(item, road.distance - offset)
     return { ...candidate, item: {
       ...item, angle: orientCityFeature(item, road), bend: roadBend(item, road, sample),
@@ -335,7 +325,7 @@ function constrainCandidates(terrain: TerrainSurface, obstacles: ZoneObstacles, 
   return (candidate: Candidate, reject?: ZoneRejectionSink): Candidate | undefined => {
     const { item } = candidate
     const radius = artworkRadius(item)
-    const road = sample(item, villageLot(item.feature) ? GRID_START : undefined)
+    const road = sample(item, isBuilding(candidate) ? GRID_START + offset : undefined)
     const reason = constraintFailure(candidate, terrain, obstacles, road.distance - offset, radius)
     if (reason) {
       reject?.({ kind: item.kind, feature: item.feature, x: item.x, y: item.y, reason })
@@ -412,20 +402,21 @@ function inside({ x, y }: Vector2, bounds: WorldBounds | undefined): boolean {
 }
 
 function streetLots(geometry: TrackGeometry, { sample, offset }: ZoneRoad) {
-  const frontages = new Map<boolean, ReadonlyMap<string, Frontage>>()
+  const frontages = new Map<FrontageLayout, ReadonlyMap<string, Frontage>>()
   return (cell: ZoneCell, rule: ZoneRule): Frontage | undefined | false | 'site' => {
-    const wide = rule.wideFrontage ?? false
-    let addresses = frontages.get(wide)
+    const layout = rule.frontage ?? 'district'
+    let addresses = frontages.get(layout)
     if (!addresses) {
-      addresses = streetFrontages(geometry.path, wide, offset)
-      frontages.set(wide, addresses)
+      addresses = streetFrontages(geometry.path, layout, offset)
+      frontages.set(layout, addresses)
     }
     const lot = addresses.get(zoneCellKey(cell.x, cell.y))
     if (lot) return lot
     if (!lotAllows(cell, rule)) return false
     const center = { x: (cell.x + HALF) * ZONE_CELL_SIZE, y: (cell.y + HALF) * ZONE_CELL_SIZE }
     // Beyond both built frontages the back streets are regular blocks.
-    return sample(center, villageLot(rule.feature) ? GRID_START : undefined).distance >= GRID_START + offset ? undefined : 'site'
+    const backStreetStart = GRID_START + offset
+    return sample(center, backStreetStart).distance >= backStreetStart ? undefined : 'site'
   }
 }
 

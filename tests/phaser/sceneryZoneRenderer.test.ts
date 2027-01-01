@@ -183,6 +183,25 @@ function expectUnderCars(sprite: MeshStub | ImageStub | undefined) {
   expect(sprite?.setDepth.mock.calls.at(-1)?.[0]).toBeLessThan(WORLD_RENDER_DEPTH.vehicleShadow)
 }
 
+it('exposes race zone item references only for prepared race scenery', () => {
+  const { renderer, render, windowForCamera } = rendererFixture()
+  const raceItems: readonly ZoneItem[] = [fern, crowd]
+
+  expect(renderer.raceItems).toBeUndefined()
+  render(raceItems, false, false)
+  expect(renderer.raceItems).toBe(raceItems)
+  expect(renderer.raceItems?.[0]).toBe(fern)
+  expect(renderer.raceItems?.[1]).toBe(crowd)
+
+  renderer.renderPlacement({ itemsIn: () => raceItems }, false, windowForCamera())
+  expect(renderer.raceItems).toBeUndefined()
+
+  render(raceItems, false, false)
+  expect(renderer.raceItems).toBe(raceItems)
+  renderer.destroy()
+  expect(renderer.raceItems).toBeUndefined()
+})
+
 it.each([false, true])('keeps tree crowns over cars and their bed below in a WebGL race, night=%s', night => {
   const { render, renderer, images, add } = rendererFixture(false, 'grass')
   const pine: ZoneItem = { ...fern, kind: 'dark-forest', feature: 'pine', size: 100, x: -5 }

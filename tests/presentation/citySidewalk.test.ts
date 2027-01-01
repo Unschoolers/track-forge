@@ -113,6 +113,25 @@ describe('Cityscape curb transitions', () => {
     expect(requireFixture(citySidewalks(sparse, path)).key(bend)).toBe(full)
   })
 
+  it('projects only lit fixtures on the painted side of grounded asphalt', () => {
+    const straight = buildTrackGeometry({
+      routeKind: 'point-to-point', terrain: { cellSize: ZONE_CELL_SIZE, cells: [] },
+      points: [{ x: 0, y: 0, surface: 'street' }, { x: 600, y: 0, surface: 'street' }],
+    })
+    const quads = buildRoadRibbonQuads(straight.path, straight.ribbon)
+    const cells = Array.from({ length: 24 }, (_, i) => paint((i - 2) * ZONE_CELL_SIZE, -72, 'desert-strip'))
+    const walk = requireFixture(citySidewalks(cells, straight.path))
+    const lights = walk.lights(quads)
+    expect(new Set(lights.map(light => light.color)).size).toBeGreaterThan(1)
+    for (const { at, angle } of lights) {
+      expect(at.y).toBeGreaterThan(-ROAD_GEOMETRY.surfaceWidth / 2)
+      expect(at.y).toBeLessThan(0)
+      expect(angle).toBeCloseTo(0)
+    }
+    expect(walk.lights(quads.map(quad => ({ ...quad, surface: 'ice' })))).toEqual([])
+    expect(walk.lights(quads.map(quad => ({ ...quad, from: { ...quad.from, structure: 'overpass' } })))).toEqual([])
+  })
+
   it('keeps lighting and tree pits between addresses and leaves the dock gates clear', () => {
     const straight = buildTrackGeometry({
       routeKind: 'point-to-point',
