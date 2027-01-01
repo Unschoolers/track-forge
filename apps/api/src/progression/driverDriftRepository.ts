@@ -60,8 +60,11 @@ function soloQuestProgress(current: PlayerProgress, awarded: PlayerProgress, fin
   if (!verified.score) return awarded
   const { raceId, proof: { car } } = finish
   const best = current.driverProgress?.driftMastery?.[verified.course]?.soloBests?.[car] ?? 0
-  return recordVerifiedActivity(awarded, now, `solo-drift:${raceId}`,
-    { kind: 'drift', evidence: verified.objectives, car, improved: best > 0 && verified.score > best })
+  const improved = best > 0 && verified.score > best
+  const credited = recordVerifiedActivity(awarded, now, `solo-drift-finish:${raceId}`,
+    { kind: 'race', activities: improved ? ['finish', 'ghost'] : ['finish'] })
+  return recordVerifiedActivity(credited, now, `solo-drift:${raceId}`,
+    { kind: 'drift', evidence: verified.objectives, car, improved })
 }
 
 export async function recordDriverDriftFinish(config: ApiConfig, owner: string, finish: DriverDriftFinish, now: number): Promise<DriverDriftResult> {

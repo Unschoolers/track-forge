@@ -1,6 +1,7 @@
 import { HttpRequest, InvocationContext } from '@azure/functions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DRIVER_XP } from '@/domain/progression/driverXp'
+import { claimableRewards } from '@/domain/progression/quests'
 import { DEFAULT_DRIFT_BUILD } from '@/domain/race/driftBuild'
 import { circuit, road, sprint, street, type Layout } from '@/domain/race/driftLayouts'
 import { DRIFT_PUBLICATION_PROOF_VERSION, type DriftPublicationProof } from '@/domain/race/driftPublicationProof'
@@ -10,7 +11,7 @@ import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import { driftSprintInputs, type DriftSegment } from '../../../../tests/fixtures/driftInputs'
 import { gameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/http.js'
-import { verifyDriverDriftFinish } from '../../src/marketplace/driftPublicationWorker.js'
+import { verifyDriverDriftFinish, verifyDriverDriftLayout } from '../../src/marketplace/driftPublicationWorker.js'
 import type * as DriftWorker from '../../src/marketplace/driftPublicationWorker.js'
 import { driverDriftHandler } from '../../src/progression/driverDriftRoutes.js'
 import { DRIVER_SESSION_MS, emptyDriverProgress, issueDriverRace } from '../../src/progression/driverProgress.js'
@@ -44,7 +45,8 @@ vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('../../src/marketplace/driftPublicationWorker.js', async () => {
   const path = new URL('../../dist/apps/api/src/marketplace/driftPublicationWorker.js', import.meta.url).href
   const worker: typeof DriftWorker = await import(path)
-  return { ...worker, verifyDriverDriftFinish: vi.fn(worker.verifyDriverDriftFinish) }
+  return { ...worker, verifyDriverDriftFinish: vi.fn(worker.verifyDriverDriftFinish),
+    verifyDriverDriftLayout: vi.fn(worker.verifyDriverDriftLayout) }
 })
 
 const owner = '111'
@@ -145,6 +147,7 @@ it('awards the packaged replay result once across concurrent finishes and retain
   expect(readPlayer().driverProgress).toEqual({ ...race, totalXp: result.xp,
     driftMastery: { [course]: mastery } })
   expect(readPlayer().ledger.weekly.featured?.drift).toBeGreaterThanOrEqual(1)
+  expect(readPlayer().ledger.weekly.counts).toMatchObject({ finish: 1, ghost: 0 })
   const progressBeforeRetry = readPlayer().ledger
   expect(readPlayer().soloDrift?.active).toBeUndefined()
   expect(publicProgress(readPlayer())).not.toHaveProperty('soloDrift')
@@ -156,6 +159,28 @@ it('awards the packaged replay result once across concurrent finishes and retain
   expect(readPlayer().ledger).toEqual(progressBeforeRetry)
   expect(verifyDriverDriftFinish).toHaveBeenCalledTimes(verifyCount)
   expect(writes).toHaveBeenCalledTimes(3)
+})
+
+it('counts every scoring Solo finish and only strict improvements on both quest boards', async () => {
+  const send = driverDriftHandler('finish')
+  const course = driftMasteryCourse(straight)
+  const proof = record(straight, [[323, 0, 0], [200, 1, 6]])
+  const objectives = { clean: true, skill: true, hunterPoints: 1 }
+  // Isolate quest progression from the replay worker exercised above.
+  for (const [score, finishes, improvements] of [[25, 1, 0], [30, 2, 1], [30, 3, 1], [25, 4, 1], [33, 5, 2]] as const) {
+    vi.mocked(verifyDriverDriftLayout).mockResolvedValueOnce(course)
+    vi.mocked(verifyDriverDriftFinish).mockResolvedValueOnce({ course, score, elapsedMs: 6_000, objectives })
+    const raceId = await authorize(straight)
+    vi.mocked(Date.now).mockReturnValue(Date.now() + 10_000)
+    const reply = await send(request({ raceId, layout: wireLayout(straight), proof }), context)
+    expect(reply.status).toBe(200)
+    const { daily, weekly } = readPlayer().ledger
+    expect(daily.counts).toMatchObject({ finish: Math.min(3, finishes), ghost: Math.min(1, improvements) })
+    expect(weekly.counts).toMatchObject({ finish: finishes, ghost: improvements, win: 0, multiplayer: 0 })
+  }
+  const { daily, weekly } = readPlayer().ledger
+  expect(claimableRewards(daily, 'daily')).toEqual(['drift', 'finish', 'ghost'])
+  expect(weekly.featured?.drift).toBe(5)
 })
 
 it('withholds only the clean objective after recovery on an otherwise identical run', async () => {
@@ -200,6 +225,8 @@ it('accepts a verified custom zero-score finish without granting XP or mastery',
   })
   expect(readPlayer().ledger.weekly.featured).toBeUndefined()
   expect(readPlayer().ledger.daily.featured).toBeUndefined()
+  expect(readPlayer().ledger.daily.counts).toMatchObject({ finish: 0, ghost: 0 })
+  expect(readPlayer().ledger.weekly.counts).toMatchObject({ finish: 0, ghost: 0 })
   expect(readPlayer().driverProgress).not.toHaveProperty('driftMastery')
   expect(readPlayer().soloDrift?.active).toBeUndefined()
 })
