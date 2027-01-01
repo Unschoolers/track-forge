@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { advanceDriftMastery, driftMasteryStars } from '@/domain/progression/driftMastery'
+import { advanceDriftMastery, advanceSoloDriftMastery, cupDriftBestScore, driftMasteryStars, soloDriftStars } from '@/domain/progression/driftMastery'
 import { decodeDriverProgress } from '@/domain/progression/driverXp'
 import { sprint, circuit } from '@/domain/race/driftLayouts'
 import { courseIdentity } from '@/domain/track/courseIdentity'
@@ -33,6 +33,42 @@ it('preserves old snapshots and validates optional Drift mastery independently o
   const course = driftMasteryCourse(sprint)
   const newer = { ...old, driftMastery: { [course]: { stars: 4, bestScore: 800 } } }
   expect(decodeDriverProgress(newer)).toEqual(newer)
+  expect(decodeDriverProgress({ ...old, driftMastery: { [course]: {
+    stars: 1, bestScore: 20, soloBests: { blue: 20 },
+  } } })).toMatchObject({ driftMastery: { [course]: { bestScore: 20, soloBests: { blue: 20 } } } })
+  expect(decodeDriverProgress({ ...old, driftMastery: { [course]: {
+    stars: 2, bestScore: 25, cupBestScore: 20, soloBests: { blue: 25 }, improved: true,
+  } } })).toMatchObject({ driftMastery: { [course]: { cupBestScore: 20, bestScore: 25 } } })
+  expect(decodeDriverProgress({ ...old, driftMastery: { [course]: { stars: 1, bestScore: 0, soloBests: { blue: 20 } } } })).toBeUndefined()
   expect(decodeDriverProgress({ ...old, driftMastery: { [course]: { stars: 6, bestScore: 800 } } })).toBeUndefined()
   expect(decodeDriverProgress({ ...old, driftMastery: { bad: { stars: 1, bestScore: 10 } } })).toBeUndefined()
+})
+
+it('counts each Solo car once and awards the improvement objective only for a strict same-car increase', () => {
+  const first = advanceSoloDriftMastery(undefined, 'blue', 100)
+  expect(first).toEqual({ stars: 1, bestScore: 100, soloBests: { blue: 100 } })
+  expect(soloDriftStars(first)).toBe(1)
+  expect(advanceSoloDriftMastery(first, 'blue', 100)).toBe(first)
+  expect(advanceSoloDriftMastery(first, 'blue', 99)).toBe(first)
+  const improved = advanceSoloDriftMastery(first, 'blue', 101)
+  expect(improved).toMatchObject({ stars: 2, bestScore: 101, soloBests: { blue: 101 }, improved: true })
+  const secondCar = advanceSoloDriftMastery(improved, 'red', 1)
+  expect(secondCar).toMatchObject({ stars: 3, bestScore: 101, soloBests: { blue: 101, red: 1 }, improved: true })
+  expect(advanceSoloDriftMastery(secondCar, 'green', 0)).toBe(secondCar)
+  expect(() => advanceSoloDriftMastery(secondCar, 'green', -1)).toThrow()
+})
+
+it('keeps Cup and Solo bests independent while shared stars never fall', () => {
+  const cup = advanceDriftMastery(undefined, 50, 100)
+  const mixed = advanceSoloDriftMastery(cup, 'blue', 20)
+  expect(mixed).toMatchObject({ stars: 3, bestScore: 50, cupBestScore: 50, soloBests: { blue: 20 } })
+  expect(cupDriftBestScore(mixed)).toBe(50)
+  const betterCup = advanceDriftMastery(mixed, 75, 100)
+  expect(betterCup).toMatchObject({ stars: 4, bestScore: 75, cupBestScore: 75, soloBests: { blue: 20 } })
+
+  const soloFirst = advanceSoloDriftMastery(undefined, 'blue', 200)
+  const laterCup = advanceDriftMastery(soloFirst, 50, 100)
+  expect(laterCup).toMatchObject({ stars: 3, bestScore: 200, cupBestScore: 50, soloBests: { blue: 200 } })
+  expect(cupDriftBestScore(laterCup)).toBe(50)
+  expect(advanceDriftMastery(laterCup, 25, 100)).toBe(laterCup)
 })

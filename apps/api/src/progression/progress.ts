@@ -20,6 +20,7 @@ import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, sele
 import { advanceQuests, claimQuestReward, completedQuests, newQuestLedger, periodIds, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../../src/domain/progression/quests.js";
 
 import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
+import type { DriverDriftSession } from './driverDriftCommands.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
 import type { AvatarReward } from '../../../../src/domain/progression/seasonalFeature.js';
 import type { LiveEventProgress } from '../../../../src/domain/progression/liveChallenge.js';
@@ -58,6 +59,7 @@ export interface PlayerProgress {
   racerCards?: RacerCardAward[];
   giftedAvatarRewards?: AvatarReward[];
   driverProgress?: DriverProgress;
+  soloDrift?: DriverDriftSession;
   weeklyCupXp?: Readonly<Record<string, { readonly xp: number; readonly settled: boolean }>>;
   communityPolicyAcceptance?: { version: string; acceptedAt: number };
 }
