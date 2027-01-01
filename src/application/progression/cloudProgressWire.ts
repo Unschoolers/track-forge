@@ -276,6 +276,7 @@ export type GiftClaimResult = { readonly gift: GiftView; readonly inventoryRefre
 export type VehicleSkinCatalogItem = { id: VehicleSkinId; label: string }
 
 export interface CloudProgressPort {
+  readonly soloDrift?: import('./soloDriftTransport').SoloDriftClient
   readonly pushNotifications?: import('./pushNotificationPreferences').PushNotificationPreferencesPort
   readonly billing?: (Pick<BillingClient, 'offers' | 'buy' | 'recover'> & Partial<Pick<BillingClient, 'view' | 'resume'>>) | undefined
   readonly shop?: ShopClient

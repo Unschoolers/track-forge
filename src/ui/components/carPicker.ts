@@ -64,11 +64,11 @@ export function createCarArtwork(appearance: ShopAppearance, onReady?: () => voi
 }
 
 /** Share the informational gold star between Career and race preparation. */
-export function appendCarMasteryIndicator(choice: HTMLElement): void {
+export function appendCarMasteryIndicator(choice: HTMLElement, label = 'Won a race with this car on this course'): void {
   const marker = element('span', 'setup-mastery-indicator', '★')
   marker.setAttribute('aria-hidden', 'true')
   choice.append(marker)
-  const description = [choice.getAttribute('aria-description'), 'Won a race with this car on this course'].filter(Boolean).join('. ')
+  const description = [choice.getAttribute('aria-description'), label].filter(Boolean).join('. ')
   choice.setAttribute('aria-description', description)
   choice.title = description
 }
@@ -105,6 +105,7 @@ export function updateCarChoiceAppearance(choice: HTMLButtonElement, appearance:
 export interface CarPickerOptions {
   readonly showSummary?: boolean
   readonly tuning?: PlayerBuilds | DriftBuilds | undefined
+  readonly masteryLabel?: string
   readonly masteredCars?: readonly CarId[] | undefined
   readonly disabled?: boolean
   readonly ghostSetups?: readonly GhostSetup[] | undefined
@@ -173,7 +174,7 @@ function updateIndicators(choice: HTMLButtonElement, car: CarId, options: CarPic
   choice.removeAttribute('title')
   const ghostLaps = options.ghostSetups?.filter(setup => setup.car === car).map(setup => setup.laps)
   if (ghostLaps?.length) appendAvailableGhost(choice, ghostLaps)
-  if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)
+  if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice, options.masteryLabel)
 }
 
 /** Keep selection, accessible indicators and actual mounted images in sync. */

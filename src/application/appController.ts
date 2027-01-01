@@ -248,6 +248,7 @@ export class AppController {
     this.unsubscribeRehearsal?.()
     this.ranked.cancel()
     this.driver.destroy()
+    this.race.soloDrift.destroy()
     this.transactions.destroy()
     this.cupFlow.destroy()
     this.cupPractice.destroy()
@@ -272,7 +273,7 @@ export class AppController {
     if (this.destroyed) return
     if (syncAllowed && (this.dependencies.isOnline?.() ?? true)) {
       this.identity.retryPlayerNameRegistration()
-      this.driver.retryPending()
+      this.retryCareerFinish()
     }
     this.update({ ...this.state,
       ...(!this.cloud.economyAvailable() && this.state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}) })
@@ -291,21 +292,21 @@ export class AppController {
   preloadWeeklyCup(): void { if (!this.destroyed) this.cupFlow.preloadWeeklyMenu() }
 
   syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
-    return this.cloud.syncStartupCloud(signal, report).finally(() => this.driver.retryPending())
+    return this.cloud.syncStartupCloud(signal, report).finally(() => this.retryCareerFinish())
   }
 
   setCloudForeground(active: boolean): void {
     this.cloud.setCloudForeground(active)
-    if (active) this.driver.retryPending()
+    if (active) this.retryCareerFinish()
   }
 
   syncPersonalData(recoverMissing = false): Promise<string> {
-    return this.cloud.syncPersonalData(recoverMissing).finally(() => this.driver.retryPending())
+    return this.cloud.syncPersonalData(recoverMissing).finally(() => this.retryCareerFinish())
   }
 
   requestStartupFollowup(reason: 'startup' | 'lifecycle' = 'startup'): void {
     this.identity.retryPlayerNameRegistration()
-    this.driver.retryPending()
+    this.retryCareerFinish()
     if (reason === 'lifecycle') this.cloud.requestLifecycleFollowup()
     else this.cloud.queueAutomaticSync(true)
     this.identity.registerLocalPlayerName()
@@ -313,7 +314,10 @@ export class AppController {
 
   requestLifecycleFollowup(): void { this.requestStartupFollowup('lifecycle') }
 
-  retryCareerFinish(): void { this.driver.retryPending() }
+  retryCareerFinish(): void {
+    this.driver.retryPending()
+    this.race.soloDrift.retryPending()
+  }
 
   private createMasteryRecommendations(): MasteryRecommendations {
     return new MasteryRecommendations(this.dependencies.geometry, track => this.dependencies.raceSession.ghostSetups?.(track) ?? [])
@@ -391,7 +395,7 @@ export class AppController {
     if (owner === this.careerOwner && epoch === this.careerEpoch && !enteringHome) return
     this.careerOwner = owner
     this.careerEpoch = epoch
-    queueMicrotask(() => { if (!this.destroyed) this.driver.retryPending() })
+    queueMicrotask(() => { if (!this.destroyed) this.retryCareerFinish() })
   }
 
   private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, closingNearby: boolean): void {

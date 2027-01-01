@@ -1,3 +1,6 @@
+import type { CarId } from '@/domain/model'
+import type { DriftGhostRun } from '@/application/race/driftGhost'
+
 /** Only a legal Solo finish can be a candidate. Keep the unrounded crossing time for ties. */
 export interface DriftBest {
   readonly score: number
@@ -16,6 +19,8 @@ export interface DriftBestStore {
     readonly improved: boolean
     readonly previous?: DriftBest
   }
+  loadGhost?(owner: string, course: string, car: CarId): DriftGhostRun | null
+  recordGhost?(owner: string, course: string, run: DriftGhostRun): void
 }
 
 export function improvesDriftBest(candidate: DriftBest, previous: DriftBest | null): boolean {

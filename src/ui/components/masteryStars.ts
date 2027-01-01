@@ -1,9 +1,16 @@
 import type { AppSnapshot } from '@/application/appState'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { emptyTrackMastery, masteryObjectiveStates, masteryStars, type TrackMastery } from '@/domain/progression/driverXp'
-import { DRIFT_MASTERY_THRESHOLDS } from '@/domain/progression/driftMastery'
+import type { DriftSkillGoal } from '@/domain/race/driftSkillGoal'
+import { driftMasteryStars, soloDriftObjectives, soloDriftStars, type DriftMastery } from '@/domain/progression/driftMastery'
+import { CAR_IDS, type CarId } from '@/domain/carId'
+import { CAR_SPECS } from '@/domain/config'
 import type { Track } from '@/domain/model'
 import { button, createUiSurface, element } from '@/ui/dom'
+
+const STAR_COUNT = 5
+const STAR_STAGGER_MS = 180
+const STAR_REVEAL_MS = 480
 
 export function trackMastery(career: AppSnapshot['career'], track: Track | null): TrackMastery | undefined {
   if (!career || !track || track.inboxChallengeOrigin) return undefined
@@ -39,7 +46,7 @@ export function createMasteryStrip(count: number): HTMLElement {
   const strip = element('span', 'mastery-star-strip mastery-star-compact')
   strip.setAttribute('role', 'img')
   strip.setAttribute('aria-label', `${count} of five mastery stars`)
-  for (let i = 0; i < 5; i++) strip.append(star(i < count))
+  for (let i = 0; i < STAR_COUNT; i++) strip.append(star(i < count))
   return strip
 }
 
@@ -47,23 +54,53 @@ export function createMapMastery(mastery: TrackMastery, readOnly: boolean): HTML
   return createObjectiveMapMastery(masteryObjectives(mastery), readOnly ? 'Online account required to earn stars' : undefined)
 }
 
-/** Drift scores and race victories are independent mastery objectives. */
-export function createDriftMapMastery(stars: number, readOnly: boolean): HTMLElement {
-  const objectives = DRIFT_MASTERY_THRESHOLDS.map((fraction, index) => {
-    const percent = `${fraction * 100}%`
-    return { label: fraction ? `Score ${percent} of the Cup reference` : 'Finish with Drift points',
-      short: fraction ? percent : 'Finish', earned: stars > index }
-  })
-  const next = objectives.find(objective => !objective.earned)
-  const message = readOnly ? 'Online account required to earn stars'
-    : next ? `Verified Cup · Next: ${next.label}` : 'All five objectives complete'
-  return createObjectiveMapMastery(objectives, message)
+function driftCarGoal(mastery: DriftMastery | undefined, selected: CarId) {
+  const bests = mastery?.soloBests
+  const next = bests?.[selected] ? CAR_IDS.find(car => !bests[car]) : selected
+  const count = Object.keys(bests ?? {}).length
+  return { label: next ? `Score with ${CAR_SPECS[next].name} · ${count}/4 cars` : 'Scored with all four cars',
+    short: `${count}/4` }
 }
 
-function createObjectiveMapMastery(objectives: ReturnType<typeof masteryObjectives>, message?: string): HTMLElement {
+export function driftObjectives(mastery: DriftMastery | undefined, car: CarId, goal?: DriftSkillGoal) {
+  const states = soloDriftObjectives(mastery)
+  const best = mastery?.soloBests?.[car]
+  const challenge = best ? `Beat ${best.toLocaleString('en-US')} pts with ${CAR_SPECS[car].name}` : 'Beat a verified car best'
+  const skill = goal === 'finish' ? { label: 'Drift across the finish line', short: 'Slide' }
+    : { label: 'Bank a 2× combo', short: '2×' }
+  return [
+    { label: `Finish with points in ${CAR_SPECS[car].name}`, short: 'Finish', earned: states.finish },
+    { ...skill, earned: states.skill },
+    { label: 'Stay inside the cones without recovery', short: 'Clean', earned: states.clean },
+    { label: challenge, short: 'PB', earned: states.improved },
+    { ...driftCarGoal(mastery, car), earned: states.allCars },
+  ]
+}
+
+export function driftNextGoal(mastery: DriftMastery | undefined, car: CarId, goal?: DriftSkillGoal): string {
+  return nextDriftObjective(mastery, car, driftObjectives(mastery, car, goal))
+}
+
+function nextDriftObjective(mastery: DriftMastery | undefined, car: CarId, objectives: ReturnType<typeof driftObjectives>) {
+  const missingCar = mastery?.soloBests && !mastery.soloBests[car]
+  const next = missingCar ? objectives.at(-1) : objectives.find(objective => !objective.earned)
+  if (!next) return 'All five objectives complete'
+  const solo = soloDriftStars(mastery)
+  const prefix = driftMasteryStars(mastery) > solo ? `Solo ${solo}/5 · ` : ''
+  return prefix + next.label
+}
+
+/** The heading includes preserved Cup credit. Each individual star is an actual Solo objective. */
+export function createDriftMapMastery(mastery: DriftMastery | undefined, readOnly: boolean, car: CarId, goal?: DriftSkillGoal): HTMLElement {
+  const objectives = driftObjectives(mastery, car, goal)
+  const hint = readOnly ? 'Online account required to earn stars' : nextDriftObjective(mastery, car, objectives)
+  return createObjectiveMapMastery(objectives, hint, driftMasteryStars(mastery))
+}
+
+function createObjectiveMapMastery(objectives: ReturnType<typeof masteryObjectives>, message?: string, total?: number): HTMLElement {
   const panel = element('div', 'map-mastery')
-  const count = objectives.filter(objective => objective.earned).length
-  panel.append(element('strong', 'mastery-map-heading', count === 5 ? 'TRACK MASTERED' : `TRACK MASTERY · ${count}/5`))
+  const count = total ?? objectives.filter(objective => objective.earned).length
+  panel.append(element('strong', 'mastery-map-heading', count === STAR_COUNT ? 'TRACK MASTERED' : `TRACK MASTERY · ${count}/5`))
   const strip = element('div', 'mastery-star-strip')
   for (const objective of objectives) {
     const slot = star(objective.earned, objective.short)
@@ -81,6 +118,8 @@ function createObjectiveMapMastery(objectives: ReturnType<typeof masteryObjectiv
 export class MasteryResultPresenter {
   private reveal: { raceId: string; startedAt: number; played: Set<number>; complete: boolean } | undefined
 
+  constructor(private readonly cue?: () => void) {}
+
   append(modal: HTMLElement, career: AppSnapshot['careerRun'], mastery: TrackMastery | undefined, cue: () => void): void {
     if (!career) return
     const body = modal.querySelector('.modal-body')
@@ -91,52 +130,50 @@ export class MasteryResultPresenter {
       body.prepend(status)
       return
     }
-    const { receipt } = career
-    const panel = createUiSurface('section', 'mastery-result', 'dense')
-    const count = receipt.newStars
-    const title = masteryTitle(count, Boolean(mastery))
-    const heading = element('strong', 'mastery-result-heading', title)
-    heading.setAttribute('role', 'status')
-    panel.append(heading)
-    if (count) this.appendUnlocks(panel, receipt.raceId, count, cue)
-    if (mastery) {
-      const total = masteryStars(mastery)
-      panel.append(createMasteryStrip(total))
-      const next = masteryObjectives(mastery).find(objective => !objective.earned)
-      panel.append(element('p', 'mastery-next-goal', next ? `${total}/5 mastered · Next: ${next.label}` : 'TRACK MASTERY COMPLETE'))
-    }
-    panel.append(element('p', 'mastery-result-xp', `+${receipt.xp} XP`))
+    const progress = mastery ? { stars: masteryStars(mastery),
+      next: masteryObjectives(mastery).find(objective => !objective.earned)?.label } : undefined
+    const panel = this.confirmed(career.receipt, progress, cue)
     const hero = body.querySelector('.results-celebration')
     if (hero && hero.parentElement === body) hero.after(panel)
     else body.prepend(panel)
   }
 
-  private appendUnlocks(panel: HTMLElement, raceId: string, count: number, cue: () => void): void {
+  confirmed(receipt: { raceId: string; newStars: number; xp: number },
+    progress: { stars: number; next: string | undefined } | undefined, cue = this.cue): HTMLElement {
+    const panel = createUiSurface('section', 'mastery-result', 'dense')
+    const count = receipt.newStars
+    const title = masteryTitle(count, Boolean(progress))
+    const heading = element('strong', 'mastery-result-heading', title)
+    heading.setAttribute('role', 'status')
+    panel.append(heading)
+    if (count) this.appendUnlocks(panel, receipt.raceId, count, cue)
+    if (progress) {
+      const { stars, next } = progress
+      panel.append(createMasteryStrip(stars))
+      const goal = next ? `${stars}/5 mastered · Next: ${next}` : stars === STAR_COUNT ? 'TRACK MASTERY COMPLETE' : `${stars}/5 mastered`
+      panel.append(element('p', 'mastery-next-goal', goal))
+    }
+    panel.append(element('p', 'mastery-result-xp', `+${receipt.xp} XP`))
+    return panel
+  }
+
+  private appendUnlocks(panel: HTMLElement, raceId: string, count: number, cue?: () => void): void {
     const strip = element('div', 'mastery-star-strip mastery-unlock-strip')
     if (this.reveal?.raceId !== raceId) {
       this.reveal = { raceId, startedAt: Date.now(), played: new Set(), complete: false }
     }
     const reveal = this.reveal
     const elapsed = Math.max(0, Date.now() - reveal.startedAt)
-    const duration = (count - 1) * 180 + 480
-    const animate = !reveal.complete && elapsed < duration && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    const animate = !reveal.complete && shouldAnimateStars(count, elapsed)
     if (!animate) reveal.complete = true
     const skip = button('Skip animation', 'skip-mastery-animation', () => finishMasteryReveal(panel, reveal, skip), 'button mastery-skip')
     if (animate) panel.classList.add('mastery-animating')
     for (let i = 0; i < count; i++) {
       const slot = star(true, undefined, true)
-      const delay = i * 180 - elapsed
-      if (animate && delay > -480) {
-        slot.dataset.animate = 'true'
-        slot.style.setProperty('--mastery-delay', `${delay}ms`)
-        const glyph = slot.querySelector('.mastery-star-glyph')
-        glyph?.addEventListener('animationstart', () => playMasteryCue(panel, reveal, i, cue), { once: true })
-        if (i === count - 1) {
-          glyph?.addEventListener('animationend', () => finishMasteryReveal(panel, reveal, skip), { once: true })
-          glyph?.addEventListener('animationcancel', () => {
-            if (panel.isConnected) finishMasteryReveal(panel, reveal, skip)
-          }, { once: true })
-        }
+      const delay = i * STAR_STAGGER_MS - elapsed
+      if (animate && delay > -STAR_REVEAL_MS) {
+        animateStar(slot, delay, () => playMasteryCue(panel, reveal, i, cue),
+          i === count - 1 ? () => finishMasteryReveal(panel, reveal, skip) : undefined)
       }
       strip.append(slot)
     }
@@ -145,15 +182,32 @@ export class MasteryResultPresenter {
   }
 }
 
+function shouldAnimateStars(count: number, elapsed: number): boolean {
+  const duration = (count - 1) * STAR_STAGGER_MS + STAR_REVEAL_MS
+  return elapsed < duration && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+}
+
+function animateStar(slot: HTMLElement, delay: number, play: () => void, finish?: () => void): void {
+  slot.dataset.animate = 'true'
+  slot.style.setProperty('--mastery-delay', `${delay}ms`)
+  const glyph = slot.querySelector('.mastery-star-glyph')
+  glyph?.addEventListener('animationstart', play, { once: true })
+  if (!finish) return
+  glyph?.addEventListener('animationend', finish, { once: true })
+  glyph?.addEventListener('animationcancel', () => {
+    if (slot.isConnected) finish()
+  }, { once: true })
+}
+
 function playMasteryCue(
   panel: HTMLElement,
   reveal: { complete: boolean; played: Set<number> },
   index: number,
-  cue: () => void,
+  cue?: () => void,
 ): void {
   if (!panel.isConnected || reveal.complete || reveal.played.has(index)) return
   reveal.played.add(index)
-  cue()
+  cue?.()
 }
 
 function finishMasteryReveal(

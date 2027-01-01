@@ -48,6 +48,16 @@
 .drift-best-label { grid-column: 1 / -1; font-size: .9rem; color: var(--menu-muted); }
 .drift-hint strong { font: italic 800 clamp(1.6rem, 7vw, 2.4rem)/1 'Track Forge Title', system-ui, sans-serif; color: var(--menu-accent); }
 .drift-hint time { font-size: clamp(1rem, 4.6vw, 1.5rem); }
+/* Keep the five Race objective labels legible on touch screens without relying on hover. */
+.drift-solo .map-mastery .mastery-star-strip { flex: 1 1 auto; justify-content: space-between; }
+.drift-solo .map-mastery .mastery-star-label { display: block; }
+.drift-solo .map-mastery .mastery-star-slot { min-width: 1.5rem; }
+.drift-verification {
+  margin: 0;
+  color: var(--menu-muted);
+  font: 700 clamp(.82rem, 3.5vw, 1rem)/1.2 var(--menu-control-font);
+  font-variant-numeric: tabular-nums;
+}
 .drift-retained { margin: 0; font-weight: 650; }
 .drift-comparison { margin: 0; font: 750 clamp(1rem, 4.25vw, 1.25rem)/1.15 var(--menu-control-font); color: var(--menu-accent); }
 .drift-stats {
@@ -58,6 +68,7 @@
   gap: .3rem;
   font-variant-numeric: tabular-nums;
 }
+#app .drift-result .mastery-result { margin-top: 0; }
 .drift-stat dt { color: var(--menu-muted); font-size: clamp(.76rem, 3.6vw, .98rem); }
 .drift-stat dd { margin: .2em 0 0; font: 750 clamp(.92rem, 4vw, 1.2rem)/1.1 var(--menu-control-font); }
 @media (max-height: 680px) {

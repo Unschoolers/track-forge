@@ -1,8 +1,9 @@
 import type { AppSnapshot, DriftOverlay } from '@/application/appState'
+import { driftSkillGoal, type DriftSkillGoal } from '@/domain/race/driftSkillGoal'
 import { LOT, type Layout } from '@/domain/race/driftLayouts'
 import { DEFAULT_DRIFT_ENVIRONMENT } from '@/domain/race/driftAppearance'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
-import { driftMasteryStars } from '@/domain/progression/driftMastery'
+import type { CarId } from '@/domain/model'
 import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
 import { createDriftMapMastery } from '@/ui/components/masteryStars'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -32,7 +33,7 @@ async function drawMap(canvas: HTMLCanvasElement, layout: Layout) {
   const { driftMapSurface, renderDriftLot, context } = await import('@/ui/driftEditor')
   canvas.width = LOT.width
   canvas.height = LOT.height
-  renderDriftLot(context(canvas), await driftMapSurface(layout), layout)
+  return driftSkillGoal(renderDriftLot(context(canvas), await driftMapSurface(layout), layout))
 }
 
 export function createDriftSolo(overlay: DriftOverlay, layout: Layout, controller: Controller, close: () => void, existing?: HTMLElement) {
@@ -60,7 +61,10 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
   const hint = element('div', 'drift-hint')
   hint.setAttribute('aria-live', 'polite')
   target.append(hint)
-  const picker = driftCarPicker(initial.car ?? state.preferences.car, controller, selected => showDriftTarget(hint, overlay, selected))
+  const picker = driftCarPicker(initial.car ?? state.preferences.car, map.courseKey, controller, selected => {
+    showDriftTarget(hint, overlay, selected)
+    map.updateMastery(controller.snapshot().career, selected)
+  })
   const conditions = createPreparationConditions(initial.lighting ?? 'day',
     lighting => controller.dispatch({ type: 'set-drift-lighting', lighting, car: picker.car() }), {
       value: initial.weather ?? DEFAULT_WEATHER,
@@ -78,7 +82,8 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
   frame.footer.append(drive)
   showDriftTarget(hint, initial, picker.car())
   drive.disabled = true
-  void drawMap(map.canvas, layout).then(() => {
+  void drawMap(map.canvas, layout).then(goal => {
+    map.updateMastery(controller.snapshot().career, picker.car(), goal)
     map.canvas.removeAttribute('aria-busy')
     drive.disabled = false
   }).catch(() => {
@@ -96,7 +101,7 @@ function createDriftPreparation(initial: DriftOverlay, layout: Layout, controlle
     conditions.update(lighting, overlay.weather ?? DEFAULT_WEATHER)
     const ground = getTrackEnvironment(layout.environmentId ?? DEFAULT_DRIFT_ENVIRONMENT)[lighting].raceGround
     if (frame.overlay.style.getPropertyValue('--setup-environment-ground') !== ground) frame.overlay.style.setProperty('--setup-environment-ground', ground)
-    map.updateMastery(current.career)
+    map.updateMastery(current.career, car)
     return true
   }
 
@@ -121,14 +126,17 @@ function createDriftMap(title: string, layout: Layout) {
   const courseKey = driftMasteryCourse(layout)
   let previousMasteryKey: string | undefined
 
-  function updateMastery(career: AppSnapshot['career']): void {
-    const stars = career ? driftMasteryStars(career.progress.driftMastery?.[courseKey]) : undefined
-    const key = JSON.stringify([stars, career?.readOnly])
+  let skill: DriftSkillGoal | undefined
+
+  function updateMastery(career: AppSnapshot['career'], car: CarId, goal = skill): void {
+    skill = goal
+    const mastery = career?.progress.driftMastery?.[courseKey]
+    const key = JSON.stringify([mastery, career?.readOnly, car, goal])
     if (key === previousMasteryKey) return
     previousMasteryKey = key
     panel.querySelector('.map-mastery')?.remove()
-    if (career && stars !== undefined) panel.prepend(createDriftMapMastery(stars, career.readOnly))
+    panel.prepend(createDriftMapMastery(mastery, career?.readOnly ?? true, car, goal))
   }
 
-  return { panel, viewport, canvas, updateMastery }
+  return { panel, viewport, canvas, courseKey, updateMastery }
 }

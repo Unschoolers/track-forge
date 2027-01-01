@@ -7,6 +7,7 @@ import type { WeatherId } from '@/domain/race/weather'
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
 import type { RacePhase, RaceOutcome, RaceState } from '@/domain/race/raceState'
 import type { GhostRun, GhostPose } from './ghostReplay'
+import type { DriftGhost } from './driftGhost'
 import type { ScoreEntry } from '@/application/ports/scoreStorage'
 
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
@@ -24,6 +25,7 @@ export interface RaceSetup {
   /** Editor draft preview. Never contributes to records or progression. */
   readonly editorTestDrive?: true
   readonly driftTrial?: import('@/domain/race/driftTrial').DriftTrial
+  readonly soloDriftGhost?: DriftGhost
   /** Published Arcade attempt. Practice only and never manually recoverable. */
   readonly arcade?: true
   readonly playground?: import('@/domain/playground/model').PlaygroundRun
@@ -160,4 +162,22 @@ export function cupTrainingSetup(setup: RaceSetup): RaceSetup {
 
 export function isTrainingOrTestDrive(setup: RaceSetup): boolean {
   return Boolean(setup.cupTraining || isRaceTestDrive(setup))
+}
+
+export function oneRunForOpenRoute(track: Track, setup: RaceSetup): RaceSetup {
+  return track.routeKind === 'point-to-point' && setup.laps !== 1 ? { ...setup, laps: 1 } : setup
+}
+
+export function resolvedRaceSetup(track: Track, setup: RaceSetup, routeKind: RouteKind, ghost: GhostRun | null): RaceSetup & { mode: RaceMode } {
+  let mode = setup.mode ?? 'normal'
+  if (mode === 'ghost' && !ghost) mode = routeKind === 'point-to-point' ? 'time-trial' : 'normal'
+  return { ...setup, lighting: setup.lighting ?? track.lighting, mode }
+}
+
+export function externalTarget(track: Track, setup: RaceSetup): boolean {
+  return Boolean(track.inboxChallengeOrigin) || setup.ghostOpponent === 'creator'
+}
+
+export function showingGhost(setup: RaceSetup | null): boolean {
+  return !!setup && (setup.mode === 'ghost' || !!setup.showBestGhost || setup.weeklyGhost != null || !!setup.soloDriftGhost?.previous)
 }

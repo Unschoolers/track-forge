@@ -1,3 +1,4 @@
+import type { SoloDriftProgress } from '../progression/soloDriftProgress'
 import { matchesDriftLayout } from '@/domain/track/driftTrack'
 import { DriftPublicationCapture } from './driftPublicationCapture'
 import { driftLayout } from '../editor/driftDraft'
@@ -7,7 +8,7 @@ import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { editorTestCar, raceAgainTrackFields } from '@/application/appState'
 import { driftResult } from './driftResult'
-import { type DriftAttempt, driftBestTargets, returnToDrift, withDriftBests } from './driftBests'
+import { type DriftAttempt, driftBestTargets, prepareSoloGhost, returnToDrift, withDriftBests } from './driftBests'
 import { DriftCourseFlow } from './driftCourseFlow'
 import { isCarId, type CarId, type Track } from '@/domain/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
@@ -42,6 +43,7 @@ import type { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
 import { allowsSectorPractice, personalRematch, raceAgainPreferences, raceAgainSelection, raceSetupFromPreferences, skinTrialAvailable } from './raceSetup'
 
 interface RaceGameDependencies {
+  readonly soloDrift: SoloDriftProgress
   readonly driftBests: import('../ports/driftBestStore').DriftBestStore | undefined
   readonly driftProofs: import('../ports/driftPublicationProofStore').DriftPublicationProofStore | undefined
   readonly startDriftDraft: (layout: import('@/domain/race/driftLayouts').Layout) => void
@@ -118,6 +120,8 @@ export class RaceGameCoordinator {
       update: dependencies.update,
     })
   }
+
+  get soloDrift(): SoloDriftProgress { return this.dependencies.soloDrift }
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
@@ -247,14 +251,7 @@ export class RaceGameCoordinator {
       const { prepareDriftPreview } = await import('./driftPreview')
       if (driftEditor && (driftEditor !== this.state.driftEditor || editor !== this.state.editor)) return
       if (!this.canLaunchDrift(overlay, context)) return
-      const capture = this.driftCapture(context)
-      const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences, capture, context)
-      const attempt = context.solo && this.dependencies.driftBests
-        ? { ...context, bestTarget: driftBestTargets(context, this.state.preferences)(context.car) } : context
-      if (!this.startEditorTestDriveSession(track, setup)) throw new Error('Drift preview unavailable')
-      this.driftReturn = { ...attempt, capture }
-      this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, editorTestDrive: true,
-        overlay: { type: 'none' }, notice: null })
+      this.startDriftAttempt(context, prepareDriftPreview)
     } catch {
       if (this.canLaunchDrift(overlay, context)) {
         this.dependencies.update({ ...this.state, notice: 'Could not start Drift. Reset the course and try again.' })
@@ -262,26 +259,40 @@ export class RaceGameCoordinator {
     }
   }
 
+  private startDriftAttempt(context: DriftReturn, prepareDriftPreview: typeof import('./driftPreview').prepareDriftPreview): void {
+    const build = this.state.preferences.driftBuilds?.[context.car]
+    const capture = context.solo || this.publishableDrift(context) ? new DriftPublicationCapture(context.car, build) : undefined
+    const ghost = prepareSoloGhost(context, this.dependencies.driftBests)
+    const { track, setup } = prepareDriftPreview(context.layout, context.car, this.state.preferences, capture, context)
+    const attempt = context.solo && this.dependencies.driftBests
+      ? { ...context, bestTarget: driftBestTargets(context, this.state.preferences)(context.car) } : context
+    if (!this.startEditorTestDriveSession(track, ghost ? { ...setup, soloDriftGhost: ghost } : setup)) throw new Error('Drift preview unavailable')
+    this.driftReturn = { ...attempt, capture }
+    if (context.solo) this.soloDrift.begin(context.owner, context.layout, context.car, build)
+    this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, editorTestDrive: true,
+      overlay: { type: 'none' }, notice: null })
+  }
+
   private savedDriftAttempt(context: DriftReturn, track: Track) {
     return context.solo ? context.course?.id === track.id : Boolean(this.state.driftEditor)
   }
 
-  private driftCapture(context: DriftReturn) {
+  private publishableDrift(context: DriftReturn) {
     const track = context.currentTrack
     if (!track?.drift || isSharedTrack(track) || !this.dependencies.driftProofs) return
     if (this.dependencies.trackStore.isLegacyDrift?.(track.id)) return
     if (!this.savedDriftAttempt(context, track)) return
     const saved = this.dependencies.trackStore.find(track.id)
     if (!saved?.drift || !matchesDriftLayout(saved, context.layout)) return
-    return new DriftPublicationCapture(context.car, this.state.preferences.driftBuilds?.[context.car])
+    return saved
   }
 
   private retainDriftProof(context: DriftReturn): string | undefined {
-    const { currentTrack, capture, owner } = context
-    if (!currentTrack || !capture || !this.sameDriftOwner(context)) return
+    const { capture, owner } = context
+    if (!capture || !this.sameDriftOwner(context)) return
     const proof = capture.completed()
-    const saved = this.dependencies.trackStore.find(currentTrack.id)
-    if (!proof || !saved?.drift || !matchesDriftLayout(saved, context.layout)) return
+    const saved = this.publishableDrift(context)
+    if (!proof || !saved) return
     try {
       this.dependencies.driftProofs?.save(owner, saved, proof)
     } catch {
@@ -299,9 +310,22 @@ export class RaceGameCoordinator {
         paused: false, overlay: { type: 'none' }, notice: warning ?? driftTestResult(result) }
       return restored
     }
-    const overlay: AppSnapshot['overlay'] = this.sameDriftOwner(context)
-      ? returnToDrift(context, result, this.dependencies.driftBests) : { type: 'none' }
+    const overlay = this.driftFinishOverlay(context, result)
     return { ...state, currentTrack, mode: 'home', editorTestDrive: undefined, paused: false, overlay, notice: warning ?? null }
+  }
+
+  private driftFinishOverlay(context: DriftReturn, result: ReturnType<typeof driftResult>): AppSnapshot['overlay'] {
+    if (!this.sameDriftOwner(context)) {
+      this.soloDrift.cancel()
+      return { type: 'none' }
+    }
+    const ghost = this.dependencies.raceSession.snapshot().setup?.soloDriftGhost
+    if (!context.solo || !result?.finished || !result.score) {
+      this.soloDrift.cancel()
+      return returnToDrift(context, result, this.dependencies.driftBests)
+    }
+    const verification = this.soloDrift.finish(context.capture?.completed())
+    return returnToDrift(context, { ...result, verification }, this.dependencies.driftBests, ghost)
   }
 
   dispatchArcade(command: AppCommand): boolean {

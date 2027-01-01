@@ -1,3 +1,4 @@
+import { SoloDriftProgress } from './progression/soloDriftProgress'
 import { driftPlayerId } from '@/application/race/driftAccess'
 import { playgroundAuthor } from '@/application/playground/access'
 import type { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
@@ -142,6 +143,8 @@ export function createPlayerCoordinators(dependencies: AppControllerDependencies
     persist: (result, complete) => transactions.completePersistence(result, complete),
   })
   const race = new RaceGameCoordinator({
+    soloDrift: new SoloDriftProgress(dependencies.cloudProgress, dependencies.careerDiagnosticStorage,
+      dependencies.isOnline ?? (() => true), stateAccess),
     driftProofs: dependencies.driftProofs,
     startDriftDraft: layout => editor.startDraft(layout.routeKind, layout),
     editDriftTrack: track => wiring.dispatch({ type: 'select-track-for-edit', id: track.id }),

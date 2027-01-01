@@ -125,6 +125,9 @@ export interface DriftOverlay {
   /** Missing means no finish yet, null means a read failed for this build. */
   readonly bests?: Readonly<Partial<Record<CarId, import('./ports/driftBestStore').DriftBest | null>>>
   readonly result?: {
+    readonly verification?: import('./progression/soloDriftTransport').DriftVerification
+    readonly skillGoal?: import('@/domain/race/driftSkillGoal').DriftSkillGoal
+    readonly ghostUnavailable?: true
     readonly newBest?: true
     readonly previousBest?: import('./ports/driftBestStore').DriftBest
     readonly bestUnavailable?: true

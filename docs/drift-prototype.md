@@ -7,7 +7,7 @@ Sign in or continue as a guest. Open **Tracks → Choose track**. The orange ski
 - The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
 - The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
 - **Retry** restarts the same course and car with a fresh score and clock. **Setup** returns to car selection. Back returns to the course list. **Pause → Back to course** leaves without a result.
-- Solo and editor test drives use the same isolated race session. Only a valid Solo finish can set a local personal best. Neither mode writes regular race history, ghosts, rewards or progression. The current account and session are checked at selection, launch, during a drive and on return. Signing out or switching players closes the previous session. Rehearsal sessions are excluded. Arcade publishing permissions are separate.
+- Solo and editor test drives use the same isolated race session. Only a valid Solo finish can set a local personal best. Both stay out of regular race history. Solo has its own local ghost and verified mastery. Editor test drives only qualify a saved draft for publication. The current account and session are checked at selection, launch, during a drive and on return. Signing out or switching players closes the previous session. Rehearsal sessions are excluded. Arcade publishing permissions are separate.
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. Cityscape starts on a repeating parking surface. Other environments use their regular ground. The cone layer caches a bounded region around the camera on large courses, so expansion does not require a track-sized texture.
 
@@ -17,13 +17,29 @@ The score under the selected car is the target for that Drift setup on this devi
 
 The key includes the player ID, Drift scoring revision, preset or saved course ID, route geometry and direction, lap count, time limit, car and four Drift settings. A rename keeps the best. Saving a copy starts fresh. Restoring the previous route, rules or tune brings its best back. Pedal mode, regular garage settings, environment changes, paint, zones, trees and props all keep the same record.
 
-Only score and elapsed time are stored with a format version. No replay or cloud sync is involved. Lighting and weather are presentation only, don't affect grip, and don't split personal bests. Setup loads the current four targets and launch captures the active one. The result compares with storage again before writing. If a read or write fails, the run still finishes and the old record stays untouched. Clearing app or site data removes these local records.
+The setup record still stores only score and elapsed time. Lighting and weather are presentation only, don't affect grip, and don't split personal bests. Setup loads the current four targets and launch captures the active one. The result compares with storage again before writing. If a read or write fails, the run still finishes and the old record stays untouched. Clearing app or site data removes these local records.
+
+### Personal best ghost
+
+A positive Solo finish records a separate local ghost for the player, canonical course and car. It follows the highest recorded score across tunes, with faster elapsed time breaking ties. A new tune keeps that ghost even when it has a fresh setup record. Old score-only records have no replay, so the next scoring finish supplies the first ghost.
+
+The next run plays the recorded poses using the usual ghost visibility preference. The PB gap compares banked points at the same elapsed time, ignores an unfinished slide and holds the ghost’s final total after it finishes. The replay uses the existing bounded pose recorder and recovery cuts. Only changes in banked points enter the score timeline. Neither ghost poses nor local scores can grant mastery.
 
 ## Verified Drift mastery and challenges
 
-Track mastery is distinct from a device-local best and uses the existing online Career XP and reward progression. A scoring finish in a completed verified Weekly Cup earns the first Drift star; reaching 25%, 50%, 75% and 100% of that round's frozen calibration reference earns the remaining four. Higher earned ranks are retained by canonical Drift course identity. The Solo setup and library read the confirmed Career snapshot; editor, training and unverified Solo finishes never grant stars or rewards.
+Finish before the deadline with banked points. One verified run can earn several of the five Solo stars.
 
-Existing daily and weekly challenge slots also credit eligible verified Drift finishes, reference targets and improvements on a verified best. Reward amounts and existing claimed challenge identities are unchanged. A verified Solo progression flow is not part of this release; the local publication proof does not authorize repeated Career or economy grants.
+1. Finish with points.
+2. Bank a 2× combo. On courses with fewer than three scoring bends across all laps, drift across the finish line instead. The last tick must score. Coasting across with a pending slide does not count.
+3. Stay inside the cones without using recovery.
+4. Beat a previous verified Solo score with the same car on this course. Changing the tune keeps the target.
+5. Score with all four cars. Blue, Red, Green and Yellow each count once.
+
+The setup shows the skill goal before you start. The first verified score for a car sets its target. A faster tie can replace a local ghost but cannot earn the improvement star.
+
+Weekly Cup mastery keeps its original calibration thresholds. Track mastery shows the higher of verified Solo objectives and earned Cup rank, up to five. The car badges show Solo finishes only. If the Cup rank is ahead, the star panel also shows the Solo count. Each increase in shared mastery pays the usual XP once. Older Cup stars and XP stay intact. Cup challenges still compare against Cup scores only.
+
+Online guests and registered players can earn Solo mastery. A run needs a server-authorized start and online finish. The server verifies the actual controls, car, tune, route, laps and deadline. If submission is interrupted, the app retries the saved online finish under the same account. You can keep driving while verification is pending. Local-only runs, old personal bests, editor sessions, training, quits and timeouts grant no mastery.
 
 ## Creating and sharing tracks
 

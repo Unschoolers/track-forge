@@ -4,7 +4,9 @@ import { CloudHttpError } from './cloudHttp'
 import { decodeCareerRaceId, type CareerRaceFinish, type CareerRaceReceipt } from './driverRaceTransport'
 
 const RETRY_DELAYS = [1000, 2000, 4000, 8000] as const
-const DEFINITIVE_CONFLICTS = ['No active XP race authorization.', 'XP race authorization expired.', 'XP race finish facts changed.']
+const DEFINITIVE_CONFLICTS = ['No active XP race authorization.', 'XP race authorization expired.', 'XP race finish facts changed.',
+  'Verified Drift finish facts changed.', 'No matching Drift run authorization.', 'Drift run authorization expired.',
+  'Drift mastery storage limit reached.']
 
 export class CareerFinishRejection extends Error {}
 
@@ -16,7 +18,7 @@ export async function readCareerFinishRejection(response: Response): Promise<Err
   return new CareerFinishRejection(body.error)
 }
 
-function definitive(error: unknown): boolean {
+export function definitiveCareerFailure(error: unknown): boolean {
   return error instanceof CloudHttpError && (error.status === 400 || error.cause instanceof CareerFinishRejection)
 }
 
@@ -36,25 +38,35 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function decodePending(raw: string): CareerRaceFinish {
+function decodePending<F>(raw: string, decode: (value: Record<string, unknown>) => F): F {
   const value: unknown = JSON.parse(raw)
   if (!object(value) || value.version !== 1 || !object(value.finish))
     throw new Error('Invalid pending Career finish.')
-  return decodeFinish(value.finish)
+  return decode(value.finish)
 }
 
+interface FinishProtocol<F, R> {
+  readonly key: string
+  readonly decode: (value: Record<string, unknown>) => F
+  readonly send: ((finish: F) => Promise<R>) | undefined
+  readonly definitive: (error: unknown) => boolean
+}
+
+type Notify<R> = (owner: string, receipt?: R, rejected?: boolean) => void
+
 /** Only finishes captured while online are persisted here, never offline race facts. */
-export class CareerFinishRecovery {
+export class PendingFinishRecovery<F, R> {
   private rehearsal: { owner: string; runId: string; raw: string } | undefined
-  private flight = false
+  private flight: Promise<void> | undefined
   private owner: string | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private attempts = 0
   private stopped = false
   constructor(private readonly storage: KeyValueStore | undefined, private readonly cloud: CloudProgressPort | undefined,
-    private readonly online: () => boolean, private readonly notify: (owner: string, receipt?: CareerRaceReceipt, rejected?: boolean) => void) {}
+    private readonly online: () => boolean, private readonly notify: Notify<R>,
+    private readonly protocol: FinishProtocol<F, R>) {}
 
-  private key(owner: string): string { return `trackforge-career-pending-v1:${owner}` }
+  private key(owner: string): string { return `${this.protocol.key}:${owner}` }
   private read(owner: string): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
     return this.readScope(owner, this.cloud?.rehearsalKey?.())
   }
@@ -73,7 +85,7 @@ export class CareerFinishRecovery {
     return !saved.ok || saved.value !== null
   }
 
-  save(owner: string, finish: CareerRaceFinish, expectedEpoch?: number): boolean {
+  save(owner: string, finish: F, expectedEpoch?: number): boolean {
     const runId = this.cloud?.rehearsalKey?.()
     const epoch = expectedEpoch ?? this.cloud?.accountEpoch?.()
     if (!this.current(owner, epoch, runId)) return false
@@ -92,24 +104,29 @@ export class CareerFinishRecovery {
     this.timer = undefined
   }
 
-  private pendingFinish(owner: string, runId: string | undefined): { raw: string; finish: CareerRaceFinish } | undefined {
+  private pendingFinish(owner: string, runId: string | undefined): { raw: string; finish: F } | undefined {
     const saved = this.readScope(owner, runId)
     if (!saved.ok || !saved.value) return
-    try { return { raw: saved.value, finish: decodePending(saved.value) } }
+    try { return { raw: saved.value, finish: decodePending(saved.value, this.protocol.decode) } }
     catch (error) { console.warn('Pending Career finish could not be decoded.', error) }
   }
 
+  inFlight(): Promise<void> | undefined { return this.flight }
+
+  private ready(): boolean {
+    return !this.stopped && !this.flight && this.online() && !this.cloud?.requiresReconnect?.() && !!this.protocol.send
+  }
+
   retry(): void {
-    if (this.stopped || this.flight || !this.online() || this.cloud?.requiresReconnect?.()) return
+    if (!this.ready()) return
     const runId = this.cloud?.rehearsalKey?.()
     const owner = this.cloud?.snapshot()?.userId
     const epoch = this.cloud?.accountEpoch?.()
     this.updateOwner(owner)
-    if (!owner || (!this.storage && !runId) || !this.cloud?.finishCareerRace) return
+    if (!owner) return
     const pending = this.pendingFinish(owner, runId)
     if (!pending || !this.current(owner, epoch, runId)) return
-    this.flight = true
-    void this.submit(owner, epoch, pending.finish, pending.raw, runId)
+    this.flight = this.submit(owner, epoch, pending.finish, pending.raw, runId)
   }
 
   private current(owner: string, epoch: number | undefined, runId: string | undefined): boolean {
@@ -129,16 +146,22 @@ export class CareerFinishRecovery {
     return this.storage?.remove(this.key(owner)) === true
   }
 
-  private async submit(owner: string, epoch: number | undefined, finish: CareerRaceFinish, raw: string, runId: string | undefined): Promise<void> {
+  private send(finish: F): Promise<R> | undefined {
+    // A synchronous transport failure must still settle after the in-flight guard is installed.
+    try { return this.protocol.send?.(finish) }
+    catch (error) { return Promise.reject(error) }
+  }
+
+  private async submit(owner: string, epoch: number | undefined, finish: F, raw: string, runId: string | undefined): Promise<void> {
     try {
-      const receipt = await this.cloud?.finishCareerRace?.(finish)
+      const receipt = await this.send(finish)
       if (!receipt || !this.pendingCurrent(owner, epoch, raw, runId)) return
       if (!this.remove(owner, runId)) throw new Error('Career acknowledgement could not be saved.')
       this.attempts = 0
       this.notify(owner, receipt)
     } catch (error) {
       if (!this.pendingCurrent(owner, epoch, raw, runId)) return
-      if (definitive(error) && this.remove(owner, runId)) {
+      if (this.protocol.definitive(error) && this.remove(owner, runId)) {
         this.attempts = 0
         this.notify(owner, undefined, true)
       } else {
@@ -146,7 +169,7 @@ export class CareerFinishRecovery {
         this.schedule(error)
       }
     } finally {
-      this.flight = false
+      this.flight = undefined
       if (!this.current(owner, epoch, runId)) this.retry()
     }
   }
@@ -160,4 +183,12 @@ export class CareerFinishRecovery {
   }
 
   destroy(): void { this.stopped = true; if (this.timer) clearTimeout(this.timer) }
+}
+
+export class CareerFinishRecovery extends PendingFinishRecovery<CareerRaceFinish, CareerRaceReceipt> {
+  constructor(storage: KeyValueStore | undefined, cloud: CloudProgressPort | undefined,
+    online: () => boolean, notify: Notify<CareerRaceReceipt>) {
+    super(storage, cloud, online, notify, { key: 'trackforge-career-pending-v1', decode: decodeFinish,
+      send: cloud?.finishCareerRace?.bind(cloud), definitive: definitiveCareerFailure })
+  }
 }

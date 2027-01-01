@@ -14,7 +14,27 @@ Lifetime XP begins at zero, with driver level zero. The XP required to reach the
 | Each newly unlocked mastery star | +250 |
 | First completion of all five mastery stars | +500 |
 
-The five permanent mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. The ghost objective requires beating an existing personal best for the same layout, direction, car and lap count. A creator race also requires beating the selected creator.
+The five permanent race mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. The ghost objective requires beating an existing personal best for the same layout, direction, car and lap count. A creator race also requires beating the selected creator.
+
+## Verified Solo Drift
+
+A verified Solo finish before the deadline with banked points can unlock multiple permanent stars.
+
+| Objective | Server evidence |
+| --- | --- |
+| Finish | Finish with a positive score. |
+| Skill | Bank a 2× combo. With fewer than three scoring bends across all laps, score a drift tick while crossing the line instead. |
+| Clean | Stay inside the cones for the whole run without recovery. |
+| Personal best | Beat an earlier verified Solo score in the same car. Ties never count. |
+| Garage | Score in Blue, Red, Green and Yellow. |
+
+The verifier reconstructs the skill and clean objectives from the replay. The client cannot submit those flags. A lower score can still complete either objective. The canonical Drift course includes geometry and rules and ignores cosmetic setup. Per-car targets span tuning changes. Solo awards only incremental mastery XP, 250 per new star and 500 once on reaching five. It pays no ordinary race or ghost XP.
+
+Retain the greater of the existing star count, Solo objective count and verified Weekly Cup rank. A three-star Cup holder earns no additional XP until a fourth star is reached. Entries without Solo scores are Cup-only. Keep any previously paid car stars as a floor without inferring clean runs or combos. Keep the Cup comparison score separate from Solo bests when both exist. No backfill, reset or retroactive local credit is required.
+
+The authenticated `driver-drift-start` route issues a short-lived ticket bound to the player, cone layout, rules, car and Drift build. `driver-drift-finish` accepts the ticket ID, geometry and applied input proof. The shared verifier replays the finish and checks timing. A conditional progress write consumes the ticket and stores the award and a bounded receipt history together. An identical retry returns the same receipt. A changed submission is rejected. Private tickets and receipt fingerprints stay out of the account response.
+
+The client keeps an account-scoped pending finish separate from Career race finishes. It retries temporary conflicts and lost responses, clears acknowledged or definitively rejected submissions, and refreshes Career after confirmation. Offline play retains device bests and ghosts without granting XP. Deploy the API and its packaged verifier before the client.
 
 ## Level-up rewards (owner decision)
 

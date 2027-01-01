@@ -3,6 +3,8 @@ import type { DriftBest } from '@/application/ports/driftBestStore'
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId } from '@/domain/model'
 import { titleArtworkByCar } from '@/presentation/titleArtwork'
+import { DRIFT_MASTERY_STAR_COUNT, soloDriftStars } from '@/domain/progression/driftMastery'
+import { driftNextGoal, type MasteryResultPresenter } from '@/ui/components/masteryStars'
 import { createRaceIcon } from '@/ui/components/raceIcon'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -54,6 +56,28 @@ function comparison({ result, best }: Summary) {
   return `Best ${points(best.score)} · ${formatRaceTime(best.elapsed)}`
 }
 
+function verificationText(result: Result): string {
+  const check = result.verification
+  if (!check) return result.finished && !result.score ? 'Finish with points to earn a star.' : ''
+  if (check.kind === 'unavailable') return check.message
+  if (check.kind === 'pending') return check.retrying ? 'Verification pending · Retrying online' : 'Verifying run…'
+  const mismatch = check.receipt.score !== result.score
+  if (check.refreshFailed) return 'Verified · Refresh Career'
+  return mismatch ? `Verified ${points(check.receipt.score)}` : ''
+}
+
+export function updateDriftVerification(panel: HTMLElement, result: Result, presenter: MasteryResultPresenter): void {
+  const message = [verificationText(result), result.ghostUnavailable ? 'Ghost unavailable.' : ''].filter(Boolean).join(' ')
+  if (panel.textContent !== message) panel.textContent = message
+  panel.hidden = !message
+  const check = result.verification
+  if (check?.kind !== 'confirmed' || panel.dataset.receipt === check.receipt.raceId) return
+  const { mastery, stars, car, raceId } = check.receipt
+  const next = mastery && soloDriftStars(mastery) < DRIFT_MASTERY_STAR_COUNT ? driftNextGoal(mastery, car, result.skillGoal) : undefined
+  panel.dataset.receipt = raceId
+  panel.after(presenter.confirmed(check.receipt, { stars, next }))
+}
+
 export function driftFinish(summary: Summary, actions: Actions) {
   const { title, car, result } = summary
   const frame = createModalFrame(outcome(result), title, actions.close, 'results-modal race-summary drift-result')
@@ -73,6 +97,11 @@ export function driftFinish(summary: Summary, actions: Actions) {
   if (message) frame.body.append(element('p', 'drift-comparison', message))
   if (!result.finished && summary.best) {
     frame.body.append(element('p', 'drift-retained', `Best ${points(summary.best.score)} · ${formatRaceTime(summary.best.elapsed)}`))
+  }
+  if (actions.prepare) {
+    const verification = element('p', 'drift-verification')
+    verification.setAttribute('role', 'status')
+    frame.body.append(verification)
   }
   frame.body.append(stats)
   const primary = element('div', 'results-primary-actions')

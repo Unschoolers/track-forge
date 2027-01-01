@@ -2,7 +2,7 @@ import type { DriftRun } from '@/domain/race/driftRun'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createUiSurface, element } from '@/ui/dom'
 import { createHudChrome, type createRaceHudHeader } from './raceHudHeader'
-import { setAttributeIfChanged, setTextIfChanged } from './raceHudDom'
+import { setAttributeIfChanged, setHiddenIfChanged, setTextIfChanged } from './raceHudDom'
 
 const ALERT_SECONDS = 5
 const START_AND_FINISH = 2
@@ -28,6 +28,10 @@ export const createDriftHeader: typeof createRaceHudHeader = (session, pauseRace
   const clock = element('strong', 'race-clock')
   rank.append(element('span', 'label', 'POINTS'), score)
   slide.append(multiplier, pending)
+  const gap = element('span', 'label')
+  gap.dataset.raceGhostGap = ''
+  gap.hidden = true
+  rank.append(gap)
   position.append(rank, slide)
   timing.append(stage, clock)
   hud.append(position, timing, pause, minimap.element, fps)
@@ -38,8 +42,17 @@ export const createDriftHeader: typeof createRaceHudHeader = (session, pauseRace
     setTextIfChanged(stage, progressLabel(run))
     setTextIfChanged(clock, `${remaining.toFixed(1)} s`)
     setTextIfChanged(score, String(run.score.banked))
+    const reference = snapshot.setup?.soloDriftGhost?.scoreAt(snapshot.telemetry.elapsed)
+    setHiddenIfChanged(gap, reference === undefined)
+    if (reference !== undefined) renderDriftGap(gap, run.score.banked - reference)
     setTextIfChanged(multiplier, `${run.score.multiplier}×`)
     setTextIfChanged(pending, `+${run.score.pending}`)
     setAttributeIfChanged(clock, 'data-urgent', String(remaining <= ALERT_SECONDS))
   } }
+}
+
+function renderDriftGap(gap: HTMLElement, delta: number): void {
+  const tone = delta > 0 ? 'ahead' : delta < 0 ? 'behind' : ''
+  setAttributeIfChanged(gap, 'data-gap-tone', tone)
+  setTextIfChanged(gap, `PB ${delta > 0 ? '+' : ''}${delta}`)
 }

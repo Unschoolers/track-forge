@@ -23,6 +23,9 @@ import { driftSprintInputs, type DriftSegment } from '../fixtures/driftInputs'
 import { requireFixture } from '../fixtures/requireFixture'
 import { layoutFromRoad, matchesDriftLayout, trackFromDriftLayout } from '@/domain/track/driftTrack'
 
+import { createSoloDriftClient, type SoloDriftClient } from '@/application/progression/soloDriftTransport'
+import { driftMasteryCourse } from '@/domain/track/driftMasteryCourse'
+
 const originalTrack = createStarterTrack(asTrackId('before-drift'), 1)
 const preferences: Preferences = { car: 'red', difficulty: 'hard', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
 const manualPreferences: Preferences = { ...preferences, pedalMode: 'manual' }
@@ -33,7 +36,7 @@ const createDrift = { type: 'open-track-name', purpose: 'create' } satisfies App
 const startDrift = { type: 'start-drift', layout: sprint, car: 'blue' } satisfies AppCommand
 
 function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferences, nearby?: NearbyRace,
-  driftBests?: DriftBestStore) {
+  driftBests?: DriftBestStore, soloDrift?: SoloDriftClient) {
   const accountKind = owner === 'guest' ? 'guest' : 'registered'
   const ordinary: CloudAccount = {
     userId: 'driver', accountKind, progress: {
@@ -45,6 +48,7 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
   let epoch = 1
   const accountResponse = vi.fn(async () => requireFixture(account))
   const cloud = {
+    ...(soloDrift ? { soloDrift } : {}),
     snapshot: () => account, accountEpoch: () => epoch,
     signIn: accountResponse, refresh: accountResponse, initialize: accountResponse,
     claim: accountResponse, equipOutfit: accountResponse, paint: accountResponse, signOut: vi.fn(async () => undefined),
@@ -67,7 +71,12 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
   }
   const scores = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
   const ghosts = { load: vi.fn(() => null), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
-  const storage = { get: () => null, set: vi.fn(() => true), remove: vi.fn(() => true) }
+  const pending = new Map<string, string>()
+  const storage = {
+    get: (key: string) => pending.get(key) ?? null,
+    set: vi.fn((key: string, value: string) => { pending.set(key, value); return true }),
+    remove: vi.fn((key: string) => pending.delete(key)),
+  }
   const lastRaceStore = { save: vi.fn(() => true), load: () => null }
   const preferencesStore = { load: () => saved, save: vi.fn(() => true) }
   const drivingTicks = vi.fn()
@@ -87,7 +96,7 @@ function fixture(owner: boolean | 'guest' = true, saved: Preferences = preferenc
   const writes = [trackStore.save, trackStore.remove, scores.record, scores.removeTrack, ghosts.record, ghosts.removeTrack,
     driftProofs.save, driftProofs.remove, drivingTicks, flushDrivingTime, preferencesStore.save,
     lastRaceStore.save, cloud.startCareerRace, cloud.finishCareerRace, cloud.recordActivity, storage.set, storage.remove]
-  return { app, race, handleFeedback, writes, ghosts, preferencesStore, trackStore, tracks, driftProofs, legacyDriftIds,
+  return { app, race, handleFeedback, pending, writes, ghosts, preferencesStore, trackStore, tracks, driftProofs, legacyDriftIds,
     nextEpoch: () => { epoch++ },
     setAccount: (next: CloudAccount | undefined) => { account = next },
     switchAccount: (next: CloudAccount) => { account = next; epoch++ }, ordinary }
@@ -100,7 +109,8 @@ function driftBestStore() {
     set: (key, value) => { values.set(key, value); return true },
     remove: key => values.delete(key),
   })
-  return { load: vi.fn(repository.load.bind(repository)), record: vi.fn(repository.record.bind(repository)) }
+  return { load: vi.fn(repository.load.bind(repository)), record: vi.fn(repository.record.bind(repository)),
+    recordGhost: vi.fn(repository.recordGhost.bind(repository)), loadGhost: vi.fn(repository.loadGhost.bind(repository)) }
 }
 
 async function launch(app: AppController): Promise<void> {
@@ -378,6 +388,51 @@ describe('Solo Drift personal bests', () => {
     expect(bests.load('other-driver', target)).toBeNull()
   })
 
+  it('checks the Solo tape, retains it during a temporary failure and publishes the verified receipt on retry', async () => {
+    const raceId = '00000000-0000-4000-8000-000000000000'
+    const course = driftMasteryCourse(sprint)
+    const receipt = { raceId, course, score: 1130, car: 'blue', stars: 1, newStars: 1, xp: 250 }
+    const pendingKey = 'trackforge-solo-drift-pending-v1:driver'
+    const calls: string[] = []
+    const client = createSoloDriftClient(async (path, init, decode) => {
+      calls.push(path)
+      const body = JSON.parse(String(init.body))
+      expect(body.layout.points[0]).toEqual({ x: sprint.points[0]?.x, y: sprint.points[0]?.y })
+      if (path === 'driver-drift-start') return decode(Response.json({ raceId }), 'driver')
+      expect(body).toMatchObject({ raceId, proof: { car: 'blue', version: 1 } })
+      expect(body.proof.controls.length).toBeGreaterThan(1)
+      expect(pending.has(pendingKey)).toBe(true)
+      if (calls.length === 2) throw new Error('Lost response')
+      return decode(Response.json(receipt), 'driver')
+    })
+    const { app, race, pending } = fixture('guest', manualPreferences, undefined, driftBestStore(), client)
+    await startPreset(app)
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    await vi.waitFor(() => expect(app.snapshot().overlay).toMatchObject({
+      result: { newBest: true, verification: { kind: 'pending', raceId, retrying: true } },
+    }))
+    expect(pending.has(pendingKey)).toBe(true)
+    app.setCloudForeground(true)
+    await vi.waitFor(() => expect(app.snapshot().overlay).toMatchObject({
+      result: { verification: { kind: 'confirmed', receipt } },
+    }), { timeout: 2000 })
+    expect(pending.has(pendingKey)).toBe(false)
+    expect(calls).toEqual(['driver-drift-start', 'driver-drift-finish', 'driver-drift-finish'])
+  })
+
+  it('does not submit a Solo run across a sign-in boundary', async () => {
+    const client = { start: vi.fn(async () => '00000000-0000-4000-8000-000000000000'), finish: vi.fn() }
+    const { app, race, nextEpoch, pending } = fixture(false, manualPreferences, undefined, driftBestStore(), client)
+    await startPreset(app)
+    expect(client.start).toHaveBeenCalledOnce()
+    nextEpoch()
+    race.advance(requireFixture(race.snapshot().state).countdown, input)
+    replay(race, driftSprintInputs)
+    expect(client.finish).not.toHaveBeenCalled()
+    expect(pending.size).toBe(0)
+  })
+
   it('records the 1130 finish as a local best and loads it again on retry', async () => {
     const driftBests = driftBestStore()
     const { app, race, writes, ghosts } = fixture(true, manualPreferences, undefined, driftBests)
@@ -386,6 +441,8 @@ describe('Solo Drift personal bests', () => {
     replay(race, driftSprintInputs)
     expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true,
       result: { finished: true, score: 1130, newBest: true }, bests: { blue: { score: 1130 } } })
+    expect(driftBests.recordGhost).toHaveBeenCalledWith('driver', driftMasteryCourse(sprint),
+      expect.objectContaining({ car: 'blue', score: 1130 }))
     const target = requireFixture(driftBests.record.mock.calls[0]?.[1])
     expect(driftBests.record).toHaveBeenCalledExactlyOnceWith('driver', target,
       expect.objectContaining({ score: 1130 }))
@@ -393,6 +450,8 @@ describe('Solo Drift personal bests', () => {
     app.dispatch(startDrift)
     await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
     race.advance(requireFixture(race.snapshot().state).countdown, input)
+    expect(race.snapshot().setup?.soloDriftGhost?.previous).toMatchObject({ score: 1130, car: 'blue' })
+    expect(race.snapshot().ghost).toBeTruthy()
     replay(race, driftSprintInputs)
     expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true,
       result: { finished: true, score: 1130 }, bests: { blue: { score: 1130 } } })

@@ -528,6 +528,7 @@ async function commitInventoryChange(config: ApiConfig, current: StoredProgress,
 
 function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProgress {
   const communityPolicyAcceptance = next.communityPolicyAcceptance ?? current.communityPolicyAcceptance;
+  const soloDrift = next.soloDrift ?? current.soloDrift;
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
     ledger: next.ledger, shop: next.shop ?? current.shop, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     ...(next.profileAvatarId === undefined ? {} : { profileAvatarId: next.profileAvatarId }),
@@ -536,7 +537,13 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
     ...(communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance }),
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
+    ...(soloDrift === undefined ? {} : { soloDrift }),
     ...(next.weeklyCupXp === undefined ? {} : { weeklyCupXp: next.weeklyCupXp }),
+    ...storedCareerRewards(next) };
+}
+
+function storedCareerRewards(next: PlayerProgress) {
+  return {
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.giftedAvatarRewards === undefined ? {} : { giftedAvatarRewards: next.giftedAvatarRewards }),
     ...(next.forgePass ? { forgePass: next.forgePass } : {}),
