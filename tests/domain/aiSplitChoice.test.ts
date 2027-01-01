@@ -25,7 +25,7 @@ function bypass(height: number) {
   return { race, route, rival: { ...requireFixture(race.vehicles[1]), pathIndex: entryIndex - 10, speed: 160 } }
 }
 
-function finish(race: RaceState, car: CarId, arm: SplitArm) {
+function finish(race: RaceState, car: CarId, arm?: SplitArm) {
   const rival = { ...requireFixture(race.vehicles[1]), car }
   let state: RaceState = { ...race, phase: 'running', vehicles: [rival] }
   const visited = new Set<SplitArm>()
@@ -33,12 +33,13 @@ function finish(race: RaceState, car: CarId, arm: SplitArm) {
   for (let tick = 0; tick < 1200; tick++) {
     const vehicle = requireFixture(state.vehicles[0])
     if (vehicle.finishedAt !== null) {
-      expect([...visited]).toEqual([arm])
-      return vehicle.finishedAt
+      expect(visited.size).toBe(1)
+      if (arm) expect(visited.has(arm)).toBe(true)
+      return { time: vehicle.finishedAt, arm: [...visited][0] }
     }
     if (vehicle.splitArm) visited.add(vehicle.splitArm.arm)
     const fork = splitSample(race.path, race.reversed, vehicle.pathIndex)?.nextFork
-    if (fork && !vehicle.splitPlan && !vehicle.splitArm) {
+    if (arm && fork && !vehicle.splitPlan && !vehicle.splitArm) {
       state = { ...state, vehicles: [{ ...vehicle, splitPlan: { splitId: fork.route.split.id, arm } }] }
     }
     const result = stepRace(state, { throttle: 0, steering: 0, braking: false }, 1 / 60, rng)
@@ -53,9 +54,10 @@ describe('rival fork decisions', () => {
     const { race, route, rival } = bypass(250)
     const paved = finish(race, car, 'original')
     const dirt = finish(race, car, 'alternate')
-    const faster = paved < dirt ? 'original' : 'alternate'
+    const faster = paved.time < dirt.time ? 'original' : 'alternate'
     expect(faster).toBe(car === 'yellow' ? 'alternate' : 'original')
     for (const draw of [0.1, 0.9]) expect(chooseSplitArm(race, { ...rival, car }, route, draw)).toBe(faster)
+    expect(finish(race, car).arm).toBe(faster)
   })
 
   it.each([false, true])('breaks close calls with the seed, then avoids slower traffic ahead (reverse=%s)', reversed => {

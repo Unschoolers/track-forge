@@ -6,6 +6,7 @@ import type { TrafficState } from './traffic'
 
 type CornerRead = Pick<CornerTactics, 'phase' | 'turnSign' | 'reversal' | 'drifting' | 'exitTraction'>
 const DEFENSE_CLEARANCE_FRACTION = 0.5
+const PASSING_PAIR_SIZE = 2
 type Side = -1 | 0 | 1
 
 export interface CornerTraffic {
@@ -25,9 +26,10 @@ export function preferredPassSide(
   corner: CornerTraffic, ahead: NonNullable<TrafficState['ahead']>, difficulty: DifficultyId, preferred: Side,
 ): Side | undefined {
   const tuning = AI_OVERTAKE[difficulty]
-  // Leave emergency avoidance available even mid-slide. For a normal pass
-  // wait for grip, then take the wider entry when either lane is clear.
-  if (corner.holdLine && ahead.timeToCollision > tuning.emergencyTTC && ahead.distance > tuning.emergencyDistance) return undefined
+  // Only defer when both cars still have their passing clearance. Waiting
+  // for the emergency braking threshold alone leaves no room to move aside.
+  const roomToWait = ahead.distance > PASSING_PAIR_SIZE * tuning.passClearance && ahead.timeToCollision > tuning.emergencyTTC
+  if (corner.holdLine && roomToWait) return undefined
   return corner.inside === 0 ? preferred : corner.inside === 1 ? -1 : 1
 }
 
