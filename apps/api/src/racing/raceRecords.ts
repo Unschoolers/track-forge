@@ -2,6 +2,7 @@ import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { RankedRecord, VerifiedGhostCertificate } from './rankedRecordTypes.js'
 import { HttpError } from '../http/http.js'
+import { RankedProofHttpError } from './rankedProofHttpError.js'
 import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from '../tracks/trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
 import { verifyGhostCertificate, type VerifiedGhostSigner } from '../verification/verifiedGhostCertificate.js'
@@ -154,7 +155,7 @@ export class RankedRecords {
       const won = await this.publishBest(record, previous)
       if (won) return { improved: true, best: publicRecord(record, race.userId) }
     }
-    throw new HttpError(HTTP_STATUS.conflict, 'Ranked record changed; retry the same verified race.')
+    throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Ranked record changed; retry the same verified race.', 'verification-contention')
   }
 
   private publishBest(record: RankedRecord, previous: StoredRecord | null) {
@@ -173,7 +174,7 @@ export class RankedRecords {
     if (previous.timeMicros !== record.timeMicros || previous.ghostDigest !== record.ghostDigest ||
         previous.finishedAt !== record.finishedAt ||
         (previous.certificate && record.certificate && previous.certificate.proofHash !== record.certificate.proofHash)) {
-      throw new HttpError(HTTP_STATUS.conflict, 'Verified race session reused with different facts.')
+      throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Verified race session reused with different facts.', 'proof-mismatch')
     }
     if (record.certificate && !previous.certificate) {
       await this.ghosts.createOnly(ghostKey(record), content)

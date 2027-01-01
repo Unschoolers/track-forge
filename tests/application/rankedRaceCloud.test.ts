@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
+import { RankedProofFailure } from '@/application/progression/rankedProofFailure'
 import { MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
 
 const identity = () => ({ requestCredential: vi.fn(async () => 'google-id-token'), clearCredentialState: vi.fn(async () => undefined) })
@@ -87,4 +88,37 @@ it('keeps owned ghost tickets on the separate verification route and rejects cro
   await expect(client.submitOwnedGhostRace(ticket, controls)).resolves.toEqual(receipt)
   expect(fetcher).toHaveBeenLastCalledWith(`https://game.example/api/trackforge/ghost-verification/sessions/${session.sessionId}/proof`,
     expect.objectContaining({ method: 'POST' }))
+})
+
+it.each(['public', 'owned'] as const)('preserves typed and bounded failure reasons for the %s proof route', async scope => {
+  const { client, fetcher } = await fixture()
+  fetcher.mockResolvedValueOnce(Response.json(session))
+  const ticket = await (scope === 'owned' ? client.issueOwnedGhostRace(request) : client.issueRankedRace(request))
+  const controls = [[120, 0, 1, 0, 0]] as const
+  const submit = () => scope === 'owned' ? client.submitOwnedGhostRace(ticket, controls) : client.submitRankedRace(ticket, controls)
+  const calls = fetcher.mock.calls.length
+  const failures = [
+    { status: 409, reason: 'verification-in-progress', retryable: true },
+    { status: 429, reason: 'verification-busy', retryable: true },
+    { status: 409, reason: 'session-expired', retryable: false },
+    { status: 409, reason: 'proof-rejected', retryable: false },
+    { status: 429, reason: 'attempts-exhausted', retryable: false },
+  ]
+  for (const { status, reason, retryable } of failures) {
+    fetcher.mockResolvedValueOnce(Response.json({ error: 'Server wording may change.', reason }, { status }))
+    await expect(submit()).rejects.toMatchObject({
+      status, cause: expect.objectContaining({ reason, retryable }),
+    })
+  }
+  for (const reason of ['constructor', 'unexpected-reason', 'verification-busy']) {
+    fetcher.mockResolvedValueOnce(Response.json({ reason }, { status: 409 }))
+    const submission = submit()
+    await expect(submission).rejects.toMatchObject({ category: 'conflict' })
+    await expect(submission).rejects.not.toHaveProperty('cause')
+  }
+  fetcher.mockResolvedValueOnce(Response.json({ reason: 'verification-in-progress' }, { status: 409 }))
+  await expect(submit()).rejects.toMatchObject({ cause: expect.any(RankedProofFailure) })
+  const sent = fetcher.mock.calls.slice(calls).map(([, init]) => init?.body)
+  expect(sent).toHaveLength(failures.length + 4)
+  expect(new Set(sent)).toEqual(new Set([JSON.stringify({ version: 1, sessionId: session.sessionId, controls })]))
 })

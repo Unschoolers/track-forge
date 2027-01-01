@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { RankedRaceFlow, type RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { personalHash, type CloudAccount } from '@/application/progression/cloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
+import { RankedProofFailure } from '@/application/progression/rankedProofFailure'
 import type { RankedRaceTicket } from '@/application/progression/rankedRaceTransport'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import type { ProofCaptureResult } from '@/application/race/proofCapture'
@@ -95,6 +96,37 @@ it('retries only the same proof and cancels when the live run changes', async ()
   expect(flow.snapshot()).toEqual({ kind: 'verified', receipt })
   rematch()
   expect(flow.snapshot()).toEqual({ kind: 'idle' })
+})
+
+it('stops retrying the same proof when the server reports the session has expired', async () => {
+  const { flow, begin, finish, submit } = await fixture()
+  await begin()
+  finish()
+  submit.mockRejectedValueOnce(new CloudHttpError('conflict', 409, null, { cause: new RankedProofFailure('verification-in-progress') }))
+  await flow.submit()
+  expect(flow.snapshot()).toEqual({ kind: 'failed', message: 'Race verification is already in progress.', retryable: true })
+  submit.mockRejectedValueOnce(new CloudHttpError('conflict', 409, null, { cause: new RankedProofFailure('session-expired') }))
+  await flow.submit()
+  expect(submit.mock.calls[0]?.slice(0, 2)).toEqual(submit.mock.calls[1]?.slice(0, 2))
+  expect(flow.snapshot()).toEqual({ kind: 'failed', message: 'The race verification session has expired.', retryable: false })
+  await flow.submit()
+  expect(submit).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['temporary throttling', new CloudHttpError('throttled', 429, null, { cause: new RankedProofFailure('verification-busy') }), true],
+  ['infrastructure throttling', new CloudHttpError('throttled', 429), true],
+  ['exhausted attempts', new CloudHttpError('throttled', 429, null, { cause: new RankedProofFailure('attempts-exhausted') }), false],
+  ['a rejected proof', new CloudHttpError('conflict', 409, null, { cause: new RankedProofFailure('proof-rejected') }), false],
+  ['record contention', new CloudHttpError('conflict', 409, null, { cause: new RankedProofFailure('verification-contention') }), true],
+  ['an unspecified conflict', new CloudHttpError('conflict', 409), false],
+] as const)('classifies %s after submitting a completed capture', async (_case, error, retryable) => {
+  const { flow, begin, finish, submit } = await fixture()
+  await begin()
+  finish()
+  submit.mockRejectedValueOnce(error)
+  await flow.submit()
+  expect(flow.snapshot()).toMatchObject({ kind: 'failed', retryable })
 })
 it('does not submit an incomplete capture or apply a delayed receipt to a different race', async () => {
   const failed = await fixture()

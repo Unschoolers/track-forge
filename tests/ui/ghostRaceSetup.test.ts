@@ -58,6 +58,9 @@ describe('Shared race preparation', () => {
     expect(callbacks.submitRanked).toHaveBeenCalledOnce()
     const failed = createResultsModal(result, { ...callbacks, ranked: { kind: 'failed', message: 'Unavailable', retryable: true } })
     expect(failed.querySelector('[data-action="results-submit-ranked"]')?.textContent).toBe('Retry verification')
+    const expired = createResultsModal(result, { ...callbacks, ranked: { kind: 'failed', message: 'Session expired', retryable: false } })
+    expect(expired.querySelector('.ranked-result-status')?.textContent).toContain('Session expired')
+    expect(expired.querySelector('[data-action="results-submit-ranked"]')).toBeNull()
     const verified = createResultsModal(result, { ...callbacks, ranked: { kind: 'verified',
       receipt: { leaderboardId: 'd'.repeat(64), timeMicros: 2_000_000 } } })
     expect(verified.querySelector('.ranked-result-status')?.textContent).toContain('Server verified')

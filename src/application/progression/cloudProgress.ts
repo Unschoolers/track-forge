@@ -4,7 +4,6 @@ import { syncDialogue } from './cloudDialogue'
 import { EventBus } from '@/application/eventBus'
 import type { VerifiedCupRival } from '@/domain/race/verifiedCupRival'
 import { decodeAccountChoiceComparison, type AccountChoice, type AccountChoiceComparison } from '@/domain/progression/accountChoice'
-import { readCareerFinishRejection } from './careerFinishRecovery'
 import { readVehicleSkinCatalog } from './cloudVehicleSkins'
 import type { GiftHistoryPage } from '@/domain/progression/giftWire'
 import { decodeProgressionHistory, type ProgressionHistory } from '@/domain/progression/progressionHistory'
@@ -36,8 +35,8 @@ import type { CarId, DifficultyId } from '@/domain/model'
 import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission, SoloFixedCupBoard } from '@/domain/race/cupLeaderboard'
 import { credentialExpiry, abortableCredential, emailAuthentication } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
-import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
-import { backgroundCapablePath, isLiveEventRoute, preserveProtocolError, accountFailureDetail, exposesDomainError } from './cloudProgressRequestPolicy'
+import { isChallengeRoute } from './challengeDeliveryError'
+import { accountErrorReader, backgroundCapablePath, isLiveEventRoute, preserveProtocolError, accountFailureDetail, exposesDomainError } from './cloudProgressRequestPolicy'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { createCloudPushPreferences, type CloudPushPreferences } from './cloudPushNotifications'
 import type { PushNotificationDevice } from './pushNotificationPreferences'
@@ -850,13 +849,7 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}`, [SHOP_PROTOCOL_HEADER]: SHOP_PROTOCOL_VERSION }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], isChallengeRoute(logicalPath) ? readChallengeRejection : ['driver-finish', 'driver-drift-finish'].includes(logicalPath) ? readCareerFinishRejection : logicalPath === 'initialize' ? async response => {
-          if (response.status !== 403) return undefined
-          // Only this documented authorization error has a specialized message.
-          const failure: unknown = await response.json().catch(() => undefined)
-          return object(failure) && failure.error === 'Legacy import is not authorized for this account.'
-            ? new Error('Legacy import is not authorized for this account. Refresh after authorization.') : undefined
-        } : undefined)
+        decode, [signal, this.accountAbort.signal], accountErrorReader(logicalPath))
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Account changed.')
       return result
@@ -888,9 +881,11 @@ export class CloudProgressClient implements CloudProgressPort {
       this.advanceGeneration()
       throw new ExpiredCredential('Sign-in expired. Reconnect before retrying.', { cause: error })
     }
-    // Ranked session conflicts belong to the proof protocol, not inventory.
-    // Preserve typed HTTP and decoding failures so callers can distinguish
-    // a retryable claim conflict from a malformed server response.
+    return this.handleProtocolFailure(path, accountRoute, error)
+  }
+
+  private async handleProtocolFailure(path: string, accountRoute: 'session' | 'inventory' | undefined, error: CloudHttpError): Promise<never> {
+    // Proof, shop, and event callers interpret their own typed responses.
     if (preserveProtocolError(path) || isChallengeRoute(path) || isLiveEventRoute(path)) throw error
     if (error.category === 'conflict') {
       this.lastInventoryReadAt = null
