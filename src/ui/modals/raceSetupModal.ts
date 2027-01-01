@@ -1,20 +1,17 @@
-import { raceShopAppearances } from '@/application/race/raceShopAppearance'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { ghostOpponentPicker } from './ghostOpponentPicker'
 import { createMapMastery, trackMastery } from '@/ui/components/masteryStars'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { createFriendChallengeModal } from './friendChallengeModal'
-import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import type { LightingMode } from '@/domain/model'
 import { DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import { createPreparationCarActions, populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { createPreparationCarPicker, mountRacePreparation } from '@/ui/components/racePreparationLayout'
 import { preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
-import { updateCarPicker } from '@/ui/components/carPicker'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
@@ -138,7 +135,7 @@ function createSoloRaceSetupModal(
   let displayedMode: NonNullable<AppSnapshot['preferences']['raceMode']> = 'normal'
   const lapControls = createSetupLaps(actions, read)
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
-  populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
+  const picker = populateSoloPreparation(frame, state, actions, { mode: modeControls.mode, lapSection: lapControls.lapSection, lightingSection: lightingControls.lightingSection, selectCar, flyover })
   const visibility = actions.showGhost && preparationGhost(initial, actions.showGhost)
   modeControls.mode.after(modeControls.opponents.group, modeControls.description)
   if (visibility) frame.body.append(visibility)
@@ -152,7 +149,6 @@ function createSoloRaceSetupModal(
   frame.footer.append(start)
   const syncRankedEntry = createRankedEntry(frame, actions, read, start)
   const updateMastery = createSetupMasteryUpdater(actions)
-  const updateCarPicker = createSetupCarPickerUpdater(frame)
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     syncRankedEntry()
@@ -168,7 +164,8 @@ function createSoloRaceSetupModal(
     const savedSetups = lapControls.updateLaps(state, modeState, availableSetups)
     updateSetupPreview(frame, state, lightingControls, modeState.openRoute, preview)
     updateMastery(state, modeState.raceMode, preview)
-    updateCarPicker(state, savedSetups)
+    const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
+    picker.update(state.preferences.car, state, { ghostSetups: savedSetups, masteredCars })
     updateSetupStartLabel(start, modeState)
   }
   updates.set(frame.overlay, update)
@@ -272,17 +269,14 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   settings.setAttribute('aria-label', 'Race configuration')
   settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
-  const { picker, metadata } = populateRacePreparation(frame.body, {
-    car: state.preferences.car, selectCar, preview: flyover, metadata: '', appearances: raceShopAppearances(state), showCarSummary: false,
-    tuning: state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS,
-    sections: [settings, lightingSection],
+  const picker = createPreparationCarPicker(state.preferences.car, state, {
+    discipline: 'race', select: selectCar,
+    tune: actions.garage ? { action: 'setup-garage', activate: actions.garage } : undefined,
+    appearance: actions.appearance ? { action: 'setup-appearance', activate: actions.appearance } : undefined,
   })
-  metadata.classList.add('setup-race-context')
-  const { group } = createPreparationCarActions(
-    actions.garage ? { action: 'setup-garage', activate: actions.garage } : undefined,
-    actions.appearance ? { action: 'setup-appearance', activate: actions.appearance } : undefined,
-  )
-  if (group.childElementCount) picker.append(group)
+  const metadata = element('p', 'modal-subtitle race-preparation-meta setup-race-context')
+  mountRacePreparation(frame.body, picker.vehicles, [settings, lightingSection], flyover, metadata)
+  return picker
 }
 
 function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppSnapshot, start: HTMLButtonElement) {
@@ -362,22 +356,6 @@ function createSetupMasteryUpdater(actions: Actions) {
     preview.prepend(createMapMastery(mastery, state.career?.readOnly ?? true))
   }
   return updateMastery
-}
-
-function createSetupCarPickerUpdater(frame: SetupFrame) {
-  let previousPickerKey: string | undefined
-  function syncPicker(state: AppSnapshot, savedSetups: readonly GhostSetup[]): void {
-    const appearances = raceShopAppearances(state)
-    const masteredCars = state.currentTrack ? state.career?.progress.mastery[courseIdentity(state.currentTrack)]?.winningCars : undefined
-    const tuning = state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS
-    const pickerKey = JSON.stringify([masteredCars ?? [], state.preferences.car, appearances, savedSetups, tuning])
-    if (pickerKey === previousPickerKey) return
-    previousPickerKey = pickerKey
-    const selected = state.preferences.car
-    const picker = frame.body.querySelector<HTMLElement>('.race-preparation-picker')
-    if (picker) updateCarPicker(picker, selected, { appearances, ghostSetups: savedSetups, masteredCars, showSummary: false, tuning })
-  }
-  return syncPicker
 }
 
 function updateSetupStartLabel(start: HTMLButtonElement, { raceMode, creatorChallenge }: RaceModeState): void {

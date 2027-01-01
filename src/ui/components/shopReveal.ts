@@ -1,7 +1,7 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { withShopEffectPreview } from '@/presentation/shopEffectPreview'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import type { GraphicsQuality } from '@/application/ports/storage'
-import { CAR_SPECS } from '@/domain/config'
 import { PAINT_COLORS } from '@/domain/progression/carPaint'
 import { SHOP_ITEM_DETAILS } from './shopPreview'
 import { isShopFinish } from '@/domain/progression/shopCatalog'
@@ -109,7 +109,7 @@ interface RevealActions {
 function prepareReveal(appearance: ShopAppearance, receipt: ShopReceipt, item: string, actions: RevealActions) {
   const root = element('div', 'shop-reveal')
   const title = `${item} unlocked`
-  const car = CAR_SPECS[appearance.car].name
+  const car = vehicleBodyLabel(appearance.car)
   const { stage, sparks } = createRevealStage(appearance, car, item)
   const heading = element('h2', '', title)
   const details = element('p', 'shop-reveal-details', `${car} · ${receipt.spent} coins spent · ${receipt.balance} left`)

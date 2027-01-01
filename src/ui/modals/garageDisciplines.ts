@@ -1,4 +1,4 @@
-import { CAR_SPECS } from '@/domain/config'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { CarId } from '@/domain/model'
 import { DRIFT_ATTRIBUTES, DRIFT_BUDGET, DRIFT_DEFAULT, DRIFT_MAX, DRIFT_MIN, type DriftAttribute } from '@/domain/race/driftBuild'
 import { DRIFT_LABELS } from '@/ui/components/tuningStatPresentation'
@@ -38,7 +38,7 @@ function driftRows(change: (key: DriftAttribute, delta: number) => void) {
       count.textContent = String(available)
       count.dataset.available = String(available > 0)
       count.setAttribute('aria-label', `${available} of ${DRIFT_BUDGET} points available`)
-      context.textContent = `${CAR_SPECS[car].name} · Drift`
+      context.textContent = `${vehicleBodyLabel(car)} · Drift`
       hint.textContent = available ? 'Spend or keep your remaining points.' : 'Remove a point to redistribute it.'
       for (const row of rows) updateTuningPoints(row, draft[row.attribute], saved[row.attribute], DRIFT_DEFAULT, available)
     },

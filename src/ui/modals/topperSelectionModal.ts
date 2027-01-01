@@ -1,6 +1,6 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { AppSnapshot } from '@/application/appState'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS, TOPPER_ICONS, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
-import { CAR_SPECS } from '@/domain/config'
 import { ANTENNA } from '@/presentation/topperAtlas'
 import { vehicleBitmapBounds, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createTopperChoices, createTopperMarker } from '@/ui/components/playerTopperPicker'
@@ -49,7 +49,7 @@ export function createTopperSelectionModal(
     name.textContent = TOPPER_ICONS[draft.icon]
     color.textContent = draft.color
     preview.style.setProperty('--topper-accent', `#${TOPPER_COLORS[draft.color].toString(16).padStart(6, '0')}`)
-    preview.setAttribute('aria-label', `${draft.color} ${draft.icon} topper on ${CAR_SPECS[state.preferences.car].name}`)
+    preview.setAttribute('aria-label', `${draft.color} ${draft.icon} topper on the ${vehicleBodyLabel(state.preferences.car).toLowerCase()}`)
   }
   preview.setAttribute('role', 'img')
   preview.append(selected, track)

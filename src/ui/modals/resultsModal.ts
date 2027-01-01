@@ -1,3 +1,4 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { RaceCoaching } from '@/application/race/raceCoaching'
 import type { TrainingSetupComparison } from '@/application/race/trainingSetupComparison'
 import { createRaceCoaching, appendSetupComparison } from '@/ui/components/raceCoaching'
@@ -12,7 +13,6 @@ import { ghostRaceOutcome } from '@/application/race/ghostRaceOutcome'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { playerTuningLabel, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
-import { CAR_SPECS } from '@/domain/config'
 import type { TimeMedal } from '@/application/race/raceRecords'
 import { completedCupSubmission, cupRoundCount, cupStandings, cupTrackIds, type CircuitCup } from '@/application/race/circuitCup'
 import { createTrainingStats } from '@/ui/screens/cupTrainingHud'
@@ -168,7 +168,7 @@ function appendResultCarBuilds(details: HTMLElement, result: RaceResult): void {
       const tuning = driver.player ? result.playerTuning : undefined
       const allocation = tuning?.allocation ?? DEFAULT_PLAYER_BUILDS[driver.car]
       builds.append(element('p', 'modal-subtitle',
-        `${driver.player ? 'You · ' : ''}${CAR_SPECS[driver.car].name} · ${tuning ? tuning.revision : 'Factory'} · ${playerTuningLabel({ revision: PLAYER_TUNING_REVISION, allocation })}`))
+        `${driver.player ? 'You · ' : ''}${vehicleBodyLabel(driver.car)} · ${tuning ? tuning.revision : 'Factory'} · ${playerTuningLabel({ revision: PLAYER_TUNING_REVISION, allocation })}`))
     }
     if (result.ghostPlayerTuning) builds.append(element('p', 'modal-subtitle',
       `Ghost · ${result.ghostPlayerTuning.revision} · ${playerTuningLabel(result.ghostPlayerTuning)}`))

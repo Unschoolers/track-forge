@@ -35,7 +35,7 @@ function instructions(level: PlaygroundLevel) {
       : `Each gate adds ${rules.bonus}s. Finish before the fuse runs out.`
     case 'coin-rush': {
       const finish = hasCoinFinish(level) ? ' Cross the line with a coin to finish.' : ''
-      return `Collect the most coins.${finish} First to that total wins ties.`
+      return `Collect the most coins.${finish} Fastest wins ties.`
     }
     case 'precision-jump': return 'Closest to center wins. First landing only.'
   }

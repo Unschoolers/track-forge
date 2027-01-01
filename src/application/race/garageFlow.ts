@@ -1,5 +1,6 @@
 import type { FeedbackPort } from '@/application/ports/feedback'
 import type { AppCommand, AppSnapshot, CupRivalChoice } from '@/application/appState'
+import { arcadeVerificationPending } from '@/application/playground/arcadeVerification'
 import type { Preferences, PreferencesStore } from '@/application/ports/storage'
 import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -44,6 +45,10 @@ export class GarageFlow {
       this.openNearbyGarage()
       return
     }
+    if (command.returnTo === 'arcade') {
+      this.openArcadeGarage(command)
+      return
+    }
     if (this.canOpenGarage(command.returnTo)) {
       const car = command.returnTo === 'race-setup' ? this.setupCar() : undefined
       this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo,
@@ -57,6 +62,15 @@ export class GarageFlow {
   private setupCar() {
     const { raceAgainSelection, currentTrack } = this.state
     return raceAgainSelection?.trackId === currentTrack?.id ? raceAgainSelection?.choices.car : undefined
+  }
+
+  private openArcadeGarage({ car, restoreTab }: Extract<AppCommand, { type: 'open-garage'; returnTo: 'arcade' }>): void {
+    const state = this.state
+    const { overlay } = state
+    if (state.mode !== 'home' || overlay.type !== 'arcade' || arcadeVerificationPending(overlay)) return
+    this.dependencies.update({ ...state, overlay: { type: 'garage', returnTo: 'arcade', car, arcadeReturn: overlay,
+      ...(restoreTab ? { restoreTab } : {}) }, notice: null })
+    this.dependencies.cloud.refreshCloudGameplay()
   }
 
   private openNearbyGarage(): void {

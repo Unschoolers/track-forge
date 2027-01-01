@@ -1,7 +1,7 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { describeDrift } from './driftSolo'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { CAR_SPECS } from '@/domain/config'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import { createSocialIcon } from '@/ui/components/socialIcon'
 import { createTrackChallengeSender } from '@/ui/components/trackChallengeSender'
@@ -23,7 +23,7 @@ interface ShareOptions {
 export function trackShareMessage(track: Track, creatorChallenge?: CreatorGhostChallenge, time?: number): string {
   if (track.drift) return `Drift "${track.name}" in ${GAME_NAME}. Score as many points as you can in ${track.drift.seconds} seconds.`
   return creatorChallenge
-    ? `Race "${track.name}" in ${GAME_NAME}: ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}, Ghost Race against my ${CAR_SPECS[creatorChallenge.car].name} ghost (${formatRaceTime(creatorChallenge.time)}). Import the attached track file to play.`
+    ? `Race "${track.name}" in ${GAME_NAME}: ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}, Ghost Race against my ${vehicleBodyLabel(creatorChallenge.car).toLowerCase()} ghost (${formatRaceTime(creatorChallenge.time)}). Import the attached track file to play.`
     : `Race "${track.name}" in ${GAME_NAME}. ${time ? `Beat my ${formatRaceTime(time)}!` : 'Can you win?'} Import the attached track file to play.`
 }
 
@@ -37,7 +37,7 @@ function trackRecord({ track, geometry, challenge }: ShareOptions) {
   if (track.drift) {
     details.append(element('span', 'share-meta', `Drift · ${describeDrift({ routeKind: track.routeKind ?? 'circuit', ...track.drift })}`))
   } else if (ghost) {
-    const meta = element('span', 'share-meta', `${CAR_SPECS[ghost.car].name} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`)
+    const meta = element('span', 'share-meta', `${vehicleBodyLabel(ghost.car)} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`)
     meta.prepend(createSocialIcon('ghost'))
     details.append(element('strong', 'share-time', formatRaceTime(ghost.time)), meta)
   } else details.append(element('span', 'share-meta', 'No saved ghost'))

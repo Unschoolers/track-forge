@@ -108,7 +108,7 @@ it('shows the same featured car in quests and grouped paint inventory', () => {
   expect(group?.textContent).toContain('Featured this week')
   const sections = Array.from(modal.querySelectorAll<HTMLElement>('[data-paint-car]'))
   expect(sections.map(section => section.getAttribute('aria-label')))
-    .toEqual(['Blue car', 'Red car', 'Green car', 'Yellow car'])
+    .toEqual(['Sport coupe', 'Muscle car', 'Rally hatch', 'Pickup'])
   for (const section of sections) {
     expect(section.querySelector('.paint-collection-car-name')?.textContent).toBe(section.getAttribute('aria-label'))
     expect(section.querySelector('img.paint-collection-car-art')?.getAttribute('src')).toBeTruthy()

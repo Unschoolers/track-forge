@@ -27,7 +27,7 @@ describe('topper selection', () => {
     click(modal, 'topper-icon-flame')
     click(modal, 'topper-color-pink')
     expect(save).not.toHaveBeenCalled()
-    expect(modal.querySelector('.topper-preview')?.getAttribute('aria-label')).toBe('pink flame topper on Red')
+    expect(modal.querySelector('.topper-preview')?.getAttribute('aria-label')).toBe('pink flame topper on the muscle car')
     expect(modal.querySelector('.topper-preview-name')?.textContent).toBe('Inferno')
     expect(modal.querySelector('.topper-preview-color')?.textContent).toBe('pink')
     expect(modal.querySelector('[data-icon="flame"]')?.getAttribute('aria-pressed')).toBe('true')

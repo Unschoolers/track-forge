@@ -81,16 +81,17 @@ export class ArcadePanel {
     const { signal } = abort
     const state = controller.snapshot()
     const initial = this.selectedCar ?? state.preferences.car
-    const main = element('div', 'arcade-main')
     const challenge = arcadeChallenge(card.name, geometry)
     const feedback = element('p', 'play-feedback')
     feedback.setAttribute('role', 'status')
     const standings = arcadeStandings(card.kind, state)
     const check = verificationStatus(frame, card.name, () => { void load(true) })
     const layout = element('div', 'arcade-layout')
-    main.append(challenge.preview, arcadeGarage(state, initial, car => { this.selectedCar = car }))
+    standings.section.prepend(feedback)
+    const main = element('div', 'arcade-main')
+    main.append(challenge.preview, arcadeGarage(state, initial, controller, car => { this.selectedCar = car }))
     layout.append(main, standings.section)
-    frame.body.append(check.pending, feedback, layout)
+    frame.body.append(check.pending, layout)
 
     let ready: PlaygroundLevel | undefined
     let checking = false
@@ -106,6 +107,8 @@ export class ArcadePanel {
     function setCheck(status: CheckState) {
       checking = status !== 'verified'
       check.display(status)
+      if (checking) check.pending.append(feedback)
+      else standings.section.prepend(feedback)
       layout.setAttribute('aria-busy', String(status === 'verifying'))
       for (const control of frame.overlay.querySelectorAll('button')) control.disabled = status === 'verifying'
       play.disabled = checking || !ready

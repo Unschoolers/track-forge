@@ -16,6 +16,7 @@ describe('car picker artwork', () => {
     const onSelect = vi.fn()
     const picker = createCarPicker('yellow', onSelect)
     const urls = new Set<string>()
+    const labels = { blue: 'Sport coupe', red: 'Muscle car', green: 'Rally hatch', yellow: 'Pickup' }
     for (const id of CAR_IDS) {
       const choice = picker.querySelector<HTMLButtonElement>(`[data-car="${id}"]`)
       expect(choice?.getAttribute('aria-pressed')).toBe(String(id === 'yellow'))
@@ -23,7 +24,8 @@ describe('car picker artwork', () => {
       expect(image?.getAttribute('src')).toBe(vehicleBitmapUrl(id))
       expect(image?.alt).toBe('')
       urls.add(vehicleBitmapUrl(id))
-      expect(choice?.textContent).toContain(id.toUpperCase())
+      expect(choice?.textContent).toBe('')
+      expect(choice?.getAttribute('aria-label')).toBe(labels[id])
     }
     expect(urls.size).toBe(4)
     picker.querySelector<HTMLButtonElement>('[data-car="green"]')?.click()
@@ -49,8 +51,8 @@ describe('car picker artwork', () => {
     expect(resolve).toHaveBeenCalledWith('green', 'green:monster-truck')
     expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledWith(bitmap, appearances.yellow)
     expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledWith(bitmap, appearances.green)
-    expect(picker.querySelector('[data-car="yellow"]')?.getAttribute('aria-label')).toBe('Yellow, Vintage 1920, Red paint, Metallic')
-    expect(picker.querySelector('[data-car="green"]')?.getAttribute('aria-label')).toBe('Green, Monster Truck 1980, Black paint')
+    expect(picker.querySelector('[data-car="yellow"]')?.getAttribute('aria-label')).toBe('Pickup, Vintage 1920, Red paint, Metallic')
+    expect(picker.querySelector('[data-car="green"]')?.getAttribute('aria-label')).toBe('Rally hatch, Monster Truck 1980, Black paint')
   })
 
   it('keeps the Yellow model, Blue paint, selection, and mastery achievement distinct', () => {
@@ -61,11 +63,11 @@ describe('car picker artwork', () => {
     const yellow = picker.querySelector<HTMLButtonElement>('[data-car="yellow"]')
     const blue = picker.querySelector<HTMLButtonElement>('[data-car="blue"]')
 
-    expect(yellow?.textContent).toContain('YELLOW')
+    expect(yellow?.textContent).not.toContain('YELLOW')
     expect(yellow?.textContent).toContain('Blue paint')
     expect(yellow?.querySelector<HTMLImageElement>('img')?.dataset.finish).toBe('matte')
     expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledWith(expect.anything(), appearance)
-    expect(yellow?.getAttribute('aria-label')).toBe('Yellow, Blue paint')
+    expect(yellow?.getAttribute('aria-label')).toBe('Pickup, Blue paint')
     expect(yellow?.getAttribute('aria-pressed')).toBe('true')
     expect(yellow?.querySelector('.setup-mastery-indicator')).toBeNull()
     expect(blue?.getAttribute('aria-pressed')).toBe('false')
@@ -93,7 +95,7 @@ describe('car picker artwork', () => {
     expect(document.activeElement).toBe(yellow)
     expect(yellow?.querySelector('img')).not.toBe(originalYellow)
     expect(yellow?.querySelector<HTMLImageElement>('img')?.dataset.finish).toBe('metallic')
-    expect(yellow?.getAttribute('aria-label')).toBe('Yellow, Metallic')
+    expect(yellow?.getAttribute('aria-label')).toBe('Pickup, Metallic')
     expect(blue?.querySelector('img')).toBe(originalBlue)
 
     updateCarPicker(picker, 'blue', { appearances: { yellow: metallic, blue: matte }, ghostSetups: [{ car: 'blue', laps: 1 }] })
@@ -131,6 +133,6 @@ describe('car picker artwork', () => {
     expect(mounted?.src).toBe('data:image/png;base64,uploaded-chrome')
     expect(mounted?.dataset.finish).toBe('chrome')
     expect(render).toHaveBeenLastCalledWith(uploaded, chrome)
-    expect(picker.querySelector('[data-car="red"]')?.getAttribute('aria-label')).toBe('Red, Picker Edition, Rose paint, Chrome')
+    expect(picker.querySelector('[data-car="red"]')?.getAttribute('aria-label')).toBe('Muscle car, Picker Edition, Rose paint, Chrome')
   })
 })

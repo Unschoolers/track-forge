@@ -100,7 +100,7 @@ describe('Nearby sharing and rematch controls', () => {
     expect(downloadDiagnostics).toHaveBeenCalledOnce()
     await vi.waitFor(() => expect(details?.textContent).toContain('Diagnostic report saved.'))
     expect(modal.textContent).toContain('1/2 READY')
-    expect(modal.querySelector('.car-summary-title')?.textContent).toContain('Red')
+    expect(modal.querySelector('.car-summary-title')?.textContent).toBe('Pavement specialist')
     expect(modal.querySelectorAll('.car-stat')).toHaveLength(4)
     modal.querySelector<HTMLButtonElement>('[data-action="car-green"]')?.click()
     expect(selectLobbyCar).toHaveBeenCalledWith('green')
@@ -274,7 +274,7 @@ describe('Nearby sharing and rematch controls', () => {
     expect(tiles.map(tile => tile.querySelector('.nearby-scoreboard-name')?.textContent)).toEqual([
       '1. JulienQC', '2. Émile (You)', 'Player 3',
     ])
-    expect(tiles.map(tile => tile.querySelector('.nearby-player-car')?.textContent)).toEqual(['Blue', 'Red', 'Green'])
+    expect(tiles.map(tile => tile.querySelector('.nearby-player-car')?.textContent)).toEqual(['Sport coupe', 'Muscle car', 'Rally hatch'])
     expect(tiles[2]?.querySelector('.nearby-player-time')?.textContent).toBe('LEFT')
     const rivalMarker = tiles[2]?.querySelector<HTMLElement>('.topper-marker')
     expect(rivalMarker?.style.backgroundImage).toContain('atlas')

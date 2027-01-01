@@ -1,9 +1,9 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { scoreCategoryLabel } from '@/application/race/raceRecords'
 import type {
   RaceStanding,
 } from '@/application/race/raceSession'
 import type { ScoreEntry } from '@/application/ports/storage'
-import { CAR_SPECS } from '@/domain/config'
 import { element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
@@ -28,7 +28,7 @@ export function updateStandings(list: HTMLElement, standings: readonly RaceStand
         ? rivalsFinishing && !standing.player ? 'RACING…' : 'UNFINISHED'
         : formatRaceTime(standing.finishTime)
     item.append(
-      element('strong', undefined, `${standing.place}. ${standing.player ? `${playerName ?? 'You'} · ` : ''}${CAR_SPECS[standing.car].name}`),
+      element('strong', undefined, `${standing.place}. ${standing.player ? `${playerName ?? 'You'} · ` : ''}${vehicleBodyLabel(standing.car)}`),
       element('span', undefined, outcome),
     )
     rows.append(item)

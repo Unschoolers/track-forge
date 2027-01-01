@@ -100,8 +100,12 @@ export interface GarageDriftDraft {
   readonly builds: import('@/domain/race/driftBuild').DriftBuilds
 }
 
-type GarageOverlay = ({ readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby' }
-  | { readonly returnTo: 'drift'; readonly editor: DriftOverlay }) & {
+type ArcadeOverlay = { readonly type: 'arcade'; readonly card?: ArcadeCard; readonly result?: PlaygroundProgress; readonly proof?: unknown }
+type StandardGarageReturn = 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'
+
+type GarageOverlay = ({ readonly returnTo: StandardGarageReturn }
+  | { readonly returnTo: 'drift'; readonly editor: DriftOverlay }
+  | { readonly returnTo: 'arcade'; readonly arcadeReturn: ArcadeOverlay; readonly car: CarId }) & {
   readonly driftDraft?: GarageDriftDraft
   readonly preparation?: WeeklyCupPreparation
   readonly type: 'garage'; readonly shop?: 'home' | 'paint' | 'collection'; readonly restoreTab?: 'paint' | 'collection'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly restoreShop?: ShopAppearance; readonly car?: CarId; readonly stockCup?: true; readonly tunedCup?: true; readonly weeklyCup?: { readonly week: number; readonly owner: string; readonly configuration?: WeeklyCupConfiguration } }
@@ -170,7 +174,7 @@ export type AppOverlay =
   | { readonly type: 'nearby'; readonly rematch?: true; readonly confirmLeave?: true; readonly leaveReturnTo?: 'pause' | 'results' | 'cup-final'; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu'; readonly section?: 'review' }
-  | { readonly type: 'arcade'; readonly card?: ArcadeCard; readonly result?: PlaygroundProgress; readonly proof?: unknown }
+  | ArcadeOverlay
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
   | { readonly type: 'pause' }
@@ -310,7 +314,8 @@ export type AppCommand =
   | { readonly type: 'open-shop'; readonly car?: CarId; readonly draft?: PlayerBuilds; readonly driftDraft?: GarageDriftDraft; readonly exchange?: boolean }
   | { readonly type: 'open-garage-appearance'; readonly car: CarId }
   | { readonly type: 'test-drive-shop'; readonly appearance: ShopAppearance; readonly draft?: PlayerBuilds; readonly driftDraft?: GarageDriftDraft; readonly accountEpoch?: number | undefined }
-  | { readonly type: 'open-garage'; readonly choice?: CupRivalChoice; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'; readonly restoreTab?: 'paint' }
+  | { readonly type: 'open-garage'; readonly returnTo: StandardGarageReturn; readonly choice?: CupRivalChoice; readonly restoreTab?: 'paint' }
+  | { readonly type: 'open-garage'; readonly returnTo: 'arcade'; readonly car: CarId; readonly restoreTab?: 'paint' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly driftBuilds?: GarageDriftDraft['builds']; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }

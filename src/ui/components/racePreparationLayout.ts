@@ -1,17 +1,17 @@
 import type { CarId } from '@/domain/model'
-import type { GhostSetup } from '@/application/race/ghostReplay'
-import type { ShopAppearance } from '@/domain/progression/shopAppearance'
-import { createCarPicker, type CarPickerOptions } from '@/ui/components/carPicker'
+import type { AppSnapshot } from '@/application/appState'
+import { raceShopAppearances } from '@/application/race/raceShopAppearance'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
+import { createCarPicker, type CarPickerOptions, updateCarPicker } from '@/ui/components/carPicker'
 import { button, element } from '@/ui/dom'
 
 interface RacePreparationOptions {
   readonly car: CarId
   readonly selectCar: (car: CarId) => void
   readonly carLocked?: boolean
-  readonly showCarSummary?: boolean
-  readonly tuning?: CarPickerOptions['tuning']
-  readonly appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined
-  readonly ghostSetups?: readonly GhostSetup[] | undefined
+  readonly appearances?: CarPickerOptions['appearances']
   readonly preview?: HTMLElement | undefined
   readonly metadata: string
   readonly sections: readonly HTMLElement[]
@@ -22,10 +22,7 @@ export function populateRacePreparation(body: HTMLElement, options: RacePreparat
   const metadata = element('p', 'modal-subtitle race-preparation-meta', options.metadata)
   const picker = createCarPicker(options.car, options.selectCar, {
     disabled: options.carLocked ?? false,
-    ghostSetups: options.ghostSetups,
     appearances: options.appearances,
-    showSummary: options.showCarSummary ?? true,
-    tuning: options.tuning,
   })
   mountRacePreparation(body, picker, options.sections, options.preview, metadata)
   return { picker, metadata }
@@ -47,18 +44,60 @@ export function mountRacePreparation(body: HTMLElement, picker: HTMLElement, con
 
 interface CarAction {
   readonly action: string
-  readonly activate: () => void
+  readonly activate: (car: CarId) => void
 }
 
-export function createPreparationCarActions(tune?: CarAction, appearance?: CarAction) {
+interface PreparationActions {
+  readonly discipline: 'race' | 'drift'
+  readonly select: (car: CarId) => void
+  readonly tune?: CarAction | undefined
+  readonly appearance?: CarAction | undefined
+}
+
+type Indicators = Pick<CarPickerOptions, 'ghostSetups' | 'masteredCars' | 'masteryLabel'>
+
+/** Race and Arcade use the same allocation. Drift has its own stat order and budget. */
+function preparationOptions(state: AppSnapshot, discipline: PreparationActions['discipline'], indicators: Indicators) {
+  const tuning = discipline === 'drift'
+    ? state.preferences.driftBuilds ?? DEFAULT_DRIFT_BUILDS
+    : state.preferences.playerBuilds ?? DEFAULT_PLAYER_BUILDS
+  return { ...indicators, showSummary: false, appearances: raceShopAppearances(state), tuning }
+}
+
+export function createPreparationCarPicker(initial: CarId, state: AppSnapshot, actions: PreparationActions, badges: Indicators = {}) {
+  let car = initial
+  const options = preparationOptions(state, actions.discipline, badges)
+  let key = JSON.stringify(options)
+  const vehicles = createCarPicker(car, actions.select, options)
+  vehicles.classList.add('preparation-cars')
+  vehicles.setAttribute('aria-label', 'Choose your car')
+  const { tune, appearance } = actions
   const group = element('div', 'setup-car-actions')
   group.setAttribute('role', 'group')
   group.setAttribute('aria-label', 'Selected car actions')
-  const tuneButton = tune && button('Tune', tune.action, tune.activate)
-  const appearanceButton = appearance && button('Appearance', appearance.action, appearance.activate)
+  const tuneButton = tune && button('Tune', tune.action, () => tune.activate(car))
+  const appearanceButton = appearance && button('Appearance', appearance.action, () => appearance.activate(car))
   if (tuneButton) group.append(tuneButton)
   if (appearanceButton) group.append(appearanceButton)
-  return { group, tuneButton, appearanceButton }
+  if (group.childElementCount) vehicles.append(group)
+
+  function refreshLabels() {
+    tuneButton?.setAttribute('aria-label', `Tune ${vehicleBodyLabel(car)}`)
+    appearanceButton?.setAttribute('aria-label', `Appearance for ${vehicleBodyLabel(car)}`)
+  }
+
+  function update(value: CarId, snapshot: AppSnapshot, indicators: Indicators = {}) {
+    const next = preparationOptions(snapshot, actions.discipline, indicators)
+    const nextKey = JSON.stringify(next)
+    if (value === car && key === nextKey) return
+    car = value
+    key = nextKey
+    updateCarPicker(vehicles, car, next)
+    refreshLabels()
+  }
+
+  refreshLabels()
+  return { vehicles, update, car: () => car }
 }
 
 export function createGarageShortcut(garage: () => void, action = 'setup-garage') {

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { raceShopAppearances } from '@/application/race/raceShopAppearance'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { periodIds } from '@/domain/progression/quests'
 import { createRaceHudCheckpoint } from '@/ui/screens/raceHudCues'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
@@ -162,6 +164,52 @@ describe('Arcade play', () => {
     expect(client.catalog).toHaveBeenCalledTimes(3)
   })
 
+  it('retains the Arcade car, refreshes its Race setup after Garage and keeps Tune and Appearance separate', async () => {
+    const client = api()
+    const panel = new ArcadePanel(client, [card, coins])
+    const selection = { type: 'arcade' as const, card }
+    const port = controller()
+    const state = menuState()
+    const view = panel.show(selection, port, geometry, noop)
+    const garage = requireFixture(view.element.querySelector('.arcade-garage'))
+    const tune = action(view.element, 'arcade-tune')
+    const appearance = action(view.element, 'arcade-appearance')
+    const car = action(view.element, 'car-green')
+    expect(garage.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
+    expect(garage.textContent).not.toMatch(/blue|red|green|yellow|stock|SPD/i)
+    expect([...car.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => stat.dataset.attribute))
+      .toEqual(['speed', 'acceleration', 'handling', 'braking', 'offroad'])
+    car.click()
+    expect(car.getAttribute('aria-pressed')).toBe('true')
+    expect(action(view.element, 'arcade-tune')).toBe(tune)
+    expect(tune.getAttribute('aria-label')).toBe('Tune Rally hatch')
+    expect(appearance.getAttribute('aria-label')).toBe('Appearance for Rally hatch')
+    expect(port.dispatch).not.toHaveBeenCalled()
+    tune.click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'open-garage', returnTo: 'arcade', car: 'green' })
+    view.dispose()
+
+    const green = { speed: 9, acceleration: 5, handling: 3, braking: 4, offroad: 4 }
+    const playerBuilds = { ...DEFAULT_PLAYER_BUILDS, green }
+    const snapshot = () => ({ ...state, preferences: { ...state.preferences, playerBuilds },
+      raceShopAppearances: { ...raceShopAppearances(state), green: { car: 'green', paint: 'silver', finish: 'matte' } } as const })
+    const back = panel.show(selection, { ...port, snapshot }, geometry, noop)
+    const selected = action(back.element, 'car-green')
+    expect(selected.getAttribute('aria-pressed')).toBe('true')
+    expect(selected.getAttribute('aria-label')).toBe('Rally hatch, Silver paint')
+    expect([...selected.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => Number(stat.dataset.points)))
+      .toEqual([9, 5, 3, 4, 4])
+    action(back.element, 'arcade-appearance').click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'open-garage', returnTo: 'arcade', car: 'green', restoreTab: 'paint' })
+    expect(port.dispatch).toHaveBeenCalledTimes(2)
+    back.dispose()
+    const restored = panel.show(selection, { ...port, snapshot }, geometry, noop)
+    await vi.waitFor(() => expect(action(restored.element, 'arcade-play').disabled).toBe(false))
+    action(restored.element, 'arcade-play').click()
+    expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'play-arcade', card, level, car: 'green' })
+    restored.dispose()
+  })
+
   it('automatically verifies a completed run once across remount and gates replay until verification settles', async () => {
     const client = api()
     const request = deferred<typeof board & { best: typeof score }>()
@@ -182,11 +230,13 @@ describe('Arcade play', () => {
     expect(view.element.querySelector('[data-action="arcade-submit"]')).toBeNull()
     expect(client.board).not.toHaveBeenCalled()
     expect(play.disabled).toBe(true)
-    expect(view.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
+    expect(action(view.element, 'car-red').getAttribute('aria-pressed')).toBe('true')
     const changeCar = action(view.element, 'car-green')
     expect(changeCar.disabled).toBe(true)
+    expect(action(view.element, 'arcade-tune').disabled).toBe(true)
+    expect(action(view.element, 'arcade-appearance').disabled).toBe(true)
     changeCar.click()
-    expect(view.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
+    expect(action(view.element, 'car-red').getAttribute('aria-pressed')).toBe('true')
     view.dispose()
     const remounted = panel.show(selection, port, geometry, noop)
     expect(client.submit).toHaveBeenCalledOnce()
@@ -200,7 +250,7 @@ describe('Arcade play', () => {
       best: score,
     })
     await vi.waitFor(() => expect(remounted.element.querySelector('.cup-rank-own')?.textContent).toContain('10.045s'))
-    expect(remounted.element.querySelector('.arcade-garage')?.textContent).toContain('Red · Stock')
+    expect(action(remounted.element, 'car-red').getAttribute('aria-pressed')).toBe('true')
     expect(remounted.element.querySelectorAll('.cup-track-row')).toHaveLength(1)
     expect(remounted.element.querySelector('.cup-track-row')?.classList.contains('cup-rank-own')).toBe(true)
     expect(remounted.element.querySelectorAll('.cup-racer-score')).toHaveLength(1)
@@ -208,7 +258,7 @@ describe('Arcade play', () => {
     expect(remounted.element.querySelectorAll('.cup-track-row .cup-leaderboard-avatar')).toHaveLength(1)
     expect(remounted.element.querySelector('.cup-hero-podium-score')?.textContent).toBe('10.045s')
     expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('Fast')
-    expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('Green · Stock')
+    expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('Rally hatch · Stock')
     expect(remounted.element.querySelector('.cup-track-row')?.textContent).toContain('10.045s')
     const replay = action(remounted.element, 'arcade-play')
     expect(replay.disabled).toBe(false)

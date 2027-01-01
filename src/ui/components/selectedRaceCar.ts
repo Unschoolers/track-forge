@@ -1,3 +1,4 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { CAR_SPECS } from '@/domain/config'
 import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { carAppearanceLabels, carArtworkKey, createCarArtwork } from './carPicker'
@@ -20,7 +21,7 @@ export function createSelectedRaceCar() {
     previous = key
     const spec = CAR_SPECS[appearance.car]
     root.style.setProperty('--car-color', spec.color)
-    name.textContent = spec.name
+    name.textContent = vehicleBodyLabel(appearance.car)
     role.textContent = spec.role
 
     function updateFinish() {

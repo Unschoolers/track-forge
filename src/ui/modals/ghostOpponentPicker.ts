@@ -1,5 +1,5 @@
 import type { AppSnapshot } from '@/application/appState'
-import { CAR_SPECS } from '@/domain/config'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
@@ -11,7 +11,7 @@ function choice(action: string, select: () => void) {
   control.append(label, detail, target)
   function update(title: string, car: AppSnapshot['preferences']['car'], laps: number, time: number | null, selected: boolean) {
     label.textContent = title
-    detail.textContent = `${CAR_SPECS[car].name} · ${laps} ${laps === 1 ? 'lap' : 'laps'}`
+    detail.textContent = `${vehicleBodyLabel(car)} · ${laps} ${laps === 1 ? 'lap' : 'laps'}`
     target.textContent = time === null ? 'No time yet' : formatRaceTime(time)
     control.setAttribute('aria-pressed', String(selected))
   }

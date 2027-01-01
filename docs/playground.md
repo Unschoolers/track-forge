@@ -43,7 +43,7 @@ Studio checks the expected revision and Cosmos ETag. If a second admin window pu
 
 Each verified Arcade submission also checks the [daily and weekly medal targets](quests.md#drift-and-arcade), including scores below the personal best. The server uses the submission time and course revision. A retry from an earlier UTC day may update the leaderboard but skips current quest credit. The Arcade proof still contains only the existing driving data.
 
-Choose any car in Arcade. Its saved Garage tuning applies for the run. Each course revision has one leaderboard across all cars. Each personal best records the driver, car and exact stat allocation or Stock. A slower retry leaves the original setup intact. Editor previews use the driver's car and tuning. Pause freezes the run. Restart discards the input recording. Automatic recovery still follows the car rules. Manual recovery is disabled during ranked Arcade attempts.
+Choose any car in Arcade. The five bars on each car show its saved Race tuning. **Tune** opens that car in the Garage and **Appearance** opens its paint and skins. Back returns to the same game and selected car. The run uses the saved Race setup. Drift has its own four settings. Each course revision has one leaderboard across all cars. Each personal best records the driver, car and exact stat allocation or Stock. A slower retry leaves the original setup intact. Editor previews use the driver's car and tuning. Pause freezes the run. Restart discards the input recording. Automatic recovery still follows the car rules. Manual recovery is disabled during ranked Arcade attempts.
 
 | Game | Eligible run | Rank order |
 | --- | --- | --- |

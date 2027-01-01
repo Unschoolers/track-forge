@@ -116,11 +116,11 @@ describe('Shared race preparation', () => {
     const pickup = modal.querySelector('[data-car="yellow"]')
     const ledger = { ...newQuestLedger(0), paintGarage: { yellow: { owned: ['blue'], equipped: 'blue' } } } as const
     createRaceSetupModal({ ...state, quests: { ledger, error: null } }, callbacks, null, { flyover: undefined, availableSetups: [], existing: modal })
-    expect(pickup?.getAttribute('aria-label')).toBe('Yellow, Blue paint')
+    expect(pickup?.getAttribute('aria-label')).toBe('Pickup, Blue paint')
     expect(pickup?.querySelector('.car-choice-paint')?.textContent).toBe('Blue paint')
     createRaceSetupModal(state, callbacks, null, { flyover: undefined, availableSetups: [], existing: modal })
     expect(modal.querySelector('[data-car="yellow"]')).toBe(pickup)
-    expect(pickup?.hasAttribute('aria-label')).toBe(false)
+    expect(pickup?.getAttribute('aria-label')).toBe('Pickup')
     expect(pickup?.querySelector('.car-choice-paint')).toBeNull()
   })
 
@@ -402,7 +402,7 @@ describe('Ghost Race setup', () => {
 
   it('indicates the saved ghost car without redundant explanatory copy', () => {
     const modal = createRaceSetupModal(state, actions(), { kind: 'different-setup', setup: { car: 'green', laps: 1 } })
-    expect(modal.textContent).not.toContain('Saved ghost: Green · 1 lap')
+    expect(modal.textContent).not.toContain('Saved ghost: Rally hatch · 1 lap')
     expect(modal.querySelector('[data-car="green"] .setup-ghost-indicator')).not.toBeNull()
     expect(modal.querySelector('[data-race-laps] .setup-ghost-indicator')).toBeNull()
     expect(modal.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')?.dataset.availableModes).not.toContain('ghost')
@@ -440,7 +440,7 @@ describe('Ghost Race setup', () => {
     const modal = createRaceSetupModal(initial, callbacks, 63)
     const tap = (name: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)?.click()
     const creator = modal.querySelector('[data-action="ghost-creator"]')
-    expect(creator?.textContent).toContain('Red · 1 lap')
+    expect(creator?.textContent).toContain('Muscle car · 1 lap')
     expect(creator?.textContent).toContain('01:01.250')
     expect(creator?.getAttribute('aria-pressed')).toBe('false')
     expect(modal.querySelector('[data-action="ghost-personal"]')?.textContent).toContain('01:03.000')
@@ -748,7 +748,7 @@ it('shows read-only friend challenge settings and keeps garage and start availab
       conditions: { difficulty: 'hard' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
   const callbacks = { ...actions(), weather: vi.fn(), garage: vi.fn(), showGhost: vi.fn() }
   const modal = createRaceSetupModal({ ...state, currentTrack: challenged }, callbacks)
-  expect(modal.querySelector('.selected-car-name')?.textContent).toBe('Red')
+  expect(modal.querySelector('.selected-car-name')?.textContent).toBe('Muscle car')
   modal.querySelector<HTMLButtonElement>('[data-action="toggle-show-ghost"]')?.click()
   expect(callbacks.showGhost).toHaveBeenCalledExactlyOnceWith(false)
   expect(modal.textContent).toContain('Locked race settings')

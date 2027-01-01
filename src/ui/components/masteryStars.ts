@@ -4,7 +4,7 @@ import { emptyTrackMastery, masteryObjectiveStates, masteryStars, type TrackMast
 import type { DriftSkillGoal } from '@/domain/race/driftSkillGoal'
 import { driftMasteryStars, soloDriftObjectives, soloDriftStars, type DriftMastery } from '@/domain/progression/driftMastery'
 import { CAR_IDS, type CarId } from '@/domain/carId'
-import { CAR_SPECS } from '@/domain/config'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { Track } from '@/domain/model'
 import { button, createUiSurface, element } from '@/ui/dom'
 
@@ -58,18 +58,18 @@ function driftCarGoal(mastery: DriftMastery | undefined, selected: CarId) {
   const bests = mastery?.soloBests
   const next = bests?.[selected] ? CAR_IDS.find(car => !bests[car]) : selected
   const count = Object.keys(bests ?? {}).length
-  return { label: next ? `Score with ${CAR_SPECS[next].name} · ${count}/4 cars` : 'Scored with all four cars',
+  return { label: next ? `Score with the ${vehicleBodyLabel(next).toLowerCase()} · ${count}/4 cars` : 'Scored with all four cars',
     short: `${count}/4` }
 }
 
 export function driftObjectives(mastery: DriftMastery | undefined, car: CarId, goal?: DriftSkillGoal) {
   const states = soloDriftObjectives(mastery)
   const best = mastery?.soloBests?.[car]
-  const challenge = best ? `Beat ${best.toLocaleString('en-US')} pts with ${CAR_SPECS[car].name}` : 'Beat a verified car best'
+  const challenge = best ? `Beat ${best.toLocaleString('en-US')} pts with the ${vehicleBodyLabel(car).toLowerCase()}` : 'Beat a verified car best'
   const skill = goal === 'finish' ? { label: 'Drift across the finish line', short: 'Slide' }
     : { label: 'Bank a 2× combo', short: '2×' }
   return [
-    { label: `Finish with points in ${CAR_SPECS[car].name}`, short: 'Finish', earned: states.finish },
+    { label: `Finish with points in the ${vehicleBodyLabel(car).toLowerCase()}`, short: 'Finish', earned: states.finish },
     { ...skill, earned: states.skill },
     { label: 'Stay inside the cones without recovery', short: 'Clean', earned: states.clean },
     { label: challenge, short: 'PB', earned: states.improved },
