@@ -81,6 +81,7 @@ import { createSeasonSoundtrack, type MusicTrack } from '@/infrastructure/feedba
 import remixMusic from '@/assets/music/turbo-arpeggio-remix.mp3?url&no-inline'
 import cityMusic from '@/assets/music/cityscape-race.mp3?url&no-inline'
 import desertMusic from '@/assets/music/desert-race.mp3?url&no-inline'
+import editorMusic from '@/assets/music/felt-and-string.mp3?url&no-inline'
 import menuMusic from '@/assets/music/main-menu.mp3?url&no-inline'
 import grassMusic from '@/assets/music/grass-race.mp3?url&no-inline'
 import kidsRoomMusic from '@/assets/music/kids-room-race.mp3?url&no-inline'
@@ -128,6 +129,7 @@ const seasonSoundtrack = createSeasonSoundtrack((track, gain) => music.setTrack(
 const music = new BrowserMusicPlayer<NonNullable<MusicTrack>>({
   [REMIX_TRACK]: remixMusic,
   menu: menuMusic,
+  editor: editorMusic,
   grass: grassMusic,
   cityscape: cityMusic,
   desert: desertMusic,

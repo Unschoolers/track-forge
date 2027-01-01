@@ -59,3 +59,9 @@ The race bank also holds four original engine loops generated with Sound. Each s
 During a launch, listen for a short interruption in power as the pitch falls, then a return to full load. A held pedal at constant speed should settle to a quieter tone. A throttle lift alone should leave the gear unchanged. Brake hard for a slower corner and listen for short rev matches. Try the same corner with an opponent alongside, then pause, resume and restart. Check that no opponent or shifting sound carries across the pause.
 
 All shift timing uses the Web Audio clock. The audio gearbox reads speed, pedal and steering input and never writes to the simulation or replay.
+
+## Track Editor music
+
+Open a track from Home. The menu song should keep playing while **Felt and String** loads, then crossfade into it over 1.5 seconds. Opening the editor menu or changing tools should leave the song playing from the same position.
+
+Tap **Drive** to hear the environment soundtrack. Return to **Edit** and listen for the editor song to fade back in where it left off. Exit to Home to hear the current menu song again. The Music slider controls all three.
