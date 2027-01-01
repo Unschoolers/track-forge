@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { naturalSceneryTransform } from '@/application/editor/naturalSceneryTransform'
-import {
-  EditorInputController,
-  type EditorCamera,
-} from '@/phaser/input/editorInput'
+import type { EditorCamera, TerrainBrush } from '@/phaser/input/editorInput'
 import { applyEditorCommand, createEditorState, reduceEditor } from '@/domain/editor/editorState'
 import {
   planTerrainPaint,
@@ -19,6 +16,7 @@ import type { RoadDecorationBrush } from '@/domain/track/roadDecoration'
 import { editorDecorationPalette } from '@/presentation/environments/zones'
 import type { SceneryVariant } from '@/domain/track/sceneryTransform'
 import { requireFixture } from '../fixtures/requireFixture'
+import { createEditorInput, createEditorInputFixture, type EditorInputFixtureOptions } from '../fixtures/visualEditorInput'
 
 function decorationEditor(points: readonly TrackPoint[], routeKind: RouteKind = 'point-to-point') {
   let editor = createEditorState(points, [], undefined, undefined, { routeKind })
@@ -26,11 +24,15 @@ function decorationEditor(points: readonly TrackPoint[], routeKind: RouteKind = 
   const geometry = new TrackGeometryService()
   const path = () => geometry.get(editor).path
   const dispatch = (command: Parameters<typeof reduceEditor>[1]) => { editor = reduceEditor(editor, command) }
-  const input = new EditorInputController({
-    camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'decorate', surface: () => 'street',
+  const input = createEditorInput({
+    tool: () => 'decorate',
     decoration: () => brush ?? 'crosswalk', editor: () => editor, path, dispatch,
   })
   return { input, editor: () => editor, path, dispatch, setBrush: (choice: RoadDecorationBrush) => { brush = choice } }
+}
+
+function terrainEditor(brush: TerrainBrush, options: Omit<EditorInputFixtureOptions, 'tool' | 'terrainBrush'> = {}) {
+  return createEditorInputFixture({ ...options, tool: () => 'terrain', terrainBrush: () => ({ ...brush }) })
 }
 
 const straightDecorationRoad = [0, 100, 200, 300, 400].map(x => ({ x, y: 0, surface: 'ice' as const }))
@@ -74,8 +76,8 @@ describe('road decoration brush', () => {
   it('stamps the first permitted brush when the saved selection is unavailable', () => {
     let editor = createEditorState(straightDecorationRoad, [], undefined, undefined, { environmentId: 'kids-room' })
     const geometry = new TrackGeometryService()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'decorate', surface: () => 'street',
+    const input = createEditorInput({
+      tool: () => 'decorate',
       decoration: () => editorDecorationPalette(editor, 'bus-stop').brush,
       editor: () => editor, path: () => geometry.get(editor).path,
       dispatch: command => { editor = reduceEditor(editor, command) },
@@ -121,18 +123,8 @@ describe('road decoration brush', () => {
 
 describe('EditorInputController', () => {
   it('previews and commits a level-two terrain stroke as one gesture', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill2', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const draft = terrainEditor({ kind: 'hill2', radius: 48 })
+    const { input, dispatch } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     const preview = input.terrainImpactPreview()
@@ -150,27 +142,19 @@ describe('EditorInputController', () => {
       'paint-terrain',
       'end-gesture',
     ])
-    expect(editor.terrain.cells.find(cell => cell.column === 0 && cell.row === 0))
+    expect(draft.editor.terrain.cells.find(cell => cell.column === 0 && cell.row === 0))
       .toMatchObject({ kind: 'hill', level: 2 })
-    expect(reduceEditor(editor, { type: 'undo' }).terrain).toEqual(EMPTY_TERRAIN)
+    expect(reduceEditor(draft.editor, { type: 'undo' }).terrain).toEqual(EMPTY_TERRAIN)
   })
 
   it('treats painting level two over an existing level-one hill as a real edit', () => {
     const levelOne = normalizeTerrain({
       cells: [{ column: 0, row: 0, kind: 'hill' }],
     })
-    let editor = createEditorState([], [], undefined, levelOne)
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
+    const draft = terrainEditor({ kind: 'hill2', radius: 48 }, {
+      initial: createEditorState([], [], undefined, levelOne),
     })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill2', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const { input } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     expect(input.terrainImpactPreview()?.dirtyCells).toContainEqual({ column: 0, row: 0 })
@@ -183,13 +167,13 @@ describe('EditorInputController', () => {
     })
     input.pointerUp({ id: 1, x: 16, y: 16 })
 
-    expect(editor.terrain.cells).toContainEqual({
+    expect(draft.editor.terrain.cells).toContainEqual({
       column: 0,
       row: 0,
       kind: 'hill',
       level: 2,
     })
-    expect(reduceEditor(editor, { type: 'undo' }).terrain).toEqual(levelOne)
+    expect(reduceEditor(draft.editor, { type: 'undo' }).terrain).toEqual(levelOne)
   })
 
   it('adds just one point on a road tap, not on drag or off-road tap; undo restores the road', () => {
@@ -198,22 +182,22 @@ describe('EditorInputController', () => {
       { x: 200, y: 0, surface: 'street' as const },
       { x: 200, y: 200, surface: 'street' as const },
     ]
-    let editor = createEditorState(points, [], undefined, undefined, { routeKind: 'point-to-point' })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'insert', surface: () => 'street',
-      editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) },
+    const draft = createEditorInputFixture({
+      initial: createEditorState(points, [], undefined, undefined, { routeKind: 'point-to-point' }),
+      tool: () => 'insert',
     })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 70, y: 12 })
     input.pointerMove({ id: 1, x: 110, y: 12 })
     input.pointerUp({ id: 1, x: 110, y: 12 })
-    expect(editor.points).toHaveLength(4)
-    expect(editor.points[1]).toMatchObject({ x: 70, y: 0, surface: 'dirt' })
-    expect(editor.history).toHaveLength(1)
+    expect(draft.editor.points).toHaveLength(4)
+    expect(draft.editor.points[1]).toMatchObject({ x: 70, y: 0, surface: 'dirt' })
+    expect(draft.editor.history).toHaveLength(1)
     input.pointerDown({ id: 2, x: 70, y: 120 })
     input.pointerUp({ id: 2, x: 70, y: 120 })
-    expect(editor.points).toHaveLength(4)
-    editor = reduceEditor(editor, { type: 'undo' })
-    expect(editor.points).toEqual(points)
+    expect(draft.editor.points).toHaveLength(4)
+    draft.editor = reduceEditor(draft.editor, { type: 'undo' })
+    expect(draft.editor.points).toEqual(points)
   })
 
   it('cancels a pending insertion when a second finger starts navigation', () => {
@@ -221,26 +205,26 @@ describe('EditorInputController', () => {
       { x: 0, y: 0, surface: 'street' as const },
       { x: 200, y: 0, surface: 'street' as const },
     ]
-    let editor = createEditorState(points, [], undefined, undefined, { routeKind: 'point-to-point' })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'insert', surface: () => 'street',
-      editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) },
+    const draft = createEditorInputFixture({
+      initial: createEditorState(points, [], undefined, undefined, { routeKind: 'point-to-point' }),
+      tool: () => 'insert',
     })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 80, y: 0 })
-    expect(editor.points).toHaveLength(3)
+    expect(draft.editor.points).toHaveLength(3)
     input.pointerDown({ id: 2, x: 140, y: 0 })
     input.pointerUp({ id: 1, x: 80, y: 0 })
     input.pointerUp({ id: 2, x: 140, y: 0 })
-    expect(editor.points).toEqual(points)
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.points).toEqual(points)
+    expect(draft.editor.history).toHaveLength(0)
   })
 
   it('places and removes a Checkpoint on the road with a tap', () => {
     const points = [{ x: 0, y: 0, surface: 'street' as const }, { x: 1_200, y: 0, surface: 'street' as const }]
     let editor = createEditorState(points, [], undefined, undefined, { routeKind: 'point-to-point' })
     const geometry = new TrackGeometryService()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'checkpoint', surface: () => 'street',
+    const input = createEditorInput({
+      tool: () => 'checkpoint',
       editor: () => editor, path: () => geometry.get(editor).path,
       dispatch: command => { editor = reduceEditor(editor, command) },
     })
@@ -258,8 +242,8 @@ describe('EditorInputController', () => {
     const editor = createEditorState([], [{ x: 100, y: 100 }])
     const onScenerySelected = vi.fn()
     const dispatch = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
+    const input = createEditorInput({
+      tool: () => 'tree',
       sceneryChoice: () => 'grass-log', inspectingScenery: () => true,
       editor: () => editor, dispatch, onScenerySelected,
     })
@@ -276,35 +260,38 @@ describe('EditorInputController', () => {
 
   it('previews and commits a scenery drag at the final pointer position with its grab offset', () => {
     const original = { kind: 'desert-cactus', x: 100, y: 100, variant: 1 } as const
-    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [original] })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
-      sceneryChoice: () => 'desert-cactus', sceneryVariant: () => 3,
-      editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) },
+    const draft = createEditorInputFixture({
+      initial: createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [original] }),
+      tool: () => 'tree',
+      sceneryChoice: () => 'desert-cactus',
+      sceneryVariant: () => 3,
     })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 105, y: 103 })
     input.pointerMove({ id: 1, x: 135, y: 133 })
     expect(input.sceneryPreview()).toEqual({ type: 'prop', index: 0, position: { x: 130, y: 130 } })
     input.pointerUp({ id: 1, x: 155, y: 153 })
-    expect(editor.scenery).toEqual([{ ...original, x: 150, y: 150 }])
-    expect(editor.history).toHaveLength(1)
-    expect(reduceEditor(editor, { type: 'undo' }).scenery[0]).toEqual(original)
+    expect(draft.editor.scenery).toEqual([{ ...original, x: 150, y: 150 }])
+    expect(draft.editor.history).toHaveLength(1)
+    expect(reduceEditor(draft.editor, { type: 'undo' }).scenery[0]).toEqual(original)
   })
 
   it('selects a scaled tree by its enlarged visible canopy without placing another tree', () => {
-    let editor = createEditorState([], [{ x: 100, y: 100, scale: 1.5, rotation: 90 }])
+    const initial = createEditorState([], [{ x: 100, y: 100, scale: 1.5, rotation: 90 }])
     const onScenerySelected = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
-      sceneryChoice: () => 'tree', editor: () => editor,
-      dispatch: command => { editor = reduceEditor(editor, command) }, onScenerySelected,
+    const draft = createEditorInputFixture({
+      initial,
+      tool: () => 'tree',
+      sceneryChoice: () => 'tree',
+      onScenerySelected,
     })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 180, y: 100 })
     expect(onScenerySelected).not.toHaveBeenCalled()
     input.pointerUp({ id: 1, x: 180, y: 100 })
     expect(onScenerySelected).toHaveBeenCalledWith({ type: 'tree', index: 0 })
-    expect(editor.trees).toHaveLength(1)
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.trees).toHaveLength(1)
+    expect(draft.editor.history).toHaveLength(0)
   })
 
   it.each([
@@ -316,8 +303,8 @@ describe('EditorInputController', () => {
     })
     const onScenerySelected = vi.fn()
     const dispatch = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
+    const input = createEditorInput({
+      tool: () => 'tree',
       sceneryChoice: () => kind, editor: () => editor, dispatch, onScenerySelected,
     })
     // Only the upright cactus keeps its corner. Only the rotated bin reaches its tip.
@@ -329,100 +316,117 @@ describe('EditorInputController', () => {
   })
 
   it('cancels a scenery move on pinch', () => {
-    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'desert-cactus', x: 100, y: 100 }] })
-    const input = new EditorInputController({ camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street', sceneryChoice: () => 'desert-cactus', editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) } })
+    const draft = createEditorInputFixture({
+      initial: createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'desert-cactus', x: 100, y: 100 }] }),
+      tool: () => 'tree',
+      sceneryChoice: () => 'desert-cactus',
+    })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 100, y: 100 })
     input.pointerMove({ id: 1, x: 140, y: 140 })
     input.pointerDown({ id: 2, x: 160, y: 140 })
     expect(input.sceneryPreview()).toBeNull()
-    expect(editor.scenery[0]).toEqual({ kind: 'desert-cactus', x: 100, y: 100 })
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.scenery[0]).toEqual({ kind: 'desert-cactus', x: 100, y: 100 })
+    expect(draft.editor.history).toHaveLength(0)
   })
 
   it('moves trees and cancels invalid drops without adding history', () => {
     const terrain = normalizeTerrain({ cells: [{ column: 4, row: 4, kind: 'water' }] })
-    let editor = createEditorState([], [{ x: 50, y: 50 }], undefined, terrain)
-    const input = new EditorInputController({ camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street', sceneryChoice: () => 'tree', editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) } })
+    const draft = createEditorInputFixture({
+      initial: createEditorState([], [{ x: 50, y: 50 }], undefined, terrain),
+      tool: () => 'tree',
+      sceneryChoice: () => 'tree',
+    })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 50, y: 50 })
     input.pointerMove({ id: 1, x: 80, y: 80 })
     expect(input.sceneryPreview()).toEqual({ type: 'tree', index: 0, position: { x: 80, y: 80 } })
     input.pointerMove({ id: 1, x: 100, y: 110 })
     expect(input.sceneryPreview()).toEqual({ type: 'tree', index: 0, position: { x: 100, y: 110 } })
     input.pointerUp({ id: 1, x: 144, y: 144 })
-    expect(editor.trees).toEqual([{ x: 50, y: 50 }])
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.trees).toEqual([{ x: 50, y: 50 }])
+    expect(draft.editor.history).toHaveLength(0)
     input.pointerDown({ id: 2, x: 50, y: 50 })
     input.pointerMove({ id: 2, x: 80, y: 80 })
     input.pointerMove({ id: 2, x: 100, y: 110 })
     input.pointerCancel(2)
-    expect(editor.trees).toEqual([{ x: 50, y: 50 }])
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.trees).toEqual([{ x: 50, y: 50 }])
+    expect(draft.editor.history).toHaveLength(0)
     input.pointerDown({ id: 3, x: 50, y: 50 })
     input.pointerMove({ id: 3, x: 80, y: 80 })
     input.pointerMove({ id: 3, x: 85, y: 85 })
     input.pointerUp({ id: 3, x: 90, y: 90 })
-    expect(editor.trees).toEqual([{ x: 90, y: 90 }])
-    expect(editor.history).toHaveLength(1)
-    expect(reduceEditor(editor, { type: 'undo' }).trees).toEqual([{ x: 50, y: 50 }])
+    expect(draft.editor.trees).toEqual([{ x: 90, y: 90 }])
+    expect(draft.editor.history).toHaveLength(1)
+    expect(reduceEditor(draft.editor, { type: 'undo' }).trees).toEqual([{ x: 50, y: 50 }])
   })
 
   it('erases only visible scenery and places on empty ground', () => {
     let choice: 'erase-scenery' | 'desert-cactus' = 'erase-scenery'
-    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'city-house', x: 100, y: 100 }, { kind: 'desert-cactus', x: 200, y: 200 }] })
-    const input = new EditorInputController({ camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street', sceneryChoice: () => choice, editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) } })
+    const draft = createEditorInputFixture({
+      initial: createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'city-house', x: 100, y: 100 }, { kind: 'desert-cactus', x: 200, y: 200 }] }),
+      tool: () => 'tree',
+      sceneryChoice: () => choice,
+    })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 100, y: 100 }); input.pointerUp({ id: 1, x: 100, y: 100 })
-    expect(editor.scenery).toHaveLength(2)
+    expect(draft.editor.scenery).toHaveLength(2)
     input.pointerDown({ id: 2, x: 200, y: 200 }); input.pointerUp({ id: 2, x: 200, y: 200 })
-    expect(editor.scenery).toEqual([{ kind: 'city-house', x: 100, y: 100 }])
+    expect(draft.editor.scenery).toEqual([{ kind: 'city-house', x: 100, y: 100 }])
     choice = 'desert-cactus'
     input.pointerDown({ id: 3, x: 300, y: 300 }); input.pointerUp({ id: 3, x: 300, y: 300 })
-    expect(editor.scenery[1]).toEqual({ kind: 'desert-cactus', x: 300, y: 300, ...naturalSceneryTransform('desert-cactus', { x: 300, y: 300 }) })
+    expect(draft.editor.scenery[1]).toEqual({ kind: 'desert-cactus', x: 300, y: 300, ...naturalSceneryTransform('desert-cactus', { x: 300, y: 300 }) })
   })
 
   it('places pinned tree and prop appearances and discards taps held across a brush change', () => {
-    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert' })
+    const initial = createEditorState([], [], undefined, undefined, { environmentId: 'desert' })
     let choice: 'tree' | 'desert-cactus' = 'tree'
     let variant: SceneryVariant = 2
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street',
-      sceneryChoice: () => choice, sceneryVariant: () => variant,
-      editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) },
+    const draft = createEditorInputFixture({
+      initial,
+      tool: () => 'tree',
+      sceneryChoice: () => choice,
+      sceneryVariant: () => variant,
     })
+    const { input } = draft
     const stale = { id: 1, x: 100, y: 100 }
     input.pointerDown(stale)
     variant = 3
     input.pointerUp(stale)
-    expect(editor.trees).toEqual([])
+    expect(draft.editor.trees).toEqual([])
 
     input.pointerDown(stale)
     input.pointerUp(stale)
-    expect(editor.trees).toEqual([{ x: 100, y: 100, variant: 3 }])
+    expect(draft.editor.trees).toEqual([{ x: 100, y: 100, variant: 3 }])
 
     choice = 'desert-cactus'
     variant = 4
     const prop = { id: 2, x: 300, y: 300 }
     input.pointerDown(prop)
     input.pointerUp(prop)
-    expect(editor.scenery).toEqual([{ kind: 'desert-cactus', x: 300, y: 300, variant: 4 }])
+    expect(draft.editor.scenery).toEqual([{ kind: 'desert-cactus', x: 300, y: 300, variant: 4 }])
   })
 
   it('discards a move when its source changes during the gesture', () => {
-    let editor = createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'desert-cactus', x: 100, y: 100 }] })
-    const input = new EditorInputController({ camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'tree', surface: () => 'street', sceneryChoice: () => 'desert-cactus', editor: () => editor, dispatch: command => { editor = reduceEditor(editor, command) } })
+    const draft = createEditorInputFixture({
+      initial: createEditorState([], [], undefined, undefined, { environmentId: 'desert', scenery: [{ kind: 'desert-cactus', x: 100, y: 100 }] }),
+      tool: () => 'tree',
+      sceneryChoice: () => 'desert-cactus',
+    })
+    const { input } = draft
     input.pointerDown({ id: 1, x: 100, y: 100 })
     input.pointerMove({ id: 1, x: 140, y: 140 })
-    editor = { ...editor, scenery: [{ kind: 'desert-cactus', x: 200, y: 200 }], gestureStart: null }
+    draft.editor = { ...draft.editor, scenery: [{ kind: 'desert-cactus', x: 200, y: 200 }], gestureStart: null }
     input.pointerUp({ id: 1, x: 150, y: 150 })
-    expect(editor.scenery[0]).toEqual({ kind: 'desert-cactus', x: 200, y: 200 })
+    expect(draft.editor.scenery[0]).toEqual({ kind: 'desert-cactus', x: 200, y: 200 })
   })
   it('translates draw gestures into world-space editor commands', () => {
     const dispatch = vi.fn()
     const camera: EditorCamera = { x: 10, y: 20, zoom: 2 }
-    const input = new EditorInputController({
+    const input = createEditorInput({
       camera,
       tool: () => 'draw',
       surface: () => 'dirt',
-      editor: () => createEditorState(),
       dispatch,
     })
 
@@ -503,11 +507,9 @@ describe('EditorInputController', () => {
   it('pans and clamps zoom without emitting editor mutations', () => {
     const dispatch = vi.fn()
     const camera: EditorCamera = { x: 0, y: 0, zoom: 1 }
-    const input = new EditorInputController({
+    const input = createEditorInput({
       camera,
       tool: () => 'pan',
-      surface: () => 'street',
-      editor: () => createEditorState(),
       dispatch,
     })
 
@@ -525,13 +527,10 @@ describe('EditorInputController', () => {
     const viewport = { width: 390, height: 844 }
     const floor = 844 / 25_000
     const camera: EditorCamera = { x: 0, y: 0, zoom: 0.08 }
-    const input = new EditorInputController({
+    const input = createEditorInput({
       camera,
       viewport: () => viewport,
       tool: () => 'pan',
-      surface: () => 'street',
-      editor: () => createEditorState(),
-      dispatch: vi.fn(),
     })
     input.zoomBy(-10)
     expect(camera.zoom).toBeCloseTo(floor)
@@ -549,12 +548,10 @@ describe('EditorInputController', () => {
   it('pinches around the gesture midpoint without painting, then requires a fresh touch', () => {
     const dispatch = vi.fn()
     const camera: EditorCamera = { x: 0, y: 0, zoom: 1 }
-    const input = new EditorInputController({
+    const input = createEditorInput({
       camera,
       viewport: () => ({ width: 200, height: 200 }),
       tool: () => 'draw',
-      surface: () => 'street',
-      editor: () => createEditorState(),
       dispatch,
     })
     input.pointerDown({ id: 1, x: 60, y: 100 })
@@ -579,32 +576,25 @@ describe('EditorInputController', () => {
   it.each(['draw', 'tree'] as const)(
     'rolls back a one-finger %s edit when a second finger starts navigation',
     (tool) => {
-      let editor = createEditorState()
-      const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-        editor = reduceEditor(editor, command)
-      })
-      const input = new EditorInputController({
-        camera: { x: 0, y: 0, zoom: 1 },
+      const draft = createEditorInputFixture({
         viewport: () => ({ width: 300, height: 300 }),
         tool: () => tool,
-        surface: () => 'street',
-        editor: () => editor,
-        dispatch,
       })
-      const original = editor
+      const { input, dispatch } = draft
+      const original = draft.editor
       input.pointerDown({ id: 1, x: 50, y: 50 })
       if (tool === 'draw') {
         input.pointerMove({ id: 1, x: 110, y: 50 })
       }
-      expect(editor.points.length + editor.trees.length).toBeGreaterThan(0)
+      expect(draft.editor.points.length + draft.editor.trees.length).toBeGreaterThan(0)
       input.pointerDown({ id: 2, x: 180, y: 50 })
       input.pointerMove({ id: 1, x: 30, y: 50 })
       input.pointerUp({ id: 1, x: 30, y: 50 })
       input.pointerUp({ id: 2, x: 180, y: 50 })
-      expect(editor.points).toEqual(original.points)
-      expect(editor.trees).toEqual(original.trees)
-      expect(editor.history).toEqual(original.history)
-      expect(editor.gestureStart).toBeNull()
+      expect(draft.editor.points).toEqual(original.points)
+      expect(draft.editor.trees).toEqual(original.trees)
+      expect(draft.editor.history).toEqual(original.history)
+      expect(draft.editor.gestureStart).toBeNull()
       expect(dispatch).toHaveBeenCalledWith({ type: 'cancel-gesture' })
     },
   )
@@ -616,10 +606,8 @@ describe('EditorInputController', () => {
     })
     editor = reduceEditor(editor, { type: 'undo' })
     expect(editor.future).toHaveLength(1)
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
+    const input = createEditorInput({
       tool: () => 'draw',
-      surface: () => 'street',
       editor: () => editor,
       dispatch: (command) => { editor = reduceEditor(editor, command) },
     })
@@ -643,7 +631,7 @@ describe('EditorInputController', () => {
       ],
       [{ x: 60, y: 60 }],
     )
-    const input = new EditorInputController({
+    const input = createEditorInput({
       camera,
       tool: () => tool,
       surface: () => 'mixed',
@@ -686,47 +674,45 @@ describe('EditorInputController', () => {
   })
 
   it('selects through finger jitter without moving a point, and allows selection after a deliberate drag', () => {
-    let editor = createEditorState([
+    const initial = createEditorState([
       { x: 0, y: 0, surface: 'street' },
       { x: 120, y: 0, surface: 'street' },
       { x: 120, y: 120, surface: 'street' },
     ])
     const onPointSelected = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
+    const draft = createEditorInputFixture({
+      initial,
       tool: () => 'select',
-      surface: () => 'street',
-      editor: () => editor,
-      dispatch: command => { editor = reduceEditor(editor, command) },
       onPointSelected,
     })
+    const { input } = draft
 
     // A tap near the control point can wobble without starting a move.
     input.pointerDown({ id: 1, x: 35, y: 0 })
     input.pointerMove({ id: 1, x: 39, y: 2 })
     input.pointerUp({ id: 1, x: 39, y: 2 })
-    expect(editor.points[0]).toMatchObject({ x: 0, y: 0 })
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.points[0]).toMatchObject({ x: 0, y: 0 })
+    expect(draft.editor.history).toHaveLength(0)
     expect(onPointSelected).toHaveBeenLastCalledWith(0)
 
     // Intentional movement still edits exactly once in the undo history.
     input.pointerDown({ id: 2, x: 0, y: 0 })
     input.pointerMove({ id: 2, x: 5, y: 2 })
-    expect(editor.points[0]).toMatchObject({ x: 0, y: 0 })
+    expect(draft.editor.points[0]).toMatchObject({ x: 0, y: 0 })
     input.pointerMove({ id: 2, x: 20, y: 4 })
     expect(input.roadPointPreview()).toEqual({ index: 0, position: { x: 20, y: 4 } })
-    expect(editor.points[0]).toMatchObject({ x: 0, y: 0 })
-    expect(editor.history).toHaveLength(0)
+    expect(draft.editor.points[0]).toMatchObject({ x: 0, y: 0 })
+    expect(draft.editor.history).toHaveLength(0)
     input.pointerUp({ id: 2, x: 23, y: 5 })
     expect(input.roadPointPreview()).toBeUndefined()
-    expect(editor.points[0]).toMatchObject({ x: 23, y: 5 })
-    expect(editor.history).toHaveLength(1)
+    expect(draft.editor.points[0]).toMatchObject({ x: 23, y: 5 })
+    expect(draft.editor.history).toHaveLength(1)
     expect(onPointSelected).toHaveBeenLastCalledWith(null)
 
     input.pointerDown({ id: 3, x: 20, y: 4 })
     input.pointerUp({ id: 3, x: 20, y: 4 })
     expect(onPointSelected).toHaveBeenLastCalledWith(0)
-    expect(editor.history).toHaveLength(1)
+    expect(draft.editor.history).toHaveLength(1)
   })
 
   it('discards a road drag on pinch and validates its final position only on release', () => {
@@ -740,9 +726,8 @@ describe('EditorInputController', () => {
       editor = result.state
       return result.rejection
     })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'select', surface: () => 'street', editor: () => editor, dispatch,
+    const input = createEditorInput({
+      tool: () => 'select', editor: () => editor, dispatch,
     })
     input.pointerDown({ id: 1, x: 0, y: 0 })
     input.pointerMove({ id: 1, x: -50, y: 0 })
@@ -774,10 +759,8 @@ describe('EditorInputController', () => {
       { x: 120, y: -100, surface: 'street' },
       { x: -120, y: -100, surface: 'street' },
     ])
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
+    const input = createEditorInput({
       tool: () => 'select',
-      surface: () => 'street',
       editor: () => editor,
       path: () =>
         new TrackGeometryService().get({
@@ -802,10 +785,8 @@ describe('EditorInputController', () => {
       { x: 100, y: 0, surface: 'street' },
       { x: 100, y: 100, surface: 'street' },
     ])
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
+    const input = createEditorInput({
       tool: () => 'structure',
-      surface: () => 'street',
       structure: () => 'overpass',
       editor: () => editor,
       dispatch,
@@ -823,13 +804,10 @@ describe('EditorInputController', () => {
 
   it('previews world-space terrain cells independently of zoom', () => {
     const camera: EditorCamera = { x: 0, y: 0, zoom: 1 }
-    const input = new EditorInputController({
+    const input = createEditorInput({
       camera,
       tool: () => 'terrain',
-      surface: () => 'street',
       terrainBrush: () => ({ kind: 'hill', radius: 48 }),
-      editor: () => createEditorState(),
-      dispatch: vi.fn(),
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
@@ -842,12 +820,9 @@ describe('EditorInputController', () => {
 
   it('commits one deduplicated terrain batch before ending on pointer-up', () => {
     const dispatch = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
+    const input = createEditorInput({
       tool: () => 'terrain',
-      surface: () => 'street',
       terrainBrush: () => ({ kind: 'water', radius: 48 }),
-      editor: () => createEditorState(),
       dispatch,
     })
 
@@ -875,26 +850,16 @@ describe('EditorInputController', () => {
   })
 
   it('discards pending terrain painting on cancellation without an undo entry', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const draft = terrainEditor({ kind: 'hill', radius: 48 })
+    const { input, dispatch } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerCancel(1)
 
     expect(input.terrainImpactPreview()).toBeNull()
-    expect(editor.terrain).toEqual(EMPTY_TERRAIN)
-    expect(editor.history).toEqual([])
-    expect(reduceEditor(editor, { type: 'undo' })).toBe(editor)
+    expect(draft.editor.terrain).toEqual(EMPTY_TERRAIN)
+    expect(draft.editor.history).toEqual([])
+    expect(reduceEditor(draft.editor, { type: 'undo' })).toBe(draft.editor)
     expect(dispatch.mock.calls.map(([command]) => command.type)).toEqual([
       'begin-gesture',
       'cancel-gesture',
@@ -902,26 +867,16 @@ describe('EditorInputController', () => {
   })
 
   it('cancels pending terrain painting when a second pointer arrives', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill', radius: 96 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const draft = terrainEditor({ kind: 'hill', radius: 96 })
+    const { input, dispatch } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerDown({ id: 2, x: 48, y: 48 })
 
     expect(input.terrainImpactPreview()).toBeNull()
-    expect(editor.terrain).toEqual(EMPTY_TERRAIN)
-    expect(editor.history).toEqual([])
-    expect(reduceEditor(editor, { type: 'undo' })).toBe(editor)
+    expect(draft.editor.terrain).toEqual(EMPTY_TERRAIN)
+    expect(draft.editor.history).toEqual([])
+    expect(reduceEditor(draft.editor, { type: 'undo' })).toBe(draft.editor)
     expect(dispatch.mock.calls.map(([command]) => command.type)).toEqual([
       'begin-gesture',
       'cancel-gesture',
@@ -929,40 +884,20 @@ describe('EditorInputController', () => {
   })
 
   it('cancels an active terrain gesture without a caller-managed pointer id', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const draft = terrainEditor({ kind: 'hill', radius: 48 })
+    const { input } = draft
 
     input.pointerDown({ id: 7, x: 16, y: 16 })
     input.cancelActiveGesture()
 
     expect(input.terrainImpactPreview()).toBeNull()
-    expect(editor.gestureStart).toBeNull()
-    expect(editor.terrain).toEqual(EMPTY_TERRAIN)
+    expect(draft.editor.gestureStart).toBeNull()
+    expect(draft.editor.terrain).toEqual(EMPTY_TERRAIN)
   })
 
   it('sweeps sparse pointer samples into one continuous terrain transaction', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const draft = terrainEditor({ kind: 'hill', radius: 48 })
+    const { input } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerMove({ id: 1, x: 336, y: 16 })
@@ -970,33 +905,22 @@ describe('EditorInputController', () => {
     input.pointerUp({ id: 1, x: 336, y: 16 })
 
     const columns = new Set(
-      editor.terrain.cells
+      draft.editor.terrain.cells
         .filter(({ row }) => row === 0)
         .map(({ column }) => column),
     )
     for (let column = -1; column <= 11; column += 1) {
       expect(columns.has(column)).toBe(true)
     }
-    expect(preview?.cells).toHaveLength(editor.terrain.cells.length)
-    expect(preview && planTerrainPaint(preview.baseTerrain, preview.cells, preview.kind)).toMatchObject({ terrain: editor.terrain })
+    expect(preview?.cells).toHaveLength(draft.editor.terrain.cells.length)
+    expect(preview && planTerrainPaint(preview.baseTerrain, preview.cells, preview.kind)).toMatchObject({ terrain: draft.editor.terrain })
     expect(preview?.dirtyCells.length).toBeGreaterThan(0)
     expect(preview?.revision).toBeGreaterThan(1)
-    expect(editor.history).toHaveLength(1)
+    expect(draft.editor.history).toHaveLength(1)
   })
 
   it('keeps preview revisions monotonic across cancelled strokes', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const { input } = terrainEditor({ kind: 'hill', radius: 48 })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     const firstRevision = input.terrainImpactPreview()?.revision
@@ -1009,20 +933,11 @@ describe('EditorInputController', () => {
   })
 
   it('rejects an edge-crossing terrain stroke without a partial command', () => {
-    let editor = createEditorState()
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
     const onRejected = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'hill', radius: 48 }),
-      editor: () => editor,
-      dispatch,
+    const draft = terrainEditor({ kind: 'hill', radius: 48 }, {
       onRejected,
     })
+    const { input, dispatch } = draft
     const edge =
       TERRAIN_LIMITS.maximumCoordinate * EMPTY_TERRAIN.cellSize + 16
 
@@ -1035,8 +950,8 @@ describe('EditorInputController', () => {
     expect(
       dispatch.mock.calls.some(([command]) => command.type === 'paint-terrain'),
     ).toBe(false)
-    expect(editor.terrain).toBe(EMPTY_TERRAIN)
-    expect(editor.history).toEqual([])
+    expect(draft.editor.terrain).toBe(EMPTY_TERRAIN)
+    expect(draft.editor.history).toEqual([])
   })
 
   it('reuses cached sparse cells on unchanged terrain preview revisions', () => {
@@ -1047,19 +962,9 @@ describe('EditorInputController', () => {
         kind: 'hill',
       })),
     })
-    let editor = createEditorState([], [], undefined, terrain)
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
+    const initial = createEditorState([], [], undefined, terrain)
     const iteration = vi.spyOn(terrain.cells, Symbol.iterator)
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'water', radius: 48 }),
-      editor: () => editor,
-      dispatch,
-    })
+    const { input } = terrainEditor({ kind: 'water', radius: 48 }, { initial })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     expect(iteration).not.toHaveBeenCalled()
@@ -1096,16 +1001,8 @@ describe('EditorInputController', () => {
     ]
 
     for (const { terrain, kind } of cases) {
-      let editor = createEditorState([], [], undefined, terrain)
-      const input = new EditorInputController({
-        camera: { x: 0, y: 0, zoom: 1 },
-        tool: () => 'terrain',
-        surface: () => 'street',
-        terrainBrush: () => ({ kind, radius: 48 }),
-        editor: () => editor,
-        dispatch: (command) => {
-          editor = reduceEditor(editor, command)
-        },
+      const { input } = terrainEditor({ kind, radius: 48 }, {
+        initial: createEditorState([], [], undefined, terrain),
       })
       input.pointerDown({ id: 1, x: 16, y: 16 })
       const preview = input.terrainImpactPreview()
@@ -1130,20 +1027,12 @@ describe('EditorInputController', () => {
         kind: 'hill',
       })),
     })
-    let editor = createEditorState([], [], undefined, terrain)
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
     const onRejected = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
-      tool: () => 'terrain',
-      surface: () => 'street',
-      terrainBrush: () => ({ kind: 'water', radius: 48 }),
-      editor: () => editor,
-      dispatch,
+    const draft = terrainEditor({ kind: 'water', radius: 48 }, {
+      initial: createEditorState([], [], undefined, terrain),
       onRejected,
     })
+    const { input, dispatch } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerUp({ id: 1, x: 16, y: 16 })
@@ -1154,27 +1043,21 @@ describe('EditorInputController', () => {
     expect(
       dispatch.mock.calls.some(([command]) => command.type === 'paint-terrain'),
     ).toBe(false)
-    expect(editor.terrain).toBe(terrain)
-    expect(editor.history).toEqual([])
+    expect(draft.editor.terrain).toBe(terrain)
+    expect(draft.editor.history).toEqual([])
   })
 
   it('rejects in-water tree input with feedback while allowing dry placement', () => {
     const terrain = normalizeTerrain({
       cells: [{ column: 0, row: 0, kind: 'water' }],
     })
-    let editor = createEditorState([], [], undefined, terrain)
-    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
-      editor = reduceEditor(editor, command)
-    })
     const onRejected = vi.fn()
-    const input = new EditorInputController({
-      camera: { x: 0, y: 0, zoom: 1 },
+    const draft = createEditorInputFixture({
+      initial: createEditorState([], [], undefined, terrain),
       tool: () => 'tree',
-      surface: () => 'street',
-      editor: () => editor,
-      dispatch,
       onRejected,
     })
+    const { input } = draft
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerUp({ id: 1, x: 16, y: 16 })
@@ -1184,8 +1067,8 @@ describe('EditorInputController', () => {
     expect(onRejected).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'tree-in-water' }),
     )
-    expect(editor.trees).toEqual([{ x: 48, y: 16 }])
-    expect(editor.history).toHaveLength(1)
+    expect(draft.editor.trees).toEqual([{ x: 48, y: 16 }])
+    expect(draft.editor.history).toHaveLength(1)
   })
 })
 
@@ -1193,8 +1076,8 @@ function drawingEditor(points: readonly TrackPoint[] = []) {
   let editor = createEditorState(points)
   const geometry = new TrackGeometryService()
   const dispatch = (command: Parameters<typeof reduceEditor>[1]) => { editor = reduceEditor(editor, command) }
-  const input = new EditorInputController({
-    camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'draw', surface: () => 'street',
+  const input = createEditorInput({
+    tool: () => 'draw',
     editor: () => editor, dispatch,
   })
   return { input, editor: () => editor, path: () => geometry.get(editor).path, dispatch }
@@ -1210,8 +1093,8 @@ it('drags a recovery checkpoint to the road and undoes the drag as one gesture',
     routeKind: 'point-to-point', recoveryCheckpoints: [0.25],
   })
   const geometry = new TrackGeometryService()
-  const input = new EditorInputController({
-    camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'checkpoint', surface: () => 'street',
+  const input = createEditorInput({
+    tool: () => 'checkpoint',
     editor: () => editor, path: () => geometry.get(editor).path,
     dispatch: command => { editor = reduceEditor(editor, command) },
   })
@@ -1233,8 +1116,8 @@ it('cancels checkpoint dragging when a second finger begins panning', () => {
     routeKind: 'point-to-point', recoveryCheckpoints: [0.25],
   })
   const geometry = new TrackGeometryService()
-  const input = new EditorInputController({
-    camera: { x: 0, y: 0, zoom: 1 }, tool: () => 'checkpoint', surface: () => 'street',
+  const input = createEditorInput({
+    tool: () => 'checkpoint',
     editor: () => editor, path: () => geometry.get(editor).path,
     dispatch: command => { editor = reduceEditor(editor, command) },
   })

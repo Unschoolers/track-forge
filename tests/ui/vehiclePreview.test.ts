@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { afterEach, expect, it, vi } from 'vitest'
 import { bundledStudioSkins } from '@/domain/contentStudio/catalog'
 
@@ -16,10 +17,14 @@ vi.mock('@/presentation/vehicleArtwork', async importOriginal => {
 import { nearestLightMarker } from '@/ui/admin/contentStudio/lightAlignment'
 import { createStudioVehiclePreview } from '@/ui/admin/contentStudio/vehiclePreview'
 
+function vehicleCanvasTransforms() {
+  return { clearRect: vi.fn(), fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn() }
+}
+
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); draw.mockClear(); createTrack.mockReset() })
 it('renders artwork, adjusts lights by pointer and keyboard, and preserves controls on updates', async () => {
-  const context = { clearRect: vi.fn(), fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn() }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  const context = { ...vehicleCanvasTransforms(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn() }
+  mockCanvasContexts(() => context)
   const content = bundledStudioSkins()[0]
   if (!content) throw new Error('Missing bundled artwork')
   const onLightsChange = vi.fn()
@@ -55,7 +60,8 @@ it('renders artwork, adjusts lights by pointer and keyboard, and preserves contr
 })
 
 it('ignores an obsolete track failure after returning to Garage', async () => {
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect: vi.fn(), fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn() } as unknown as CanvasRenderingContext2D)
+  const context = vehicleCanvasTransforms()
+  mockCanvasContexts(() => context)
   const content = bundledStudioSkins()[0]; if (!content) throw new Error('Missing bundled artwork')
   let rejectTrack: (error: Error) => void = () => { throw new Error('Track was not started') }
   createTrack.mockImplementationOnce(() => new Promise((_, reject) => { rejectTrack = reject }))
@@ -71,7 +77,8 @@ it('ignores an obsolete track failure after returning to Garage', async () => {
 })
 
 it('destroys a ready track preview only once on repeated disposal', async () => {
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect: vi.fn(), fillRect: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn() } as unknown as CanvasRenderingContext2D)
+  const context = vehicleCanvasTransforms()
+  mockCanvasContexts(() => context)
   const content = bundledStudioSkins()[0]; if (!content) throw new Error('Missing bundled artwork')
   const stop = vi.fn(); createTrack.mockResolvedValueOnce(stop)
   const preview = createStudioVehiclePreview(content); document.body.append(preview)

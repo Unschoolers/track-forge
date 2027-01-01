@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
 
+import { raceFeedback } from '../fixtures/raceFeedback'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { AppSnapshot } from '@/application/appState'
 import type {
   RaceSessionPort,
   RaceSessionSnapshot,
 } from '@/application/race/raceSession'
-import { RaceSession } from '@/application/race/raceSession'
 import { raceLoadProgress } from '@/presentation/raceLoadProgress'
 import type { RaceStep } from '@/domain/race/raceEngine'
 import type { RaceControlsPort } from '@/application/ports/input'
-import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -18,48 +17,30 @@ import { DomUiHost } from '@/ui/uiHost'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import { RaceInputController } from '@/phaser/input/raceInput'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
+import { createRaceRecoveryFixture, createVisualRaceSession } from '../fixtures/visualRaceSession'
+import {
+  createAppUpdates,
+  createRaceControlsStub,
+  createRaceSessionStub,
+  createRaceSnapshot,
+  createUiControllerStub,
+} from './uiRuntime'
 
 const track = createStarterTrack(asTrackId('race-flow'), 1)
 
 function appSnapshot(
   overlay: AppSnapshot['overlay'] = { type: 'none' },
 ): AppSnapshot {
-  return {
-    mode: 'race',
-    paused: overlay.type === 'pause',
-    overlay,
-    tracks: [track],
-    currentTrack: track,
-    editor: createEditorState(track.points, track.trees),
-    editorUi: {
-      tool: 'draw',
-      surface: 'street',
-      structure: 'overpass',
-      terrainBrush: { mode: 'raise', radius: 48 },
-      grid: false,
-      cameraRequest: null,
-      selectedCrossing: null,
-      selectedPoint: null,
-    },
-    preferences: {
-      car: 'blue',
-      difficulty: 'normal',
-          audioEnabled: true,
-      hapticsEnabled: true,
-      dynamicZoomEnabled: true,
-    },
-    scoresByTrack: {},
-    notice: null,
-  }
+  return createAppSnapshot(track, { mode: 'race', paused: overlay.type === 'pause', overlay })
 }
 
 function raceSnapshot(
   overrides: Partial<RaceSessionSnapshot['telemetry']> = {},
 ): RaceSessionSnapshot {
-  return {
+  return createRaceSnapshot({
     track,
     setup: { car: 'blue', difficulty: 'normal', laps: 3 },
-    state: null,
     telemetry: {
       phase: 'running',
       countdown: 0,
@@ -70,9 +51,7 @@ function raceSnapshot(
       totalLaps: 3,
       ...overrides,
     },
-    standings: [],
-    result: null,
-  }
+  })
 }
 
 const mounts: { destroy(): void }[] = []
@@ -98,63 +77,22 @@ function pointer(type: string, id: number, x = 0, pointerType = 'mouse'): Pointe
 function raceFixture(providedControls?: RaceControlsPort, providedSession?: RaceSessionPort, manual = false) {
   const root = document.createElement('div')
   document.body.append(root)
-  let appListener: ((snapshot: AppSnapshot) => void) | undefined
+  const appUpdates = createAppUpdates()
   const raceListeners = new Set<(snapshot: RaceSessionSnapshot) => void>()
   let race = raceSnapshot()
-  const controller = {
-    snapshot: () => {
-      const app = appSnapshot()
-      return manual ? { ...app, preferences: { ...app.preferences, pedalMode: 'manual' as const } } : app
-    },
-    dispatch: vi.fn<(command: AppCommand) => void>(),
-    subscribe: vi.fn((listener: (snapshot: AppSnapshot) => void) => {
-      appListener = listener
-      return () => {
-        appListener = undefined
-      }
-    }),
-  }
-  const mockSession: RaceSessionPort = {
-    start: vi.fn(),
-    restart: vi.fn(),
-    abandon: vi.fn(),
-    stop: vi.fn(),
-    resetPlayer: vi.fn(),
-    setPaused: vi.fn(),
-    advance: vi.fn(),
-    snapshot: () => race,
-    subscribe: vi.fn((listener) => {
-      raceListeners.add(listener)
-      return () => raceListeners.delete(listener)
-    }),
-    destroy: vi.fn(),
-  }
+  const controller = createUiControllerStub(() => {
+    const app = appSnapshot()
+    return manual ? { ...app, preferences: { ...app.preferences, pedalMode: 'manual' } } : app
+  }, vi.fn(appUpdates.subscribe))
+  const mockSession = createRaceSessionStub(() => race, vi.fn((listener) => {
+    raceListeners.add(listener)
+    return () => raceListeners.delete(listener)
+  }))
   const raceSession = providedSession ?? mockSession
-  const controls: RaceControlsPort = providedControls ?? {
-    snapshot: vi.fn(() => ({
-      steering: 0,
-      throttle: 1,
-      braking: false,
-    })),
-    setKeyboard: vi.fn(),
-    onDriverAction: vi.fn(() => () => undefined),
-    setPedalKeyboard: vi.fn(),
-    consumeBoostRequest: vi.fn(() => false),
-    beginSteeringButton: vi.fn(),
-    setSteeringButtonKeyboard: vi.fn(),
-    beginSteering: vi.fn(),
-    updateSteering: vi.fn(),
-    beginBrake: vi.fn(),
-    beginThrottle: vi.fn(),
-    beginBoost: vi.fn(),
-    setBoostKeyboard: vi.fn(),
-    endPointer: vi.fn(),
-    onReset: vi.fn(() => () => undefined),
-    reset: vi.fn(),
-  }
+  const controls = providedControls ?? createRaceControlsStub()
   return {
     root, controller, controls, raceSession,
-    updateApp: (snapshot: AppSnapshot) => appListener?.(snapshot),
+    updateApp: appUpdates.update,
     updateRace: (snapshot: RaceSessionSnapshot) => {
       race = snapshot
       for (const listener of raceListeners) listener(snapshot)
@@ -169,10 +107,7 @@ function setup(providedControls?: RaceControlsPort, providedSession?: RaceSessio
     raceSession: fixture.raceSession,
     raceControls: fixture.controls,
     geometry: new TrackGeometryService(),
-    feedback: {
-      unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(),
-      silenceContinuous: vi.fn(), destroy: vi.fn(),
-    },
+    feedback: raceFeedback(),
   })
   host.mount()
   mounts.push(host)
@@ -190,27 +125,14 @@ function setupHud(controls?: RaceControlsPort, manual = false, showGhost = true)
 }
 
 function recoverySession() {
-  let finishing = false
-  const step: RaceStep = (state) => ({
-    state: {
-      ...state,
-      phase: finishing ? 'finished' : 'running',
-      tick: state.tick + 1,
-      elapsed: 23,
-      vehicles: state.vehicles.map((vehicle) => vehicle.player
-        ? { ...vehicle, x: vehicle.x + 1000, y: vehicle.y + 1000, speed: 20, lap: 1, nextSector: 2 }
-        : vehicle),
-    },
-    events: finishing ? [{ type: 'race-finished', reason: 'water' }] : [],
-  })
-  const session = new RaceSession({
-    scoreStore: { forTrack: () => [], record: () => false, removeTrack: () => false },
-    random: { next: () => 0.5 },
-    feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
-    step,
-  })
-  session.start(track, { car: 'blue', difficulty: 'normal', laps: 3 })
-  return { session, finish: () => { finishing = true } }
+  return createRaceRecoveryFixture(track, state => ({
+    ...state,
+    tick: state.tick + 1,
+    elapsed: 23,
+    vehicles: state.vehicles.map(vehicle => vehicle.player
+      ? { ...vehicle, x: vehicle.x + 1000, y: vehicle.y + 1000, speed: 20, lap: 1, nextSector: 2 }
+      : vehicle),
+  }))
 }
 
 describe('race UI flow', () => {
@@ -239,13 +161,7 @@ describe('race UI flow', () => {
         events: [],
       }
     }
-    const session = new RaceSession({
-      scoreStore: { forTrack: () => [], record: () => false, removeTrack: () => false },
-      random: { next: () => 0.5 },
-      feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
-      step,
-    })
-    session.start(track, { car: 'blue', difficulty: 'normal', laps: 1 })
+    const session = createVisualRaceSession(track, step, 1)
     const { root } = setup(controls, session)
     const warning = requiredElement(root, '[data-checkpoint-warning]')
     expect(warning.hidden).toBe(true)

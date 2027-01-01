@@ -29,6 +29,12 @@ vi.mock('phaser', () => ({
 
 vi.mock('@/phaser/rendering/raceBitmapAtlas', () => ({ createRaceBitmapAtlas: vi.fn() }))
 
+function mockRaceBitmapAtlas() {
+  const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
+  vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce(bitmap)
+  return bitmap
+}
+
 class RecordingGraphics {
   readonly paints: (string | number)[][] = []
   depth = 0
@@ -166,9 +172,7 @@ describe('race road ribbon culling', () => {
     expect(geometry.path.closed).toBe(true)
     expect(geometry.path.splits?.length ?? 0).toBe(split ? 1 : 0)
     expect(usesCircuitEdgePaint('grass')).toBe(true)
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-    })
+    mockRaceBitmapAtlas()
     const { scene, graphics } = createRecordingScene()
     renderRaceTrackGeometryBase(scene, geometry, false, 'grass')
     const yellow = Number.parseInt(roadColorsForEnvironment('street').stripe.slice(1), 16)
@@ -197,9 +201,7 @@ describe('race road ribbon culling', () => {
       renderRaceTrackGeometryBase(fallback.scene, geometry, false, environment)
       expect(hasCentre(fallback.graphics)).toBe(expected)
       expect(hasEdge(fallback.graphics)).toBe(!expected)
-      vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-        render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-      })
+      mockRaceBitmapAtlas()
       const atlas = createRecordingScene()
       renderRaceTrackGeometryBase(atlas.scene, geometry, false, environment, { surface: 'snow' })
       expect(hasCentre(atlas.graphics)).toBe(expected)
@@ -208,8 +210,7 @@ describe('race road ribbon culling', () => {
   )
 
   it.each([120, 1800])('uses the complete road atlas without duplicate ribbon graphics (halfLength=%s)', halfLength => {
-    const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce(bitmap)
+    const bitmap = mockRaceBitmapAtlas()
     const { scene, graphics } = createRecordingScene()
     const update = renderRaceTrackGeometryBase(scene, lineGeometry(halfLength), false)
     expect(update?.bitmap).toBe(bitmap)
@@ -221,9 +222,7 @@ describe('race road ribbon culling', () => {
   });
 
   it.each([false, true])('never covers the textured crossing with an opaque marking polygon (night=%s)', night => {
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-    })
+    mockRaceBitmapAtlas()
     const geometry = buildTrackGeometry({
       points: [
         { x: -1700, y: -830, surface: 'street', curve: 'corner' },
@@ -248,9 +247,7 @@ describe('race road ribbon culling', () => {
   })
 
   it('bakes atlas-backed toy curbs in texture-local coordinates and releases their textures on shutdown', () => {
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-    })
+    mockRaceBitmapAtlas()
     const geometry = buildTrackGeometry({
       points: [
         { x: 1_000, y: 2_000, surface: 'street' },
@@ -396,9 +393,7 @@ describe('race road ribbon culling', () => {
   })
 
   it('keeps a phone-sized window from replaying most dashes on a short course', () => {
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-    })
+    mockRaceBitmapAtlas()
     const { scene, graphics } = createRecordingScene()
     const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false, 'cityscape')
     const view = { centerX: -900, centerY: -240, width: 411, height: 891, zoom: 1.18, rotation: 0 }
@@ -415,8 +410,7 @@ describe('race road ribbon culling', () => {
   })
 
   it('reculls static markings as camera rotation and zoom change without rebinding the atlas', () => {
-    const bitmap = { render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [] }
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce(bitmap)
+    const bitmap = mockRaceBitmapAtlas()
     const { scene, graphics } = createRecordingScene()
     const update = renderRaceTrackGeometryBase(scene, lineGeometry(1400), false, 'cityscape')
     if (!update?.refresh) throw new Error('Expected precise atlas marking culling')
@@ -436,9 +430,7 @@ describe('race road ribbon culling', () => {
   })
 
   it('checks only nearby markings between window changes and restores each stage gate independently', () => {
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-    })
+    mockRaceBitmapAtlas()
     const { scene, graphics } = createRecordingScene()
     const update = renderRaceTrackGeometryBase(scene, lineGeometry(5000), false, 'cityscape')
     if (!update?.refresh) throw new Error('Expected atlas visibility updates')
@@ -470,9 +462,7 @@ describe('race road ribbon culling', () => {
   })
 
   it('keeps the outermost checker corner on a bend and skips the entire start line away from the grid', () => {
-    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
-      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
-    })
+    mockRaceBitmapAtlas()
     const geometry = buildTrackGeometry({
       points: ([[0, 0], [900, 0], [900, 900], [0, 900], [0, 0]] as const)
         .map(([x, y]) => ({ x, y, surface: 'street', curve: 'corner' })),

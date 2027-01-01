@@ -14,28 +14,24 @@ import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { weeklyCup, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
 import { TUNED_CUP_SCORING, VERIFIED_CUP_SCORING } from '@/domain/race/weeklyCupConfiguration'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
 if (!officialTrack) throw new Error('Missing official circuit for Cup UI test')
 const track = officialTrack
 
 function state(lineup: readonly string[]): AppSnapshot {
-  return {
-    mode: 'home', paused: false, overlay: { type: 'cup' },
-    tracks: [], currentTrack: track,
+  const snapshot = createAppSnapshot(track, {
+    overlay: { type: 'cup' },
+    tracks: [],
     editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
-    editorUi: {
-      tool: 'draw', surface: 'street', structure: 'surface',
-      terrainBrush: { mode: 'ground', radius: 96 },
-      grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null,
-    },
-    preferences: {
-      car: 'blue', difficulty: 'normal', audioEnabled: true,
-      hapticsEnabled: true, dynamicZoomEnabled: true,
-    },
     cupProgress: { checkpoint: null, bestPlacement: null, lineup },
-    scoresByTrack: {}, notice: null,
-  }
+  })
+  return { ...snapshot, editorUi: {
+    ...snapshot.editorUi,
+    structure: 'surface',
+    terrainBrush: { mode: 'ground', radius: 96 },
+  } }
 }
 
 function actions() {

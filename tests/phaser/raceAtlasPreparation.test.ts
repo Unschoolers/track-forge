@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import type { SceneryZones } from '@/domain/track/sceneryZones'
@@ -20,7 +21,7 @@ vi.mock('@/presentation/environments/meadowBitmapTiles', () => ({
 }))
 
 function fixture() {
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as never)
+  mockCanvasContexts(() => ({ drawImage: vi.fn() }))
   const texture = { has: () => true } as unknown as Phaser.Textures.Texture
   const textures = { create: vi.fn(() => texture), addSpriteSheet: vi.fn(() => texture), remove: vi.fn() }
   const scene = { textures, events: { once: vi.fn(), off: vi.fn() } } as unknown as Phaser.Scene

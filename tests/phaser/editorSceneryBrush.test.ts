@@ -6,7 +6,7 @@ import { applyEditorCommand, createEditorState, type EditorCommand, type EditorS
 import type { Tree } from '@/domain/model'
 import { MAX_SCENERY_PROPS, type SceneryProp } from '@/domain/track/trackEnvironment'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
-import { EditorInputController } from '@/phaser/input/editorInput'
+import { createEditorInput } from '../fixtures/visualEditorInput'
 
 const tree: Tree = { x: 100, y: 100, season: 'autumn', rotation: 9, scale: 1.2, variant: 3 }
 const house: SceneryProp = { kind: 'city-house', x: 100, y: 100, rotation: 12, scale: 0.9, facing: 'north', variant: 4 }
@@ -24,8 +24,8 @@ function sceneryEditor(initial: EditorState) {
     editor = result.state
     if (result.rejection) onRejected(result.rejection)
   }
-  const input = new EditorInputController({
-    camera: { x: 0, y: 0, zoom: 1 }, tool: () => ui.tool, surface: () => ui.surface, editor: () => editor, dispatch, onRejected,
+  const input = createEditorInput({
+    tool: () => ui.tool, surface: () => ui.surface, editor: () => editor, dispatch, onRejected,
     sceneryChoice: () => ui.sceneryChoice ?? 'tree', sceneryVariant: () => ui.sceneryVariant, sceneryCopy: () => ui.sceneryCopy,
     inspectingScenery: () => Boolean(ui.selectedScenery), onScenerySelected: target => edit({ type: 'select-editor-scenery', target }),
   })

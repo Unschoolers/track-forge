@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createEffectGraphics } from '../fixtures/visualGraphics'
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { TopperSpriteRenderer, preloadTopperAtlas } from '@/phaser/rendering/topperSpriteRenderer'
@@ -30,7 +31,7 @@ function fixture(available = true) {
   }
   const spritesheet = vi.fn()
   const scene = { textures: { exists: () => available }, add: { image }, load: { spritesheet } } as unknown as Phaser.Scene
-  const graphics = { depth: 5, fillStyle: vi.fn(), fillCircle: vi.fn(), lineBetween: vi.fn(), lineStyle: vi.fn() } as unknown as Phaser.GameObjects.Graphics
+  const graphics = { depth: 5, ...createEffectGraphics() } as unknown as Phaser.GameObjects.Graphics
   return { scene, graphics, images, spritesheet }
 }
 

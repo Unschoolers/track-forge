@@ -10,13 +10,12 @@ import { RaceSession } from '@/application/race/raceSession'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
-import type { AppCommand, AppSnapshot, DriftOverlay } from '@/application/appState'
+import type { AppSnapshot, DriftOverlay } from '@/application/appState'
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo, CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import type { Phase } from '@/application/multiplayer/nearbyRaceContracts'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import * as trackExport from '@/infrastructure/export/trackExport'
-import type { Preferences } from '@/application/ports/storage'
 import type { UpdateProvider } from '@/application/updates/updateProvider'
 import { createEditorState, reduceEditor } from '@/domain/editor/editorState'
 import * as trackDiagnostics from '@/domain/track/trackDiagnostics'
@@ -25,68 +24,30 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { sprint } from '@/domain/race/driftLayouts'
 import {
   DomUiHost,
-  type UiControllerPort,
   type UiRuntime,
 } from '@/ui/uiHost'
 import { emitMenuSound, skipMenuClick } from '@/ui/menuSound'
 import * as publishedRig from '@/infrastructure/publishedRacerRig'
 import * as rigPlayback from '@/presentation/racerMotion/layeredRigPlayback'
-import { createUiRuntime } from './uiRuntime'
+import { createAppSnapshot, createUiPreferences } from '../fixtures/visualAppSnapshot'
+import { createAppUpdates, createUiControllerStub, createUiRuntime } from './uiRuntime'
 import { clampDetachedScrollTopForTest } from './domScrollBehavior'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
-const preferences: Preferences = {
-  car: 'blue',
-  difficulty: 'normal',
-  audioEnabled: true,
-  hapticsEnabled: true,
-  dynamicZoomEnabled: true,
-}
+const preferences = createUiPreferences()
 
 function snapshot(mode: AppSnapshot['mode']): AppSnapshot {
-  return {
-    mode,
-    paused: false,
-    overlay: { type: 'none' },
-    tracks: [track],
-    currentTrack: track,
-    editor: createEditorState(track.points, track.trees),
-    preferences,
-    editorUi: {
-      tool: 'draw',
-      surface: 'street',
-      structure: 'overpass',
-      terrainBrush: { mode: 'raise', radius: 48 },
-      grid: false,
-      cameraRequest: null,
-      selectedCrossing: null,
-      selectedPoint: null,
-    },
-    scoresByTrack: {},
-    notice: null,
-  }
+  return createAppSnapshot(track, { mode, preferences })
 }
 
 function setup(
   mode: AppSnapshot['mode'] = 'home',
-  prepareRace?: UiRuntime['prepareRace'],
-  updateProvider?: UpdateProvider,
-  nearby?: NearbyRace,
   runtimeOverrides: Partial<UiRuntime> = {},
 ) {
   const root = document.createElement('div')
-  let listener: ((value: AppSnapshot) => void) | undefined
-  const port: UiControllerPort = {
-    snapshot: () => snapshot(mode),
-    dispatch: vi.fn<(command: AppCommand) => void>(),
-    subscribe: vi.fn((next) => {
-      listener = next
-      return () => {
-        listener = undefined
-      }
-    }),
-  }
-  const runtime = { ...createUiRuntime(), ...(prepareRace ? { prepareRace } : {}), ...(updateProvider ? { updateProvider } : {}), ...(nearby ? { nearby } : {}), ...runtimeOverrides }
+  const { subscribe, update } = createAppUpdates()
+  const port = createUiControllerStub(() => snapshot(mode), vi.fn(subscribe))
+  const runtime = { ...createUiRuntime(), ...runtimeOverrides }
   const geometry = vi.spyOn(runtime.geometry, 'get')
   const host = new DomUiHost(root, port, runtime)
   host.mount()
@@ -95,7 +56,7 @@ function setup(
     port,
     host,
     geometry,
-    update: (value: AppSnapshot) => listener?.(value),
+    update,
   }
 }
 
@@ -118,7 +79,7 @@ describe('DomUiHost', () => {
       findFriend: vi.fn(), requestFriend: vi.fn(), actOnFriend: vi.fn(), sendTrackChallenge: vi.fn(),
     }
     const root = document.createElement('div')
-    const port: UiControllerPort = { snapshot: () => state, dispatch: vi.fn(), subscribe: vi.fn(() => () => undefined) }
+    const port = createUiControllerStub(() => state)
     const host = new DomUiHost(root, port, { ...createUiRuntime(), cloudProgress })
     host.mount()
     try {
@@ -182,7 +143,7 @@ describe('DomUiHost', () => {
         lastInventoryReadMs: null, lastInventoryReadAt: null, ...(accountFailure ? { lastAccountFailure: accountFailure } : {}) }),
       requiresReconnect: () => reconnect,
     }
-    const { root, port, host, update } = setup('home', undefined, undefined, undefined, {
+    const { root, port, host, update } = setup('home', {
       cloudProgress, cloudSyncInfo: () => info,
       subscribeCloudSync: listener => { listeners.add(listener); return () => { listeners.delete(listener) } },
     })
@@ -366,7 +327,7 @@ describe('DomUiHost', () => {
   it('plays navigation sounds and handles dedicated sounds once', () => {
     const runtime = createUiRuntime()
     const feedback = vi.spyOn(runtime.feedback, 'handle')
-    const { root, host, update } = setup('home', undefined, undefined, undefined, runtime)
+    const { root, host, update } = setup('home', runtime)
     try {
       root.querySelector<HTMLButtonElement>('[data-action="garage"]')?.click()
       expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'normal', sound: 'open' })
@@ -390,7 +351,7 @@ describe('DomUiHost', () => {
   it('uses semantic action intent for home and legacy modal click feedback', () => {
     const runtime = createUiRuntime()
     const feedback = vi.spyOn(runtime.feedback, 'handle')
-    const { root, update, host } = setup('home', undefined, undefined, undefined, runtime)
+    const { root, update, host } = setup('home', runtime)
     try {
       root.querySelector<HTMLButtonElement>('[data-action="race"]')?.click()
       expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'confirm' })
@@ -425,7 +386,7 @@ describe('DomUiHost', () => {
     const runtime = createUiRuntime()
     const race = runtime.raceSession.snapshot()
     const raceSnapshot = vi.spyOn(runtime.raceSession, 'snapshot')
-    const { root, update, host } = setup('race', undefined, undefined, undefined, runtime)
+    const { root, update, host } = setup('race', runtime)
     try {
       expect(root.querySelector('[data-screen="race"]')).not.toBeNull()
       raceSnapshot.mockReturnValue({ ...race, track, runId: 1,
@@ -465,7 +426,7 @@ describe('DomUiHost', () => {
     const performance = { timings: { frames: [[1, 16, 4, 2, 3]] }, device: { buildRun: '42' } }
     const frameDiagnostics = vi.fn(() => performance)
     const save = vi.spyOn(trackExport, 'saveJsonFile').mockResolvedValue(true)
-    const { root, update, host } = setup('race', undefined, undefined, nearby, { ...runtime, frameDiagnostics })
+    const { root, update, host } = setup('race', { nearby, ...runtime, frameDiagnostics })
     try {
       update({ ...snapshot('race'), overlay: { type: 'results' } })
       const button = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="nearby-download-diagnostics"]'))
@@ -490,20 +451,12 @@ describe('DomUiHost', () => {
     const analyze = vi.spyOn(trackDiagnostics, 'analyzeTrack')
     const initial = snapshot('editor')
     const root = document.createElement('div')
-    let listener: ((value: AppSnapshot) => void) | undefined
-    const port: UiControllerPort = {
-      snapshot: () => initial,
-      dispatch: vi.fn<(command: AppCommand) => void>(),
-      subscribe: vi.fn((next) => {
-        listener = next
-        return () => { listener = undefined }
-      }),
-    }
+    const { subscribe, update } = createAppUpdates()
+    const port = createUiControllerStub(() => initial, vi.fn(subscribe))
     const runtime = createUiRuntime()
     const geometry = vi.spyOn(runtime.geometry, 'get')
     const host = new DomUiHost(root, port, runtime)
     host.mount()
-    const update = (value: AppSnapshot) => listener?.(value)
     expect(analyze).toHaveBeenCalledOnce()
     expect(geometry).toHaveBeenCalledOnce()
     expect(geometry.mock.calls[0]?.[0]).toMatchObject({ points: track.points })
@@ -658,7 +611,7 @@ describe('DomUiHost', () => {
     const check = vi.fn<UpdateProvider['check']>()
     let resolveCheck: (value: Awaited<ReturnType<UpdateProvider['check']>>) => void = () => { throw new Error('Update resolver not ready') }
     check.mockImplementation(() => new Promise((resolve) => { resolveCheck = resolve }))
-    const { root, port, update, host } = setup('home', undefined, { check })
+    const { root, port, update, host } = setup('home', { updateProvider: { check } })
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     try {
       expect(check).toHaveBeenCalledOnce()
@@ -728,7 +681,7 @@ describe('DomUiHost', () => {
 
   it('keeps Home clean when no newer release is available', async () => {
     const check = vi.fn<UpdateProvider['check']>().mockResolvedValue(null)
-    const { root, host } = setup('home', undefined, { check })
+    const { root, host } = setup('home', { updateProvider: { check } })
     try {
       await vi.waitFor(() => expect(check).toHaveBeenCalledOnce())
       await Promise.resolve()
@@ -740,8 +693,8 @@ describe('DomUiHost', () => {
     const error = new Error('Network offline')
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const { root, host } = setup('home', undefined, {
-        check: vi.fn<UpdateProvider['check']>().mockRejectedValue(error),
+      const { root, host } = setup('home', {
+        updateProvider: { check: vi.fn<UpdateProvider['check']>().mockRejectedValue(error) },
       })
       try {
         await vi.waitFor(() => expect(spy).toHaveBeenCalledWith('Track Forge automatic update check failed:', error))
@@ -847,7 +800,7 @@ describe('DomUiHost', () => {
       diagnostics: vi.fn(() => new Promise<Record<string, unknown>>(resolve => { finishDiagnostics = resolve })),
     } as unknown as NearbyRace
     const save = vi.spyOn(trackExport, 'saveJsonFile').mockResolvedValue(true)
-    const { root, update, host, geometry } = setup('home', undefined, undefined, nearby)
+    const { root, update, host, geometry } = setup('home', { nearby })
     document.body.append(root)
     try {
       const overlay = { ...snapshot('home'), overlay: { type: 'nearby' as const } }
@@ -965,7 +918,7 @@ describe('DomUiHost', () => {
       .mockReturnValueOnce(cancelNight)
       .mockReturnValueOnce(cancelRain)
       .mockReturnValueOnce(cancelNextTrack)
-    const { root, update, host, geometry } = setup('home', prepareRace)
+    const { root, update, host, geometry } = setup('home', { prepareRace })
     document.body.append(root)
     onTestFinished(() => { host.destroy(); root.remove() })
     const raceSetup: AppSnapshot = { ...snapshot('home'), overlay: { type: 'race-setup' } }
@@ -1182,7 +1135,7 @@ it('isolates pending reward history across a Garage account switch', async () =>
     snapshot: () => account, accountEpoch: () => epoch, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
     equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(), paintHistory, progressionHistory,
   }
-  const { root, update, host } = setup('home', undefined, undefined, undefined, { cloudProgress })
+  const { root, update, host } = setup('home', { cloudProgress })
   const garage = (outfit: string): AppSnapshot => ({ ...snapshot('home'), overlay: { type: 'garage', returnTo: 'home' },
     quests: { ledger: newQuestLedger(0), source: 'cloud', error: null, ownedOutfits: [outfit] } })
   const openHistory = () => {
@@ -1215,19 +1168,16 @@ it('preserves the inbox during same-account refresh and disposes it when its con
   let account: CloudAccount = { userId: 'account-a', inboxAllowed: true, progress: null }
   let epoch = 1
   let state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'inbox' } }
-  let listener: ((value: AppSnapshot) => void) | undefined
+  const updates = createAppUpdates()
   const inbox = vi.fn(async (_before?: string, _signal?: AbortSignal) => ({ items: [], unread: 0 }))
   const cloudProgress: CloudProgressPort = {
     snapshot: () => account, accountEpoch: () => epoch, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
     equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(), inbox, markInboxRead: vi.fn(),
   }
   const root = document.createElement('div')
-  const port: UiControllerPort = {
-    snapshot: () => state, dispatch: vi.fn(),
-    subscribe: next => { listener = next; return () => { listener = undefined } },
-  }
+  const port = createUiControllerStub(() => state, updates.subscribe)
   const host = new DomUiHost(root, port, { ...createUiRuntime(), cloudProgress })
-  const update = (next: AppSnapshot) => { state = next; listener?.(state) }
+  const update = (next: AppSnapshot) => { state = next; updates.update(state) }
   host.mount()
   try {
     const first = requireFixture(root.querySelector('.inbox-modal'))
@@ -1256,7 +1206,7 @@ it('opens the secure prompt from guest social navigation without dispatching the
   const account = { userId: `guest_${'a'.repeat(32)}`, accountKind: 'guest' }
   const cloudProgress = { snapshot: () => account, subscribe: () => () => undefined } as unknown as CloudProgressPort
   const link = vi.fn(async () => undefined)
-  const { root, port, host, update } = setup('home', undefined, undefined, undefined, { cloudProgress, secureAccount: link })
+  const { root, port, host, update } = setup('home', { cloudProgress, secureAccount: link })
   try {
     const control = root.querySelector<HTMLButtonElement>('[data-action="friends"]')
     expect(control).not.toBeNull()
@@ -1279,7 +1229,7 @@ it('starts a guest through the cloud client from the welcome screen', async () =
   const state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'account-welcome' } }
   const root = document.createElement('div')
   document.body.append(root)
-  const port: UiControllerPort = { snapshot: () => state, dispatch: vi.fn(), subscribe: vi.fn(() => () => undefined) }
+  const port = createUiControllerStub(() => state)
   const host = new DomUiHost(root, port, { ...createUiRuntime(), cloudProgress })
   host.mount()
   try {
@@ -1293,7 +1243,7 @@ it('links a guest through the cloud client from a restricted action', async () =
   const account = { userId: `guest_${'a'.repeat(32)}`, accountKind: 'guest' }
   const linkGuest = vi.fn(async () => account)
   const cloudProgress = { snapshot: () => account, linkGuest } as unknown as CloudProgressPort
-  const { root, host } = setup('home', undefined, undefined, undefined, { cloudProgress })
+  const { root, host } = setup('home', { cloudProgress })
   document.body.append(root)
   try {
     requireFixture(root.querySelector<HTMLButtonElement>('[data-action="friends"]')).click()

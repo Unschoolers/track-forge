@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest'
+import { createEffectGraphics } from '../fixtures/visualGraphics'
+import { describe, expect, it } from 'vitest'
 import type Phaser from 'phaser'
 import type { RaceParticle } from '@/domain/race/effects'
 import { renderRaceEffects } from '@/phaser/rendering/raceEffectsRenderer'
 
 function renderParticle(particle: RaceParticle, native = false) {
-  const graphics = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn() }
+  const graphics = createEffectGraphics()
   renderRaceEffects(graphics as unknown as Phaser.GameObjects.Graphics, {
     particles: [particle], skids: [], previousTires: {},
   }, { nativeParticles: native })
@@ -43,7 +44,7 @@ describe('race speed-line rendering', () => {
 })
 
 function recordingSurface() {
-  const graphics = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn() }
+  const graphics = createEffectGraphics()
   return { graphics, g: graphics as unknown as Phaser.GameObjects.Graphics }
 }
 

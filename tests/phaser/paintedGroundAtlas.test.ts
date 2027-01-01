@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import Phaser from 'phaser'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -36,13 +37,7 @@ function image(_x: number, _y: number, key: string) {
 }
 
 function fixture() {
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-  vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockImplementation(function (this: HTMLCanvasElement) {
-    const context: Pick<CanvasRenderingContext2D, 'canvas' | 'drawImage' | 'clearRect'> = {
-      canvas: this, drawImage: vi.fn(), clearRect: vi.fn(),
-    }
-    return context
-  })
+  mockCanvasContexts(canvas => ({ canvas, drawImage: vi.fn(), clearRect: vi.fn() }))
   const pages = new Set<string>()
   const sheet = { has: () => true, add: vi.fn(() => ({ source: {} })) }
   const upload = vi.fn((key: string) => { pages.add(key); return sheet })
