@@ -44,7 +44,7 @@ For the startup promotion and the cropped pass banner, publish a landscape image
 **Simulator** rehearses the selected season locally. Winter Legends starts on December 21, 2026 UTC with an empty pass. Simulation works outside the live season. Switching views preserves the rehearsal.
 
 - **Preview banner** opens the player promotion, including its opt-out and link to Forge Pass. The label tracks whether it would appear on Home. After expiry the button replays the last day.
-- **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date after any three daily quests, and **Complete Weekly Cup** adds one simulated level per preview Cup. All five daily quests still unlock the separate paint bonus. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
+- **Progress** lets you finish individual daily quests, redeem simulated quest rewards, skip dates or complete days. Both tracks advance once per UTC date after any four of the seven daily quests, and **Complete Weekly Cup** adds one simulated level per preview Cup. Any five daily quests unlock the separate paint bonus. Use **Load scenario** to start fresh at any of the 20 milestones. The last-day and season-ended options keep your progress and earned spins.
 - **Games** runs Paint Wheel. Practice with normal odds or choose a rarity. Practice never spends a pass spin. Use a pass spin to check the award and its receipt in the preview inventory.
 - **Rewards** shows the selected season’s collectibles, matching avatars and unlock levels. Open the pass to review both tracks. Use **Editor** on Winter Legends to change shared artwork.
 

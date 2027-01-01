@@ -144,6 +144,8 @@ it('awards the packaged replay result once across concurrent finishes and retain
   expect(writes).toHaveBeenCalledTimes(3)
   expect(readPlayer().driverProgress).toEqual({ ...race, totalXp: result.xp,
     driftMastery: { [course]: mastery } })
+  expect(readPlayer().ledger.weekly.featured?.drift).toBeGreaterThanOrEqual(1)
+  const progressBeforeRetry = readPlayer().ledger
   expect(readPlayer().soloDrift?.active).toBeUndefined()
   expect(publicProgress(readPlayer())).not.toHaveProperty('soloDrift')
 
@@ -151,6 +153,7 @@ it('awards the packaged replay result once across concurrent finishes and retain
   vi.mocked(Date.now).mockReturnValue(now + DRIVER_SESSION_MS)
   expect(await send(request(finish), context)).toMatchObject({ status: 200, jsonBody: result })
   expect((await send(request({ ...finish, proof: { ...proof, controls: [[1, 0, 1, 0, 0]] } }), context)).status).toBe(409)
+  expect(readPlayer().ledger).toEqual(progressBeforeRetry)
   expect(verifyDriverDriftFinish).toHaveBeenCalledTimes(verifyCount)
   expect(writes).toHaveBeenCalledTimes(3)
 })
@@ -195,6 +198,8 @@ it('accepts a verified custom zero-score finish without granting XP or mastery',
   expect(await send(request(finish), context)).toMatchObject({
     status: 200, jsonBody: { raceId, course: driftMasteryCourse(straight), car: 'blue', score: 0, stars: 0, newStars: 0, xp: 0 },
   })
+  expect(readPlayer().ledger.weekly.featured).toBeUndefined()
+  expect(readPlayer().ledger.daily.featured).toBeUndefined()
   expect(readPlayer().driverProgress).not.toHaveProperty('driftMastery')
   expect(readPlayer().soloDrift?.active).toBeUndefined()
 })
@@ -215,6 +220,7 @@ it('credits a scoring drift across the line on a straight without claiming a com
   const proof = record(straight, [[323, 0, 0], [200, 1, 6]])
   vi.mocked(Date.now).mockReturnValue(now + 10_000)
   const reply = await driverDriftHandler('finish')(request({ raceId, layout: wireLayout(straight), proof }), context)
+  expect(readPlayer().ledger.weekly.featured?.drift).toBe(1)
   expect(reply).toMatchObject({ status: 200, jsonBody: { score: 25, stars: 3, newStars: 3, xp: 750,
     mastery: { clean: true, skill: true, soloBests: { blue: 25 } } } })
 })

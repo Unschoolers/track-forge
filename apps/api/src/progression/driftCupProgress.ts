@@ -15,6 +15,14 @@ export function applyCupDriftProgress(current: PlayerProgress, fact: CupDriftPro
   const activities: Exclude<QuestKind, 'build'>[] = ['finish']
   if (fact.score >= fact.reference) activities.push('win')
   const cupBest = cupDriftBestScore(previous)
-  if (cupBest > 0 && fact.score > cupBest) activities.push('ghost')
-  return recordVerifiedActivity(mastered, now, `drift:${fact.jobId}`, { kind: 'race', activities }, fact.occurredAt)
+  const improved = cupBest > 0 && fact.score > cupBest
+  if (improved) activities.push('ghost')
+  const credited = recordVerifiedActivity(mastered, now, `drift:${fact.jobId}`, { kind: 'race', activities }, fact.occurredAt)
+  return applyCupQuest(credited, fact, improved, now)
+}
+
+function applyCupQuest(current: PlayerProgress, fact: CupDriftProgressFact, improved: boolean, now: number): PlayerProgress {
+  if (!fact.car || !fact.driftQuest) return current
+  return recordVerifiedActivity(current, now, `hunter:${fact.jobId}`,
+    { kind: 'drift', evidence: fact.driftQuest, car: fact.car, improved }, fact.occurredAt)
 }

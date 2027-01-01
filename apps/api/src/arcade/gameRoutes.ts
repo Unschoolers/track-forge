@@ -1,6 +1,8 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { isArcadeDraftKey, isArcadeKind, MAX_ARCADE_LABEL } from '../../../../src/domain/playground/arcade.js'
+import { periodIds } from '../../../../src/domain/progression/quests.js'
 import { registeredGameUser, gamePrincipal, gameUser } from '../auth/auth.js'
+import { recordArcadeQuest } from '../progression/featuredQuestProgress.js'
 import { isRehearsalOwner } from '../progression/rehearsalOwner.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -86,7 +88,10 @@ async function stageArcadeRequest(request: HttpRequest, body: Record<string, unk
 }
 
 async function submitArcade(request: HttpRequest, body: Record<string, unknown>, origin: string | undefined) {
-  fields(body, ['action', 'kind', 'revision', 'proof'])
+  const submittedAt = Date.now()
+  const names = ['action', 'kind', 'revision', 'proof']
+  if (Number.isSafeInteger(body.retryDay)) names.push('retryDay')
+  fields(body, names)
   if (!isArcadeKind(body.kind) || typeof body.revision !== 'string' || !digest.test(body.revision))
     throw new HttpError(HTTP_STATUS.badRequest, 'Choose a published Arcade revision.')
   if (Buffer.byteLength(JSON.stringify(body.proof) ?? '', 'utf8') > MAX_REPLAY_BYTES)
@@ -94,11 +99,14 @@ async function submitArcade(request: HttpRequest, body: Record<string, unknown>,
   const config = getConfig()
   const owner = await registeredGameUser(request, config.googleClientId)
   const course = await readArcadeCourse(config, body.kind, body.revision)
-  const score = await verifyArcadeProof(course.level, body.proof)
-  if (!score) throw new HttpError(HTTP_STATUS.badRequest, 'Arcade proof was not verified.')
+  const run = await verifyArcadeProof(course.level, body.proof)
+  if (!run || run.evidence.kind !== course.kind) throw new HttpError(HTTP_STATUS.badRequest, 'Arcade proof was not verified.')
   const current = await readArcadeCourse(config, course.kind, course.revision)
   if (current.revision !== course.revision) throw new HttpError(HTTP_STATUS.conflict, 'Arcade publication changed during verification.')
-  await recordArcadeBest(config, current, owner, score)
+  await recordArcadeBest(config, current, owner, run.score)
+  // A retry may opt out of a new day's medals, never select a period or backdate credit.
+  if (body.retryDay === undefined || body.retryDay === periodIds(submittedAt).daily)
+    await recordArcadeQuest(config, owner, run.evidence, submittedAt)
   return response(HTTP_STATUS.ok, await readArcadeBoard(config, current, owner), origin)
 }
 

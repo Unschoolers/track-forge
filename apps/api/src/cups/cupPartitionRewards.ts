@@ -9,6 +9,8 @@ import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguratio
 import { createCupRepository } from './cupPartitionRepository.js'
 import { PARTITION_RETRIES, partitionSelectionWithReward, requirePartitionGate } from './cupPartitionParticipant.js'
 import { cupTargets } from '../../../../src/domain/race/mixedCup.js'
+import { periodIds } from '../../../../src/domain/progression/quests.js'
+import { creditQuestDay, verifiedQuestSeason } from '../progression/featuredQuestProgress.js'
 import { applyCupDriftProgress } from '../progression/driftCupProgress.js'
 import { completionId, validCompletionIntent, type CompletionIntent } from './cupCompletionIntent.js'
 import { verifiedCupScoreAddress, type ScoreAddress } from './cupBoardIdentity.js'
@@ -86,9 +88,13 @@ async function reconcileCompletion(config: ApiConfig, ref: OrderedAttemptRef, no
   const { intent, gate, forgeSeason, selection } = await rewardEvidence(config, ref)
   let granted = false
   if (intent) {
+    // A Cup can straddle seasons. Its original catch-up level and today's quests have different clocks.
+    const today = intent.driftRounds?.some(round => periodIds(round.occurredAt).daily === periodIds(now).daily)
+    const dailySeason = today ? await verifiedQuestSeason(config, ref.userId, now) : undefined
     await changeFencedProgress(config, ref.userId, current => {
       const rewarded = grantWeeklyCupRewards(current, ref.week, intent.forgeAcceptedAt, undefined, forgeSeason)
-      const next = (intent.driftRounds ?? []).reduce((progress, fact) => applyCupDriftProgress(progress, fact, now), rewarded)
+      const credited = (intent.driftRounds ?? []).reduce((progress, fact) => applyCupDriftProgress(progress, fact, now), rewarded)
+      const next = creditQuestDay(rewarded, credited, now, dailySeason)
       granted = next !== current
       return next
     }, () => cupOwnerRewardFence(config, ref), { now, ...(intent.driftRounds?.length ? { verifiedQuestProgress: true } : {}) })

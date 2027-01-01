@@ -2,7 +2,19 @@ import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from './cloudProgress'
 import type { QuestSnapshot } from './questService'
 import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
-import { pendingQuestRewards, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+import { pendingQuestRewards, questClaimed, type QuestLedger, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+
+function claimStatus(ledger: QuestLedger | undefined, claim: QuestClaim) {
+  const record = ledger?.[claim.period]
+  return record?.id === claim.periodId ? questClaimed(record, claim.reward) : undefined
+}
+
+function addPaintRewards(rewards: Map<PaintReward['color'], number>, delta: Partial<Record<PaintReward['color'], number>>) {
+  for (const color of PAINT_IDS) {
+    const count = delta[color] ?? 0
+    if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
+  }
+}
 
 interface CloudQuestDependencies {
   readonly snapshot: () => AppSnapshot
@@ -58,12 +70,12 @@ export class CloudQuestFlow {
     rewards: Map<PaintReward['color'], number>,
   ): Promise<boolean> {
     const before = cloud.snapshot()?.progress
-    if (!before || before.ledger[claim.period].id !== claim.periodId || before.ledger[claim.period].claimed.includes(claim.reward)) return false
+    if (claimStatus(before?.ledger, claim) !== false) return false
     const result = await cloud.claim(claim)
     if (!sameAccount() || result.userId !== userId) return false
     const transaction = result.transaction
     if (!transaction) {
-      if (result.progress?.ledger[claim.period].id === claim.periodId && result.progress.ledger[claim.period].claimed.includes(claim.reward)) {
+      if (claimStatus(result.progress?.ledger, claim)) {
         throw new Error('Claim committed without a ledger receipt. Check your paint history.')
       }
       return false
@@ -71,10 +83,7 @@ export class CloudQuestFlow {
     if (transaction.type !== 'quest-reward' || transaction.sourceId !== `quest:${claim.period}:${claim.periodId}:${claim.reward}`) {
       throw new Error('Claim returned an unexpected ledger receipt.')
     }
-    for (const color of PAINT_IDS) {
-      const count = transaction.delta[color] ?? 0
-      if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
-    }
+    addPaintRewards(rewards, transaction.delta)
     return true
   }
 

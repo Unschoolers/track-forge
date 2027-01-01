@@ -41,6 +41,8 @@ Weekly Cup mastery keeps its original calibration thresholds. Track mastery show
 
 Online guests and registered players can earn Solo mastery. A run needs a server-authorized start and online finish. The server verifies the actual controls, car, tune, route, laps and deadline. If submission is interrupted, the app retries the saved online finish under the same account. You can keep driving while verification is pending. Local-only runs, old personal bests, editor sessions, training, quits and timeouts grant no mastery.
 
+A verified scoring finish can also progress [Daily Drift and Drift Hunter](quests.md#drift-and-arcade). The server observes banked scoring ticks in the existing replay. These repeatable quests are separate from track mastery.
+
 ## Creating and sharing tracks
 
 Choose **Tracks → Create → New track → Circuit / Point to point → Drift → Create track**. In Creator Workshop, tap a saved course to edit it or choose a practice layout as a starting point. **Open** in the editor returns to the Workshop. In Solo, choose a course and tap **Edit course**.

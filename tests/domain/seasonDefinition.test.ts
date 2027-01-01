@@ -72,10 +72,13 @@ describe('season progress', () => {
   it('uses the selected season, bounds and daily evidence without crediting another season', () => {
     const current = season()
     const daily = newQuestLedger(start).daily
-    const complete = { ...daily, counts: { ...daily.counts, ghost: 1, finish: 3, win: 1 } }
+    const three = { ...daily, counts: { ...daily.counts, ghost: 1, finish: 3, win: 1 } }
+    const complete = { ...three, featured: { drift: 1 } }
     expect(isForgeActive(start - 1, current)).toBe(false)
     expect(isForgeActive(current.endsAt, current)).toBe(false)
-    const pass = advanceForgeProgress(undefined, complete, start, current)
+    const enrolled = advanceForgeProgress(undefined, three, start, current)
+    expect(enrolled?.days).toEqual([])
+    const pass = advanceForgeProgress(enrolled, complete, start, current)
     expect(pass?.seasonId).toBe(ID)
     expect(pass?.days).toEqual([daily.id])
     expect(advanceForgeProgress(pass, complete, start)).toBe(pass)

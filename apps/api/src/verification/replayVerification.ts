@@ -3,9 +3,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
 import { PLAYER_ATTRIBUTES } from '../../../../src/domain/race/playerStatAllocation.js'
-import { driftScore } from '../../../../src/domain/race/mixedCup.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
-import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
+import { decodeControls, decodeReplaySetup, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, validDriftReplayFields, type ReplayControl, type ServerReplayOutcome as ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
 const bundleUrl = new URL('../race-verifier.mjs', import.meta.url)
 interface VerifierBuild { readonly version: string; readonly url: URL }
@@ -109,12 +108,13 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   const result = await simulateProof(build, content, session.setup, controls)
   if (!result.finished) throw new ReplayProofRejected(result.reason)
   if (result.ticks !== ticks) throw new ReplayProofRejected('Replay contains controls after finish.')
-  if (!validReplayDriftPoints(result.driftPoints, session.setup.cup?.driftSeconds)) throw new Error('Wrong replay result discipline.')
+  if (!validReplayDriftPoints(result.driftPoints, session.setup.cup?.driftSeconds, result.driftQuest)) throw new Error('Wrong replay result discipline.')
   return { sessionId: session.sessionId, userId, category: { trackId: session.trackId, revision: session.revision,
     physicsVersion: session.physicsVersion, car: session.setup.car, difficulty: 'normal' as const,
     mode: 'time-trial' as const, routeKind: result.routeKind, direction: result.direction, laps: session.setup.laps,
     build: replayBuildIdentity(session.setup) }, finishedAt: now, timeMicros: result.timeMicros, frames: result.frames,
-    proofHash: raceProofHash(session, controls), ...(result.driftPoints !== undefined ? { driftPoints: result.driftPoints } : {}) }
+    proofHash: raceProofHash(session, controls), ...(result.driftPoints !== undefined ? { driftPoints: result.driftPoints } : {}),
+    ...(result.driftQuest ? { driftQuest: result.driftQuest } : {}) }
 }
 
 async function simulateProof(build: VerifierBuild, content: string, setup: ReplaySetup, controls: readonly ReplayControl[]) {
@@ -124,9 +124,8 @@ async function simulateProof(build: VerifierBuild, content: string, setup: Repla
   return verifier.simulateCupDriftReplay(content, setup, controls)
 }
 
-export function validReplayDriftPoints(points: unknown, driftSeconds?: number): boolean {
-  return driftSeconds === undefined ? points === undefined :
-    driftScore(points)
+export function validReplayDriftPoints(points: unknown, driftSeconds?: number, evidence?: unknown): boolean {
+  return (driftSeconds !== undefined) === (points !== undefined) && validDriftReplayFields(points, evidence)
 }
 
 /** Canonical proof identity binds the exact normalized inputs to the server session. */

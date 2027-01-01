@@ -1,7 +1,8 @@
 import { createPaintInventory, decodePaintInventory, decodePaintGarage, paintTotal } from '@/domain/progression/carPaint'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { QuestStore } from '@/application/progression/questService'
-import { isRewardComplete, QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestLedger, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
+import { validFeaturedProgress } from '@/domain/progression/featuredQuests'
+import { isRewardComplete, QUEST_KINDS, LEGACY_REWARDS, QUEST_RULES, type QuestLedger, type QuestPeriod, type QuestProgress } from '@/domain/progression/quests'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -22,22 +23,24 @@ function validPeriod(value: unknown, period: QuestPeriod): value is StoredProgre
     new Set(value.builtTracks).size === value.builtTracks.length
 }
 
-function isQuestReward(value: unknown): value is QuestReward {
-  return QUEST_REWARDS.some(reward => reward === value)
+function isLegacyReward(value: unknown): value is typeof LEGACY_REWARDS[number] {
+  return LEGACY_REWARDS.some(reward => reward === value)
 }
 
 function decodePeriod(value: unknown, period: QuestPeriod, version: 1 | 2 | 3): QuestProgress {
   if (!validPeriod(value, period)) throw new Error('Invalid quest period')
   // Version 1 paid automatically. Every completed reward is already in the wallet
   // (or spent); never pay those rewards again.
-  const completed = QUEST_REWARDS.filter(reward => isRewardComplete(value, period, reward))
+  const completed = LEGACY_REWARDS.filter(reward => isRewardComplete(value, period, reward))
   if (version === 1) return { id: value.id, counts: value.counts, builtTracks: value.builtTracks, claimed: completed }
   const claimed: unknown = 'claimed' in value ? value.claimed : undefined
-  if (!Array.isArray(claimed) || !claimed.every(isQuestReward) ||
+  if (!Array.isArray(claimed) || !claimed.every(isLegacyReward) ||
       new Set(claimed).size !== claimed.length || !claimed.every(reward => completed.includes(reward))) {
     throw new Error('Invalid claimed quest rewards')
   }
-  return { id: value.id, counts: value.counts, builtTracks: value.builtTracks, claimed }
+  if (!validFeaturedProgress(value.featured, period, value.id)) throw new Error('Invalid featured quest progress')
+  return { id: value.id, counts: value.counts, builtTracks: value.builtTracks, claimed,
+    ...(value.featured ? { featured: value.featured } : {}) }
 }
 
 export class BrowserQuestRepository implements QuestStore {

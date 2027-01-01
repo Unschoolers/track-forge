@@ -46,9 +46,11 @@ export function createArcadeClient(access: CloudAccountAccess, account: () => Cl
     catalog: (signal?: AbortSignal) => send('arcade', undefined, decodeArcadeCatalog, signal),
     course: (card: ArcadeCard, signal?: AbortSignal) => send(route(card), undefined, value => decodeArcadeLevel(value, card), signal),
     board: (card: ArcadeCard, signal?: AbortSignal) => send(`${route(card)}&board=1`, undefined, value => decodeArcadeBoard(value, card.revision), signal),
-    async submit(card: ArcadeCard, proof: unknown) {
+    async submit(card: ArcadeCard, proof: unknown, retryDay?: number) {
       if (!ranked()) throw new Error('Sign in to post a score.')
-      return send('arcade', { action: 'submit', kind: card.kind, revision: card.revision, proof }, value => decodeArcadeBoard(value, card.revision))
+      const retry = retryDay === undefined ? {} : { retryDay }
+      return send('arcade', { action: 'submit', kind: card.kind, revision: card.revision, proof, ...retry },
+        value => decodeArcadeBoard(value, card.revision))
     },
     async stage({ name, level, draftKey, generation }: SavedPlayground) {
       if (!playgroundAuthor(account())) throw new Error('Administrator access required.')

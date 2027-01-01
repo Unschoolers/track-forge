@@ -72,6 +72,11 @@ it('verifies an exact stock Drift finish in the packaged worker and rejects extr
   const normal = await verifyRaceProof(official, '111', content, JSON.stringify(proof), now + 60_000)
   expect(result).toMatchObject({ driftPoints: 0, timeMicros: normal.timeMicros, frames: normal.frames,
     finishedAt: now, proofHash: raceProofHash(session, controls), category: { build: 'stock', car: 'blue' } })
+  expect(result.driftQuest).toEqual({ clean: true, skill: false, hunterPoints: 0 })
+  const slide = { ...proof, controls: [[265, 0, 1, 0, 0], [6, 1, 1, 1, 0], [28, 1, 1, 0, 0]] }
+  const slidingFinish = await verifyRaceProof(official, '111', content, JSON.stringify(slide), now + 60_000)
+  expect(slidingFinish).toMatchObject({ driftPoints: 21, timeMicros: 4_974_776, driftQuest: { clean: true, skill: true, hunterPoints: 1 } })
+  await expect(raceVerifier.verify({ ...request, raw: JSON.stringify({ ...proof, driftQuest: slidingFinish.driftQuest }) })).rejects.toThrow('envelope')
   expect(result.timeMicros).toBe(4_956_107)
   expect(result.frames.at(-1)).toMatchObject({ t: result.timeMicros / 1_000_000 })
   expect(result.proofHash).not.toBe(raceProofHash({ ...session, setup: { ...session.setup, cup: { ...cup, driftSeconds: 59 } } }, controls))

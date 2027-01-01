@@ -1,7 +1,7 @@
 import type { DriftPublicationLayout } from '../../../../src/domain/race/driftPublicationProof.js'
 import { driftScore } from '../../../../src/domain/race/mixedCup.js'
 import { validDriverCourse } from '../../../../src/domain/progression/driverXp.js'
-import { validSoloDriftFacts, type SoloDriftFacts } from '../../../../src/domain/progression/driftMastery.js'
+import { validDriftQuestEvidence, type DriftQuestEvidence } from '../../../../src/domain/race/driftQuestFacts.js'
 import { runBoundedVerificationWorker } from '../verification/boundedVerificationWorker.js'
 
 export const DRIFT_PUBLICATION_WORKER = 'drift-publication-verifier'
@@ -19,7 +19,7 @@ export interface VerifiedDriftFinish {
   readonly course: string
   readonly score: number
   readonly elapsedMs: number
-  readonly objectives: SoloDriftFacts
+  readonly objectives: DriftQuestEvidence
 }
 
 function hasFinishFields(value: unknown): value is Record<string, unknown> {
@@ -53,7 +53,7 @@ export function verifyDriverDriftFinish(job: DriftPublicationJob): Promise<Verif
       throw new Error('Missing Drift verification facts.')
     const { course, score, elapsedMs, objectives } = reply
     if (!validDriverCourse(course) || !driftScore(score) || typeof elapsedMs !== 'number' ||
-      !Number.isSafeInteger(elapsedMs) || elapsedMs <= 0 || !validSoloDriftFacts(objectives))
+      !Number.isSafeInteger(elapsedMs) || elapsedMs <= 0 || !validDriftQuestEvidence(objectives))
       throw new Error('Invalid Drift verification facts.')
     return { course, score, elapsedMs, objectives }
   })

@@ -111,7 +111,7 @@ export class ArcadePanel {
       play.disabled = checking || !ready
     }
 
-    const load = this.standingsLoader({ selection, card, signal, standings, setCheck })
+    const load = this.standingsLoader({ selection, card, signal, standings, setCheck }, controller)
     void load(false)
     void client.course(card, signal).then(level => {
       if (signal.aborted || !client.active()) return
@@ -131,7 +131,7 @@ export class ArcadePanel {
   private standingsLoader({ selection, card, signal, standings, setCheck }: {
     selection: Selection; card: ArcadeCard; signal: AbortSignal
     standings: ReturnType<typeof arcadeStandings>; setCheck: (status: CheckState) => void
-  }) {
+  }, controller: Controller) {
     const { client } = this
     const current = () => {
       if (signal.aborted) return false
@@ -141,7 +141,9 @@ export class ArcadePanel {
     }
     return async (again: boolean) => {
       if (!current()) return
-      const verification = verifyArcadeScore(selection, client, again)
+      const verification = verifyArcadeScore(selection, client, again, () => {
+        if (client.active()) controller.dispatch({ type: 'refresh-cloud-gameplay' })
+      })
       const posting = verification !== undefined
       if (posting) setCheck('verifying')
       let board: ArcadeBoard

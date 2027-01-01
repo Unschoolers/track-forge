@@ -7,7 +7,7 @@ import { PASS_NAME } from '@/domain/gameBrand'
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { FORGE_DAILY_QUESTS, FORGE_LANES, forgeLevel, forgeReward, forgeSpinSourceId, type ForgeProgress, type ForgeReward, type ForgeSpin, isForgeActive } from '@/domain/progression/forgePass'
-import { completedQuests, periodIds, QUEST_KINDS, type QuestProgress } from '@/domain/progression/quests'
+import { completedQuests, periodIds, QUEST_OBJECTIVES, type QuestProgress } from '@/domain/progression/quests'
 import { reactionLabel } from '@/domain/progression/reactionLoadout'
 import { SLEIGH_SKIN_ID, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { winterCardReveal } from '@/domain/progression/winterCards'
@@ -78,7 +78,7 @@ function overview(props: ForgePassProps, progress: ForgeProgress | undefined, se
     ? 'Pass complete. Equip your sleigh in the Green garage.' : 'Pass complete.'
   else if (props.now >= season.endsAt) status.textContent = 'Season ended. Your earned spins are still available.'
   else if (progress?.days.includes(today)) status.textContent = 'Today’s level is earned. Finish a Weekly Cup for a catch-up level.'
-  else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_KINDS.length} daily quests for a level. Finish a Weekly Cup for a catch-up level.`
+  else status.textContent = `Complete any ${FORGE_DAILY_QUESTS} of ${QUEST_OBJECTIVES.length} daily quests for a level. Finish a Weekly Cup for a catch-up level.`
   const summary = element('div', 'forge-summary')
   summary.append(meter, status)
   hero.append(banner, summary)

@@ -33,10 +33,16 @@ export interface VerifiedCupScore {
   readonly scoring?: ScoredCup
 }
 
+function sameDriftQuest(left: CupRoundReceipt['driftQuest'], right: CupRoundReceipt['driftQuest']): boolean {
+  if (!left || !right) return left === right
+  return left.clean === right.clean && left.skill === right.skill && left.hunterPoints === right.hunterPoints
+}
+
 export function sameCupRoundReceipt(left: CupRoundReceipt, right: CupRoundReceipt): boolean {
   return left.timeMicros === right.timeMicros && left.proofHash === right.proofHash &&
     left.ghostId === right.ghostId && left.ghostDigest === right.ghostDigest &&
-    left.verificationMs === right.verificationMs && left.driftPoints === right.driftPoints
+    left.verificationMs === right.verificationMs && left.driftPoints === right.driftPoints &&
+    sameDriftQuest(left.driftQuest, right.driftQuest)
 }
 
 export function assertRoundIdentity(row: OrderedCupAttempt, job: CupProofAdmissionJob, index: number): void {

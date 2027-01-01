@@ -52,7 +52,8 @@ import type { CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintTransaction, paintConversionSourceId, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, isPaintColor, isPaintConversionBatchCount, PAINT_CONVERSION_COST, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
 import { canonicalOwnedOutfits, canonicalOutfit, defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
-import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
+import { validFeaturedProgress } from '@/domain/progression/featuredQuests'
+import { QUEST_KINDS, LEGACY_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
   readonly backgroundAwards?: readonly SeasonBackgroundAward[]
@@ -644,13 +645,13 @@ export function decodeTrackRevision(value: unknown, userId: string): CloudTrackR
 }
 
 function validPeriod(value: unknown, period: QuestPeriod): boolean {
-  if (!object(value) || !Number.isSafeInteger(value.id) || !object(value.counts) ||
+  if (!object(value) || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) || !object(value.counts) ||
       !Array.isArray(value.claimed) || !Array.isArray(value.builtTracks)) return false
   const counts = value.counts
-  return QUEST_KINDS.every(kind => {
+  return validFeaturedProgress(value.featured, period, value.id) && QUEST_KINDS.every(kind => {
     const count = counts[kind]
     return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && count <= QUEST_RULES[kind][period].target
-  }) && value.claimed.every(reward => QUEST_REWARDS.some(candidate => candidate === reward)) &&
+  }) && value.claimed.every(reward => LEGACY_REWARDS.some(candidate => candidate === reward)) &&
     value.builtTracks.every(track => typeof track === 'string')
 }
 

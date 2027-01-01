@@ -53,7 +53,7 @@ it('uses the authored timeline, rewards, quests and Cup weeks in the isolated si
   action('season-complete-cup').click()
   expect(action('season-complete-cup').disabled).toBe(true)
   action('season-quests').click()
-  expect(document.querySelector('.quest-period:not([hidden])')?.textContent).toContain('any 3 of 5')
+  expect(document.querySelector('.quest-period:not([hidden])')?.textContent).toContain('any 4 of 7')
   action('quest-period-weekly').click()
   expect(document.querySelector('.quest-period:not([hidden])')?.textContent).toContain('1 level earned this season')
   close()

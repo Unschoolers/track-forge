@@ -8,6 +8,7 @@ import { isPlaygroundRules } from '@/domain/playground/levels'
 import { PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundProgress, type PlaygroundRules } from '@/domain/playground/model'
 import { ARCADE_BUILD, BUILD_ARCADE_PROOF_VERSION, COIN_FINISH_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION,
   arcadeProofVersion, type ArcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
+import { ARCADE_COIN_PERCENT, ARCADE_FUSE_SECONDS } from '@/domain/progression/featuredQuests'
 import { createPlaygroundRun } from '@/domain/playground/run'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import { createRace } from '@/domain/race/raceFactory'
@@ -18,11 +19,12 @@ import { MAX_ROAD_CONTROLS } from '@/domain/track/roadSplitLimits'
 import { encodeStoredCourse, unpackStoredCourse } from '@/domain/track/splitStorage'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { ARCADE_WORKER, type ArcadeWorkerJob, type ArcadeWorkerReply, type ValidatedArcadeLevel } from '../src/arcade/arcadeWorker'
+import { ARCADE_WORKER, type ArcadeWorkerJob, type ArcadeWorkerReply, type ValidatedArcadeLevel, type VerifiedArcadeRun } from '../src/arcade/arcadeWorker'
 
 const MAX_TREES = 5_000
 const MAX_WORLD_COORDINATE = 10_000_000
 const MILLISECONDS_PER_SECOND = 1_000
+const FULL_PERCENT = 100
 const LEGACY_FIELDS = 2
 const BUILD_FIELDS = 3
 const STOCK_BLUE = { car: ARCADE_BUILD.car }
@@ -146,7 +148,21 @@ function score(rules: PlaygroundRules, progress: PlaygroundProgress, state: Race
   }
 }
 
-function replay(level: PlaygroundLevel, initial: RaceState, { controls, ticks, version, build }: ArcadeTape): ArcadeScore | null {
+function earnedMedal(rules: PlaygroundRules, progress: PlaygroundProgress): boolean {
+  switch (rules.kind) {
+    case 'coin-rush': return progress.count * FULL_PERCENT >= rules.coins.length * ARCADE_COIN_PERCENT
+    case 'precision-jump': return progress.outcome === 'complete'
+    case 'time-bomb': return progress.remaining >= ARCADE_FUSE_SECONDS
+  }
+}
+
+function verifiedScore(rules: PlaygroundRules, progress: PlaygroundProgress, state: RaceState, lastPickup: number, build: ArcadeBuild): VerifiedArcadeRun | null {
+  const result = score(rules, progress, state, lastPickup, build)
+  if (!result) return null
+  return { score: result, evidence: { kind: rules.kind, medal: earnedMedal(rules, progress) } }
+}
+
+function replay(level: PlaygroundLevel, initial: RaceState, { controls, ticks, version, build }: ArcadeTape): VerifiedArcadeRun | null {
   const game = createPlaygroundRun(level.rules, version)
   const random = replayRandom(ARCADE_BUILD.seed)
   let state = initial
@@ -162,7 +178,7 @@ function replay(level: PlaygroundLevel, initial: RaceState, { controls, ticks, v
         collected = progress.count
       }
       if (progress.outcome) {
-        return state.tick === ticks ? score(level.rules, progress, state, lastPickup, build) : null
+        return state.tick === ticks ? verifiedScore(level.rules, progress, state, lastPickup, build) : null
       }
     }
   }
@@ -174,7 +190,7 @@ function legacyClock(rules: PlaygroundRules): boolean {
   return (rules.seconds ?? PLAYGROUND_SECONDS) === PLAYGROUND_SECONDS
 }
 
-export function verifyArcadeProof(value: unknown, proof: unknown): ArcadeScore | null {
+export function verifyArcadeRun(value: unknown, proof: unknown): VerifiedArcadeRun | null {
   const tape = arcadeControls(proof)
   if (!tape) return null
   const level = decodeLevel(value)
@@ -185,10 +201,15 @@ export function verifyArcadeProof(value: unknown, proof: unknown): ArcadeScore |
   return state && withinRunBudget(level.rules, state) ? replay(level, state, tape) : null
 }
 
+// Keep the packaged score-only verification entry compatible with existing callers.
+export function verifyArcadeProof(value: unknown, proof: unknown): ArcadeScore | null {
+  return verifyArcadeRun(value, proof)?.score ?? null
+}
+
 function perform(job: ArcadeWorkerJob): ArcadeWorkerReply {
   return job.kind === 'validate'
     ? { kind: 'validate', result: validateArcadeLevel(job.level) }
-    : { kind: 'verify', result: verifyArcadeProof(job.level, job.proof) }
+    : { kind: 'verify', result: verifyArcadeRun(job.level, job.proof) }
 }
 
 if (parentPort && workerData === ARCADE_WORKER) {

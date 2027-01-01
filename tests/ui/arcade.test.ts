@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { periodIds } from '@/domain/progression/quests'
 import { createRaceHudCheckpoint } from '@/ui/screens/raceHudCues'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { ArcadeLauncher } from '@/ui/screens/arcadeLauncher'
@@ -224,6 +225,7 @@ describe('Arcade play', () => {
     const selection = { type: 'arcade' as const, card, result: { remaining: 0, count: 1, collected: new Set<number>(), outcome: 'complete' as const }, proof: { controls: [] } }
     client.submit.mockRejectedValueOnce(new Error('rejected'))
     const close = vi.fn()
+    const firstDay = periodIds(Date.now()).daily
     const failed = panel.show(selection, controller(), geometry, close)
     await vi.waitFor(() => expect(action(failed.element, 'arcade-submit').textContent).toBe('Retry'))
     expect(client.submit).toHaveBeenCalledOnce()
@@ -238,7 +240,7 @@ describe('Arcade play', () => {
     await vi.waitFor(() => expect(restored.element.querySelector('.cup-rank-own')?.textContent).toContain('Your best'))
     expect(restored.element.dataset.check).toBe('verified')
     expect(client.submit).toHaveBeenCalledTimes(2)
-    expect(client.submit).toHaveBeenNthCalledWith(2, card, selection.proof)
+    expect(client.submit).toHaveBeenNthCalledWith(2, card, selection.proof, firstDay)
     restored.dispose()
   })
 

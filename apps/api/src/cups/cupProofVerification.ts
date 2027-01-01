@@ -1,5 +1,7 @@
 import { isDigest } from '../tracks/trackBackup.js'
-import { driftScore, type MixedCupRoundResult } from '../../../../src/domain/race/mixedCup.js'
+import type { DriftQuestEvidence } from '../../../../src/domain/race/driftQuestFacts.js'
+import { validDriftReplayFields } from '../verification/replayContract.js'
+import type { MixedCupRoundResult } from '../../../../src/domain/race/mixedCup.js'
 
 export const CUP_PROOF_LEASE_MS = 60_000
 export const CUP_PROOF_RETRY_MS = 15_000
@@ -8,6 +10,7 @@ const MAX_ROUND_TIME_MICROS = 300_000_000
 export interface CupRoundReceipt {
   readonly timeMicros: number
   readonly driftPoints?: number
+  readonly driftQuest?: DriftQuestEvidence
   readonly proofHash: string
   readonly ghostId: string
   readonly ghostDigest: string
@@ -28,7 +31,7 @@ export function validCupRoundReceipt(value: CupRoundReceipt): boolean {
   return !!value && Number.isSafeInteger(value.timeMicros) && value.timeMicros > 0 &&
     value.timeMicros <= MAX_ROUND_TIME_MICROS && isDigest(value.proofHash) &&
     isDigest(value.ghostId) && isDigest(value.ghostDigest) &&
-    (value.driftPoints === undefined || driftScore(value.driftPoints)) &&
+    validDriftReplayFields(value.driftPoints, value.driftQuest) &&
     Number.isSafeInteger(value.verificationMs) && value.verificationMs >= 0
 }
 

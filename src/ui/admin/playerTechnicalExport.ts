@@ -1,4 +1,5 @@
-import { QUEST_KINDS, QUEST_REWARDS } from '@/domain/progression/quests'
+import { playerQuestData } from './playerQuestData'
+import { QUEST_OBJECTIVES, QUEST_REWARDS, type QuestPeriod } from '@/domain/progression/quests'
 import { decodeDriverProgress } from '@/domain/progression/driverXp'
 
 import { playerRecord as technicalRecord, validCount as isCount, type AdminPlayerData as Data } from './playerData'
@@ -13,14 +14,13 @@ function size(value: unknown): number | null {
   return data ? Object.keys(data).length : null
 }
 
-function quest(value: unknown) {
+function quest(value: unknown, period: QuestPeriod) {
   const data = technicalRecord(value)
   if (!data) return null
-  const counts = technicalRecord(data.counts)
-  const claimed = data.claimed
+  const { counts, claimed } = playerQuestData(data, period)
   return {
     id: count(data.id),
-    counts: Object.fromEntries(QUEST_KINDS.map(kind => [kind, count(counts?.[kind])])),
+    counts: Object.fromEntries(QUEST_OBJECTIVES.map(kind => [kind, count(counts?.[kind])])),
     builtTrackCount: Array.isArray(data.builtTracks) ? data.builtTracks.length : null,
     claimed: Array.isArray(claimed) ? QUEST_REWARDS.filter(reward => claimed.includes(reward)) : null,
   }
@@ -35,7 +35,7 @@ export function createTechnicalExport(progress: Data): string {
     schema: 'trackforge-admin-player-diagnostics-v1',
     omitted: 'Identifiers, private strings, track details, authorization, receipts and unlisted fields.',
     revision: count(progress.revision),
-    quests: { daily: quest(quests?.daily), weekly: quest(quests?.weekly) },
+    quests: { daily: quest(quests?.daily, 'daily'), weekly: quest(quests?.weekly, 'weekly') },
     cosmetics: {
       paintGarageEntries: size(progress.paintGarage), ownedOutfits: size(progress.ownedOutfits),
       equippedOutfits: size(progress.equippedOutfits), racerCards: size(progress.racerCards),

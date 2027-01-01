@@ -4,11 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   gameUser: vi.fn(), gamePrincipal: vi.fn(), registeredGameUser: vi.fn(), isRehearsalOwner: vi.fn(),
   validateArcadeLevel: vi.fn(), verifyArcadeProof: vi.fn(), readArcadeCatalog: vi.fn(), readArcadeCourse: vi.fn(),
-  readArcadeBoard: vi.fn(), recordArcadeBest: vi.fn(), stageArcade: vi.fn(), readArcadeStudio: vi.fn(),
+  readArcadeBoard: vi.fn(), recordArcadeBest: vi.fn(), recordArcadeQuest: vi.fn(), stageArcade: vi.fn(), readArcadeStudio: vi.fn(),
   readArcadeDraft: vi.fn(), readPublishedArcadeDrafts: vi.fn(), changeArcadePublication: vi.fn(), authorizeModerator: vi.fn(), registerHttp: vi.fn(),
 }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: mocks.gameUser, gamePrincipal: mocks.gamePrincipal, registeredGameUser: mocks.registeredGameUser }))
 vi.mock('../../src/progression/rehearsalOwner.js', () => ({ isRehearsalOwner: mocks.isRehearsalOwner }))
+vi.mock('../../src/progression/featuredQuestProgress.js', () => ({ recordArcadeQuest: mocks.recordArcadeQuest }))
 vi.mock('../../src/arcade/verifier.js', () => ({ validateArcadeLevel: mocks.validateArcadeLevel, verifyArcadeProof: mocks.verifyArcadeProof }))
 vi.mock('../../src/arcade/store.js', () => ({ readArcadeCatalog: mocks.readArcadeCatalog, readArcadeCourse: mocks.readArcadeCourse,
   readArcadeBoard: mocks.readArcadeBoard, recordArcadeBest: mocks.recordArcadeBest, stageArcade: mocks.stageArcade,
@@ -20,6 +21,7 @@ vi.mock('../../src/infrastructure/monitoredFunctions.js', () => ({ registerHttp:
 
 const context = new InvocationContext()
 const course = { kind: 'time-bomb', name: 'Bomb', revision: 'a'.repeat(64), level: { kind: 'time-bomb' } }
+const run = { score: { count: 0, timeMs: 500, distance: 0, car: 'blue' }, evidence: { kind: 'time-bomb', medal: true } }
 const draftKey = '6ecb7b53-7d99-4cec-9b74-372225408e06'
 function request(method: 'GET' | 'POST', query = '', body?: unknown, origin?: string) {
   return new HttpRequest({
@@ -37,7 +39,7 @@ beforeEach(() => {
   mocks.registeredGameUser.mockResolvedValue('123456')
   mocks.isRehearsalOwner.mockResolvedValue(true)
   mocks.validateArcadeLevel.mockResolvedValue({ kind: 'time-bomb', level: course.level })
-  mocks.verifyArcadeProof.mockResolvedValue({ count: 1, timeMs: 500, distance: 0, car: 'blue' })
+  mocks.verifyArcadeProof.mockResolvedValue(run)
   mocks.readArcadeCatalog.mockResolvedValue({ live: [] })
   mocks.readArcadeCourse.mockResolvedValue(course)
   mocks.readArcadeBoard.mockResolvedValue({ revision: course.revision, entries: [] })
@@ -48,7 +50,7 @@ beforeEach(() => {
   mocks.changeArcadePublication.mockResolvedValue({ live: [], drafts: [] })
   mocks.authorizeModerator.mockResolvedValue(undefined)
 })
-afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs() })
+afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllEnvs() })
 
 it('serves catalog, published course and board to authenticated game identities', async () => {
   const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
@@ -112,16 +114,51 @@ it.each([
   expect(mocks.stageArcade).not.toHaveBeenCalled()
 })
 
-it('verifies submitted proof against the stored published level and stores only server-derived scores', async () => {
+it('credits a verified non-PB in its submission period when replay finishes after reset', async () => {
   const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
   const proof = { version: 1, controls: [] }
+  const monday = Date.UTC(2026, 11, 28)
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(monday - 1)
+  mocks.verifyArcadeProof.mockImplementationOnce(() => {
+    clock.mockReturnValue(monday)
+    return run
+  })
+  mocks.readArcadeBoard.mockResolvedValueOnce({ revision: course.revision, entries: [], best: { ...run.score, timeMs: 450 } })
   const result = await arcadeHandler(request('POST', '', { action: 'submit', kind: 'time-bomb', revision: course.revision, proof }), context)
   expect(result.status).toBe(200)
   expect(mocks.verifyArcadeProof).toHaveBeenCalledWith(course.level, proof)
-  expect(mocks.recordArcadeBest).toHaveBeenCalledWith(expect.anything(), course, '123456', { count: 1, timeMs: 500, distance: 0, car: 'blue' })
+  expect(mocks.recordArcadeBest).toHaveBeenCalledWith(expect.anything(), course, '123456', run.score)
+  expect(mocks.recordArcadeQuest).toHaveBeenCalledWith(expect.anything(), '123456', run.evidence, monday - 1)
+  expect(result.jsonBody).toMatchObject({ best: { timeMs: 450 } })
   const injected = await arcadeHandler(request('POST', '', { action: 'submit', kind: 'time-bomb', revision: course.revision, proof, score: { timeMs: 1 } }), context)
   expect(injected.status).toBe(400)
   expect(mocks.recordArcadeBest).toHaveBeenCalledTimes(1)
+  expect(mocks.recordArcadeQuest).toHaveBeenCalledTimes(1)
+})
+
+it('keeps a retry after Monday reset out of the new quest periods while posting its score', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const monday = Date.UTC(2026, 11, 28)
+  vi.spyOn(Date, 'now').mockReturnValue(monday)
+  const body = { action: 'submit', kind: 'time-bomb', revision: course.revision, proof: {}, retryDay: monday / 86_400_000 - 1 }
+  const result = await arcadeHandler(request('POST', '', body), context)
+  expect(result.status).toBe(200)
+  expect(mocks.recordArcadeBest).toHaveBeenCalledOnce()
+  expect(mocks.recordArcadeQuest).not.toHaveBeenCalled()
+})
+
+it('rejects client medal flags, failed proofs and stale revisions before writing any progress', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const submit = { action: 'submit', kind: 'time-bomb', revision: course.revision, proof: { version: 1, controls: [] } }
+  expect((await arcadeHandler(request('POST', '', { ...submit, medal: true }), context)).status).toBe(400)
+  mocks.verifyArcadeProof.mockResolvedValueOnce(null)
+  expect((await arcadeHandler(request('POST', '', submit), context)).status).toBe(400)
+  mocks.verifyArcadeProof.mockResolvedValueOnce({ ...run, evidence: { kind: 'coin-rush', medal: true } })
+  expect((await arcadeHandler(request('POST', '', submit), context)).status).toBe(400)
+  mocks.readArcadeCourse.mockResolvedValueOnce(course).mockResolvedValueOnce({ ...course, revision: 'b'.repeat(64) })
+  expect((await arcadeHandler(request('POST', '', submit), context)).status).toBe(409)
+  expect(mocks.recordArcadeBest).not.toHaveBeenCalled()
+  expect(mocks.recordArcadeQuest).not.toHaveBeenCalled()
 })
 
 it('keeps Arcade Studio behind owner auth for draft inspection and publication', async () => {

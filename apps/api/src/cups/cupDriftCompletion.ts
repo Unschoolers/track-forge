@@ -15,7 +15,9 @@ async function driftCompletionRound(config: ApiConfig, row: OrderedCupAttempt, i
   if (!frozen || frozen.contentDigest !== round.contentDigest || round.driftSeconds !== target.driftSeconds)
     throw new Error('Verified Drift completion course changed.')
   const course = await frozenDriftMasteryCourse(frozen.content, round.courseId, round.settings.laps, target.driftSeconds)
-  return { jobId: receipt.jobId, course, score: receipt.receipt.driftPoints, reference: target.driftPoints, occurredAt }
+  const { driftQuest } = receipt.receipt
+  return { jobId: receipt.jobId, course, score: receipt.receipt.driftPoints, reference: target.driftPoints, occurredAt,
+    ...(driftQuest ? { car: row.attempt.car, driftQuest } : {}) }
 }
 
 /** Called only after every ordered round, proof identity and frozen reference

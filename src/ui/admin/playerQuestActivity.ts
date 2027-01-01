@@ -1,4 +1,5 @@
-import { QUEST_KINDS, QUEST_RULES, QUEST_REWARDS, type QuestKind, type QuestPeriod } from '@/domain/progression/quests'
+import { playerQuestData } from './playerQuestData'
+import { QUEST_BONUS_TARGET, QUEST_OBJECTIVES, QUEST_RULES, QUEST_REWARDS, type QuestObjective, type QuestPeriod } from '@/domain/progression/quests'
 import { adminStatus } from './adminComponents'
 import { playerRecord, validCount } from './playerData'
 import { createUiSurface, element } from '@/ui/dom'
@@ -27,7 +28,7 @@ function objectiveStatus(count: unknown, target: number, claimed: boolean | unde
   return adminStatus(count === 0 ? 'Not started' : 'In progress', 'neutral')
 }
 
-function objectiveRow(kind: QuestKind, period: QuestPeriod, count: unknown, claimed: boolean | undefined): HTMLElement {
+function objectiveRow(kind: QuestObjective, period: QuestPeriod, count: unknown, claimed: boolean | undefined): HTMLElement {
   const target = QUEST_RULES[kind][period].target
   const label = QUEST_RULES[kind].label
   const row = element('div', 'admin-player-quest-row')
@@ -51,7 +52,7 @@ function claimsSummary(claimed: readonly unknown[] | undefined, complete: number
   if (!claimed) return 'Reward claims not recorded'
   const rewards = QUEST_REWARDS.filter(reward => claimed.includes(reward)).length
   const bonus = claimed.includes('bonus') ? 'claimed' : 'not claimed'
-  if (known && complete === QUEST_KINDS.length && !claimed.includes('bonus')) return `${rewards} rewards claimed · Bonus earned, unclaimed`
+  if (known && complete >= QUEST_BONUS_TARGET && !claimed.includes('bonus')) return `${rewards} rewards claimed · Bonus earned, unclaimed`
   return `${rewards} rewards claimed · Bonus ${bonus}`
 }
 
@@ -64,21 +65,20 @@ function questPeriod(value: unknown, period: QuestPeriod): HTMLElement {
   label.append(element('p', 'admin-muted', periodDate(data?.id, period)))
   heading.append(label)
   card.append(heading)
-  const counts = playerRecord(data?.counts)
+  const { counts, claimed } = playerQuestData(data, period)
   if (!counts) {
     card.append(element('p', 'admin-muted', 'Quest counts not recorded'))
     return card
   }
-  const claimed = Array.isArray(data?.claimed) ? data.claimed : undefined
-  const complete = QUEST_KINDS.filter(kind => counts[kind] === QUEST_RULES[kind][period].target).length
-  const known = QUEST_KINDS.every(kind => validCount(counts[kind]) && counts[kind] <= QUEST_RULES[kind][period].target)
-  const score = element('strong', 'admin-quest-score', known ? `${complete}/${QUEST_KINDS.length}` : `${complete}/?`)
-  score.setAttribute('aria-label', known ? `${complete} of ${QUEST_KINDS.length} objectives complete` : `${complete} confirmed; some counts unavailable or invalid`)
+  const complete = QUEST_OBJECTIVES.filter(kind => counts[kind] === QUEST_RULES[kind][period].target).length
+  const known = QUEST_OBJECTIVES.every(kind => validCount(counts[kind]) && counts[kind] <= QUEST_RULES[kind][period].target)
+  const score = element('strong', 'admin-quest-score', known ? `${complete}/${QUEST_OBJECTIVES.length}` : `${complete}/?`)
+  score.setAttribute('aria-label', known ? `${complete} of ${QUEST_OBJECTIVES.length} objectives complete` : `${complete} confirmed; some counts unavailable or invalid`)
   heading.append(score)
   const rows = element('div', 'admin-quest-objectives')
-  for (const kind of QUEST_KINDS) rows.append(objectiveRow(kind, period, counts[kind], claimed?.includes(kind)))
+  for (const kind of QUEST_OBJECTIVES) rows.append(objectiveRow(kind, period, counts[kind], claimed?.includes(kind)))
   const inactive = rows.querySelectorAll('[data-inactive]').length
-  const empty = element('p', 'admin-technical-empty', inactive === QUEST_KINDS.length ? 'No activity recorded' : `${inactive} inactive objectives hidden`)
+  const empty = element('p', 'admin-technical-empty', inactive === QUEST_OBJECTIVES.length ? 'No activity recorded' : `${inactive} inactive objectives hidden`)
   empty.dataset.inactiveSummary = 'true'
   empty.hidden = inactive === 0
   const footer = element('p', 'admin-muted admin-quest-claims', claimsSummary(claimed, complete, known))

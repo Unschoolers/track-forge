@@ -51,7 +51,8 @@ export function verifiedRound(job: CupProofAdmissionJob, proof: VerifiedProof, v
   const ghostDigest = described.record.ghostDigest
   const id = ghostId(job, ghostDigest)
   const receipt: CupRoundReceipt = { timeMicros: proof.timeMicros, proofHash: proof.proofHash, ghostId: id, ghostDigest, verificationMs,
-    ...(proof.driftPoints === undefined ? {} : { driftPoints: proof.driftPoints }) }
+    ...(proof.driftPoints === undefined ? {} : { driftPoints: proof.driftPoints }),
+    ...(proof.driftQuest === undefined ? {} : { driftQuest: proof.driftQuest }) }
   if (!validCupRoundReceipt(receipt)) throw new Error('Invalid verified Cup round receipt.')
   const row: GhostRow = { id, kind: KIND, schemaVersion: 1, userId: job.userId, jobId: job.id, week: job.week,
     ttl: -1, digest: ghostDigest, content: described.content }
