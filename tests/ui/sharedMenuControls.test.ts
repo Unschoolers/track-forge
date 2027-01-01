@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { holdUpdateUntilSaved } from '@/application/updates/updatePersistenceGate'
+import { MasteryResultPresenter } from '@/ui/components/masteryStars'
+import { createModalFrame } from '@/ui/modals/modalFrame'
+import { appendUpdateOptions } from '@/ui/modals/optionsUpdates'
+import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createTagPicker } from '@/ui/components/trackTags'
 import { createTrackLibraryControls } from '@/ui/modals/trackLibraryFilters'
 import { createMarketSearch } from '@/ui/modals/trackMarketFilters'
@@ -84,4 +89,34 @@ it('keeps a full first-save tag selection editable while disabling only unselect
   expect(spare.classList.contains('active')).toBe(true)
   expect(spare.getAttribute('aria-pressed')).toBe('true')
   expect(active.disabled).toBe(true)
+})
+
+it('announces why Google Play must wait while a race result is saving', () => {
+  const frame = createModalFrame('Update required', '', undefined)
+  appendUpdateOptions(frame, { requiredUpdate: true, availableUpdate: { version: '2.1', store: 'play', url: '' } })
+  const status = requireFixture(frame.body.querySelector('[role="status"]'))
+  expect(status.textContent).toContain('Google Play')
+  const release = holdUpdateUntilSaved()
+  try {
+    requireFixture(frame.body.querySelector<HTMLButtonElement>('[data-action="open-play-update"]')).click()
+    expect(status.textContent).toContain('Saving your race result')
+  } finally { release() }
+})
+
+it('announces a pending Cup session and blocks both restart and resume', () => {
+  const modal = createPauseModal({ resume: vi.fn(), restart: vi.fn(), options: vi.fn(), abandon: vi.fn(),
+    cupRestart: { remaining: 2, busy: true } })
+  expect(modal.querySelector('[role="status"]')?.textContent).toContain('Requesting a new Cup session')
+  for (const action of ['resume-race', 'restart-race']) {
+    expect(modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.disabled).toBe(true)
+  }
+})
+
+it('announces an unavailable career receipt without a reward reveal', () => {
+  const frame = createModalFrame('Results', '', undefined)
+  const cue = vi.fn()
+  new MasteryResultPresenter().append(frame.overlay, { kind: 'unavailable', message: 'No receipt' }, undefined, cue)
+  expect(frame.body.querySelector('[role="status"]')?.textContent).toBe('No receipt')
+  expect(frame.body.querySelector('.mastery-result')).toBeNull()
+  expect(cue).not.toHaveBeenCalled()
 })
