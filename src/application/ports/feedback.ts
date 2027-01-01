@@ -9,6 +9,7 @@ export const FEEDBACK_EVENT_TYPES = [
   'surface',
   'tire-slip',
   'curb',
+  'cone-hit',
   'landing',
   'rival',
   'position-change',
@@ -53,6 +54,7 @@ export type FeedbackEvent =
   | { readonly type: 'landing'; readonly strength: number; readonly jump?: true }
   | { readonly type: 'rival'; readonly car: CarId | undefined; readonly proximity: number; readonly pan: number; readonly speedRatio: number }
   | { readonly type: 'curb'; readonly speed: number }
+  | { readonly type: 'cone-hit'; readonly strength: number }
   | { readonly type: 'boost-ignition' }
   | { readonly type: 'drift-qualified' }
   | { readonly type: 'drift-multiplier' }
