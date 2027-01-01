@@ -44,6 +44,12 @@
   left: 50%;
   translate: -50% 0;
 }
+/* Layout temporarily removes data-positioned to measure each unscaled control.
+   A transition from its last size would apply the custom scale a second time. */
+.race-controls[data-size='custom'] :is(button, .steering-pad) {
+  transition: none;
+  translate: none;
+}
 .race-controls[data-positioned] .touch-steer-hint { display: none; }
 .race-controls[data-positioned] :is(.steering-pad, .steer-button, .brake-button, .throttle-button, .recover-button) {
   position: absolute;
@@ -54,7 +60,6 @@
   --fitted-pedal-size: var(--control-width);
   margin: 0;
   padding: 0;
-  transition: none;
 }
 #ui-root .race-controls[data-positioned][data-layout='drag'] .steering-pad {
   transform: none;

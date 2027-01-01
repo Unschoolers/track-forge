@@ -111,6 +111,9 @@ another one can reach either side without hiding the other control.
 
 - Drag Recover onto the marked Minimap area. Resize it and nudge it toward
   the map. Check for at least 4 CSS pixels of clearance in both orientations.
+- Set Recover to 160% and resize the other controls. Compare their centers and
+  hit areas at countdown, Go, the first checkpoint and the first completed lap.
+  A new timing row must not rescale the controls or shift a clear layout.
 - Rotate with unsaved edits. Save both orientations, resume, then reload and
   choose Race Again → Start Race. Compare centers and hit areas in each race.
   Check simultaneous steering, throttle and braking, the Boost Practice button,

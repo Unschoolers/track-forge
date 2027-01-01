@@ -293,8 +293,10 @@ test('a custom control stays clear of the minimap after resuming', async ({ page
   } finally {
     await session.detach()
   }
+  expect(await recover.boundingBox()).not.toEqual(before)
+  await action('touch-control-size').fill('160')
   const saved = await recover.boundingBox()
-  expect(saved).not.toEqual(before)
+  expect(saved.width).toBeCloseTo(before.width * 1.6, 1)
   const clearance = (map, control) => Math.max(
     map.x - control.x - control.width, control.x - map.x - map.width,
     map.y - control.y - control.height, control.y - map.y - map.height,
@@ -314,4 +316,14 @@ test('a custom control stays clear of the minimap after resuming', async ({ page
   await action('options-done').click()
   await action('resume-race').click()
   await verify()
+
+  // Exercise the same layout observer as a new split row, without waiting for a lap.
+  const controls = page.locator('.race-controls[data-positioned]')
+  const bounds = () => controls.locator('[data-race-steering], button:visible').evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().toJSON()))
+  const initial = await bounds()
+  await page.setViewportSize({ width: 844, height: 410 })
+  await expect.poll(bounds).not.toEqual(initial)
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect.poll(bounds).toEqual(initial)
 })
