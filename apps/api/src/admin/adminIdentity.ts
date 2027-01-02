@@ -5,7 +5,7 @@ import { HttpError } from '../http/http.js'
 import { getConfig } from '../infrastructure/config.js'
 import { adminSessionStore, authorizeAdminSession, type AdminOwner } from './adminSessions.js'
 
-export const ADMIN_ORIGIN = 'https://unschoolers.github.io'
+export { ADMIN_ORIGIN } from './adminOrigin.js'
 
 export function configuredAdminOwner(): AdminOwner {
   const audience = process.env.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID?.trim()
