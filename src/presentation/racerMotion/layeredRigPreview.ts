@@ -99,6 +99,7 @@ export function createLayeredRigPreview(canvas: HTMLCanvasElement, onError: (err
       draw(performance.now())
     },
     play,
+    redraw() { draw(performance.now()) },
     stop() {
       cancel()
       draw(performance.now())

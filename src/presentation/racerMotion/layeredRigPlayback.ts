@@ -57,6 +57,16 @@ export async function createRacerRigPlayback(
   document.addEventListener('visibilitychange', visibilityChanged)
   canvas.addEventListener('webglcontextlost', contextLost)
   return {
+    present(): boolean {
+      if (disposed) return false
+      try {
+        preview.redraw()
+        return true
+      } catch (error) {
+        fail(error)
+        return false
+      }
+    },
     tap() { if (!disposed && !paused && !document.hidden) preview.tap() },
     setPaused(value: boolean) {
       if (disposed || value === paused) return

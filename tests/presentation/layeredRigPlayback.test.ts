@@ -6,7 +6,7 @@ import { createLayeredRigPreview } from '@/presentation/racerMotion/layeredRigPr
 import type { LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFormat'
 
 const preview = vi.hoisted(() => ({
-  load: vi.fn(), play: vi.fn(), stop: vi.fn(), tap: vi.fn(), dispose: vi.fn(),
+  load: vi.fn(), play: vi.fn(), redraw: vi.fn(), stop: vi.fn(), tap: vi.fn(), dispose: vi.fn(),
 }))
 vi.mock('@/presentation/racerMotion/layeredRigPreview', () => ({ createLayeredRigPreview: vi.fn(() => preview) }))
 vi.mock('@/presentation/racerMotion/layeredRigAssets', () => ({ prepareLayeredRigArtwork: vi.fn(async () => new Map()) }))
@@ -127,4 +127,21 @@ it('draws the initial mesh under the title without starting the idle loop until 
   playback.setPaused(false)
   expect(preview.play).toHaveBeenCalledOnce()
   expect(preview.load).toHaveBeenCalledOnce()
+})
+
+
+it('presents one fresh frame while paused and reports a failed presentation without restarting playback', async () => {
+  const playback = await createRacerRigPlayback(canvas, pkg, artwork, {
+    signal: controller.signal, onError, initiallyPaused: true,
+  })
+  expect(playback.present()).toBe(true)
+  expect(preview.redraw).toHaveBeenCalledOnce()
+  expect(preview.play).not.toHaveBeenCalled()
+  const error = new Error('WebGL draw failed after attachment')
+  preview.redraw.mockImplementationOnce(() => { throw error })
+  expect(playback.present()).toBe(false)
+  expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+  expect(preview.dispose).toHaveBeenCalledOnce()
+  expect(playback.present()).toBe(false)
+  expect(preview.redraw).toHaveBeenCalledTimes(2)
 })

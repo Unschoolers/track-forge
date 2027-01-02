@@ -76,7 +76,7 @@ class HomeRig {
     this.covered = false
     // The startup deadline bounds the wait, not the rig lifetime. Keep preparing
     // the current Home's art if entry happens before its first frame.
-    this.synchronize()
+    this.synchronize(true)
   }
 
   dispose() {
@@ -105,16 +105,22 @@ class HomeRig {
     if (this.playback && !this.covered && !this.canvas.hidden && hitsArtwork(event, this.target.image)) this.playback.tap()
   }
 
-  private synchronize() {
+  private synchronize(present = false) {
     const { image, screen } = this.target
     if (image.src !== this.url || !screen.isConnected) return this.dispose()
-    if (!this.playback) return
+    const playback = this.playback
+    if (!playback) return
     this.canvas.style.cssText = image.style.cssText
     const hidden = Boolean(image.hidden) || screen.classList.contains('avatar-placement-active')
+    const revealing = this.canvas.hidden && !hidden
+    const moved = image.nextElementSibling !== this.canvas
     this.canvas.hidden = hidden
-    if (image.nextElementSibling !== this.canvas) image.after(this.canvas)
+    if (moved) image.after(this.canvas)
+    // The prepared WebGL buffer is not preserved across compositing. Present a
+    // fresh frame after attachment or entry, before hiding the static artwork.
+    if (!hidden && (moved || revealing || present) && !playback.present()) return
     image.dataset.rigReady = ''
-    this.playback.setPaused(this.covered || hidden)
+    playback.setPaused(this.covered || hidden)
   }
 
   private async load() {

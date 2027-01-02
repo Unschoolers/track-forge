@@ -15,7 +15,7 @@ const artwork = { key: source.key, url: 'https://game.example/racer.webp' }
 const pkg: LayeredRigPackage = { manifest: { format: 'wheeligans-wheelrig', version: 1, source: {
   width: 100, height: 200, key: artwork.key, image: 'original.webp', sha256: 'a'.repeat(64),
 }, layers: [] }, files: [] }
-const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn() }
+const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn(), present: vi.fn(() => true) }
 let motion: HomeRacerMotion
 
 function deferred<T>() {
@@ -42,6 +42,7 @@ function mount(owner = 'player', scale = '.7') {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  player.present.mockReturnValue(true)
   motion = new HomeRacerMotion()
   vi.stubGlobal('WebGLRenderingContext', class {})
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
@@ -280,4 +281,39 @@ it('disposes a late first frame if Home closes after entry', async () => {
   await vi.waitFor(() => expect(player.dispose).toHaveBeenCalledOnce())
   expect(image.dataset.rigReady).toBeUndefined()
   expect(screen.querySelector('canvas')).toBeNull()
+})
+
+
+it('presents the canvas after attachment and before the static fallback is hidden', async () => {
+  const first = mount()
+  player.present.mockImplementationOnce(() => {
+    expect(first.screen.querySelector('canvas')?.isConnected).toBe(true)
+    expect(first.image.dataset.rigReady).toBeUndefined()
+    return true
+  })
+  await motion.prepareStartup()
+  expect(first.image.dataset.rigReady).toBe('')
+  expect(player.present).toHaveBeenCalledOnce()
+  motion.enterGame()
+  expect(player.present).toHaveBeenCalledTimes(2)
+  const frozen = first.screen.querySelector('canvas')
+  const next = mount()
+  expect(next.screen.querySelector('canvas')).toBe(frozen)
+  expect(player.present).toHaveBeenCalledTimes(3)
+  expect(next.image.dataset.rigReady).toBe('')
+  expect(createRacerRigPlayback).toHaveBeenCalledOnce()
+})
+
+
+it('keeps the static image visible if a prepared canvas cannot present after attachment', async () => {
+  const { image, screen } = mount()
+  player.present.mockImplementationOnce(() => {
+    const options = vi.mocked(createRacerRigPlayback).mock.calls[0]?.[3]
+    options?.onError(new Error('Canvas presentation failed'))
+    return false
+  })
+  await motion.prepareStartup()
+  expect(image.dataset.rigReady).toBeUndefined()
+  expect(screen.querySelector('canvas')).toBeNull()
+  expect(player.dispose).toHaveBeenCalledOnce()
 })

@@ -84,3 +84,13 @@ it('releases resources and ends the frame loop on a rendering error', () => {
   expect(onError).toHaveBeenCalledWith(error)
   expect(callback).toBeUndefined()
 })
+
+
+it('redraws a prepared resting frame on demand without allocating or starting an animation', () => {
+  const resting = poses()
+  preview.redraw()
+  expect(renderer.draw).toHaveBeenCalledTimes(2)
+  expect(poses()).toEqual(resting)
+  expect(createLayeredRacerRigRenderer).toHaveBeenCalledOnce()
+  expect(callback).toBeUndefined()
+})
