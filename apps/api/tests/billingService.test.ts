@@ -20,6 +20,7 @@ import '../src/billing/routes.js'
 
 const items = vi.hoisted(() => ({
   coins: { kind: 'coins', id: 'coin-pack', coins: 100, stripePriceId: 'price_Coins', playProductId: 'coin_pack' },
+  playOnly: { kind: 'coins', id: 'coins-1200', coins: 1200, playProductId: 'wheeligans_coins_1200' },
   stripeOnly: { kind: 'coins', id: 'coins-550', coins: 550, stripePriceId: 'price_StripeOnly' },
   premium: { kind: 'premium', id: 'premium-pass', seasonId: 'b2b96da2-11f5-47ec-9d49-a875eb923937',
     stripePriceId: 'price_Premium', playProductId: 'premium_pass' },
@@ -215,7 +216,7 @@ it('publishes only the catalog fields and account binding appropriate to the sel
   const premium = { id: items.premium.id, kind: 'premium', seasonId: items.premium.seasonId }
   expect((await dispatch('catalog', { provider: 'stripe' })).jsonBody).toEqual({ offers: [coins, stripeOnly, premium] })
   expect((await dispatch('catalog', { provider: 'play' })).jsonBody).toEqual({ accountId: playAccountId(userId),
-    offers: [{ ...coins, playProductId: items.coins.playProductId }, { ...premium, playProductId: items.premium.playProductId }] })
+    offers: [{ ...coins, playProductId: items.coins.playProductId }, items.playOnly, { ...premium, playProductId: items.premium.playProductId }] })
   expect((await dispatch('catalog', { provider: 'unknown' })).jsonBody).toEqual({ offers: [] })
   vi.mocked(isRehearsalOwner).mockResolvedValue(true)
   expect((await dispatch('catalog', { provider: 'stripe' })).jsonBody).toEqual({ offers: [coins, stripeOnly] })
@@ -298,10 +299,10 @@ it('rejects invalid tokens and verified product IDs outside the catalog', async 
   expect(fulfill).not.toHaveBeenCalled()
 })
 
-it.each(['coins', 'premium'] as const)('awaits the %s grant before finalizing the Play purchase', async kind => {
+it.each(['coins', 'playOnly', 'premium'] as const)('awaits the %s grant before finalizing the Play purchase', async kind => {
   const product = items[kind]
-  const finish = kind === 'coins' ? consumePlay : acknowledgePlay
-  const other = kind === 'coins' ? acknowledgePlay : consumePlay
+  const finish = kind === 'premium' ? acknowledgePlay : consumePlay
+  const other = kind === 'premium' ? consumePlay : acknowledgePlay
   vi.mocked(verifyPlay).mockResolvedValue({ ...verifiedCoins, productId: product.playProductId })
   const started = Promise.withResolvers<void>()
   const grant = Promise.withResolvers<void>()
@@ -425,4 +426,10 @@ it('releases a linked pending Play reservation only when Play confirms cancellat
   await expect(dispatch('checkout', { raw: JSON.stringify({
     id: items.premium.id, requestId: 'b9333e55-ba3b-4948-90b5-0b46768f15e3',
   }) })).resolves.toMatchObject({ status: 200 })
+})
+
+it('does not start Stripe Checkout for a Play-only pack', async () => {
+  const raw = JSON.stringify({ id: items.playOnly.id, requestId })
+  await expect(dispatch('checkout', { raw })).resolves.toMatchObject({ status: 409 })
+  expect(createCheckout).not.toHaveBeenCalled()
 })

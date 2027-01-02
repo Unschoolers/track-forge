@@ -61,7 +61,7 @@ export async function catalog(config: ApiConfig, userId: string, provider: strin
   if (!billingActive() || !providerAvailable(config, provider)) return { offers: [] }
   const sale = await sales(config, userId)
   const play = provider === 'play'
-  const offered = sale.products.filter(product => !play || product.playProductId)
+  const offered = sale.products.filter(product => play ? product.playProductId : product.stripePriceId)
   const premium = offered.find(item => item.kind === 'premium')
   const pending = await outstanding(config, userId, provider, premium?.seasonId)
   const offers = offered.map(({ id, kind, playProductId, ...values }) => {
@@ -99,6 +99,7 @@ export async function checkout(config: ApiConfig, userId: string, body: Record<s
   const { id, requestId } = purchaseRequest(body)
   if (body.reference !== undefined) return resumeStripe(config, stripe, userId, id, body.reference)
   const product = await availableOffer(config, userId, id)
+  if (!product.stripePriceId) throw new HttpError(HTTP_STATUS.conflict, 'Offer unavailable.')
   const now = Date.now()
   const reservation = product.kind === 'premium' ? await reserveForProduct(config, product, userId, { provider: 'stripe', requestId, now }) : undefined
   const session = await createCheckout(stripe, { userId, packId: product.id, priceId: product.stripePriceId, requestId,
@@ -116,7 +117,7 @@ function checkoutReference(value: unknown): string {
 async function resumeStripe(config: ApiConfig, stripe: StripeConfig, userId: string, productId: string, reference: unknown) {
   const product = products.find(item => item.id === productId)
   const order = await readOrder(config, userId, checkoutReference(reference))
-  if (!product || order?.status !== 'pending' || !order.providerOrderId || order.productId !== productId ||
+  if (!product?.stripePriceId || order?.status !== 'pending' || !order.providerOrderId || order.productId !== productId ||
     !await canResumeOrder(config, order, Date.now())) throw new HttpError(HTTP_STATUS.conflict, 'Checkout is no longer open.')
   const checkout = await inspectStripeCheckout(stripe, {
     sessionId: order.providerOrderId, userId, packId: productId,
@@ -158,7 +159,7 @@ export async function webhook(config: ApiConfig, raw: string, signature: string)
   const notice = readStripeCheckoutNotice(stripe, raw, signature)
   if (!notice) return
   const product = products.find(item => item.id === notice.packId)
-  if (!product) throw new InvalidStripeEvent('Unknown price.')
+  if (!product?.stripePriceId) throw new InvalidStripeEvent('Unknown price.')
   const order = await rememberStripeCheckout(config, { userId: notice.userId, product, notice, sessionId: notice.sessionId,
     now: Date.now(), ...(notice.requestId ? { requestId: notice.requestId } : {}) })
   await deliverOrder(config, order, { immediate: true })

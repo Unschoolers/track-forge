@@ -73,3 +73,52 @@ it('enables live Stripe on production but not Play or test keys against producti
   vi.stubEnv('TRACKFORGE_BILLING_MODE', 'test')
   expect(stripeSettings(config)).toBeUndefined()
 })
+
+it('maps Google Play-only and mixed packs without requiring Stripe prices', () => {
+  const result = configuredCoinPacks({
+    GOOGLE_PLAY_PRODUCT_COINS_100: 'wheeligans_coins_100',
+    GOOGLE_PLAY_PRODUCT_COINS_550: 'wheeligans_coins_550',
+    STRIPE_PRICE_COINS_550: 'price_Medium',
+  })
+  expect(result.invalidSettings).toEqual([])
+  expect(checkedCatalog(result.products)).toEqual([
+    { id: 'coins-100', kind: 'coins', coins: 100, playProductId: 'wheeligans_coins_100' },
+    { id: 'coins-550', kind: 'coins', coins: 550, stripePriceId: 'price_Medium', playProductId: 'wheeligans_coins_550' },
+  ])
+})
+
+it('isolates invalid or duplicate Play IDs from valid Stripe prices and other Play packs', () => {
+  const result = configuredCoinPacks({
+    ...prices,
+    GOOGLE_PLAY_PRODUCT_COINS_100: 'duplicate',
+    GOOGLE_PLAY_PRODUCT_COINS_550: 'duplicate',
+    GOOGLE_PLAY_PRODUCT_COINS_1200: 'INVALID!',
+    GOOGLE_PLAY_PRODUCT_COINS_3250: 'wheeligans_coins_3250',
+  })
+  expect(result.invalidSettings).toEqual(expect.arrayContaining([
+    'GOOGLE_PLAY_PRODUCT_COINS_100', 'GOOGLE_PLAY_PRODUCT_COINS_550', 'GOOGLE_PLAY_PRODUCT_COINS_1200',
+  ]))
+  expect(result.invalidSettings).toHaveLength(3)
+  expect(checkedCatalog(result.products)).toEqual([
+    { id: 'coins-100', kind: 'coins', coins: 100, stripePriceId: 'price_Small' },
+    { id: 'coins-550', kind: 'coins', coins: 550, stripePriceId: 'price_Medium' },
+    { id: 'coins-1200', kind: 'coins', coins: 1200, stripePriceId: 'price_Large' },
+    { id: 'coins-3250', kind: 'coins', coins: 3250, stripePriceId: 'price_Biggest', playProductId: 'wheeligans_coins_3250' },
+  ])
+})
+
+it('enables Play independently with a configured product and delivery credentials', async () => {
+  vi.resetModules()
+  for (const [key, value] of Object.entries({
+    GOOGLE_PLAY_PRODUCT_COINS_100: 'wheeligans_coins_100', TRACKFORGE_ENABLED: 'true',
+    TRACKFORGE_BILLING_MODE: 'live', GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL: 'play@example.test',
+    GOOGLE_PLAY_SERVICE_ACCOUNT_PRIVATE_KEY: 'fixture',
+    TRACKFORGE_BILLING_RETRY_KEY: Buffer.alloc(32, 17).toString('base64'),
+  })) vi.stubEnv(key, value)
+  const { billingActive, playSettings } = await import('../src/billing/deliveryConfig.js')
+  const config = { cosmosEndpoint: 'https://cosmos.example/', databaseId: 'trackforge-prod', googleClientId: 'client' }
+  expect(billingActive()).toBe(true)
+  expect(playSettings(config)?.play.clientEmail).toBe('play@example.test')
+  vi.stubEnv('TRACKFORGE_BILLING_MODE', 'test')
+  expect(playSettings(config)).toBeUndefined()
+})

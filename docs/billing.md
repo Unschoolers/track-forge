@@ -1,6 +1,6 @@
 # Wheeligans purchases
 
-The server catalog is empty until a provider price ID is configured. No Stripe credential, price ID or webhook destination is provisioned by the repository. Existing seasons and Shop exchange keep their current behavior. The initial live coin packs use Stripe on HTTPS web/PWA only; installed Play builds need separate Play products and provider setup.
+The server catalog is empty until a provider price ID is configured. No Stripe credential, price ID or webhook destination is provisioned by the repository. Existing seasons and Shop exchange keep their current behavior. Live coin packs use Stripe on HTTPS web/PWA and Google Play Billing on installed Play-channel builds when their respective provider mappings and credentials are configured. Windows/Tauri, including any future Steam build, does not use Stripe.
 
 ## Reuse and implementation plan
 
@@ -22,7 +22,7 @@ Only registered players with a live inventory can purchase. A linked guest can r
 
 ## Provider setup
 
-Use the immutable mapping in `apps/api/src/billing/catalog.ts`. Each entry needs a unique internal `id` and `stripePriceId`, plus a unique `playProductId` if sold through Google Play. Coin packs have `kind: 'coins'` and a positive integer `coins`. Premium uses `kind: 'premium'` and the published `seasonId` with an advanced lane. Never recycle identifiers or change a past payout. Keep historical mappings for redelivery. Configure one-time prices and single-quantity products with each provider.
+Use the immutable mapping in `apps/api/src/billing/catalog.ts`. Each entry needs a unique internal `id` and at least one provider mapping: a unique `stripePriceId` for Stripe and/or a unique `playProductId` for Google Play. Coin packs have `kind: 'coins'` and a positive integer `coins`. Premium uses `kind: 'premium'` and the published `seasonId` with an advanced lane. Never recycle identifiers or change a past payout. Keep historical mappings for redelivery. Configure one-time prices and single-quantity products with each provider.
 
 | Client | Server configuration | Delivery |
 | --- | --- | --- |
@@ -54,9 +54,24 @@ Create the webhook in [Stripe Workbench → Webhooks](https://dashboard.stripe.c
 
 Subscribe to the six events listed in Store setup below, then reveal the signing secret and enter it directly in Azure. Never put provider credentials in GitHub or chat. Save/restart the Function App to load the catalog. Registered players can access coin offers through Shop → wallet + on web/PWA after syncing their account.
 
-Empty settings omit only their associated pack. A malformed ID or duplicated ID disables the affected packs and logs only the setting names. No Play product IDs are assigned to these packs, and Play provider settings alone cannot enable them. The same setting names may hold sandbox price IDs on a separate test deployment with the test database and test keys.
+Empty settings omit only their associated pack. A malformed ID or duplicated ID disables the affected packs and logs only the setting names. Google Play product mappings and errors are independent of Stripe. The same setting names may hold sandbox price IDs on a separate test deployment with the test database and test keys.
 
 Do not replace or clear a configured Price ID after accepting an order: settlement and retry require the immutable mapping, including delayed deliveries. To stop accepting new sales, stop them at Stripe while retaining the mappings, credentials and recovery workers. A future price change requires a new immutable mapping alongside the retired one. Validate cancellations, delayed settlement, duplicate callbacks, refund/dispute review and reconciliation in the isolated sandbox before production activation. Premium and existing season entitlement behavior are unchanged.
+
+## Activate the Google Play coin packs
+
+In [Google Play Console](https://play.google.com/console/), select Wheeligans (`io.trackforge.app`) → Monetize with Play → Products → One-time products. Create and activate four consumable one-time products with one buy purchase option each and no multi-quantity purchases. Use these suggested immutable product IDs and the same initial CAD prices as Stripe (configure localized prices in Play):
+
+| Azure app setting | Suggested Play product ID | Quantity | CAD price |
+| --- | --- | ---: | ---: |
+| `GOOGLE_PLAY_PRODUCT_COINS_100` | `wheeligans_coins_100` | 100 | 1.99 |
+| `GOOGLE_PLAY_PRODUCT_COINS_550` | `wheeligans_coins_550` | 550 | 9.99 |
+| `GOOGLE_PLAY_PRODUCT_COINS_1200` | `wheeligans_coins_1200` | 1200 | 19.99 |
+| `GOOGLE_PLAY_PRODUCT_COINS_3250` | `wheeligans_coins_3250` | 3250 | 49.99 |
+
+Enter the exact product IDs (not purchase option IDs) in production Function App `trackforge-api-prod` → Settings → Environment variables → App settings. Also configure the Publisher credentials, retry key, and authenticated RTDN settings described below. Never share the private key or retry key. A missing or invalid identifier omits only that pack from Play. Duplicate Play identifiers disable both affected mappings without affecting Stripe. Preserve mappings after orders have been accepted.
+
+Use a Play-distributed internal test AAB and a separate test API/database for license-test purchases before enabling live sales. Only installed Play-channel clients can open Google Play Billing; sideloaded APKs and standalone Windows builds do not fall back to Stripe. Sandbox settings must use the test database and test purchase verification. Keep production mappings empty until verification is complete.
 
 ## Store setup and isolation
 
