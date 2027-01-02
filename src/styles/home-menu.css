@@ -127,7 +127,7 @@
   text-transform: none;
 }
 .home-modes [data-action='home-mode-cup'][aria-pressed='true']::after { background: #ffd380; }
-#app .home-screen :is(.home-modes, .home-navigation, .home-identity, .home-destinations .tf-menu-action) {
+#app .home-screen :is(.home-modes, .home-navigation, .home-destinations .tf-menu-action) {
   --menu-neutral-tint: rgb(7 14 23 / 63%);
 }
 .home-modes .tf-menu-action[aria-pressed='true']::after {
@@ -269,7 +269,7 @@
   font-size: .97rem;
   font-weight: 800;
 }
-.pass-shortcut .reward-progress-count::after { content: '›'; margin-left: .45rem; font-size: 1.25em; }
+.pass-shortcut .reward-progress-count::after { content: '\203A'; margin-left: .45rem; font-size: 1.25em; }
 .pass-shortcut .reward-progress { grid-column: 1 / -1; height: .32rem; background: #334150; }
 .pass-shortcut .reward-progress::-webkit-progress-value { background: #ffbc61; }
 .pass-shortcut .reward-progress::-moz-progress-bar { background: #ffbc61; }
@@ -287,7 +287,8 @@
   }
 }
 @media (max-width: 359px) {
-  .home-header-actions { max-width: 7rem; gap: .15rem; }
+  .home-header-actions { gap: .2rem; }
+  .home-screen .tf-menu-header { gap: .4rem; }
   .home-header-actions [data-action='open-updates'] { font-size: .7rem; }
 }
 @media (max-height: 620px) {
@@ -337,12 +338,10 @@
   .home-screen .tf-menu-actions { grid-column: 1; grid-row: 3; gap: var(--home-gap); }
   .home-play { gap: var(--home-gap); }
   .home-screen .home-header-actions { gap: .4rem; }
-  .home-header-actions:has([data-action='open-updates']:nth-child(3)) { max-width: 7.25rem; }
+  .home-header-actions:has([data-action='open-updates']) { max-width: 10rem; }
   .home-screen .home-header-actions [data-action='open-updates'] { font-size: .72rem; }
-  .home-screen .home-identity { --identity-portrait: clamp(44px, 7vw, 64px); padding-inline: .35rem .5rem; column-gap: .35rem; }
+  .home-screen .home-identity { --identity-portrait: 44px; }
   .home-screen .home-identity-profile { column-gap: .35rem; }
-  .home-screen .home-identity-career { gap: .25rem; }
-  .home-screen .home-identity-career .career-progress { min-width: .75rem; }
   .home-screen .home-identity-name { font-size: clamp(1rem, 2.75vw, 1.45rem); }
   .home-artwork { background-position: center, center, 60% center; }
   .home-mode-panel .home-start { min-height: clamp(60px, 17vh, 76px); font-size: clamp(1.25rem, 3vw, 1.75rem); padding-block: .35rem; }
@@ -497,8 +496,8 @@
 .paint-history-color { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; }
 
 
-.home-quest-badge.inbox-badge { width: auto; min-width: 20px; padding: 0 3px; }
-.home-quest-badge.inbox-badge[hidden] { display: none; }
+.home-quest-badge:is(.inbox-badge, .friends-request-badge) { width: auto; min-width: 20px; padding: 0 3px; }
+.home-quest-badge:is(.inbox-badge, .friends-request-badge)[hidden] { display: none; }
 #app .inbox-modal [hidden] { display: none; }
 .inbox-list { display: grid; gap: .65rem; }
 .inbox-filters { display: flex; gap: .35rem; margin-block-end: .5rem; }
@@ -522,4 +521,26 @@
 #app .home-screen .home-modes[data-mode-count='4'] .tf-menu-action {
   font-size: clamp(.83rem, 4.65cqi, 1.25rem);
   white-space: nowrap;
+}
+
+/* Only the unobstructed Home screen moves transient notifications away from its chrome.
+   Older WebViews use the safe responsive inset; anchor-capable browsers follow the actual header/poster. */
+.home-screen :is(.tf-menu-header, .pass-shortcut) { anchor-name: --home-notice-edge; }
+:where(.home-screen:not(:has(.home-conversation:not([data-step=greet])))) + .toast-stack {
+  top: calc(max(.5rem, env(safe-area-inset-top)) + 7rem);
+}
+:where(.home-screen:has(.pass-shortcut):not(:has(.home-conversation:not([data-step=greet])))) + .toast-stack {
+  top: max(33%, calc(env(safe-area-inset-top) + 7rem));
+}
+@supports (top: anchor(--home-notice-edge bottom)) {
+  :where(.home-screen:not(:has(.home-conversation:not([data-step=greet])))) + .toast-stack {
+    top: calc(anchor(--home-notice-edge bottom, 7rem) + .45rem);
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  :where(.home-screen:not(:has(.home-conversation:not([data-step=greet])))) + .toast-stack {
+    top: max(.75rem, env(safe-area-inset-top));
+    left: 55%;
+    right: max(.75rem, env(safe-area-inset-right));
+  }
 }

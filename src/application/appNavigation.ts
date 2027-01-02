@@ -91,18 +91,9 @@ export class AppNavigation {
         break
       case 'open-inbox':
       case 'open-friends':
-      case 'open-app-exit': {
-        const destination = {
-          'open-inbox': 'inbox',
-          'open-friends': 'friends',
-          'open-app-exit': 'app-exit',
-        } as const
-        if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-          this.dependencies.update({ ...this.state, overlay: command.type === 'open-inbox' && command.notification
-              ? { type: 'inbox', notification: command.notification } : { type: destination[command.type] }, notice: null })
-        }
+      case 'open-app-exit':
+        this.openHomeOverlay(command)
         break
-      }
       case 'close-overlay':
               this.closeOverlay()
               break
@@ -132,6 +123,24 @@ export class AppNavigation {
         return this.dispatchPreferences(command)
     }
     return true
+  }
+
+  private openHomeOverlay(command: Extract<AppCommand, { type: 'open-inbox' | 'open-friends' | 'open-app-exit' }>): void {
+    const state = this.state
+    if (state.mode !== 'home' || state.overlay.type !== 'none') return
+    let overlay: AppSnapshot['overlay']
+    switch (command.type) {
+      case 'open-inbox':
+        overlay = { type: 'inbox', ...(command.notification ? { notification: command.notification } : {}) }
+        break
+      case 'open-friends':
+        overlay = { type: 'friends', ...(command.requests ? { requests: command.requests } : {}) }
+        break
+      case 'open-app-exit':
+        overlay = { type: 'app-exit' }
+        break
+    }
+    this.dependencies.update({ ...state, overlay, notice: null })
   }
 
   private dispatchPreferences(command: AppCommand): boolean {

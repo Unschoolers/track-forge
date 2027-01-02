@@ -321,7 +321,7 @@ export type AppCommand =
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'swap-car-and-retry'; readonly car: CarId }
   | { readonly type: 'open-inbox'; readonly notification?: InboxNotificationNavigation }
-  | { readonly type: 'open-friends' }
+  | { readonly type: 'open-friends'; readonly requests?: true }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
   | { readonly type: 'open-promotion'; readonly campaign: string; readonly owner: string }
   | { readonly type: 'open-forge-pass' }

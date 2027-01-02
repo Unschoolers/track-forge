@@ -129,6 +129,27 @@ describe('DomUiHost', () => {
     expect(root.querySelector('.home-racer-motion')).toBeNull()
   })
 
+  it('updates the independent Friends shortcut from the shared Home badge and opens Requests', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+    const account: CloudAccount = { userId: '123', inboxAllowed: true, friendsAllowed: true, progress: null }
+    const inboxBadge = vi.fn(async () => ({ unread: 1, pendingFriendCount: 2 }))
+    const cloudProgress: CloudProgressPort = {
+      snapshot: () => account, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
+      equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(), inboxBadge,
+    }
+    const { root, port, host } = setup('home', { cloudProgress })
+    try {
+      const friends = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="friends"]'))
+      await vi.waitFor(() => expect(friends.getAttribute('aria-label')).toBe('Friends · 2 requests'))
+      expect(root.querySelector('[data-action="inbox"]')?.getAttribute('aria-label')).toBe('Inbox · 1 unread')
+      expect(root.querySelector('[data-action="friends"]')).toBe(friends)
+      expect(inboxBadge).toHaveBeenCalledTimes(1)
+      friends.click()
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-friends', requests: true })
+    } finally { host.destroy(); hidden.mockRestore(); online.mockRestore() }
+  })
+
   it('updates the gear sync badge without rebuilding Home and opens Profile for a failure', () => {
     let account: CloudAccount | undefined
     let info: CloudSyncInfo = { enabled: true, busy: false, lastAttempt: null, lastSuccess: null,

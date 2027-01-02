@@ -7,7 +7,7 @@ import { decodeLiveChallenge, type LiveChallenge } from './liveChallenge.js'
 
 export const INBOX_RETENTION_MS = 90 * 86_400_000
 export const INBOX_PAGE_SIZE = 20
-const MAX_UNREAD_COUNT = 8
+export const MAX_UNREAD_COUNT = 8
 
 export type InboxEvent =
   | TrackChallengeEvent
@@ -32,6 +32,8 @@ export interface InboxPage {
   readonly items: readonly InboxMessage[]
   /** Saturates at eight; the UI renders eight as 8+. */
   readonly unread: number
+  /** Present on friend-aware unread-only projections; includes read requests still pending. */
+  readonly pendingFriendCount?: number
   readonly nextBefore?: string
 }
 
@@ -39,6 +41,7 @@ export interface InboxPage {
 export interface InboxBadge {
   readonly unread?: number
   readonly pendingGiftCount?: number
+  readonly pendingFriendCount?: number
 }
 
 function isInboxObject(value: unknown): value is Record<string, unknown> {
@@ -51,12 +54,13 @@ function isUnreadCount(value: unknown): value is number {
 
 export function decodeInboxBadge(value: unknown): InboxBadge | null {
   if (!isInboxObject(value)) return null
-  const { unread, pendingGiftCount } = value
+  const { unread, pendingGiftCount, pendingFriendCount } = value
   const badge = {
     ...(isUnreadCount(unread) ? { unread } : {}),
+    ...(isUnreadCount(pendingFriendCount) ? { pendingFriendCount } : {}),
     ...(typeof pendingGiftCount === 'number' && Number.isSafeInteger(pendingGiftCount) && pendingGiftCount >= 0 ? { pendingGiftCount } : {}),
   }
-  return badge.unread === undefined && badge.pendingGiftCount === undefined ? null : badge
+  return badge.unread === undefined && badge.pendingGiftCount === undefined && badge.pendingFriendCount === undefined ? null : badge
 }
 
 export function inboxAction(event: InboxEvent): InboxAction | undefined {
@@ -137,5 +141,6 @@ export function decodeInboxPage(value: unknown): InboxPage | null {
   const items = decodeOrderedMessages(v.items)
   if (!items) return null
   if (v.nextBefore !== undefined && (!inboxId(v.nextBefore) || v.nextBefore !== items.at(-1)?.id)) return null
-  return { items, unread: v.unread, ...(typeof v.nextBefore === 'string' ? { nextBefore: v.nextBefore } : {}) }
+  return { items, unread: v.unread, ...(isUnreadCount(v.pendingFriendCount) ? { pendingFriendCount: v.pendingFriendCount } : {}),
+    ...(typeof v.nextBefore === 'string' ? { nextBefore: v.nextBefore } : {}) }
 }

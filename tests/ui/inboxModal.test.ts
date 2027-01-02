@@ -30,6 +30,21 @@ describe('inbox typed events', () => {
     }
   })
 
+  it('opens pending requests directly from Home without entering Inbox', () => {
+    let state = { mode: 'home', overlay: { type: 'none' } } as AppSnapshot
+    const navigation = new AppNavigation({
+      snapshot: () => state,
+      update: (next: AppSnapshot) => { state = next },
+      nearbyFlow: { closeNearbyOverlay: () => false },
+    } as unknown as ConstructorParameters<typeof AppNavigation>[0])
+    navigation.dispatch({ type: 'open-friends', requests: true })
+    expect(state.overlay).toEqual({ type: 'friends', requests: true })
+    navigation.dispatch({ type: 'close-overlay' })
+    expect(state.overlay.type).toBe('none')
+    navigation.dispatch({ type: 'open-friends' })
+    expect(state.overlay).toEqual({ type: 'friends' })
+  })
+
   it('opens Friends from Inbox and closes it with Back', () => {
     let state = { mode: 'home', overlay: { type: 'inbox' } } as AppSnapshot
     const navigation = new AppNavigation({

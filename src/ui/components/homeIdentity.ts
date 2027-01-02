@@ -24,6 +24,7 @@ function profileControl(
     () => actions.profile?.(),
     'home-identity-profile',
   )
+  control.dataset.uiSurface = 'artwork'
   control.disabled = !actions.profile
   control.setAttribute('aria-label', `Profile · ${name}`)
   const avatar = actions.guest
@@ -43,7 +44,7 @@ export function createHomeIdentity(
   state: Identity,
   actions: HomeIdentityActions,
 ): HTMLElement {
-  const identity = createUiSurface('div', 'home-identity')
+  const identity = createUiSurface('div', 'home-identity', 'dense')
   const name = actions.guest
     ? 'Guest'
     : state.preferences.displayName?.trim() || 'Driver'

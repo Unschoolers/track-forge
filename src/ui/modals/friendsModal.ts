@@ -23,6 +23,7 @@ interface FriendsAccess {
   challengeUnavailableReason?: keyof typeof challengeUnavailableMessages
   current(): boolean
   requests?: true
+  pendingChanged?(count: number): void
 }
 
 function activity(friend: Friend): string {
@@ -123,6 +124,7 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       const items = await access.list(abort.signal)
       if (!alive()) return
       view.update(items)
+      access.pendingChanged?.(items.filter(friend => friend.state === 'incoming').length)
       status.textContent = ''
     } finally { setLoadingOverlay(frame.overlay, undefined) }
   }

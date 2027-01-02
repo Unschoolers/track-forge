@@ -28,6 +28,10 @@ it('opens the equipped profile and career independently with unclaimed rewards',
   const shortcut = identity.querySelector<HTMLButtonElement>(
     '[data-action="open-career"]',
   )
+  expect(identity.dataset.uiSurface).toBe('dense')
+  expect(portrait?.dataset.uiSurface).toBe('artwork')
+  expect(shortcut?.classList.contains('tf-menu-action')).toBe(true)
+  expect(shortcut?.querySelector('.home-career-chevron')?.getAttribute('aria-hidden')).toBe('true')
   expect(portrait?.querySelector('img')?.getAttribute('src')).toBe(
     starterAvatarArtwork('starter:street-racer'),
   )

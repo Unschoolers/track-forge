@@ -7,7 +7,7 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { bindHomeCupClock } from '@/ui/screens/homePlay'
-import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { createHomeScreen, updateFriendsShortcut } from '@/ui/screens/homeScreen'
 import { menuRacer, racerArtwork } from '@/presentation/racerArtwork'
 import { createCup } from '@/application/race/circuitCup'
 import { weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
@@ -29,6 +29,39 @@ describe('home screen', () => {
     requireFixture(home.querySelector<HTMLButtonElement>('[data-action="tracks"]')).click()
     requireFixture(home.querySelector<HTMLButtonElement>('[data-action="my-tracks"]')).click()
     expect(race).toHaveBeenCalledOnce()
+  })
+
+  it('shows Friends beside Inbox and links directly to pending requests', () => {
+    const friends = vi.fn<(requests?: true) => void>()
+    const inbox = vi.fn()
+    const home = createHomeScreen(state, {
+      race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(),
+      friends, inbox, pendingFriends: 2, unreadInbox: 3,
+    })
+    const shortcut = requireFixture(home.querySelector<HTMLElement>('[data-friends-shortcut]'))
+    const control = requireFixture(shortcut.querySelector<HTMLButtonElement>('[data-action="friends"]'))
+    const badge = requireFixture(shortcut.querySelector<HTMLElement>('.friends-request-badge'))
+    const inboxControl = requireFixture(home.querySelector<HTMLButtonElement>('[data-action="inbox"]'))
+    expect(control.getAttribute('aria-label')).toBe('Friends · 2 requests')
+    expect(badge.textContent).toBe('2')
+    expect(badge.hidden).toBe(false)
+    expect(inboxControl.getAttribute('aria-label')).toBe('Inbox · 3 unread')
+    control.click()
+    expect(friends).toHaveBeenCalledExactlyOnceWith(true)
+    expect(inbox).not.toHaveBeenCalled()
+
+    updateFriendsShortcut(shortcut, 8)
+    expect(control.getAttribute('aria-label')).toBe('Friends · 8+ requests')
+    expect(badge.textContent).toBe('8+')
+    updateFriendsShortcut(shortcut, 0)
+    expect(control.getAttribute('aria-label')).toBe('Friends')
+    expect(badge.hidden).toBe(true)
+    expect(inboxControl.getAttribute('aria-label')).toBe('Inbox · 3 unread')
+    control.click()
+    expect(friends).toHaveBeenCalledTimes(2)
+    expect(friends.mock.calls[1]?.[0]).toBeUndefined()
+    inboxControl.click()
+    expect(inbox).toHaveBeenCalledOnce()
   })
 
   it('opens Collection from the main navigation with a new-card indicator', () => {

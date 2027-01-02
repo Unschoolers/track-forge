@@ -23,8 +23,8 @@ function decodeInboxReadQuery(query: HttpRequest['query']) {
     friends: versionTwo && query.get('friends') === '1' } }
 }
 
-function optionalBadgeCount(count: Promise<number>, context: InvocationContext, operation: string): Promise<number | undefined> {
-  return count.catch((error: unknown) => {
+function optionalBadgeSource<T>(source: Promise<T>, context: InvocationContext, operation: string): Promise<T | undefined> {
+  return source.catch((error: unknown) => {
     // Account access errors apply to the whole response, including any successful count.
     if (error instanceof HttpError && error.status < HTTP_STATUS.internalServerError) throw error
     logBackendException(context, operation, error)
@@ -35,13 +35,15 @@ function optionalBadgeCount(count: Promise<number>, context: InvocationContext, 
 async function inboxBadge(
   inbox: Promise<InboxPage>, gifts: Promise<number>, context: InvocationContext,
 ): Promise<InboxBadge> {
-  const [unread, pendingGiftCount] = await Promise.all([
-    optionalBadgeCount(inbox.then(page => page.unread), context, 'Inbox badge unread count unavailable'),
-    optionalBadgeCount(gifts, context, 'Inbox badge pending gift count unavailable'),
+  const [page, pendingGiftCount] = await Promise.all([
+    optionalBadgeSource(inbox, context, 'Inbox badge unread count unavailable'),
+    optionalBadgeSource(gifts, context, 'Inbox badge pending gift count unavailable'),
   ])
-  if (unread === undefined && pendingGiftCount === undefined)
+  if (page === undefined && pendingGiftCount === undefined)
     throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Inbox unavailable.')
-  return { ...(unread === undefined ? {} : { unread }), ...(pendingGiftCount === undefined ? {} : { pendingGiftCount }) }
+  return { ...(page ? { unread: page.unread } : {}),
+    ...(page?.pendingFriendCount === undefined ? {} : { pendingFriendCount: page.pendingFriendCount }),
+    ...(pendingGiftCount === undefined ? {} : { pendingGiftCount }) }
 }
 
 async function readInbox(request: HttpRequest, context: InvocationContext, config: ApiConfig, owner: string, now: number) {

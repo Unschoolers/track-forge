@@ -36,7 +36,7 @@ import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import type { HomeMode } from './screens/homeActions'
 import { HomeRacerMotion } from './screens/homeRacerMotion'
-import { updateInboxShortcut } from '@/ui/screens/homeScreen'
+import { updateHomeBadges } from '@/ui/screens/homeScreen'
 import { createHostInboxOverlay } from './uiHostInbox'
 import { createTrackShareModal, trackShareMessage } from '@/ui/modals/trackShareModal'
 import { selectProfileAvatar } from '@/domain/progression/profileAvatars'
@@ -144,10 +144,7 @@ export class DomUiHost implements UiHost {
     this.updates = new UpdateGate(runtime.updateProvider, () => this.controller.snapshot().mode === 'home', () => {
       if (this.mounted && this.controller.snapshot().mode === 'home') this.render(this.controller.snapshot())
     })
-    this.inboxIndicator = new InboxIndicator(runtime.cloudProgress, count => {
-      const shortcut = this.root.querySelector<HTMLElement>('[data-inbox-shortcut]')
-      if (shortcut) updateInboxShortcut(shortcut, count)
-    })
+    this.inboxIndicator = new InboxIndicator(runtime.cloudProgress, (count, pendingFriends) => updateHomeBadges(this.root, count, pendingFriends))
   }
   mount(): void {
     if (this.unsubscribe) return
@@ -338,6 +335,7 @@ export class DomUiHost implements UiHost {
       controller: this.controller,
       runtime: this.runtime,
       unreadInbox: this.inboxIndicator.unread,
+      pendingFriends: this.inboxIndicator.pendingFriends,
       availableUpdate: Boolean(this.updates.available),
       editorDiagnosticsMemo: this.editorDiagnosticsMemo,
       arcade: this.arcade,
@@ -626,6 +624,7 @@ export class DomUiHost implements UiHost {
     const modal = createFriendsModal({
       ...(overlay.requests ? { requests: overlay.requests } : {}),
       list: cloud.friends.bind(cloud), find: cloud.findFriend.bind(cloud), request: cloud.requestFriend.bind(cloud),
+      pendingChanged: count => this.inboxIndicator.setPendingFriends(count),
       act: cloud.actOnFriend.bind(cloud),
       current: () => this.mounted && this.controller.snapshot().overlay.type === 'friends' &&
         cloud.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch,
