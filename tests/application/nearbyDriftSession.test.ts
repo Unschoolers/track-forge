@@ -71,7 +71,24 @@ describe('Nearby Drift session', () => {
       expect(trial.read().driver).toMatchObject(gate.center)
       race.destroy()
     }
-    expect(lanes).toEqual([-9, 9, -27, 27, -45, 45, -63, 63])
+    expect(lanes).toEqual([-27, 27, -63, 63, -9, 9, -45, 45])
+  })
+
+  it('keeps every pad inside the cones when the circuit starts on a bend', () => {
+    const bend = { ...circuit, points: [...circuit.points.slice(3), ...circuit.points.slice(0, 3)] }
+    for (let slot = 0; slot < NEARBY_START_GRID_SIZE; slot++) {
+      const session = startSession(bend, slot)
+      session.race.scheduleNearbyStart(GO_AT)
+      session.advance(0, NO_INPUT)
+      for (let tick = 1; tick <= 30; tick++) {
+        session.advance(tick * RACE_TICK_SECONDS, { ...NO_INPUT, throttle: 1 })
+        expect(session.trial.read().progress.inBounds).toBe(true)
+      }
+      expect(session.trial.read()).toMatchObject({
+        progress: { attached: true, gate: 0, lap: 1 }, score: { banked: 0, pending: 0 },
+      })
+      session.race.destroy()
+    }
   })
 
   it('waits for synchronized GO, sends banked points, and finishes without writing records', () => {

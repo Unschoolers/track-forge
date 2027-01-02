@@ -168,16 +168,17 @@ function offset(center: Vector2, tangent: Vector2, lateral: number): Vector2 {
   return { x: center.x - tangent.y * lateral, y: center.y + tangent.x * lateral }
 }
 
-/** Fill pairs from the middle so every driver starts level with gate zero. */
+// Signed pad centers in half-pad units. Leave room for wide cars in two-
+// and four-player rooms, then fill the gaps without adding a slower back row.
+const DRIFT_GRID_CENTERS = [-3, 3, -7, 7, -1, 1, -5, 5] as const
+
 export function nearbyDriftGridPosition(course: DriftCourse, grid: readonly number[]) {
   if (!validNearbyGridPositions(grid)) throw new RangeError('Invalid Nearby Drift grid')
   const slot = grid[0]
+  const center = slot === undefined ? undefined : DRIFT_GRID_CENTERS[slot]
   const gate = course.gates[0]
-  if (slot === undefined || !gate) throw new Error('Missing Nearby Drift start')
-  const pairSize = 2
-  const halfPad = DRIFT_HALF_WIDTH / NEARBY_START_GRID_SIZE
-  const distance = (Math.floor(slot / pairSize) * pairSize + 1) * halfPad
-  const lane = slot % pairSize === 0 ? -distance : distance
+  if (center === undefined || !gate) throw new Error('Missing Nearby Drift start')
+  const lane = center * DRIFT_HALF_WIDTH / NEARBY_START_GRID_SIZE
   return { ...offset(gate.center, gate.tangent, lane), lane }
 }
 

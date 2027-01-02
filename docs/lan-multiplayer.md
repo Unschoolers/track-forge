@@ -125,10 +125,10 @@ Nearby results keep the track, outcome, finish time, room status and Liquid Glas
 
 Choose **Host race → Drift**, pick a saved course or a practice layout, then prepare the room as usual. Android Nearby and local Wi-Fi share the lobby, Ready checks, synchronized start, personal Drift tuning, cosmetics, reactions and rematches. The course sets laps and time. Bank the most points and finish before zero. Equal scores go to the earlier finish, then the lower room slot. Leaving without finishing or timing out earns no place. A host can switch between Race and Drift with **Select track**. Nearby Cups keep their existing Race lineup.
 
-The host shuffles the starting slots once. Drift places them in pairs from the
-middle of the first gate outward, using the direction of travel. All eight pads
-are level with the start line. Manual recovery still uses the last accepted
-gate's center. Solo and Cup starts stay centered.
+The host shuffles the starting slots once. Drift spreads the first four cars
+across the first gate, then fills the gaps for larger rooms. All eight pads are
+level with the start line. Manual recovery still uses the last accepted gate's
+center. Solo and Cup starts stay centered.
 
 The session runs the same Drift trial as Solo. Each device simulates one driver. Rivals are interpolated poses and never enter the local collision or scoring simulation. The HUD uses the shared GO clock even after a slow frame. The host ranks banked points on the existing eight-byte progress stream and accepts the final score and time together through reliable result delivery. These are casual peer results. They do not write Solo records, mastery, quests or verified Cup results.
 
