@@ -218,17 +218,19 @@ export class GarageFlow {
   private editableGarage(command: Extract<AppCommand, { type: 'save-player-builds' }>) {
     const overlay = this.state.overlay
     if (overlay.type !== 'garage' || overlay.stockCup || overlay.shop) return
-    if (overlay.returnTo === 'cup' && overlay.car !== command.car) return
+    const fixedCar = overlay.returnTo === 'cup' || overlay.returnTo === 'results'
+    if (fixedCar && overlay.car !== command.car) return
     if (command.driftBuilds && (!garageDiscipline(this.state, overlay) || !this.dependencies.driftOwner?.())) return
-    return overlay
+    return { overlay, fixedCar }
   }
 
   private saveBuilds(command: Extract<AppCommand, { type: 'save-player-builds' }>): void {
-    const overlay = this.editableGarage(command)
-    if (!overlay) return
+    const target = this.editableGarage(command)
+    if (!target) return
+    const { overlay, fixedCar } = target
     let preferences: Preferences
     try {
-      preferences = garagePreferences(this.state.preferences, command, overlay.returnTo === 'cup')
+      preferences = garagePreferences(this.state.preferences, command, fixedCar)
     } catch (error) {
       if (!(error instanceof RangeError || error instanceof TypeError)) throw error
       this.dependencies.update({ ...this.state, notice: 'Invalid tuning setup. Check the point limits.' })
