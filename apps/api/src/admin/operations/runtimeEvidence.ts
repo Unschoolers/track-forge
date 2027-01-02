@@ -23,19 +23,19 @@ let applicationErrors = traces
 | where isnotempty(diagnostic) and strlen(diagnostic) <= ${MAX_DIAGNOSTIC_CHARS}
 | extend timer = tostring(parse_json(diagnostic).timer)
 | extend timer = iff(timer in (${timers}), timer, "")
-| project time = timestamp, OperationId = operation_Id, requestId = operation_ParentId, diagnostic, timer, samples = tolong(coalesce(itemCount, 1))
+| project timestamp, OperationId = operation_Id, requestId = operation_ParentId, diagnostic, timer, samples = tolong(coalesce(itemCount, 1))
 | join kind=leftouter http on OperationId, requestId
 | where isnull(code) or (code != 429 and code !between (500 .. 599))
 | extend category = case(isnotempty(timer), "timer", code between (200 .. 299), "successful-http", "unmatched")
-| project time, category, route, timer, code, operationId = OperationId, samples, diagnostic, hostType = "";
+| project timestamp, category, route, timer, code, operationId = OperationId, samples, diagnostic, hostType = "";
 let platformErrors = exceptions
 | where timestamp >= datetime(${scope.from}) and timestamp < datetime(${scope.to})
 | extend hostType = iff(type in (${literals(HOST_TYPES)}), type, "Other exception")
-| project time = timestamp, category = "platform", route = "", timer = "", code = int(null), operationId = operation_Id,
+| project timestamp, category = "platform", route = "", timer = "", code = int(null), operationId = operation_Id,
     samples = tolong(coalesce(itemCount, 1)), diagnostic = "", hostType;
 union applicationErrors, platformErrors
-| project time, category, route, timer, code, operationId, samples, diagnostic, hostType
-| order by time desc
+| project timestamp, category, route, timer, code, operationId, samples, diagnostic, hostType
+| order by timestamp desc
 | take ${LIMIT + 1}`
 }
 
