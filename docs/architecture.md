@@ -47,6 +47,7 @@ src/main.ts (composition root: dependencies, lifecycle, capabilities)
 | Ranked eligibility and proof lifecycle | `race/rankedGameCoordinator.ts` |
 | Solo race setup, lifecycle and results | `race/raceGameCoordinator.ts` |
 | Garage customization and rematch | `race/garageFlow.ts` |
+| Weekly Cup menu, rank and course downloads | `race/weeklyCupReader.ts` |
 | Cross-feature mode and overlay returns | `appNavigation.ts` |
 
 Preserve the public controller API and editor-exit interception before command dispatch. Use the shared transaction owner for asynchronous library writes, retaining account-epoch guards and the marketplace-close exception. Attach live subscriptions only after the snapshot and feature wiring are ready. Rotation previews intentionally publish without running the full transition pipeline. Storage, physics and protocol contracts are unchanged.
