@@ -1,6 +1,6 @@
 # Home racer conversations
 
-A registered player can complete one exchange per app launch. The equipped racer's speech bubble opens four authored responses. The chosen tone, earlier choices and the driver's published personality shape the exchange. Dismissing it ends the conversation for this launch. Guests and rehearsal accounts are excluded.
+A registered player can complete one exchange per app launch. The equipped racer's speech bubble opens four authored responses. The chosen tone, earlier choices and the driver's published personality shape the exchange. Dismissing it ends the conversation for this launch. Guests and rehearsal accounts are excluded. Greeting and reaction bubbles use compact sentence-case conversational typography (about 13–16 CSS px), not the racing title font. The same native action, face-safe placement, focus, and four-choice conversation remain intact; no response text is truncated.
 
 ## Authored replies
 

@@ -20,8 +20,9 @@ export interface HomeActions {
   readonly shop?: () => void
   readonly collection?: () => void
   readonly inbox?: (() => void) | undefined
-  readonly friends?: (() => void) | undefined
+  readonly friends?: ((requests?: true) => void) | undefined
   readonly unreadInbox?: number
+  readonly pendingFriends?: number
   readonly forgePass?: () => void
   readonly readPoster?: ReadPoster | undefined
   readonly quests?: () => void

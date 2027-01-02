@@ -1,5 +1,5 @@
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import type { InboxBadge } from '@/domain/progression/inbox'
+import { MAX_UNREAD_COUNT, type InboxBadge } from '@/domain/progression/inbox'
 import type { AppSnapshot } from '@/application/appState'
 
 const REFRESH_MS = 300_000
@@ -19,8 +19,9 @@ export class InboxIndicator {
   private nativePaused = false
   private count = 0
   private gifts = 0
+  private friends = 0
 
-  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inboxBadge'> | undefined, private readonly changed: (count: number) => void) {}
+  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inboxBadge'> | undefined, private readonly changed: (count: number, pendingFriends: number) => void) {}
 
   mount(): void {
     this.backgrounded = document.hidden
@@ -51,9 +52,11 @@ export class InboxIndicator {
     this.last = -Infinity
     this.count = 0
     this.gifts = 0
+    this.friends = 0
   }
 
   get unread(): number { return this.count + this.gifts }
+  get pendingFriends(): number { return this.friends }
 
   sync(state: Pick<AppSnapshot, 'mode' | 'overlay'>): void {
     const account = this.cloud?.snapshot()
@@ -66,9 +69,10 @@ export class InboxIndicator {
       this.last = -Infinity
       this.refreshRequested = false
       this.gifts = 0
+      this.friends = 0
       this.setUnread(0)
     }
-    this.home = Boolean(owner && state.mode === 'home' && state.overlay.type !== 'inbox')
+    this.home = Boolean(owner && state.mode === 'home' && state.overlay.type !== 'inbox' && state.overlay.type !== 'friends')
     const active = this.home && state.overlay.type === 'none'
     if (state.overlay.type === 'inbox' && this.active) {
       // The full Inbox load owns the count until it closes; do not overwrite
@@ -84,7 +88,12 @@ export class InboxIndicator {
 
   setUnread(count: number): void {
     this.count = count
-    this.changed(this.unread)
+    this.changed(this.unread, this.pendingFriends)
+  }
+
+  setPendingFriends(count: number): void {
+    this.friends = Math.min(MAX_UNREAD_COUNT, count)
+    this.changed(this.unread, this.pendingFriends)
   }
 
   invalidateGifts(): void {
@@ -92,10 +101,11 @@ export class InboxIndicator {
     this.refresh()
   }
 
-  private applyBadge({ unread, pendingGiftCount }: InboxBadge): void {
+  private applyBadge({ unread, pendingGiftCount, pendingFriendCount }: InboxBadge): void {
     if (unread !== undefined) this.count = unread
     if (pendingGiftCount !== undefined) this.gifts = pendingGiftCount
-    this.changed(this.unread)
+    if (pendingFriendCount !== undefined) this.friends = pendingFriendCount
+    this.changed(this.unread, this.pendingFriends)
   }
 
   private cancel(): void {

@@ -96,7 +96,7 @@ describe('lazy inbox projection and gift authorization', () => {
   it('returns the same unread count without page hydration or gift receipt reads', async () => {
     const store = setup(true)
     const summary = await listInbox(config, '123', now, { announcements: true, challenges: true, friends: true, unreadOnly: true })
-    expect(summary).toEqual({ items: [], unread: 1 })
+    expect(summary).toEqual({ items: [], unread: 1, pendingFriendCount: 0 })
     expect(readPaintTransaction).not.toHaveBeenCalled()
     expect(store.create).not.toHaveBeenCalled()
     const page = await listInbox(config, '123', now, { announcements: true, challenges: true, friends: true })
@@ -105,7 +105,7 @@ describe('lazy inbox projection and gift authorization', () => {
     expect(readPaintTransaction).toHaveBeenCalledOnce()
     await markInboxRead(config, '123', id, now + 1000)
     vi.mocked(readPaintTransaction).mockClear()
-    expect(await listInbox(config, '123', now + 1000, { announcements: true, challenges: true, friends: true, unreadOnly: true })).toEqual({ items: [], unread: 0 })
+    expect(await listInbox(config, '123', now + 1000, { announcements: true, challenges: true, friends: true, unreadOnly: true })).toEqual({ items: [], unread: 0, pendingFriendCount: 0 })
     expect(readPaintTransaction).not.toHaveBeenCalled()
   })
   it('acknowledges projected friend requests without a dedicated feature switch', async () => {
@@ -126,6 +126,21 @@ describe('lazy inbox projection and gift authorization', () => {
     expect(store.create).toHaveBeenCalledOnce()
     expect(store.states[0]).toMatchObject({ id: message.id, readAt: now + 1000 })
     expect((await listInbox(config, '123', now + 1000, { announcements: true, friends: true })).unread).toBe(0)
+    const summary = { announcements: true, friends: true, unreadOnly: true }
+    expect(await listInbox(config, '123', now + 1000, summary)).toEqual({ items: [], unread: 0, pendingFriendCount: 1 })
+    vi.mocked(friendRequestEvents).mockResolvedValue([])
+    expect(await listInbox(config, '123', now + 1000, summary)).toEqual({ items: [], unread: 0, pendingFriendCount: 0 })
+  })
+  it('saturates pending friend count separately and omits it for clients without Friends', async () => {
+    setup(false)
+    vi.mocked(friendRequestEvents).mockResolvedValue(Array.from({ length: 10 }, (_, i) => {
+      const relationshipId = `b4311ce9-984a-4f0a-9158-1e7b91a0b30${i}`
+      return { event: { kind: 'friend-request' as const, sender: 'Racer', relationshipId }, sourceId: relationshipId, createdAt: now }
+    }))
+    expect(await listInbox(config, '123', now, { unreadOnly: true })).toEqual({ items: [], unread: 0 })
+    expect(friendRequestEvents).not.toHaveBeenCalled()
+    expect(await listInbox(config, '123', now, { friends: true, unreadOnly: true })).toEqual({ items: [], unread: 8, pendingFriendCount: 8 })
+    expect(friendRequestEvents).toHaveBeenCalledExactlyOnceWith(config, '123', now)
   })
   it('excludes historic quest receipts from pages and unread counts while retaining announcements and cup results', async () => {
     setup(true)

@@ -151,29 +151,76 @@ async function openLayoutFixture(page) {
   await page.goto('/menu-layout')
 }
 
-test('landscape Home groups the pass with player controls and leaves room for the logo', async ({ page }) => {
+test('responsive Home keeps identity, social actions, dialogue and notifications clear', async ({ page }, testInfo) => {
   // Render the real component without depending on an active season or a signed-in account.
   await openLayoutFixture(page)
   await page.evaluate(async () => {
     const { createHomeScreen } = await import('/src/ui/screens/homeScreen.ts')
     const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
+    const { showHomeDialogue } = await import('/src/ui/screens/homeDialogue.ts')
+    const { HomeConversation } = await import('/src/application/racerReply.ts')
+    const { composeExchange } = await import('/src/domain/dialogue/conversation.ts')
+    const { newQuestLedger } = await import('/src/domain/progression/quests.ts')
+    const { createQuestToast } = await import('/src/ui/toast.ts')
+    const { titleArtworkByCar } = await import('/src/ui/components/titlePresentation.ts')
+    const { menuState } = await import('/qa/visual/menus/fixtures.ts')
     const noop = () => undefined
+    const base = menuState()
     const screen = createHomeScreen({
-      preferences: { displayName: 'Mobile QA' }, raceAgainTrackName: 'Harbor Grid',
-      career: { progress: { totalXp: 3300, claimedLevels: [2], mastery: {} } },
+      ...base, preferences: { ...base.preferences, displayName: 'JulienQC' }, raceAgainTrackName: 'Harbor Grid',
+      career: { owner: 'preview', readOnly: false, error: null, progress: { totalXp: 3300, claimedLevels: [2], mastery: {} } },
+      quests: { ledger: newQuestLedger(Date.now()), error: null, ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } },
     }, {
-      profile: noop, career: noop, inbox: noop, unreadInbox: 2, options: noop, forgePass: noop,
-      race: noop, raceAgain: noop, cup: noop, nearby: noop, edit: noop, garage: noop, collection: noop,
+      profile: noop, career: noop, inbox: noop, unreadInbox: 2, friends: noop, pendingFriends: 3, options: noop, forgePass: noop,
+      race: noop, raceAgain: noop, cup: noop, nearby: noop, edit: noop, garage: noop, collection: noop, quests: noop, shop: noop,
     })
     const root = document.querySelector('#ui-root')
-    root.append(screen)
+    root.style.setProperty('--session-artwork-image', `url("${titleArtworkByCar.blue}")`)
+    const notices = document.createElement('div')
+    notices.className = 'toast-stack'
+    notices.append(createQuestToast(2, noop))
+    root.append(screen, notices)
     attachMenuGlass(root, screen)
     await document.fonts.ready
+    const image = screen.querySelector('.home-racer-avatar')
+    await image.decode()
+    const exchange = composeExchange({ voice: 'bold', topic: 'racing' }, [], () => 0)
+    const chat = new HomeConversation(exchange, () => true, () => true)
+    showHomeDialogue(screen, chat, image, new AbortController().signal)
   })
   const pass = page.locator('.pass-shortcut')
   await expect(pass).toHaveAttribute('data-liquid-glass', '')
-  for (const viewport of [{ width: 640, height: 320 }, { width: 844, height: 390 }]) {
+  const profile = page.locator('[data-action="profile"]')
+  const career = page.locator('[data-action="open-career"]')
+  const friends = page.getByRole('button', { name: 'Friends · 3 requests' })
+  const toast = page.locator('.toast')
+  const balloon = page.locator('.driver-balloon')
+  await expect(balloon).toBeVisible()
+  await expect(balloon).toHaveCSS('text-transform', 'none')
+  await expect(career).toHaveAttribute('data-liquid-glass', '')
+  await expect(page.locator('.home-identity > lg-panel')).toHaveCount(0)
+  for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }, { width: 640, height: 320 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport)
+    await expect(friends).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.home-navigation')).toBeInViewport({ ratio: 1 })
+    const profileBounds = await profile.boundingBox()
+    const careerBounds = await career.boundingBox()
+    const toastBounds = await toast.boundingBox()
+    const passBounds = await pass.boundingBox()
+    const words = await balloon.evaluate(node => parseFloat(getComputedStyle(node).fontSize))
+    expect(words).toBeLessThanOrEqual(16)
+    expect(words).toBeGreaterThanOrEqual(13)
+    expect(profileBounds.y + profileBounds.height).toBeLessThanOrEqual(careerBounds.y)
+    expect(careerBounds.height).toBeGreaterThanOrEqual(44)
+    expect((await friends.boundingBox()).width).toBeGreaterThanOrEqual(44)
+    if (viewport.width < viewport.height) {
+      expect(toastBounds.y).toBeGreaterThanOrEqual(passBounds.y + passBounds.height - 1)
+    } else {
+      const headerBounds = await page.locator('.tf-menu-header').boundingBox()
+      expect(toastBounds.x).toBeGreaterThanOrEqual(headerBounds.x + headerBounds.width)
+    }
+    await testInfo.attach(`home-clarity-${viewport.width}x${viewport.height}`, { body: await page.screenshot(), contentType: 'image/png' })
+    if (viewport.width < viewport.height) continue
     const header = await page.locator('.tf-menu-header').boundingBox()
     const logo = await page.locator('.home-brand').boundingBox()
     const shortcut = await pass.boundingBox()

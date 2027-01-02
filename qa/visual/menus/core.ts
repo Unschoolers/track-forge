@@ -86,7 +86,7 @@ function home(mode: HomeMode = 'solo') {
       ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } },
   }, {
     bindArcade: update => update(ARCADE_KINDS.length, () => Promise.resolve()),
-    geometry, lobby: { mode }, profile: noop, inbox: noop, unreadInbox: 3, options: noop, quests: noop,
+    geometry, lobby: { mode }, profile: noop, inbox: noop, unreadInbox: 3, friends: noop, pendingFriends: 2, options: noop, quests: noop,
     career: noop, race: noop, raceAgain: noop, nearby: noop, cup: noop, edit: noop, garage: noop,
     shop: noop, collection: noop, forgePass: noop, discover: noop, placeRacer: () => true,
   })

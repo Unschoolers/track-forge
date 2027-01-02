@@ -1,3 +1,4 @@
+import { MAX_UNREAD_COUNT } from '@/domain/progression/inbox'
 import { playerSeasonPasses, preferredSeasonPass } from '@/application/progression/playerSeasonPasses'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createSocialIcon } from '@/ui/components/socialIcon'
@@ -67,7 +68,7 @@ function appendHomeShortcuts(header: HTMLElement, actions: HomeActions): void {
     updateInboxShortcut(shortcut, actions.unreadInbox ?? 0)
     shortcuts.append(shortcut)
   }
-  if (actions.friends && (!actions.inbox || actions.guest)) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, createSocialIcon('friends')))
+  if (actions.friends) shortcuts.append(createFriendsShortcut(actions.friends, actions.pendingFriends ?? 0))
   const optionsShortcut = element('div', 'home-quest-shortcut')
   optionsShortcut.append(createHeaderIcon('Options', 'options', actions.options, createHomeNavigationIcon('options')))
   const syncBadge = element('span', 'home-sync-badge')
@@ -88,6 +89,29 @@ function createHeaderIcon(label: string, actionId: string, invoke: () => void, i
   return action
 }
 
+function createFriendsShortcut(open: (requests?: true) => void, count: number): HTMLElement {
+  const shortcut = element('div', 'home-quest-shortcut')
+  shortcut.dataset.friendsShortcut = ''
+  const badge = element('span', 'home-quest-badge friends-request-badge')
+  badge.setAttribute('aria-hidden', 'true')
+  shortcut.append(createHeaderIcon('Friends', 'friends', () => open(badge.hidden ? undefined : true), createSocialIcon('friends')), badge)
+  updateFriendsShortcut(shortcut, count)
+  return shortcut
+}
+
+export function updateFriendsShortcut(shortcut: HTMLElement, count: number): void {
+  const badge = shortcut.querySelector<HTMLElement>('.friends-request-badge')
+  const action = shortcut.querySelector<HTMLButtonElement>('[data-action="friends"]')
+  const display = count >= MAX_UNREAD_COUNT ? `${MAX_UNREAD_COUNT}+` : String(count)
+  if (badge) {
+    badge.hidden = count === 0
+    badge.textContent = display
+  }
+  const label = count ? `Friends · ${display} request${count === 1 ? '' : 's'}` : 'Friends'
+  action?.setAttribute('aria-label', label)
+  if (action) action.title = label
+}
+
 export function updateInboxShortcut(shortcut: HTMLElement, unread: number): void {
   const badge = shortcut.querySelector<HTMLElement>('.inbox-badge')
   const action = shortcut.querySelector<HTMLButtonElement>('[data-action="inbox"]')
@@ -99,6 +123,13 @@ export function updateInboxShortcut(shortcut: HTMLElement, unread: number): void
   const label = unread ? `Inbox · ${count} unread` : 'Inbox'
   action?.setAttribute('aria-label', label)
   if (action) action.title = label
+}
+
+export function updateHomeBadges(root: HTMLElement, unread: number, pendingFriends: number): void {
+  const inbox = root.querySelector<HTMLElement>('[data-inbox-shortcut]')
+  if (inbox) updateInboxShortcut(inbox, unread)
+  const friends = root.querySelector<HTMLElement>('[data-friends-shortcut]')
+  if (friends) updateFriendsShortcut(friends, pendingFriends)
 }
 
 export type HomeSyncStatus = 'none' | 'connecting' | 'syncing' | 'synced' | 'error' | 'pending' | 'connected'

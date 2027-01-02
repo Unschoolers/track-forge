@@ -27,6 +27,7 @@ interface ScreenContext {
   runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'editorViewport' | 'readPoster' | 'homeDialogue'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
+  pendingFriends: InboxIndicator['pendingFriends']
   availableUpdate: boolean
   arcade?: import('./screens/arcadeLauncher').ArcadeLauncher
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
@@ -132,8 +133,9 @@ function homeAccountActions(context: ScreenContext) {
   return {
     guest,
     inbox: (guest || account?.inboxAllowed) ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
-    friends: (guest || account?.friendsAllowed) ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
+    friends: (guest || account?.friendsAllowed) ? (requests?: true) => context.controller.dispatch({ type: 'open-friends', ...(requests ? { requests } : {}) }) : undefined,
     unreadInbox: context.unreadInbox,
+    pendingFriends: context.pendingFriends,
   }
 }
 

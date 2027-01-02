@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomInt } from 'node:crypto'
-import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../../src/domain/progression/inbox.js'
+import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, MAX_UNREAD_COUNT, type InboxMessage, type InboxPage, type InboxEvent } from '../../../../src/domain/progression/inbox.js'
 import type { PaintTransaction } from '../../../../src/domain/progression/paintTransaction.js'
 import type { RacerCardAward } from '../../../../src/domain/progression/racerCards.js'
 import { weeklyCup, PODIUM_SETTLEMENT_GRACE_MS } from '../../../../src/domain/race/cupLeaderboard.js'
@@ -68,7 +68,14 @@ async function readStates(config: ApiConfig, userId: string, now: number): Promi
 
 function unreadCount(projected: readonly StoredMessage[], states: ReadonlyMap<string, number>): number {
   let count = 0
-  for (const row of projected) if (!states.has(row.id) && ++count === 8) return count
+  for (const row of projected) if (!states.has(row.id) && ++count === MAX_UNREAD_COUNT) return count
+  return count
+}
+
+/** Current incoming requests are already part of the eligible message projection. */
+function countPendingFriends(projected: readonly StoredMessage[]): number {
+  let count = 0
+  for (const row of projected) if (row.event?.kind === 'friend-request' && ++count === MAX_UNREAD_COUNT) return count
   return count
 }
 
@@ -77,7 +84,7 @@ export async function listInbox(config: ApiConfig, userId: string, now: number, 
   const [projected, states] = await Promise.all([projectMessages(config, userId, now, options), readStates(config, userId, now)])
   const unread = unreadCount(projected, states)
   // The badge needs neither message content nor per-gift receipt reads.
-  if (unreadOnly) return { items: [], unread }
+  if (unreadOnly) return { items: [], unread, ...(options.friends ? { pendingFriendCount: countPendingFriends(projected) } : {}) }
   const sorted = projected.sort((a, b) => a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
   const page = sorted.filter(row => !before || row.id < before).slice(0, INBOX_PAGE_SIZE + 1)
   const items = await Promise.all(page.slice(0, INBOX_PAGE_SIZE).map(async row => {

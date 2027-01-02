@@ -1,5 +1,6 @@
 import { claimableDriverLevels, driverLevel, MAX_DRIVER_LEVEL, type DriverLevel, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
-import { button, element } from '@/ui/dom'
+import { element } from '@/ui/dom'
+import { createMenuAction } from '@/ui/menu/menuControls'
 
 export function formatCareerXp(totalXp: number, { level, xp, required }: DriverLevel): string {
   if (level === MAX_DRIVER_LEVEL) return `${totalXp.toLocaleString()} XP · Max level`
@@ -24,7 +25,8 @@ export function createCareerShortcut(progress: DriverProgressSnapshot, open: () 
   const current = driverLevel(progress.totalXp)
   const { level, xp, required } = current
   const pending = claimableDriverLevels(progress).length
-  const control = button('', 'open-career', open, 'home-identity-career')
+  const control = createMenuAction('', 'open-career', open)
+  control.classList.add('home-identity-career')
   const rewards = pending ? `, ${pending} unclaimed reward${pending === 1 ? '' : 's'}` : ''
   control.setAttribute('aria-label', `Career, level ${level}${rewards}`)
   control.title = formatCareerXp(progress.totalXp, current)
@@ -35,5 +37,8 @@ export function createCareerShortcut(progress: DriverProgressSnapshot, open: () 
     badge.setAttribute('aria-hidden', 'true')
     control.append(badge)
   }
+  const chevron = element('span', 'home-career-chevron', '›')
+  chevron.setAttribute('aria-hidden', 'true')
+  control.append(chevron)
   return control
 }

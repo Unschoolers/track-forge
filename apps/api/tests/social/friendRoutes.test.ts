@@ -128,14 +128,14 @@ describe('Home badge counts', () => {
     vi.mocked(registeredGameUser).mockResolvedValue('123')
   }
 
-  it.each([false, true])('returns both aggregate counts and honors Light trails support (%s)', async includeLightTrails => {
+  it.each([false, true])('returns all aggregate counts and honors Light trails support (%s)', async includeLightTrails => {
     authenticate()
-    vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 8 })
+    vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 8, pendingFriendCount: 2 })
     vi.mocked(listPendingGiftCount).mockResolvedValue(42)
     const headers = includeLightTrails ? { [SHOP_PROTOCOL_HEADER]: SHOP_PROTOCOL_VERSION } : undefined
     const result = await inboxHandler(testRequest('GET', { query: badgeQuery, ...(headers ? { headers } : {}) }), context)
     expect(result).toMatchObject({ status: 200 })
-    expect(result.jsonBody).toEqual({ unread: 8, pendingGiftCount: 42 })
+    expect(result.jsonBody).toEqual({ unread: 8, pendingGiftCount: 42, pendingFriendCount: 2 })
     expect(registeredGameUser).toHaveBeenCalledTimes(1)
     expect(listInbox).toHaveBeenCalledExactlyOnceWith(config, '123', expect.any(Number),
       { before: undefined, announcements: true, challenges: true, friends: true, unreadOnly: true })
@@ -154,13 +154,13 @@ describe('Home badge counts', () => {
 
   it('returns a successful count independently and keeps deletion a hard error', async () => {
     authenticate()
-    vi.mocked(listInbox).mockResolvedValueOnce({ items: [], unread: 0 }).mockRejectedValueOnce(new Error('Cosmos error'))
+    vi.mocked(listInbox).mockResolvedValueOnce({ items: [], unread: 0, pendingFriendCount: 3 }).mockRejectedValueOnce(new Error('Cosmos error'))
       .mockResolvedValueOnce({ items: [], unread: 8 })
     vi.mocked(listPendingGiftCount).mockRejectedValueOnce(new HttpError(503, 'Cosmos error')).mockResolvedValueOnce(0)
       .mockRejectedValueOnce(new HttpError(410, 'This account is being deleted.'))
     const inboxOnly = await inboxHandler(request(badgeQuery), context)
     expect(inboxOnly.status).toBe(200)
-    expect(inboxOnly.jsonBody).toEqual({ unread: 0 })
+    expect(inboxOnly.jsonBody).toEqual({ unread: 0, pendingFriendCount: 3 })
     const giftsOnly = await inboxHandler(request(badgeQuery), context)
     expect(giftsOnly.status).toBe(200)
     expect(giftsOnly.jsonBody).toEqual({ pendingGiftCount: 0 })
