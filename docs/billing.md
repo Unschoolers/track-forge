@@ -1,6 +1,6 @@
 # Wheeligans purchases
 
-The server catalog ships empty. No product, price, credential or webhook endpoint is provisioned by this change. With that catalog, existing seasons and Shop exchange keep their current behavior. The client does no billing requests and never opens Play Billing.
+The server catalog is empty until a provider price ID is configured. No Stripe credential, price ID or webhook destination is provisioned by the repository. Existing seasons and Shop exchange keep their current behavior. The initial live coin packs use Stripe on HTTPS web/PWA only; installed Play builds need separate Play products and provider setup.
 
 ## Reuse and implementation plan
 
@@ -20,18 +20,47 @@ Only registered players with a live inventory can purchase. A linked guest can r
 - Regular players can preview the Premium lane. The server grants the free lane and welcome reward normally. Upgrading preserves days, Cup completions and prior spins. It grants already earned Premium items and spin rights, then uses normal advancement for future levels. It never adds levels.
 - The purchase has no gifting or transfer path. Existing rewards retain their own eligibility and gifting rules.
 
-## Provider setup for a later release
+## Provider setup
 
-Use the immutable mapping in `apps/api/src/billing/catalog.ts`. Each entry needs a unique internal `id`, `stripePriceId` and `playProductId`. Coin packs have `kind: 'coins'` and a positive integer `coins`. Premium uses `kind: 'premium'` and the published `seasonId` with an advanced lane. Never recycle identifiers or change a past payout. Keep historical mappings for redelivery. Configure one-time prices and single-quantity products with each provider.
+Use the immutable mapping in `apps/api/src/billing/catalog.ts`. Each entry needs a unique internal `id` and `stripePriceId`, plus a unique `playProductId` if sold through Google Play. Coin packs have `kind: 'coins'` and a positive integer `coins`. Premium uses `kind: 'premium'` and the published `seasonId` with an advanced lane. Never recycle identifiers or change a past payout. Keep historical mappings for redelivery. Configure one-time prices and single-quantity products with each provider.
 
 | Client | Server configuration | Delivery |
 | --- | --- | --- |
 | HTTPS web or PWA | Secret settings `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and fixed HTTPS `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL` | Hosted Checkout displays the price before payment. Return URLs confer no rewards. |
 | Installed Play channel | `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PLAY_SERVICE_ACCOUNT_PRIVATE_KEY` with Publisher access to `io.trackforge.app` | Play supplies localized prices. Other native channels have no payment fallback. Ship a new Play build for the native plugin. |
 
+## Activate the public Stripe coin packs
+
+In the live [Stripe Product catalog](https://dashboard.stripe.com/products), create one Wheeligans Coins product and four fixed, one-time CAD prices (quantity one). Add the other prices on the product detail page. Suggested launch prices are shown below; verify the configured amounts with Stripe before accepting money. Only the server's fixed grant is authoritative.
+
+In the production API Function App (`trackforge-api-prod`), open Settings → Environment variables → App settings:
+
+| Setting | Value |
+| --- | --- |
+| `TRACKFORGE_BILLING_MODE` | `live` |
+| `TRACKFORGE_COSMOS_DATABASE_ID` | Keep `trackforge-prod` |
+| `STRIPE_SECRET_KEY` | Live secret beginning with `sk_live_` |
+| `STRIPE_WEBHOOK_SECRET` | Live webhook signing secret beginning with `whsec_` |
+| `STRIPE_SUCCESS_URL` | `https://wheeligans.whatfees.ca/` |
+| `STRIPE_CANCEL_URL` | `https://wheeligans.whatfees.ca/` |
+| `STRIPE_PRICE_COINS_100` | Price ID for 100 coins (CAD 1.99) |
+| `STRIPE_PRICE_COINS_550` | Price ID for 550 coins (CAD 9.99) |
+| `STRIPE_PRICE_COINS_1200` | Price ID for 1,200 coins (CAD 19.99) |
+| `STRIPE_PRICE_COINS_3250` | Price ID for 3,250 coins (CAD 49.99) |
+
+Create the webhook in [Stripe Workbench → Webhooks](https://dashboard.stripe.com/webhooks) in live mode. Choose events from your account, Snapshot payloads, and a Webhook endpoint. Use the following production destination:
+
+`https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api/trackforge/billing/webhook`
+
+Subscribe to the six events listed in Store setup below, then reveal the signing secret and enter it directly in Azure. Never put provider credentials in GitHub or chat. Save/restart the Function App to load the catalog. Registered players can access coin offers through Shop → wallet + on web/PWA after syncing their account.
+
+Empty settings omit only their associated pack. A malformed ID or duplicated ID disables the affected packs and logs only the setting names. No Play product IDs are assigned to these packs, and Play provider settings alone cannot enable them. The same setting names may hold sandbox price IDs on a separate test deployment with the test database and test keys.
+
+Do not replace or clear a configured Price ID after accepting an order: settlement and retry require the immutable mapping, including delayed deliveries. To stop accepting new sales, stop them at Stripe while retaining the mappings, credentials and recovery workers. A future price change requires a new immutable mapping alongside the retired one. Validate cancellations, delayed settlement, duplicate callbacks, refund/dispute review and reconciliation in the isolated sandbox before production activation. Premium and existing season entitlement behavior are unchanged.
+
 ## Store setup and isolation
 
-Keep game API settings and the product catalog in the same deployment. Use separate provider credentials, push subscriptions, webhook secrets, player inventory and analytics for each environment. Leave the catalog empty until rollout. The API also requires `TRACKFORGE_ENABLED=true`.
+Keep game API settings and the product catalog in the same deployment. Use separate provider credentials, push subscriptions, webhook secrets, player inventory and analytics for each environment. Leave the four price settings empty until rollout. The API also requires `TRACKFORGE_ENABLED=true`.
 
 | Deployment | Billing mode | Cosmos database | Payments accepted |
 | --- | --- | --- | --- |

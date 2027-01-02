@@ -20,6 +20,7 @@ import '../src/billing/routes.js'
 
 const items = vi.hoisted(() => ({
   coins: { kind: 'coins', id: 'coin-pack', coins: 100, stripePriceId: 'price_Coins', playProductId: 'coin_pack' },
+  stripeOnly: { kind: 'coins', id: 'coins-550', coins: 550, stripePriceId: 'price_StripeOnly' },
   premium: { kind: 'premium', id: 'premium-pass', seasonId: 'b2b96da2-11f5-47ec-9d49-a875eb923937',
     stripePriceId: 'price_Premium', playProductId: 'premium_pass' },
 }) as const)
@@ -210,13 +211,25 @@ it('withholds offers and blocks payment processing when providers are unavailabl
 
 it('publishes only the catalog fields and account binding appropriate to the selected provider', async () => {
   const coins = { id: items.coins.id, kind: 'coins', coins: items.coins.coins }
+  const stripeOnly = { id: items.stripeOnly.id, kind: 'coins', coins: items.stripeOnly.coins }
   const premium = { id: items.premium.id, kind: 'premium', seasonId: items.premium.seasonId }
-  expect((await dispatch('catalog', { provider: 'stripe' })).jsonBody).toEqual({ offers: [coins, premium] })
+  expect((await dispatch('catalog', { provider: 'stripe' })).jsonBody).toEqual({ offers: [coins, stripeOnly, premium] })
   expect((await dispatch('catalog', { provider: 'play' })).jsonBody).toEqual({ accountId: playAccountId(userId),
     offers: [{ ...coins, playProductId: items.coins.playProductId }, { ...premium, playProductId: items.premium.playProductId }] })
   expect((await dispatch('catalog', { provider: 'unknown' })).jsonBody).toEqual({ offers: [] })
   vi.mocked(isRehearsalOwner).mockResolvedValue(true)
-  expect((await dispatch('catalog', { provider: 'stripe' })).jsonBody).toEqual({ offers: [coins] })
+  expect((await dispatch('catalog', { provider: 'stripe' })).jsonBody).toEqual({ offers: [coins, stripeOnly] })
+})
+
+it('starts a Stripe-only coin checkout and rejects an unmapped Play product', async () => {
+  const raw = JSON.stringify({ id: items.stripeOnly.id, requestId, coins: 99_999 })
+  await expect(dispatch('checkout', { raw })).resolves.toMatchObject({ status: 200, jsonBody: { url: checkoutUrl } })
+  expect(createCheckout).toHaveBeenCalledExactlyOnceWith(stripeConfig, {
+    userId, packId: items.stripeOnly.id, priceId: items.stripeOnly.stripePriceId, requestId,
+  })
+  vi.mocked(verifyPlay).mockResolvedValue({ ...verifiedCoins, productId: items.stripeOnly.id })
+  await expect(dispatch('play', { raw: JSON.stringify({ id: items.stripeOnly.id, token }) })).resolves.toMatchObject({ status: 400 })
+  expect(fulfill).not.toHaveBeenCalled()
 })
 
 it('starts Stripe checkout using authenticated player and server product, ignoring client overrides', async () => {
