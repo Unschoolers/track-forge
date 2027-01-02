@@ -354,6 +354,7 @@ export class RaceGameCoordinator {
         return true
       case 'restart-race':
         this.dependencies.raceSession.restart()
+        if (this.driftReturn?.solo) this.soloDrift.restart()
         this.dependencies.update({ ...this.state, paused: false, overlay: { type: 'none' } })
         return true
       case 'pause-race':

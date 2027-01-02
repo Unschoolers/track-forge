@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { CAR_SPECS, SURFACE_SPECS, VEHICLE_TERRAIN_SPECS } from '@/domain/config'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createRace } from '@/domain/race/raceFactory'
 import { stepRaceTick } from '@/domain/race/raceEngine'
 import { recoverRacePlayer } from '@/domain/race/raceRecovery'
+import { street } from '@/domain/race/driftLayouts'
+import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import {
 	DRIFT_BOOST_V1_RULES,
 	advanceDriftBoost,
@@ -163,6 +166,61 @@ describe('drift boost domain', () => {
 		expect(updatedPlayer?.driftBoost?.phase).toBe('active')
 		expect(updatedPlayer?.driftBoost?.charge).toBe(0)
 		expect(updatedPlayer?.speed).toBeGreaterThan(initialSpeed * 1.8)
+	})
+
+	it('applies sixty active ticks and tapers to stock speed over twenty-four returning ticks', () => {
+		const routeKind = 'point-to-point'
+		const points = street([{ x: 0, y: 0 }, { x: 1500, y: 0 }])
+		let state = createRace({
+			path: buildRoadPath(points, EMPTY_TERRAIN, undefined, routeKind),
+			routeKind,
+			playerCar: 'red',
+			difficulty: 'normal',
+			laps: 1,
+			driftBoostRules: DRIFT_BOOST_V1_RULES,
+		})
+		const player = state.vehicles.find((vehicle) => vehicle.player)
+		if (!player) throw new Error('Missing player fixture')
+		const initialSpeed = 230
+		state = {
+			...state,
+			phase: 'running',
+			vehicles: [{
+				...player,
+				angle: 0,
+				vx: initialSpeed,
+				vy: 0,
+				speed: initialSpeed,
+				driftBoost: { charge: 1, phase: 'ready', remainingTicks: 0 },
+			}],
+		}
+
+		const random = { next: () => 0.5 }
+		const stockSpeed = CAR_SPECS.red.max * SURFACE_SPECS.street.max * VEHICLE_TERRAIN_SPECS.red.street.max
+		const activeTicks = 60
+		const returnTicks = 24
+		const phases = []
+		let previousSpeed = initialSpeed
+		let greatestReturnDrop = 0
+		for (let tick = 1; tick <= activeTicks + returnTicks + 1; tick++) {
+			state = stepRaceTick(state, {
+				tick,
+				controls: { [player.id]: { steering: 0, throttle: 1, braking: false, boostRequested: tick === 1 } },
+			}, random).state
+			const driver = state.vehicles[0]
+			if (!driver?.driftBoost) throw new Error(`Missing boost state on tick ${tick}`)
+			phases.push(driver.driftBoost.phase)
+			if (tick >= activeTicks) greatestReturnDrop = Math.max(greatestReturnDrop, previousSpeed - driver.speed)
+			if (tick === activeTicks) expect.soft(driver.speed).toBeGreaterThan(stockSpeed * 1.5)
+			if (tick === activeTicks + returnTicks) expect.soft(driver.speed).toBeCloseTo(stockSpeed)
+			previousSpeed = driver.speed
+		}
+		expect.soft(phases).toEqual([
+			...Array.from({ length: activeTicks }, () => 'active'),
+			...Array.from({ length: returnTicks }, () => 'returning'),
+			'charging',
+		])
+		expect(greatestReturnDrop).toBeLessThanOrEqual(stockSpeed / returnTicks + 1e-8)
 	})
 
 	it('cancels active propulsion and preserves charge through manual recovery', () => {

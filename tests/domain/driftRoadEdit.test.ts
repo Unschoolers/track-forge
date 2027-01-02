@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { applyEditorCommand, createEditorState, type EditorCommand } from '@/domain/editor/editorState'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { street } from '@/domain/race/driftLayouts'
+import { parseTrackImport } from '@/application/library/trackImport'
+import { trackFileContent } from '@/domain/track/trackFile'
+import { trackFromDriftLayout } from '@/domain/track/driftTrack'
+import { validateTrack } from '@/domain/track/trackValidation'
+import { MAX_ROAD_CONTROLS } from '@/domain/track/roadSplitLimits'
 import type { EditorState } from '@/domain/editor/editorState'
 import type { Vector2 } from '@/domain/model'
 
@@ -52,6 +57,23 @@ describe('unified Drift editor commands', () => {
     expect(apply(initial, { type: 'paint-point', index: 0, surface: 'ice' })).toBe(initial)
     expect(apply(initial, { type: 'toggle-recovery-checkpoint', ratio: 0.5 })).toBe(initial)
     expect(apply(initial, { type: 'paint-terrain', cells: [], kind: 'hill' })).toBe(initial)
+  })
+
+  it.each(['point-to-point', 'circuit'] as const)('counts the closing point toward the %s file limit', routeKind => {
+    function course(count: number) {
+      const controls = count - Number(routeKind === 'circuit')
+      const points = street(Array.from({ length: controls }, (_, index) => {
+        const angle = 2 * Math.PI * index / controls
+        return routeKind === 'circuit' ? { x: 1000 * Math.cos(angle), y: 1000 * Math.sin(angle) } : { x: index * 10, y: 0 }
+      }))
+      return trackFromDriftLayout({ points, routeKind, seconds: 240, laps: 1 }, 'Limit')
+    }
+    const allowed = course(MAX_ROAD_CONTROLS)
+    expect(validateTrack(allowed, 0).ready).toBe(true)
+    expect(parseTrackImport(trackFileContent(allowed)).ok).toBe(true)
+    const oversized = course(MAX_ROAD_CONTROLS + 1)
+    expect(validateTrack(oversized, 0)).toMatchObject({ ready: false, message: expect.stringContaining('2,000') })
+    expect(oversized.points).toHaveLength(MAX_ROAD_CONTROLS + 1)
   })
 
   it('changes route rules through shared history, keeps authored endpoints and resets sprint laps', () => {

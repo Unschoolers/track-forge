@@ -75,3 +75,29 @@ it('rejects unbounded or inconsistent replay evidence at the worker boundary', (
   }
   expect(validDriftQuestEvidence({ clean: 1, skill: false, hunterPoints: 0 })).toBe(false)
 })
+
+function expireWithPendingSlide(bends: number[]) {
+  const run = replay()
+  run.link(...bends)
+  for (let i = 0; i < 9; i++) {
+    run.settle(8)
+    run.drive(0, 1)
+  }
+  return run
+}
+
+it('credits the earned 2× only when the pending slide banks after link expiry', () => {
+  const run = expireWithPendingSlide([1, -2, 3])
+  expect(run.settle(8).hunterPoints).toBe(0)
+  expect(run.settle(1)).toEqual({ clean: true, skill: true, hunterPoints: 1 })
+  const lost = expireWithPendingSlide([1, -2, 3])
+  expect(lost.drive(0, 1, { outOfBounds: true }).hunterPoints).toBe(0)
+})
+
+it('credits only the unpaid part of a delayed 2.5× and counts the next chain separately', () => {
+  const run = expireWithPendingSlide([1, -2, 3, -4])
+  expect(run.drive(5, 11).hunterPoints).toBe(1)
+  expect(run.drive(5, 1).hunterPoints).toBe(2)
+  run.link(-6, 1)
+  expect(run.settle().hunterPoints).toBe(3)
+})

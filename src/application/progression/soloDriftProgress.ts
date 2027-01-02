@@ -20,6 +20,7 @@ interface Attempt {
   readonly epoch: number | undefined
   readonly layout: Layout
   readonly car: CarId
+  readonly build: DriftBuild
   readonly abort: AbortController
   raceId?: string
   problem?: string
@@ -53,9 +54,15 @@ export class SoloDriftProgress {
 
   begin(owner: string, layout: Layout, car: CarId, build: DriftBuild = DEFAULT_DRIFT_BUILD): void {
     this.cancel()
-    const attempt: Attempt = { owner, epoch: this.cloud?.accountEpoch?.(), layout, car, abort: new AbortController() }
+    const attempt: Attempt = { owner, epoch: this.cloud?.accountEpoch?.(), layout, car, build, abort: new AbortController() }
     this.attempt = attempt
-    void this.authorize(attempt, build)
+    void this.authorize(attempt)
+  }
+
+  restart(): void {
+    const current = this.attempt
+    if (!current || current.epoch !== this.cloud?.accountEpoch?.()) return
+    this.begin(current.owner, current.layout, current.car, current.build)
   }
 
   private connected(owner: string): boolean {
@@ -64,9 +71,9 @@ export class SoloDriftProgress {
       !!account?.progress?.driverProgress && driftPlayerId(account) === owner
   }
 
-  private async authorize(attempt: Attempt, build: DriftBuild): Promise<void> {
+  private async authorize(attempt: Attempt): Promise<void> {
     const client = this.cloud?.soloDrift
-    const { owner, car, abort } = attempt
+    const { owner, car, build, abort } = attempt
     if (!client || !this.connected(owner)) {
       attempt.problem = 'Online verification unavailable at the start.'
       return

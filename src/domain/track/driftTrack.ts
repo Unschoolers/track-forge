@@ -2,6 +2,7 @@ import { normalizeRouteKind, type DriftRules, type Track } from '../model'
 import { driftAppearance } from '../race/driftAppearance'
 import { driftDraftTrack, type Layout } from '../race/driftLayouts'
 import { layoutIssue } from '../editor/driftDrawing'
+import { MAX_ROAD_CONTROLS } from './roadSplitLimits'
 
 /** Track and editor circuits carry a terminal control. The Drift simulation closes its own loop. */
 export function driftControls(points: Track['points'], route: Track['routeKind']) {
@@ -28,6 +29,9 @@ export function matchesDriftLayout(track: Track, layout: Layout): boolean {
 }
 
 export function driftRoadIssue(road: Road, rules: DriftRules): string | undefined {
+  if (road.points.length > MAX_ROAD_CONTROLS) {
+    return `Drift courses can have at most ${MAX_ROAD_CONTROLS.toLocaleString('en-US')} road controls. Remove points before saving or sharing.`
+  }
   const layout = layoutFromRoad(road, rules)
   if (layout.routeKind === 'circuit' && layout.points.length >= 3 && layout.points === road.points) {
     return 'Close the circuit to make it race ready'
