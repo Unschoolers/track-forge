@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 import { savedDrift } from '../fixtures/driftEditor'
 import { DEFAULT_DRIFT_BUILD } from '@/domain/race/driftBuild'
 import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
@@ -8,8 +9,6 @@ import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicT
 import type { Friend } from '@/domain/progression/friends'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import type { Preferences } from '@/application/ports/storage'
-import { createEditorState } from '@/domain/editor/editorState'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 import { DomUiHost, type UiControllerPort } from '@/ui/uiHost'
@@ -344,13 +343,7 @@ it('keeps the mounted marketplace node while its host receives import progress',
   let canBackUp = true
   const hostClient = { ...client, snapshot: () => ({ userId: '123', trackBackupsAllowed: canBackUp }) } as CloudProgressPort
   const route = createStarterTrack(asTrackId('market-host'), 1)
-  const preferences: Preferences = { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
-  let state: AppSnapshot = {
-    mode: 'home', paused: false, overlay: { type: 'track-market' }, tracks: [route], currentTrack: route,
-    editor: createEditorState(route.points, route.trees),
-    editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 }, grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null },
-    preferences, scoresByTrack: {}, notice: null,
-  }
+  let state = createAppSnapshot(route, { overlay: { type: 'track-market' } })
   let changed!: (next: AppSnapshot) => void
   let finishImport!: () => void
   const controller: UiControllerPort = {

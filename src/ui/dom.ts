@@ -38,3 +38,35 @@ export function createUiSurface<K extends 'div' | 'section' | 'article' | 'ol' |
   surface.dataset.uiSurface = material
   return surface
 }
+
+export function statusText(className: string, text?: string): HTMLParagraphElement {
+  const paragraph = element('p', className, text)
+  paragraph.setAttribute('role', 'status')
+  return paragraph
+}
+
+export function labelGroup<T extends HTMLElement>(group: T, label: string): T {
+  group.setAttribute('role', 'group')
+  group.setAttribute('aria-label', label)
+  return group
+}
+
+export function setChoiceActive(control: HTMLElement, active: boolean): void {
+  control.classList.toggle('active', active)
+  control.setAttribute('aria-pressed', String(active))
+}
+
+export function setupChoice(label: string, action: string, select: () => void, active: boolean): HTMLButtonElement {
+  const choice = button(label, action, select, 'setup-choice')
+  setChoiceActive(choice, active)
+  return choice
+}
+
+export function selectWithOptions(
+  className: string, entries: readonly (readonly [value: string, label: string])[], label?: string,
+): HTMLSelectElement {
+  const select = element('select', className)
+  if (label) select.setAttribute('aria-label', label)
+  for (const [value, title] of entries) select.append(new Option(title, value))
+  return select
+}

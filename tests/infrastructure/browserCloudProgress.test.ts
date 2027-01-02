@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { KeyValueStore } from '@/application/ports/storage'
 import { createBrowserCloudProgress } from '@/infrastructure/auth/browserCloudProgress'
 import { TRACKFORGE_API_BASE } from '@/infrastructure/apiBase'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { requireFixture } from '../fixtures/requireFixture'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const origin = 'https://wheeligans.example'
 const installation = 'c'.repeat(32)
@@ -21,11 +21,7 @@ function browser(url = origin, topLevel = true, secure = true): void {
 
 function fixture() {
   const values = new Map<string, string>([[STORAGE_KEYS.installationId, installation]])
-  const storage: KeyValueStore = {
-    get: key => values.get(key) ?? null,
-    set: (key, value) => { values.set(key, value); return true },
-    remove: key => values.delete(key),
-  }
+  const storage = memoryStorage(values)
   const fetcher = vi.fn<typeof fetch>()
   vi.stubGlobal('fetch', fetcher)
   return { storage, values, fetcher }

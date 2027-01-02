@@ -6,7 +6,7 @@ import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_SPECS } from '@/domain/config'
 import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
 import { addGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { describeDrift } from '@/ui/modals/driftSolo'
 import type { ModalFrame } from '@/ui/modals/modalFrame'
 
@@ -105,8 +105,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   addGarageShortcut(frame.body, garage, !nearbyGarageAvailable(snapshot), 'nearby-garage')
 
   const message = lobbyFeedback(snapshot)
-  const feedback = element('p', 'nearby-lobby-feedback', message)
-  feedback.setAttribute('role', 'status')
+  const feedback = statusText('nearby-lobby-feedback', message)
   feedback.dataset.ready = String(snapshot.localReady && !snapshot.readyPending && !snapshot.unlockPending)
   frame.footer.append(feedback)
   const ready = button(snapshot.unlockPending ? 'UPDATING…' : snapshot.localReady ? 'CANCEL READY' : 'I’M READY',

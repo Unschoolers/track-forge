@@ -1,3 +1,4 @@
+import { createLineGraphics } from '../fixtures/visualGraphics'
 import { expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { PAINT_COLORS } from '@/domain/progression/paintColors'
@@ -17,7 +18,7 @@ function frame(slot: number, x: number, options: Partial<LightTrailFrame> = {}):
 }
 
 function graphics() {
-  const draw = { lineStyle: vi.fn(), lineBetween: vi.fn(), clear: vi.fn(), destroy: vi.fn(), setDepth: vi.fn() }
+  const draw = { ...createLineGraphics(), clear: vi.fn(), destroy: vi.fn(), setDepth: vi.fn() }
   draw.setDepth.mockReturnValue(draw)
   return { draw, layer: draw as unknown as Phaser.GameObjects.Graphics }
 }

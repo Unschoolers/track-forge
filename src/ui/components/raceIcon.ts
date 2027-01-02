@@ -1,3 +1,5 @@
+import { outlineIcon } from '@/ui/components/outlineIcon'
+
 const raceIconPaths = {
   drift: 'M6 10V7l2-4h8l2 4v3l-1 2H7z M6 7h12 M8 9.5h1 M15 9.5h1 M7 14c-6 3 7 4 1 8 M16 14c-6 3 7 4 1 8',
   moon: 'M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z',
@@ -24,18 +26,5 @@ const raceIconPaths = {
 export type RaceIcon = keyof typeof raceIconPaths
 
 export function createRaceIcon(icon: RaceIcon, className: string): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(ns, 'svg')
-  svg.classList.add(className)
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.7')
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  const path = document.createElementNS(ns, 'path')
-  path.setAttribute('d', raceIconPaths[icon])
-  svg.append(path)
-  return svg
+  return outlineIcon([raceIconPaths[icon]], '1.7', className)
 }

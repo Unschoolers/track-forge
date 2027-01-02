@@ -3,7 +3,7 @@ import { bundledTopperIcon } from '@/domain/contentStudio/bundledCosmetics'
 import type { StudioArtwork } from '@/domain/contentStudio/catalog'
 import { TOPPER_ATLAS_CELL_SIZE, TOPPER_ATLAS_COLUMNS, TOPPER_ATLAS_URL, topperAtlasFrame } from '@/presentation/topperAtlas'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
-import { button, element } from '@/ui/dom'
+import { button, element, labelGroup } from '@/ui/dom'
 import './studioBundledTopper.css'
 
 export function createBundledTopperVisual(id: string, color: TopperColor = 'cyan'): HTMLElement | undefined {
@@ -13,9 +13,7 @@ export function createBundledTopperVisual(id: string, color: TopperColor = 'cyan
 }
 
 export function createTopperColorSelector(initial: TopperColor, change: (color: TopperColor) => void): HTMLElement {
-  const group = element('div', 'studio-topper-colors')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', 'Topper color')
+  const group = labelGroup(element('div', 'studio-topper-colors'), 'Topper color')
   const choices = new Map<TopperColor, HTMLButtonElement>()
   for (const color of Object.keys(TOPPER_COLORS) as TopperColor[]) {
     const choice = button(color, `studio-topper-color-${color}`, () => {

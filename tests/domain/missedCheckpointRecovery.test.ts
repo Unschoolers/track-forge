@@ -1,7 +1,7 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { advanceArcadeTimingGate } from '@/domain/race/arcadeTimingGate'
-import { createRace } from '@/domain/race/raceFactory'
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { recoverRacePlayer, resetMissedCheckpoint, resetRaceVehicle } from '@/domain/race/raceRecovery'
 import { stepRace } from '@/domain/race/raceEngine'
 import { crossesRoadGate, lastSampleBeforeCheckpoint } from '@/domain/race/progress'
@@ -11,12 +11,20 @@ import { buildRoadPath } from '@/domain/track/pathBuilder'
 
 const street = (x: number, y: number) => ({ x, y, surface: 'street' as const })
 
+function straightStage() {
+  return buildRoadPath([street(0, 16), street(1_000, 16)], EMPTY_TERRAIN, undefined, 'point-to-point')
+}
+
+function squareCircuit() {
+  return buildRoadPath([
+    street(0, 0), street(800, 0), street(800, 800), street(0, 800), street(0, 0),
+  ], EMPTY_TERRAIN)
+}
+
 describe('missed timing gate recovery', () => {
   it('starts recovery when a stage car rejoins past a gate without crossing its line', () => {
-    const path = buildRoadPath([street(0, 16), street(1_000, 16)], EMPTY_TERRAIN, undefined, 'point-to-point')
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1,
-    })
+    const path = straightStage()
+    const race = quarterCheckpointRace(path, 1, { routeKind: 'point-to-point' })
     const index = lastSampleBeforeCheckpoint(path, 1, race.timingGates) + 4
     const point = path.points[index]
     const player = race.vehicles[0]
@@ -31,10 +39,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it('starts recovery when the stage finish is bypassed beyond the painted line', () => {
-    const path = buildRoadPath([street(0, 16), street(1_000, 16)], EMPTY_TERRAIN, undefined, 'point-to-point')
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1,
-    })
+    const path = straightStage()
+    const race = quarterCheckpointRace(path, 1, { routeKind: 'point-to-point' })
     const last = path.points.length - 1
     const finish = path.points[last]
     const player = race.vehicles[0]
@@ -49,13 +55,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it.each([false, true])('detects a bypass on a circuit in both directions (reversed=%s)', reversed => {
-    const path = buildRoadPath([
-      street(0, 0), street(800, 0), street(800, 800), street(0, 800), street(0, 0),
-    ], EMPTY_TERRAIN)
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, startRatio: 0.18, reversed,
-      playerCar: 'blue', difficulty: 'normal', laps: 2,
-    })
+    const path = squareCircuit()
+    const race = quarterCheckpointRace(path, 2, { startRatio: 0.18, reversed })
     expect(path.closed).toBe(true)
     const count = path.points.length
     const player = race.vehicles[0]
@@ -91,13 +92,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it.each([false, true])('returns a missed circuit finish to the approach without adding a lap (reversed=%s)', reversed => {
-    const path = buildRoadPath([
-      street(0, 0), street(800, 0), street(800, 800), street(0, 800), street(0, 0),
-    ], EMPTY_TERRAIN)
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, startRatio: 0.18, reversed,
-      playerCar: 'blue', difficulty: 'normal', laps: 2,
-    })
+    const path = squareCircuit()
+    const race = quarterCheckpointRace(path, 2, { startRatio: 0.18, reversed })
     const count = path.points.length
     const direction = reversed ? -1 : 1
     const pointAt = (progress: number) => {
@@ -162,10 +158,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it('respawns before the finish of an open stage rather than at the endpoint', () => {
-    const path = buildRoadPath([street(0, 16), street(1_000, 16)], EMPTY_TERRAIN, undefined, 'point-to-point')
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1,
-    })
+    const path = straightStage()
+    const race = quarterCheckpointRace(path, 1, { routeKind: 'point-to-point' })
     const last = path.points.length - 1
     const finish = path.points[last]
     const starting = race.vehicles[0]
@@ -186,13 +180,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it.each([false, true])('uses the same pre-gate recovery for all circuit checkpoints (reversed=%s)', reversed => {
-    const path = buildRoadPath([
-      street(0, 0), street(800, 0), street(800, 800), street(0, 800), street(0, 0),
-    ], EMPTY_TERRAIN)
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, startRatio: 0.18, reversed,
-      playerCar: 'blue', difficulty: 'normal', laps: 2,
-    })
+    const path = squareCircuit()
+    const race = quarterCheckpointRace(path, 2, { startRatio: 0.18, reversed })
     const starting = race.vehicles[0]
     if (!starting) throw new Error('Missing player fixture')
     const count = path.points.length
@@ -235,10 +224,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it.each([1, 2, 3, 4] as const)('places stage recovery before timing gate %s', gate => {
-    const path = buildRoadPath([street(0, 16), street(1_000, 16)], EMPTY_TERRAIN, undefined, 'point-to-point')
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1,
-    })
+    const path = straightStage()
+    const race = quarterCheckpointRace(path, 1, { routeKind: 'point-to-point' })
     const last = path.points.length - 1
     const afterGate = Math.min(last, Math.ceil(last * gate / 4) + 4)
     const sample = path.points[afterGate]
@@ -262,12 +249,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it('does not skip the missed gate during automatic stuck recovery', () => {
-    const path = buildRoadPath([
-      street(0, 0), street(800, 0), street(800, 800), street(0, 800), street(0, 0),
-    ], EMPTY_TERRAIN)
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, playerCar: 'blue', difficulty: 'normal', laps: 2,
-    })
+    const path = squareCircuit()
+    const race = quarterCheckpointRace(path, 2)
     const count = path.points.length
     const afterGateIndex = Math.ceil(count / 2) + 4
     const afterGate = path.points[afterGateIndex]
@@ -296,12 +279,8 @@ describe('missed timing gate recovery', () => {
   })
 
   it('automatically respawns before a missed middle gate when its countdown expires', () => {
-    const path = buildRoadPath([
-      street(0, 0), street(800, 0), street(800, 800), street(0, 800), street(0, 0),
-    ], EMPTY_TERRAIN)
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, playerCar: 'blue', difficulty: 'normal', laps: 2,
-    })
+    const path = squareCircuit()
+    const race = quarterCheckpointRace(path, 2)
     const count = path.points.length
     const afterGate = path.points[Math.ceil(count / 2) + 3]
     const player = race.vehicles[0]
@@ -335,9 +314,7 @@ describe('missed timing gate recovery', () => {
       cells: Array.from({ length: 27 }, (_, column) => ({ column, row: 0, kind: 'water' as const })),
     }
     const path = buildRoadPath([street(0, 16), street(800, 16)], flooded, undefined, 'point-to-point')
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'normal', laps: 1,
-    })
+    const race = quarterCheckpointRace(path, 1, { routeKind: 'point-to-point' })
     const player = race.vehicles[0]
     if (!player) throw new Error('Missing checkpoint fixture')
     const misplaced = { ...player, x: 490, y: 95 }

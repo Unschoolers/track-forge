@@ -1,6 +1,6 @@
 import type { PublicTrackListing, PublicTrackVote } from '@/application/progression/cloudProgress'
 import { classifyGhostDuration, trackTagLabels } from '@/domain/track/trackDiscovery'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { describeDrift } from './driftSolo'
@@ -67,15 +67,12 @@ function createImportAction(item: PublicTrackListing, intent: 'race' | 'save', o
 }
 
 function createMarketVotes(item: PublicTrackListing, options: MarketCardOptions): HTMLElement {
-  const votes = element('div', 'market-votes')
-  votes.setAttribute('role', 'group')
-  votes.setAttribute('aria-label', `Vote for ${item.name}`)
+  const votes = labelGroup(element('div', 'market-votes'), `Vote for ${item.name}`)
   for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
     const control = button(label, `market-vote-${value === 1 ? 'up-' : 'down-'}${item.trackId}`,
       () => options.vote?.(item, item.myVote === value ? 0 : value), 'setup-choice market-vote')
     control.setAttribute('aria-label', `${value === 1 ? 'Upvote ' : 'Downvote '}${item.name}`)
-    control.setAttribute('aria-pressed', String(item.myVote === value))
-    control.classList.toggle('active', item.myVote === value)
+    setChoiceActive(control, item.myVote === value)
     control.disabled = options.busy || item.isOwner || !options.vote
     if (value === -1) {
       const score = element('span', 'market-score', String(item.score))

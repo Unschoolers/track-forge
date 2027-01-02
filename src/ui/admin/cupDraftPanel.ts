@@ -1,3 +1,4 @@
+import { adminField } from './adminComponents'
 import { lineExport } from '@/application/calibration/cupOptimizationClient'
 import type { CupLineWitness } from '@/application/calibration/mixedLineSearch'
 import { racerIdentity, racerVersion } from './contentStudio/racerIdentity'
@@ -31,8 +32,8 @@ import { CAR_IDS, isCarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { RACER_CARD_FEATURES } from '@/domain/progression/racerCards'
-import { createCupSkinChoices, type CupSkinChoices } from './contentStudio/cupSkinChoices'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { createCupSkinChoices, cupRankSelect, cupSkinOptions, type CupSkinChoices } from './contentStudio/cupSkinChoices'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import './cupDraft.css'
 
 type CupClient = Pick<RacerClient, 'listRacers' | 'readAsset'> & Partial<Pick<RacerClient, 'listAssets' | 'readRacer'>>
@@ -70,16 +71,6 @@ export function decodeCupSummary(value: unknown): Summary {
       !validSummaryTracks(row.tracks, row.definition)) throw new Error('Invalid draft response.')
   const racerReward = row.definition.racerReward === undefined ? undefined : decodeRacerRef(row.definition.racerReward ?? null)
   return { id: row.id, definition: { ...row.definition, ...(racerReward ? { racerReward } : {}) }, tracks: row.tracks }
-}
-function field(label: string, control: HTMLElement) {
-  const wrapper = element('label', 'admin-announcement-field', label)
-  wrapper.append(control)
-  return wrapper
-}
-function option(label: string, value: string) {
-  const node = element('option', '', label)
-  node.value = value
-  return node
 }
 function draftDetails(row: Summary, composer: ReturnType<typeof createCupDraftComposer>) {
   const detail = createUiSurface('section', 'admin-case admin-cup-draft', 'dense')
@@ -133,8 +124,7 @@ type CupDraftContext = {
 export function createCupDraftPanel(request: Request, current: () => boolean, calendarRequest?: () => Promise<unknown>, advanceRequest?: Request, options: { recoveryRequest?: Request; racerClient?: CupClient; sessionCurrent?: () => boolean } = {}) {
   const { recoveryRequest, racerClient } = options
   const panel = element('div', 'admin-list admin-cup-studio')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   status.setAttribute('aria-label', 'Cup Studio status')
   const review = element('div', 'admin-cup-review')
   const history = element('div', 'admin-list')
@@ -215,11 +205,10 @@ function createCupDraftFields() {
   const date = element('input', 'admin-announcement-input')
   date.type = 'date'
   const car = element('select', 'admin-announcement-input')
-  car.append(...CAR_IDS.map(id => option(CAR_SPECS[id].name, id)))
+  car.append(...CAR_IDS.map(id => new Option(CAR_SPECS[id].name, id)))
   const skin = element('select', 'admin-announcement-input')
   skin.setAttribute('aria-label', 'Optional extra vehicle skin')
-  const rank = element('select', 'admin-announcement-input')
-  rank.append(...[1, 2, 3].map(value => option(`Top ${value}`, String(value))))
+  const rank = cupRankSelect()
   return { form, title, eventId, date, car, skin, rank }
 }
 
@@ -232,7 +221,7 @@ function createCupDraftRewards(fields: ReturnType<typeof createCupDraftFields>, 
   function updateSkins() {
     const previous = skin.value
     const available = skins.forCar(car.value)
-    skin.replaceChildren(option('No extra vehicle skin', ''), ...available.map(({ id, label }) => option(label, id)))
+    skin.replaceChildren(...cupSkinOptions(available))
     if (previous) {
       if (available.some(item => item.id === previous)) skin.value = previous
       if (!skin.value) skin.dispatchEvent(new Event('change'))
@@ -346,14 +335,14 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   const lineup = createCupRoundEditor(resetReview, request)
   const wizard = createCupWizard([
     { title: 'Define your Cup', description: 'Give the event an identity, schedule and featured vehicle.',
-      content: [field('Cup title', title), field('Event ID (automatic)', eventId),
-        field('Cup ID date (Monday UTC)', date), schedule.hint(date), field('Featured vehicle', car)],
+      content: [adminField('Cup title', title), adminField('Event ID (automatic)', eventId),
+        adminField('Cup ID date (Monday UTC)', date), schedule.hint(date), adminField('Featured vehicle', car)],
       validate: () => !title.value.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId.value) || !date.value
         ? 'Enter a Cup title, valid event ID and start date.' : undefined },
     { title: 'Build the lineup', description: 'Choose Race and Drift tracks in any order.',
       content: [lineup.root], validate: lineup.validate },
     { title: 'Choose rewards', description: 'Pick a racer to award their card and avatar together.',
-      content: [field('Racer reward', racer), racerStatus, racerPreview, includedRewards, legendaryPreview, extraRewardHelp, field('Optional extra vehicle skin', skin), field('Extra skin placement', rank)] },
+      content: [adminField('Racer reward', racer), racerStatus, racerPreview, includedRewards, legendaryPreview, extraRewardHelp, adminField('Optional extra vehicle skin', skin), adminField('Extra skin placement', rank)] },
     { title: 'Review your Cup', description: 'Validate the exact lineup and save a private draft. Practice and publication remain separate.',
       content: [preview, review, save] },
   ])
@@ -672,7 +661,7 @@ function draftMetadataEditor(context: CupDraftContext, row: Summary): HTMLElemen
       await context.load()
     })
   }, 'tf-menu-action')
-  details.append(element('summary', '', 'Edit title or date'), field('Cup title', title), field('Cup ID date (Monday UTC)', date), context.composer.schedule.hint(date),
+  details.append(element('summary', '', 'Edit title or date'), adminField('Cup title', title), adminField('Cup ID date (Monday UTC)', date), context.composer.schedule.hint(date),
     element('p', 'admin-muted', 'Keeps the original draft. Unchanged race rules can reuse valid certification. The live schedule is not changed.'), save)
   return details
 }

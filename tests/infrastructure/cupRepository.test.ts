@@ -1,22 +1,14 @@
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, createSoloFixedCup, createSoloWeeklyCup, cupPublicationKey, recordCupResult, advanceCup } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, createSoloFixedCup, createSoloWeeklyCup, cupPublicationKey } from '@/application/race/circuitCup'
 import { WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
-import type { KeyValueStore } from '@/application/ports/storage'
-
-function memoryStore(): KeyValueStore {
-  const data = new Map<string, string>()
-  return {
-    get: key => data.get(key) ?? null,
-    set: (key, value) => { data.set(key, value); return true },
-    remove: key => data.delete(key),
-  }
-}
+import { finishCupRounds } from '../fixtures/scenarioCup'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 describe('Cup lineup persistence', () => {
   it('remembers the most recently built lineup independently of the unfinished cup', () => {
-    const repo = new BrowserCupRepository(memoryStore())
+    const repo = new BrowserCupRepository(memoryStorage())
     expect(repo.load().lineup).toEqual(DEFAULT_CUP_TRACK_IDS)
     const checkpoint = createCup('blue', 'hard', ['official-harbor-grid', 'official-canyon-run'])
     expect(repo.save({ checkpoint, bestPlacement: null, lineup: ['official-playroom-clover'] })).toBe(true)
@@ -29,7 +21,7 @@ describe('Cup lineup persistence', () => {
   })
 
   it('retires the old implicit four-round checkpoint and rejects corrupt lineups', () => {
-    const store = memoryStore()
+    const store = memoryStorage()
     store.set('trackforge-cup-v1', JSON.stringify({
       version: 1, bestPlacement: 2,
       checkpoint: { car: 'blue', difficulty: 'normal', index: 1,
@@ -48,7 +40,7 @@ describe('Cup lineup persistence', () => {
     expect(repo.load()).toEqual({ checkpoint: null, bestPlacement: 2, lineup: DEFAULT_CUP_TRACK_IDS })
   })
   it('migrates retired official IDs while retaining custom Cups and their best placement', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     storage.set('trackforge-cup-v1', JSON.stringify({
       version: 1, bestPlacement: 2,
       lineup: ['official-meadow', 'my-authored-track', 'official-frost'],
@@ -75,10 +67,8 @@ describe('Cup lineup persistence', () => {
 })
 
 it('migrates an unpublished single-slot result, preserves account ownership, and isolates malformed pending entries', () => {
-  const storage = memoryStore()
-  let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111')
-  const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
-  for (let i = 0; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
+  const storage = memoryStorage()
+  const cup = finishCupRounds(createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111'), DEFAULT_CUP_TRACK_IDS.length)
   const repo = new BrowserCupRepository(storage)
   storage.set('trackforge-cup-v1', JSON.stringify({ version: 2, checkpoint: null, bestPlacement: 1, lastCompleted: cup }))
   expect(repo.load().pendingPublications).toEqual([cup])
@@ -91,7 +81,7 @@ it('migrates an unpublished single-slot result, preserves account ownership, and
 })
 
 it('preserves an observed weekly revision across checkpoint reloads and rejects malformed revisions', () => {
-  const repo = new BrowserCupRepository(memoryStore())
+  const repo = new BrowserCupRepository(memoryStorage())
   const legacy = createSoloWeeklyCup(WEEKLY_CUP_START, '111')
   const checkpoint = { ...legacy, weeklyRevision: 'a'.repeat(64) }
   expect(repo.save({ checkpoint, bestPlacement: null })).toBe(true)
@@ -104,12 +94,10 @@ it('preserves an observed weekly revision across checkpoint reloads and rejects 
 })
 
 it('keeps a fixed ghost Cup checkpoint separate from an existing AI Cup result', () => {
-  const storage = memoryStore()
+  const storage = memoryStorage()
   const repo = new BrowserCupRepository(storage)
   const checkpoint = createSoloFixedCup('classic-v2', 'green', '111')
-  const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
-  let legacy = createCup('blue', 'hard', DEFAULT_CUP_TRACK_IDS, '111')
-  for (let index = 0; index < DEFAULT_CUP_TRACK_IDS.length; index++) legacy = recordCupResult(index ? advanceCup(legacy) : legacy, standings)
+  const legacy = finishCupRounds(createCup('blue', 'hard', DEFAULT_CUP_TRACK_IDS, '111'), DEFAULT_CUP_TRACK_IDS.length)
   const progress = { checkpoint, bestPlacement: 2, pendingPublications: [legacy] }
   expect(repo.save(progress)).toBe(true)
   expect(repo.load()).toMatchObject(progress)

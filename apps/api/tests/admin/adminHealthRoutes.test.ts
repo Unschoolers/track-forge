@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminHealthHandler, adminOperationsHealthHandler } from '../../src/admin/adminHealthRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
@@ -16,8 +16,8 @@ beforeEach(() => {
   vi.mocked(checkPlayersConnectivity).mockResolvedValue(undefined)
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
-const context = { error: vi.fn(), warn: vi.fn() } as unknown as InvocationContext
-const request = (method = 'GET', origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin, authorization: 'Bearer valid' }) }) as HttpRequest
+const context = testContext()
+const request = (method = 'GET', origin = ADMIN_ORIGIN) => testRequest(method, { headers: { origin, authorization: 'Bearer valid' } })
 
 it('returns an authenticated liveness timestamp and rejects other origins, methods, and owners', async () => {
   expect(await adminHealthHandler(request(), context)).toMatchObject({ status: 200, jsonBody: { status: 'ok' } })

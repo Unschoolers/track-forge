@@ -2,7 +2,7 @@ import { TOPICS, VOICES, type RacerPersonality, type RacerPersonalityRecord } fr
 import { defaultPersonality, driverId } from '@/domain/dialogue/identity'
 import { composeExchange } from '@/domain/dialogue/conversation'
 import { withBankReplies } from '@/domain/dialogue/curatedExchange'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { dialogueFace } from '@/ui/components/dialogueFace'
 import type { RacerClient } from './racerClient'
@@ -56,8 +56,7 @@ export function createPersonalityEditor(client: RacerClient, racer: string) {
   root.hidden = true
   const trigger = createMenuAction('Personality', 'racer-personality', toggle)
   trigger.setAttribute('aria-expanded', 'false')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const form = element('div', 'racer-voice-fields')
   const voice = picker('Voice', VOICES, voiceLabels, render)
   const topic = picker('Conversation', TOPICS, topicLabels, render)

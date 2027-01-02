@@ -5,7 +5,7 @@ import type { TreeSeason } from '@/domain/track/treeSeason'
 import { propSpriteKind, resolvedSceneryVariant, sceneryThumbnail, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { propOrientation, sceneryFacingRotation } from '@/presentation/environments/sceneryOrientation'
 import { isOverheadCityProp } from '@/presentation/environments/sceneryView'
-import { button, element } from '@/ui/dom'
+import { button, element, labelGroup } from '@/ui/dom'
 import { editorIcon, editorIconButton } from './editorIcons'
 
 interface Appearance {
@@ -47,9 +47,7 @@ function thumbnail({ kind, season, rotation = 0, facing }: Appearance, variant: 
 /** The brush and inspector share the same frame order and selection semantics. */
 export function sceneryVariants(options: VariantPicker): HTMLElement {
   const { current, selected, choose } = options
-  const group = element('div', 'editor-segmented-buttons scenery-variants')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', 'Appearance')
+  const group = labelGroup(element('div', 'editor-segmented-buttons scenery-variants'), 'Appearance')
   const random = button('Random', 'scenery-variant-random', () => choose(), 'editor-segmented-button scenery-random')
   random.setAttribute('aria-pressed', String(selected === undefined))
   random.prepend(editorIcon('shuffle'))

@@ -6,7 +6,7 @@ import { titleArtworkByCar } from '@/presentation/titleArtwork'
 import { DRIFT_MASTERY_STAR_COUNT, soloDriftStars } from '@/domain/progression/driftMastery'
 import { driftNextGoal, type MasteryResultPresenter } from '@/ui/components/masteryStars'
 import { createRaceIcon } from '@/ui/components/raceIcon'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
 
@@ -99,8 +99,7 @@ export function driftFinish(summary: Summary, actions: Actions) {
     frame.body.append(element('p', 'drift-retained', `Best ${points(summary.best.score)} · ${formatRaceTime(summary.best.elapsed)}`))
   }
   if (actions.prepare) {
-    const verification = element('p', 'drift-verification')
-    verification.setAttribute('role', 'status')
+    const verification = statusText('drift-verification')
     frame.body.append(verification)
   }
   frame.body.append(stats)

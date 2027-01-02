@@ -1,7 +1,8 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { REMIX_TRACK } from '../../../../src/domain/progression/seasonMedia.js'
 import { requirePublishedBackground } from '../../src/admin/cardBackgrounds.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { HttpRequest } from '@azure/functions'
 import { randomUUID } from 'node:crypto'
 import { newSeason, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
@@ -67,9 +68,9 @@ function change(action: 'save' | 'publish' | 'cancel', definition: SeasonDefinit
   return changeSeason(config, { action, definition, operationId }, '123')
 }
 function request(method: string, body: unknown = {}, origin = ADMIN_ORIGIN): HttpRequest {
-  return { method, headers: new Headers({ origin }), text: async () => JSON.stringify(body) } as HttpRequest
+  return testRequest(method, { headers: { origin }, json: body })
 }
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 beforeEach(() => {
   db.row = undefined; db.race = false; db.reads = 0; db.writes = 0
   vi.mocked(withCupScheduleLock).mockImplementation((_config, _operation, work) => work(vi.fn(), { setTail: vi.fn() }))

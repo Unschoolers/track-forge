@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS, type DifficultyId, type SurfaceId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
@@ -68,7 +69,7 @@ describe('straight-line rival pace', () => {
   it.each(configurations)('matches the player in the same car on %s / %s',
     (difficulty, surface) => {
       const path = straightCircuit(surface)
-      const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, difficulty, playerCar: 'red', laps: 1 })
+      const race = quarterCheckpointRace(path, 1, { difficulty, playerCar: 'red' })
       const [player, rival] = race.vehicles
       const sideBySide: RaceState = {
         ...race, phase: 'running',
@@ -93,9 +94,9 @@ describe('upgraded Green against a leading stock Green', () => {
       revision: PLAYER_TUNING_REVISION,
       allocation: { speed: 10, acceleration: 10, handling: 2, braking: 2, offroad: 1 },
     })
-    const race = createRace({ path, playerCar: 'green', playerPhysics, reversed,
-      difficulty: 'hard', laps: 1, startRatio: reversed ? 3_100 / path.totalLength : 0,
-      recoveryCheckpoints: [0.25, 0.5, 0.75] })
+    const race = quarterCheckpointRace(path, 1, {
+      playerCar: 'green', playerPhysics, reversed, difficulty: 'hard', startRatio: reversed ? 3_100 / path.totalLength : 0,
+    })
     const [player, rival] = race.vehicles
     const distance = (forward: number) => reversed ? 3_100 - forward : forward
     const leading: RaceState = {
@@ -117,9 +118,8 @@ describe('rival catch-up', () => {
   const path: RoadPath = straightCircuit('street')
 
   function arranged(reversed = false, otherDistance = 700, playerSpeed = 300): RaceState {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path, reversed, difficulty: 'hard', playerCar: 'blue', laps: 2,
-      startRatio: (reversed ? 2_260 : 1_040) / path.totalLength,
+    const race = quarterCheckpointRace(path, 2, {
+      reversed, difficulty: 'hard', startRatio: (reversed ? 2_260 : 1_040) / path.totalLength,
     })
     const [player, rival, other] = race.vehicles
     const distance = (forwardDistance: number) => reversed ? 3_300 - forwardDistance : forwardDistance

@@ -1,5 +1,5 @@
 import { adminMetric, adminStatus } from './adminComponents'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 
 export async function measureApi(request: () => Promise<unknown>) {
   const start = performance.now()
@@ -14,8 +14,7 @@ export async function measureApi(request: () => Promise<unknown>) {
 
 export function createHealthPanel(request: (body?: Record<string, unknown>) => Promise<unknown>, isCurrent: () => boolean, onCheck?: (state: 'reachable' | 'unavailable') => void): HTMLElement {
   const panel = createUiSurface('section', 'admin-health-panel admin-case', 'dense')
-  const state = element('p', 'admin-health-state', 'Checking API…')
-  state.setAttribute('role', 'status')
+  const state = statusText('admin-health-state', 'Checking API…')
   const metrics = element('div', 'admin-health-metrics')
   metrics.append(adminMetric('Round trip', '—'), adminMetric('Last checked', '—'))
   panel.setAttribute('aria-label', 'API health')

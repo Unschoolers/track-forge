@@ -1,4 +1,4 @@
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { adminStatus } from '../adminComponents'
 import { playerRecord, validCount } from '../playerData'
 import type { DetailRequest } from './incidentDetail'
@@ -69,8 +69,7 @@ function renderServices(root: HTMLElement, rows: ReturnType<typeof metric>[], av
 
 export function createServiceObservations(request: DetailRequest, isCurrent: () => boolean) {
   const panel = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
-  const state = element('p', 'admin-muted', 'Checking recent service observations…')
-  state.setAttribute('role', 'status')
+  const state = statusText('admin-muted', 'Checking recent service observations…')
   const grid = element('div', 'admin-operations-grid')
   renderServices(grid, [], false)
   panel.append(element('h2', '', 'Service observations'), state, grid,

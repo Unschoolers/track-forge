@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminContentStudioHandler } from '../../src/admin/contentStudioRoutes.js'
 import { deleteStudio, listStudio, readStudio, saveStudio } from '../../src/admin/contentStudioStore.js'
@@ -9,8 +9,8 @@ vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', async original => ({ ...(await original<typeof import('../../src/admin/adminIdentity.js')>()), authorizeModerator: vi.fn() }))
 vi.mock('../../src/admin/contentStudioStore.js', () => ({ deleteStudio: vi.fn(), listStudio: vi.fn(), readStudio: vi.fn(), saveStudio: vi.fn(), publishStudio: vi.fn() }))
 vi.mock('../../src/admin/studioArtworkLifecycle.js', () => ({ changeArtworkLifecycle: vi.fn(), studioArtworkUsage: vi.fn() }))
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin }), query: new URLSearchParams(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+const context = testContext()
+const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => testRequest(method, { headers: { origin }, json: body })
 afterEach(() => vi.clearAllMocks())
 it('requires the exact origin and owner authorization before accessing records', async () => {
   expect(await adminContentStudioHandler(request('GET', {}, 'https://evil.example'), context)).toMatchObject({ status: 403 })

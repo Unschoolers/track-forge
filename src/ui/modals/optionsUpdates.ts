@@ -5,15 +5,14 @@ import { discardFailedPendingReplySaves, retryPendingReplySaves } from '@/ui/com
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsNavigation } from './optionsContracts'
 import { appendAndroidUpdates } from './optionsAndroidUpdates'
 import { appendUpdateShell, createUpdateCheck, createUpdateNotes, createUpdateShell, installedBuild, updateError } from './optionsUpdateShared'
 
 function appendPlayUpdate(frame: ModalFrame): void {
-  const status = element('p', 'modal-subtitle', `Update ${GAME_NAME} in Google Play, then reopen the game.`)
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle', `Update ${GAME_NAME} in Google Play, then reopen the game.`)
   const open = button('OPEN GOOGLE PLAY', 'open-play-update', () => {
     if (hasPendingUpdateWrites()) { status.textContent = 'Saving your race result. Please wait before installing the update.'; return }
     open.disabled = true
@@ -69,8 +68,7 @@ function appendWindowsUpdates(frame: ModalFrame, availableUpdate: UpdateInfo | n
  * this save is device-local and never shares the draft or sends the reply. */
 function appendPendingSaveRecovery(frame: ModalFrame): void {
   if (!hasPendingUpdateWrites()) return
-  const status = element('p', 'modal-subtitle', 'A completed race result still needs to be saved on this device.')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle', 'A completed race result still needs to be saved on this device.')
   const retry = button('Retry saving pending result', 'retry-pending-result-save', () => {
     retry.disabled = discard.disabled = true
     void retryPendingReplySaves().then(() => {

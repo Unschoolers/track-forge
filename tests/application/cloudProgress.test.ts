@@ -10,11 +10,7 @@ import { CloudProgressClient } from '@/application/progression/cloudProgress'
 import { CUP_BOARDS, weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import { newQuestLedger } from '@/domain/progression/quests'
 
-const identity = () => ({
-  requestCredential: vi.fn(async () => 'google-id-token'),
-  clearCredentialState: vi.fn(async () => undefined),
-})
-const reply = (userId = '1001') => new Response(JSON.stringify({ userId, progress: null }), { status: 200 })
+import { cloudIdentity as identity, connectCloudProgress, emptyCloudAccount as reply } from '../fixtures/scenarioCloudProgress'
 
 it('uses a dedicated bearer without sending ambient cookies, then imports the exact local ledger', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
@@ -41,26 +37,20 @@ it.each(['guest', 'registered'] as const)('uses the server owner and %s account 
 })
 
 it('does not silently fall back to local writes if the server fails', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(new Response('', { status: 503 }))
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('503')
 })
 
 it('requests expanded Cup allowances through the authenticated attempt endpoint', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(Response.json({ protocol: 1, attempt: null }))
   await client.officialCupAttempt({ protocol: 1, action: 'read', week: WEEKLY_CUP_START, revision: 'a'.repeat(64) })
   expect(String(transport.mock.calls.at(-1)?.[0])).toContain('weekly-cup/attempt?contract=2&mixedContract=2')
 })
 
 it('requests a rank-only Cup response and decodes exact rank or unranked status', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', rank: 7 })))
   await expect(client.cupRank('weekly-v2', 'normal', undefined, 20700)).resolves.toEqual({ ranking: 'time-v1', rank: 7 })
   expect(String(transport.mock.calls.at(-1)?.[0])).toContain('response=rank')
@@ -69,9 +59,7 @@ it('requests a rank-only Cup response and decodes exact rank or unranked status'
 })
 
 it('loads the fixed Cup leader through the authenticated board route without a week', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const board = 'classic-v2'
   const pose = { x: 0, y: 0, z: 0, angle: 0, structureRunId: null }
   const replay = { car: 'red', laps: 1, time: 10, conditions: { difficulty: 'normal', lighting: 'day', weather: 'clear' },
@@ -94,9 +82,7 @@ it('loads the fixed Cup leader through the authenticated board route without a w
 })
 
 it('sends the selected verified Cup rival and pinned projection using the existing authenticated endpoint', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const friendId = '11111111-1111-4111-8111-111111111111'
   const projection = 'a'.repeat(64)
   const response = { rival: 'friend', leader: null }
@@ -111,9 +97,7 @@ it('sends the selected verified Cup rival and pinned projection using the existi
 })
 
 it('adapts an older full-board Cup response for the rank hero', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', entries: [],
     personalBest: { name: 'Me', car: 'blue', points: 30, timeMs: 80000, mine: true },
     personalRank: 12, totalPlayers: 40, neighbors: [] })))
@@ -121,9 +105,7 @@ it('adapts an older full-board Cup response for the rank hero', async () => {
 })
 
 it('requests mutation acknowledgements and accepts both acknowledgements and legacy boards', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const run = { board: 'curated-v1' as const, difficulty: 'normal' as const, car: 'blue' as const,
     rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 10000 })) }
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ accepted: true, action: 'publish' }), { status: 200 }))
@@ -143,9 +125,7 @@ it('requests mutation acknowledgements and accepts both acknowledgements and leg
 })
 
 it('rejects stale responses after sign-out', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   let complete!: (response: Response) => void
   transport.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   const pending = client.refresh()
@@ -166,9 +146,7 @@ it('authentication-only mode verifies the account without allowing inventory wri
 })
 
 it('rejects an old account response after switching accounts', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply('1003'))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => reply('1003'))
   let complete!: (response: Response) => void
   transport.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   const pending = client.refresh()
@@ -183,9 +161,7 @@ const progressReply = (revision: number, userId = '1001', ownedOutfits: string[]
 }))
 
 it('uses the current revision for cosmetic mutations and refreshes after conflict', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   transport.mockResolvedValueOnce(new Response('', { status: 409 }))
   await expect(client.paint('blue', 'factory')).rejects.toThrow('Refresh')
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint?backgrounds=1',
@@ -206,9 +182,7 @@ const conversionReceipt = (sourceId: string, delta: Record<string, number>) => n
 }))
 
 it('binds a paint conversion acknowledgement to the confirmed price, source and revision', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   transport.mockResolvedValueOnce(conversionReceipt('convert:blue:cyan:1', { cyan: -100, turquoise: 1 }))
   await expect(client.convertPaint('blue', 'cyan')).rejects.toThrow('does not match')
   expect(client.snapshot()?.progress?.revision).toBe(1)
@@ -221,9 +195,7 @@ it('binds a paint conversion acknowledgement to the confirmed price, source and 
 })
 
 it('sends one batch exchange and accepts only the confirmed batch receipt', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   transport.mockResolvedValueOnce(conversionReceipt('convert-v3:blue:cyan:1:2', { cyan: -20, turquoise: 2 }))
   await expect(client.convertPaint('blue', 'cyan', 6)).rejects.toThrow('does not match')
   expect(client.snapshot()?.progress?.revision).toBe(1)
@@ -236,9 +208,7 @@ it('sends one batch exchange and accepts only the confirmed batch receipt', asyn
 })
 
 it('rejects invalid conversion batch counts before sending a request', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   transport.mockClear()
   for (const batches of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
     await expect(client.convertPaint('blue', 'cyan', batches)).rejects.toThrow('Invalid paint conversion batch count')
@@ -247,9 +217,7 @@ it('rejects invalid conversion batch counts before sending a request', async () 
 })
 
 it('rejects lower revisions and never replaces a newer account snapshot', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(4))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(4))
   transport.mockResolvedValueOnce(progressReply(2))
   await expect(client.refresh()).rejects.toThrow('Stale')
   expect(client.snapshot()?.progress?.revision).toBe(4)
@@ -258,9 +226,7 @@ it('rejects lower revisions and never replaces a newer account snapshot', async 
 })
 
 it('does not accept malformed entitlement data or leak the old account during a switch', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   transport.mockResolvedValueOnce(progressReply(1, '1004', ['red:default']))
   await expect(client.signIn()).rejects.toThrow('Invalid cloud inventory')
   expect(client.snapshot()).toBeUndefined()
@@ -330,9 +296,7 @@ it('keeps migration eligibility tied to the current account response', async () 
 })
 
 it('reports a migration authorization failure without treating it as a network failure', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Legacy import is not authorized for this account.' }), { status: 403 }))
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('Legacy import is not authorized')
   expect(client.snapshot()?.progress).toBeNull()
@@ -512,9 +476,7 @@ const backupAccount = (allowed = true) => new Response(JSON.stringify({ userId: 
   ...(allowed ? { trackBackupsAllowed: true } : {}) }))
 
 it('uses the verified account to authorize explicit private backup and paginated listing', async () => {
-  const transport = vi.fn<typeof fetch>(async () => backupAccount())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => backupAccount())
   transport.mockResolvedValueOnce(new Response(JSON.stringify(trackRevision())))
   await expect(client.backupTrack('track file')).resolves.toMatchObject({ trackId, revision })
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/backup', expect.objectContaining({
@@ -528,9 +490,7 @@ it('uses the verified account to authorize explicit private backup and paginated
 })
 
 it('rejects unauthorized or cross-account track backup responses', async () => {
-  const transport = vi.fn<typeof fetch>(async () => backupAccount(false))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => backupAccount(false))
   await expect(client.listTrackBackups()).rejects.toThrow('unavailable')
   expect(transport).toHaveBeenCalledTimes(1)
   transport.mockResolvedValueOnce(backupAccount())
@@ -541,9 +501,7 @@ it('rejects unauthorized or cross-account track backup responses', async () => {
 })
 
 it('rejects a late track list after switching accounts', async () => {
-  const transport = vi.fn<typeof fetch>(async () => backupAccount())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => backupAccount())
   let finish!: (response: Response) => void
   transport.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const pending = client.listTrackBackups()
@@ -557,9 +515,7 @@ it('verifies downloaded track content against its immutable revision hash', asyn
   const content = '{"format":"trackforge-track"}'
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
   const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
-  const transport = vi.fn<typeof fetch>(async () => backupAccount())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => backupAccount())
   transport.mockResolvedValueOnce(new Response(content))
   await expect(client.restoreTrackBackup(trackId, digest)).resolves.toBe(content)
   transport.mockResolvedValueOnce(new Response(`${content} `))
@@ -568,9 +524,7 @@ it('verifies downloaded track content against its immutable revision hash', asyn
 
 
 it('submits a stable casual activity ID and never sends another account identity', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   const activity = { id: 'race-1', occurredAt: 500, event: { kind: 'race', activities: ['finish'] } } as const
   await client.recordActivity(activity)
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/activity?backgrounds=1', expect.objectContaining({
@@ -580,9 +534,7 @@ it('submits a stable casual activity ID and never sends another account identity
 
 
 it('ignores a late cloud inventory response after startup cancellation', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   let complete!: (response: Response) => void
   transport.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   const controller = new AbortController()
@@ -828,9 +780,7 @@ it('forgets a deleted cloud account when its remembered device session cannot re
 })
 
 it('uses a separate claim-only route for automatic names and preserves conflict status', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(Response.json({ name: 'Fwenk' }))
   await expect(client.ensurePlayerName('Old Device')).resolves.toBe('Fwenk')
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/profile/name/ensure',
@@ -842,9 +792,7 @@ it('uses a separate claim-only route for automatic names and preserves conflict 
 })
 
 it.each([CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE])('retains the server quota error through authenticated challenge delivery', async message => {
-  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: '1001', progress: null, trackChallengesAllowed: true }))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => Response.json({ userId: '1001', progress: null, trackChallengesAllowed: true }))
   transport.mockResolvedValueOnce(Response.json({ error: message }, { status: 429 }))
   await expect(client.sendTrackChallenge('b4311ce9-984a-4f0a-9158-1e7b91a0b307', '{}', COMMUNITY_POLICY_VERSION)
     .catch(challengeDeliveryMessage)).resolves.toBe(message)
@@ -855,9 +803,7 @@ it('loads and persists current community consent without repeating the acceptanc
     userId, progress: { ledger: newQuestLedger(0), revision: 2, ownedOutfits: [], legacyImported: false },
     acceptedCommunityPolicyVersion: version,
   }))
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   expect(client.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
   transport.mockResolvedValueOnce(accepted('1001'))
   await client.acceptCommunityPolicy()
@@ -875,9 +821,7 @@ it('loads and persists current community consent without repeating the acceptanc
 })
 
 it('recovers a durable live reward after cleanup and rejects a malformed event or unrelated receipt', async () => {
-  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress(async () => progressReply(1))
   const id = '2fe6c525-e061-4ec0-a9de-c7234a285691'
   const transaction = {
     kind: 'paint-transaction', type: 'live-event-reward', schemaVersion: 1, economyVersion: 1,
@@ -903,9 +847,7 @@ it('recovers a durable live reward after cleanup and rejects a malformed event o
 })
 
 it('fetches the requested Cup revision using the authenticated transport and rejects mismatched payloads', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const week = WEEKLY_CUP_START + 14
   const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'bundled', snapshot: weeklyCup(week) }
   transport.mockResolvedValueOnce(new Response(JSON.stringify(configuration)))
@@ -920,9 +862,7 @@ it('fetches the requested Cup revision using the authenticated transport and rej
 
 
 it('sends the exact frozen Cup revision with publication without changing legacy requests', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const week = WEEKLY_CUP_START + 14
   const run = { board: 'weekly-v2' as const, week, car: weeklyCup(week).car, difficulty: 'normal' as const,
     rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) }
@@ -943,9 +883,7 @@ it('preserves the authoritative featured car from cloud inventory and rejects ma
 })
 
 it('loads the server-selected current Cup without a nominal week filter and preserves its effective start', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const snapshot = weeklyCup(WEEKLY_CUP_START + 21)
   const configuration = { schemaVersion: 1, revision: 'a'.repeat(64), source: 'published', snapshot,
     effectiveWindow: { startsAt: snapshot.startsAt - 86400000, endsAt: snapshot.endsAt } }
@@ -971,9 +909,7 @@ it('preserves a committed gift receipt when inventory refresh fails', async () =
 })
 
 it('returns the committed gift with a refreshed inventory on success', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   const gift = { key: 'a'.repeat(32), status: 'claimed', rewardKind: 'paint-can', color: 'red',
     quantity: 1, issuedAt: 1, expiresAt: 1 + INBOX_RETENTION_MS, claimedAt: 2 }
   transport.mockResolvedValueOnce(new Response(JSON.stringify({ gift })))
@@ -992,9 +928,7 @@ it('keeps the player connected when a typed gift is no longer available', async 
 })
 
 it('ends the authenticated session when a typed gift claim detects account deletion', async () => {
-  const transport = vi.fn<typeof fetch>(async () => reply())
-  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
-  await client.signIn()
+  const { client, transport } = await connectCloudProgress()
   transport.mockResolvedValueOnce(Response.json({ error: 'This account is being deleted.' }, { status: 410 }))
   await expect(client.claimGift('a'.repeat(32))).rejects.toThrow('account is being deleted')
   expect(client.snapshot()).toBeUndefined()

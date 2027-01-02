@@ -1,4 +1,5 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testContext, testRequest } from '../httpScenario.js'
+import type { HttpRequest } from '@azure/functions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminRacerPersonalityHandler, racerPersonalityHandler } from '../../src/admin/racerPersonalityRoutes.js'
@@ -39,7 +40,7 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_c
   }
 } }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 const gameOrigin = 'https://game.example'
 const id = 'blue-cup-racer'
 const otherId = 'f'.repeat(32)
@@ -47,7 +48,7 @@ const personality = { voice: 'bold', topic: 'racing' }
 const update = { expectedRevision: 0, personality }
 
 function request(method: string, id: string, origin: string, payload: unknown = update): HttpRequest {
-  return { method, params: { id }, headers: new Headers({ origin }), text: async () => JSON.stringify(payload) } as HttpRequest
+  return testRequest(method, { params: { id }, headers: { origin }, json: payload })
 }
 
 function publish(payload: unknown = update, racer = id) {

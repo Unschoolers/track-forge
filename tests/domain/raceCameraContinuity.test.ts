@@ -1,3 +1,4 @@
+import { closedHairpin } from '../fixtures/domainScenarioGeometry'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
@@ -13,20 +14,6 @@ const controls = [
   { x: 145, y: -451 }, { x: 168, y: -515 }, { x: -107, y: -534 },
   { x: -171, y: -555 }, { x: -166, y: -623 },
 ].map(point => ({ ...point, surface: 'street' as const, curve: 'smooth' as const, tension: 0.5 }))
-
-function closedHairpin() {
-  return buildRoadPath([
-    { x: 0, y: 0, surface: 'street' },
-    { x: 600, y: 0, surface: 'street' },
-    { x: 600, y: 50, surface: 'street' },
-    { x: 0, y: 50, surface: 'street' },
-    { x: -300, y: 50, surface: 'street' },
-    { x: -300, y: -150, surface: 'street' },
-    { x: -300, y: -300, surface: 'street' },
-    { x: 0, y: -300, surface: 'street' },
-    { x: 0, y: 0, surface: 'street' },
-  ], EMPTY_TERRAIN)
-}
 
 function straightStage() {
   return buildRoadPath([

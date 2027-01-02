@@ -1,33 +1,38 @@
 import type { Track } from '@/domain/model'
 import { isTrackTag, MAX_TRACK_TAGS, TRACK_TAGS, type TrackTagId } from '@/domain/track/trackDiscovery'
-import { button, element } from '@/ui/dom'
+import { button, element, labelGroup, setChoiceActive } from '@/ui/dom'
+
+export function createTagButtons(group: HTMLElement, selected: Set<TrackTagId>, options: {
+  prefix: string; className: string; change: () => void
+}) {
+  const buttons = new Map<TrackTagId, HTMLButtonElement>()
+  for (const { id, label } of TRACK_TAGS) {
+    const control = button(label, `${options.prefix}-${id}`, () => {
+      if (selected.has(id)) selected.delete(id)
+      else if (selected.size < MAX_TRACK_TAGS) selected.add(id)
+      options.change()
+    }, `track-library-filter-button ${options.className}`)
+    if (options.prefix === 'library-tag') control.dataset.tag = id
+    buttons.set(id, control)
+    group.append(control)
+  }
+  return () => buttons.forEach((control, id) => {
+    const active = selected.has(id)
+    setChoiceActive(control, active)
+    control.disabled = !active && selected.size >= MAX_TRACK_TAGS
+  })
+}
 
 export function createTagPicker(selected: Set<TrackTagId>, prefix: string, label: string): HTMLElement {
   for (const tag of selected) if (!isTrackTag(tag)) selected.delete(tag)
-  const group = element('div', 'track-tag-editor')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', label)
-  const controls = new Map<TrackTagId, HTMLButtonElement>()
+  const group = labelGroup(element('div', 'track-tag-editor'), label)
   const count = element('span', 'name-label')
   count.setAttribute('aria-live', 'polite')
-  const refresh = () => {
-    count.textContent = `TAGS · ${selected.size}/${MAX_TRACK_TAGS}${prefix === 'first-save-tag' ? ' · OPTIONAL' : ''}`
-    controls.forEach((control, id) => {
-      const active = selected.has(id)
-      control.setAttribute('aria-pressed', String(active))
-      control.classList.toggle('active', active)
-      control.disabled = !active && selected.size >= MAX_TRACK_TAGS
-    })
-  }
   group.append(count)
-  for (const tag of TRACK_TAGS) {
-    const control = button(tag.label, `${prefix}-${tag.id}`, () => {
-      if (selected.has(tag.id)) selected.delete(tag.id)
-      else if (selected.size < MAX_TRACK_TAGS) selected.add(tag.id)
-      refresh()
-    }, 'track-library-filter-button track-card-tag-option')
-    controls.set(tag.id, control)
-    group.append(control)
+  const sync = createTagButtons(group, selected, { prefix, className: 'track-card-tag-option', change: refresh })
+  function refresh() {
+    count.textContent = `TAGS · ${selected.size}/${MAX_TRACK_TAGS}${prefix === 'first-save-tag' ? ' · OPTIONAL' : ''}`
+    sync()
   }
   refresh()
   return group

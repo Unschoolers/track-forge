@@ -9,18 +9,12 @@ import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { ghostPoseAt, MAX_GHOST_FRAMES, type GhostFrame } from '@/application/race/ghostReplay'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { GhostRecording } from '@/application/race/ghostRecording'
-import type { KeyValueStore } from '@/application/ports/storage'
 import type { RaceStep } from '@/domain/race/raceEngine'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const track = createStarterTrack(asTrackId('arcade-ghost'), 1)
 const setup = { car: 'blue' as const, difficulty: 'normal' as const, laps: 1 }
 const input = { steering: 0, throttle: 1, braking: false }
-function memory(): KeyValueStore {
-  const data = new Map<string, string>()
-  return { get: (key) => data.get(key) ?? null,
-    set: (key, value) => { data.set(key, value); return true },
-    remove: (key) => data.delete(key) }
-}
 function session(store: BrowserGhostRepository, step?: RaceStep): RaceSession {
   return new RaceSession({ ghostStore: store,
     scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
@@ -59,7 +53,7 @@ describe('Arcade ghost racing', () => {
     const shared = { ...track, creatorChallenge: {
       car: 'red' as const, laps: 1 as const, time: 1, frames,
     } }
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     store.record(shared, { ...setup, laps: 2 }, 1, frames)
     const race = session(store)
     const creator = { ...setup, ghostOpponent: 'creator' as const, mode: 'ghost' as const, car: 'green' as const }
@@ -83,7 +77,7 @@ describe('Arcade ghost racing', () => {
   })
 
   it('exposes only the just-finished replay for the result share action', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     store.record(track, setup, 5, frames)
     const race = session(store, finishAt(0.2))
     race.start(track, setup)
@@ -98,7 +92,7 @@ describe('Arcade ghost racing', () => {
   })
 
   it('records the real manual hold after the recovery cut without a scoring surcharge', () => {
-    const race = session(new BrowserGhostRepository(memory()))
+    const race = session(new BrowserGhostRepository(memoryStorage()))
     race.start(track, setup)
     const source = race.snapshot().state?.vehicles[0]
     if (!source) throw new Error('Missing player')
@@ -117,7 +111,7 @@ describe('Arcade ghost racing', () => {
     expect(ghostPoseAt(run, 1.49)?.x).toBe(0)
   })
   it('preserves the original pre-cut pose when recovery repeats in the same tick', () => {
-    const race = session(new BrowserGhostRepository(memory()))
+    const race = session(new BrowserGhostRepository(memoryStorage()))
     race.start(track, setup)
     const source = race.snapshot().state?.vehicles[0]
     if (!source) throw new Error('Missing player')
@@ -133,7 +127,7 @@ describe('Arcade ghost racing', () => {
     expect(ghostPoseAt({ car: 'blue', time: 2, frames: saved }, 1)?.x).toBe(0)
   })
   it('keeps the exact recovery timestamp when compacting a long recording', () => {
-    const race = session(new BrowserGhostRepository(memory()))
+    const race = session(new BrowserGhostRepository(memoryStorage()))
     race.start(track, setup)
     const source = race.snapshot().state?.vehicles[0]
     if (!source) throw new Error('Missing player')
@@ -150,7 +144,7 @@ describe('Arcade ghost racing', () => {
     expect(saved.some((frame) => frame.cut && frame.t === 1)).toBe(true)
   })
   it('reports failure to replace an existing best while retaining the old replay', () => {
-    const data = memory()
+    const data = memoryStorage()
     let fail = false
     const store = new BrowserGhostRepository({ ...data, set: (key, value) => !fail && data.set(key, value) })
     store.record(track, setup, 1, frames)
@@ -163,7 +157,7 @@ describe('Arcade ghost racing', () => {
     expect(store.load(track, setup)?.time).toBe(1)
   })
   it('makes a completed Arcade race including water recovery available as a creator challenge', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     const race = session(store, finishAt(0.2, true))
     race.start(track, setup)
     race.advance(3.7, input)
@@ -178,7 +172,7 @@ describe('Arcade ghost racing', () => {
     expect(race.creatorGhostChallenge(track, setup, true)?.frames.some((frame) => frame.cut)).toBe(true)
   })
   it('saves manual recoveries without interpolating across their teleport', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     const race = session(store, finishAt(0.3))
     race.start(track, setup)
     race.advance(3.7, input)
@@ -195,7 +189,7 @@ describe('Arcade ghost racing', () => {
     expect(ghostPoseAt(run, 1)?.x).toBe(100)
   })
   it('shows a ghost only for explicitly selected solo Ghost Race', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     store.record(track, setup, 1, frames)
     const race = session(store)
     race.start(track, setup)
@@ -211,7 +205,7 @@ describe('Arcade ghost racing', () => {
     expect(race.snapshot().state?.vehicles).toHaveLength(4)
   })
   it('keeps long Arcade races recordable within the sample budget', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     const race = session(store, finishAt(360))
     race.start(track, setup)
     race.advance(3.7, input)
@@ -223,7 +217,7 @@ describe('Arcade ghost racing', () => {
     expect(saved?.frames.at(-1)?.t).toBeCloseTo(360)
   })
   it('records five-minute runs within the replay budget', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     const race = session(store, finishAt(300))
     const manual = setup
     race.start(track, manual)
@@ -235,7 +229,7 @@ describe('Arcade ghost racing', () => {
     expect(requireFixture(saved).frames.at(-1)?.t).toBeCloseTo(300)
   })
   it('uses separate open-route ghosts and falls back to solo Time Trial', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     const open = { ...track, routeKind: 'point-to-point' as const }
     expect(store.record(track, setup, 1, frames)).toBe(true)
     expect(store.load(open, setup)).toBeNull()
@@ -250,7 +244,7 @@ describe('Arcade ghost racing', () => {
     expect(race.snapshot().setup?.mode).toBe('ghost')
   })
   it('keeps the original Ghost Race target after saving a faster finish', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     store.record(track, setup, 1, frames)
     const race = session(store, finishAt(0.2))
     race.start(track, { ...setup, mode: 'ghost' })
@@ -262,7 +256,7 @@ describe('Arcade ghost racing', () => {
     expect(store.load(track, setup)?.time).toBeCloseTo(0.2)
   })
   it('evicts older combinations before failing to save a new best when storage is full', () => {
-    const data = memory()
+    const data = memoryStorage()
     let quota = Infinity
     const store = new BrowserGhostRepository({ ...data,
       set: (key, value) => value.length <= quota && data.set(key, value) })
@@ -279,7 +273,7 @@ it('reapplies the signed friend setup at session start and restart', () => {
   const shared = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' },
     creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 1, frames,
       conditions: { difficulty: 'hard' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
-  const race = session(new BrowserGhostRepository(memory()))
+  const race = session(new BrowserGhostRepository(memoryStorage()))
   race.start(shared, { ...setup, car: 'green', laps: 2, mode: 'ghost', lighting: 'day', weather: 'clear' })
   const expected = { car: 'red', laps: 1, mode: 'ghost', difficulty: 'hard', lighting: 'night', weather: 'snowstorm' }
   expect(race.snapshot().setup).toEqual(expected)
@@ -306,7 +300,7 @@ it('reapplies the signed friend setup at session start and restart', () => {
   expect(race.snapshot().result).toBeNull()
 })
 it('stores the recorded weather and lighting rather than the later sharing preferences', () => {
-  const store = new BrowserGhostRepository(memory())
+  const store = new BrowserGhostRepository(memoryStorage())
   const race = session(store, finishAt(0.2))
   const original = { ...setup, lighting: 'night' as const, weather: 'snowstorm' as const, difficulty: 'hard' as const }
   race.start(track, original)

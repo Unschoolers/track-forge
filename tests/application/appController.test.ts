@@ -31,16 +31,21 @@ import { AppController } from '@/application/appController'
 import { EditorExitFlow } from '@/application/editor/editorExitFlow'
 import { EditorSession } from '@/application/editor/editorSession'
 import * as trackImport from '@/application/library/trackImport'
-import { asTrackId, type Track, type TrackId } from '@/domain/model'
+import { asTrackId, type CarId, type Track, type TrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
-import { RaceSession, type RaceSessionPort } from '@/application/race/raceSession'
+import type { RaceSessionPort } from '@/application/race/raceSession'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { TERRAIN_LIMITS } from '@/domain/config'
-import { NearbyRace, type NearbyStart, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
+import { NearbyRace, type NearbyStart } from '@/application/multiplayer/nearbyRace'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
+import { createNearbyPair, hostRaceRoom, joinNearbyRoom } from '../fixtures/scenarioNearby'
+import { cupWinningStandings, finishCupRounds } from '../fixtures/scenarioCup'
 import { nearbyTestSigner } from '../fixtures/nearbyRace'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
+import { nearbyTransportStub } from '../fixtures/scenarioNearbyTransport'
+import { advanceToFirstRaceTick, createScenarioRace, finishPlayerAt } from '../fixtures/scenarioRaceSession'
 
 class TrackMemory implements TrackStore {
   readonly tracks = new Map<TrackId, Track>()
@@ -93,16 +98,10 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
     subscribe: vi.fn(() => () => undefined),
     destroy: vi.fn(),
   }
-  const session = realRace ? new RaceSession({
+  const session = realRace ? createScenarioRace(scoreStore, {
     ...(nearby ? { nearby } : {}),
     ...(monotonicNow ? { monotonicNow } : {}),
-    scoreStore,
-    random: { next: () => 0.5 },
-    feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
-    step: (state) => ({
-      state: { ...state, phase: 'finished', vehicles: state.vehicles.map((vehicle) => vehicle.player ? { ...vehicle, finishedAt: 12.5 } : vehicle) },
-      events: [{ type: 'race-finished', reason: 'finished' }],
-    }),
+    step: finishPlayerAt(12.5),
   }) : raceSession
   const feedback = { handle: vi.fn() }
   const controller = new AppController({
@@ -133,16 +132,57 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 function memoryCupStore() {
-  const values = new Map<string, string>()
-  return new BrowserCupRepository({
-    get: key => values.get(key) ?? null,
-    set: (key, value) => { values.set(key, value); return true },
-    remove: key => values.delete(key),
+  return new BrowserCupRepository(memoryStorage())
+}
+
+function appNearbyPair(track?: Track) {
+  let clock = 100
+  const now = () => clock
+  const { host, guest } = createNearbyPair(undefined, now)
+  const h = setup(track, true, undefined, host, now)
+  const g = setup(track, true, undefined, guest, now)
+  return { host, guest, h, g, advanceClock: (ms: number) => { clock += ms } }
+}
+
+async function readyAppNearbyPair(host: NearbyRace, guest: NearbyRace, car: CarId = 'red') {
+  await joinNearbyRoom(guest, car)
+  await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
+  host.start()
+  await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
+  host.setLobbyReady(true)
+  guest.setLobbyReady(true)
+}
+
+async function releaseNearbyCountdown(guest: NearbyRace, ...controllers: AppController[]) {
+  for (const controller of controllers) controller.dispatch({ type: 'nearby-scene-ready' })
+  await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
+}
+
+async function finishNearbyRound(scenario: ReturnType<typeof appNearbyPair>) {
+  scenario.advanceClock(5000)
+  const input = { steering: 0, throttle: 1, braking: false }
+  for (const device of [scenario.h, scenario.g]) {
+    device.raceSession.advance(0.05, input)
+    device.raceSession.advance(0.05, input)
+    expect(device.controller.snapshot().overlay.type).toBe('results')
+  }
+  await waitForUpdate(() => expect(scenario.host.snapshot().canRematch).toBe(true))
+}
+
+function successfulCupPublish(points: number, timeMs: number) {
+  return vi.fn<NonNullable<CloudProgressPort['publishCupResult']>>().mockResolvedValue({
+    entries: [], personalBest: { name: 'Player', car: 'blue', points, timeMs, mine: true },
   })
 }
 
-function cupWinningStandings() {
-  return [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+function setupCupPublishing(store: CupStore, userId: string, publishCupResult: NonNullable<CloudProgressPort['publishCupResult']>) {
+  function unexpected(): never { throw new Error('Unexpected cloud operation during Cup publication') }
+  const cloud: CloudProgressPort = {
+    snapshot: () => ({ userId, progress: null }), publishCupResult,
+    signIn: unexpected, refresh: unexpected, initialize: unexpected, equipOutfit: unexpected,
+    claim: unexpected, paint: unexpected, signOut: unexpected,
+  }
+  return setup(undefined, false, store, undefined, undefined, undefined, cloud)
 }
 
 function setupMarketplace() {
@@ -404,9 +444,7 @@ describe('AppController', () => {
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'start-race' })
-    const input = { steering: 0, throttle: 1, braking: false }
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession)
     expect(controller.snapshot().overlay.type).toBe('results')
     expect(controller.snapshot().quests).toBeUndefined()
     expect(controller.snapshot().questCompletion).toBeUndefined()
@@ -796,9 +834,7 @@ describe('AppController', () => {
       controller.dispatch({ type: 'open-nearby' })
       host.hostShare(source)
       await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
-      guest.scan('red', 'share')
-      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
-      guest.connect('host')
+      await joinNearbyRoom(guest, 'red', 'share')
       await waitForUpdate(() => expect(guest.snapshot().phase).toBe('share-review'))
       let finish: (saved: boolean) => void = () => { throw new Error('Save was not started') }
       trackStore.save.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve }))
@@ -831,44 +867,22 @@ describe('AppController', () => {
   })
 
   it('moves both clients from race results to a fresh lobby and synchronized retry', async () => {
-    const network = new NearbyNetwork()
-    let clock = 100
-    const now = () => clock
     const track = createStarterTrack(asTrackId('starter'), 1)
-    const host = new NearbyRace(network.endpoint('host'), () => true, now)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true, now)
-    const h = setup(track, true, undefined, host, now)
-    const g = setup(track, true, undefined, guest, now)
-    const input = { steering: 0, throttle: 1, braking: false }
+    const scenario = appNearbyPair(track)
+    const { host, guest, h, g } = scenario
     try {
       h.controller.dispatch({ type: 'open-nearby' })
       g.controller.dispatch({ type: 'open-nearby' })
-      host.host({ track, car: 'blue', laps: 1, lighting: 'day' })
-      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
-      guest.scan('red')
-      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
-      guest.connect('host')
-      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
-      host.start()
-      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
-      host.setLobbyReady(true)
-      guest.setLobbyReady(true)
+      await hostRaceRoom(host, { track, car: 'blue', laps: 1, lighting: 'day' })
+      await readyAppNearbyPair(host, guest)
       await waitForUpdate(() => {
         expect(h.controller.snapshot().overlay.type).toBe('none')
         expect(g.controller.snapshot().overlay.type).toBe('none')
         expect(host.snapshot().phase).toBe('staging')
         expect(guest.snapshot().phase).toBe('staging')
       })
-      h.controller.dispatch({ type: 'nearby-scene-ready' })
-      g.controller.dispatch({ type: 'nearby-scene-ready' })
-      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
-      clock += 5000
-      for (const device of [h, g]) {
-        device.raceSession.advance(0.05, input)
-        device.raceSession.advance(0.05, input)
-        expect(device.controller.snapshot().overlay.type).toBe('results')
-      }
-      await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
+      await releaseNearbyCountdown(guest, h.controller, g.controller)
+      await finishNearbyRound(scenario)
       h.controller.dispatch({ type: 'nearby-race-again' })
       expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
       expect(guest.snapshot().phase).toBe('racing')
@@ -895,9 +909,7 @@ describe('AppController', () => {
       })
       expect(h.raceSession.snapshot().result).toBeNull()
       expect(g.raceSession.snapshot().result).toBeNull()
-      h.controller.dispatch({ type: 'nearby-scene-ready' })
-      g.controller.dispatch({ type: 'nearby-scene-ready' })
-      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
+      await releaseNearbyCountdown(guest, h.controller, g.controller)
     } finally {
       h.controller.destroy()
       g.controller.destroy()
@@ -905,14 +917,8 @@ describe('AppController', () => {
   })
 
   it('stages a Drift circuit from Host Race for both drivers and returns timeouts to the shared results', async () => {
-    const network = new NearbyNetwork()
-    let clock = 100
-    const now = () => clock
     const track = requireFixture(DRIFT_PRACTICE[1])
-    const host = new NearbyRace(network.endpoint('host'), () => true, now)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true, now)
-    const h = setup(undefined, true, undefined, host, now)
-    const g = setup(undefined, true, undefined, guest, now)
+    const { host, guest, h, g, advanceClock } = appNearbyPair()
     const clients = [h, g]
     try {
       for (const { controller } of clients) controller.dispatch({ type: 'open-nearby' })
@@ -922,14 +928,7 @@ describe('AppController', () => {
       expect(host.setLaps(4)).toBe(false)
       host.setLighting('night')
       host.setWeather('thunderstorm')
-      guest.scan('green')
-      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
-      guest.connect('host')
-      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
-      host.start()
-      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
-      host.setLobbyReady(true)
-      guest.setLobbyReady(true)
+      await readyAppNearbyPair(host, guest, 'green')
       await waitForUpdate(() => expect(guest.snapshot().phase).toBe('staging'))
       for (const { controller, raceSession } of clients) {
         const { setup, state } = raceSession.snapshot()
@@ -940,7 +939,7 @@ describe('AppController', () => {
         controller.dispatch({ type: 'nearby-scene-ready' })
       }
       await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
-      clock += 60_000
+      advanceClock(60_000)
       for (const { controller, raceSession, scoreStore } of clients) {
         raceSession.advance(0.05, { steering: 0, throttle: 1, braking: false })
         expect(raceSession.snapshot().result).toMatchObject({ mode: 'nearby', outcome: 'timeout', playerTime: null })
@@ -954,40 +953,18 @@ describe('AppController', () => {
   })
 
   it('starts a Nearby rematch on the newly selected track', async () => {
-    const network = new NearbyNetwork()
-    let clock = 100
-    const now = () => clock
     const track = createStarterTrack(asTrackId('rematch-start'), 1)
-    const host = new NearbyRace(network.endpoint('host'), () => true, now)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true, now)
-    const h = setup(track, true, undefined, host, now)
-    const g = setup(track, true, undefined, guest, now)
-    const input = { steering: 0, throttle: 1, braking: false }
+    const scenario = appNearbyPair(track)
+    const { host, guest, h, g } = scenario
     try {
       h.controller.dispatch({ type: 'open-nearby' })
       g.controller.dispatch({ type: 'open-nearby' })
-      host.host({ track, car: 'blue', laps: 1, lighting: 'day' })
-      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
-      guest.scan('red')
-      await waitForUpdate(() => expect(guest.snapshot().rooms).toHaveLength(1))
-      guest.connect('host')
-      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
-      host.start()
-      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
-      host.setLobbyReady(true)
-      guest.setLobbyReady(true)
+      await hostRaceRoom(host, { track, car: 'blue', laps: 1, lighting: 'day' })
+      await readyAppNearbyPair(host, guest)
       await waitForUpdate(() => expect(h.controller.snapshot().overlay.type).toBe('none'))
-      h.controller.dispatch({ type: 'nearby-scene-ready' })
-      g.controller.dispatch({ type: 'nearby-scene-ready' })
-      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('racing'))
+      await releaseNearbyCountdown(guest, h.controller, g.controller)
 
-      clock += 5000
-      for (const device of [h, g]) {
-        device.raceSession.advance(0.05, input)
-        device.raceSession.advance(0.05, input)
-        expect(device.controller.snapshot().overlay.type).toBe('results')
-      }
-      await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
+      await finishNearbyRound(scenario)
 
       h.controller.dispatch({ type: 'leave-nearby' })
       expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', confirmLeave: true, leaveReturnTo: 'results' })
@@ -1093,12 +1070,7 @@ describe('AppController', () => {
 
   it('hosts only after selecting a race-ready track, never starts a solo race', async () => {
     const advertise = vi.fn(async (_room: string) => undefined)
-    const transport: NearbyTransport = {
-      subscribe: () => () => undefined, host: advertise,
-      scan: async () => undefined, connect: async () => undefined,
-      respond: async () => undefined, lock: async () => undefined,
-      send: async () => undefined, stop: async () => undefined,
-    }
+    const transport = nearbyTransportStub({ host: advertise })
     const nearby = new NearbyRace(transport, () => true)
     const { controller, raceSession } = setup(undefined, false, undefined, nearby)
     try {
@@ -1146,12 +1118,7 @@ describe('AppController', () => {
   it.each(['race', 'share'] as const)('dismisses multiplayer and stops %s discovery', async (purpose) => {
     const scan = vi.fn(async () => undefined)
     const stop = vi.fn(async () => undefined)
-    const transport: NearbyTransport = {
-      subscribe: () => () => undefined, host: async () => undefined,
-      scan, connect: async () => undefined,
-      respond: async () => undefined, lock: async () => undefined,
-      send: async () => undefined, stop,
-    }
+    const transport = nearbyTransportStub({ scan, stop })
     const nearby = new NearbyRace(transport, () => true)
     const { controller } = setup(undefined, false, undefined, nearby)
     try {
@@ -1169,12 +1136,7 @@ describe('AppController', () => {
   })
 
   it.each(['home', 'rematch'] as const)('requires explicit confirmation to leave a %s lobby', (entry) => {
-    const transport: NearbyTransport = {
-      subscribe: () => () => undefined, host: async () => undefined,
-      scan: async () => undefined, connect: async () => undefined,
-      respond: async () => undefined, lock: async () => undefined,
-      send: async () => undefined, stop: async () => undefined,
-    }
+    const transport = nearbyTransportStub()
     const nearby = new NearbyRace(transport, () => true)
     const track = createStarterTrack(asTrackId('starter'), 1)
     let start: ((race: NearbyStart) => void) | undefined
@@ -1227,12 +1189,7 @@ describe('AppController', () => {
 
   it('rejects a non-race-ready circuit before opening a Nearby room', () => {
     const advertise = vi.fn(async (_room: string) => undefined)
-    const transport: NearbyTransport = {
-      subscribe: () => () => undefined, host: advertise,
-      scan: async () => undefined, connect: async () => undefined,
-      respond: async () => undefined, lock: async () => undefined,
-      send: async () => undefined, stop: async () => undefined,
-    }
+    const transport = nearbyTransportStub({ host: advertise })
     const nearby = new NearbyRace(transport, () => true)
     const incomplete = {
       ...createStarterTrack(asTrackId('incomplete-host'), 1),
@@ -1421,11 +1378,10 @@ describe('AppController', () => {
     const trackStore = new TrackMemory()
     trackStore.tracks.set(track.id, track)
     const scoreStore: ScoreStore = { forTrack: () => [], record: () => true, removeTrack: () => true }
-    const session = new RaceSession({ scoreStore, random: { next: () => 0.5 }, feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() }, step: (state) => ({ state: { ...state, phase: 'finished', vehicles: state.vehicles.map((vehicle) => vehicle.player ? { ...vehicle, finishedAt: 12.5 } : vehicle) }, events: [{ type: 'race-finished', reason: 'finished' }] }) })
+    const session = createScenarioRace(scoreStore, { step: finishPlayerAt(12.5) })
     const controller = new AppController({ trackStore, scoreStore, lastRaceStore: { load: () => null, save: () => false }, preferencesStore: { load: () => preferences, save: () => true }, raceSession: session, geometry: new TrackGeometryService() })
     controller.dispatch({ type: 'start-race' })
-    session.advance(3.7, { steering: 0, throttle: 1, braking: false })
-    session.advance(0.02, { steering: 0, throttle: 1, braking: false })
+    advanceToFirstRaceTick(session)
     expect(controller.snapshot().overlay.type).toBe('results')
     expect(session.snapshot().result?.playerTime).toBe(12.5)
   })
@@ -1437,14 +1393,7 @@ describe('AppController', () => {
     const forTrack = vi.fn(() => [] as ReturnType<ScoreStore['forTrack']>)
     const record = vi.fn(() => true)
     const scoreStore: ScoreStore = { forTrack, record, removeTrack: vi.fn(() => true) }
-    const session = new RaceSession({
-      scoreStore, random: { next: () => 0.5 },
-      feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() },
-      step: (state) => ({
-        state: { ...state, phase: 'finished', vehicles: state.vehicles.map(vehicle => vehicle.player ? { ...vehicle, finishedAt: 12.5 } : vehicle) },
-        events: [{ type: 'race-finished', reason: 'finished' }],
-      }),
-    })
+    const session = createScenarioRace(scoreStore, { step: finishPlayerAt(12.5) })
     const controller = new AppController({
       trackStore, scoreStore,
       lastRaceStore: { load: () => null, save: () => true },
@@ -1453,8 +1402,7 @@ describe('AppController', () => {
     })
     forTrack.mockClear()
     controller.dispatch({ type: 'start-race' })
-    session.advance(3.7, { steering: 0, throttle: 1, braking: false })
-    session.advance(0.02, { steering: 0, throttle: 1, braking: false })
+    advanceToFirstRaceTick(session)
     expect(controller.snapshot().overlay.type).toBe('results')
     expect(controller.snapshot().newTimeMedal).toBeNull()
     expect(forTrack).not.toHaveBeenCalled()
@@ -1466,7 +1414,7 @@ describe('AppController', () => {
     const trackStore = new TrackMemory()
     trackStore.tracks.set(track.id, track)
     const scoreStore: ScoreStore = { forTrack: () => [], record: () => true, removeTrack: () => true }
-    const session = new RaceSession({ scoreStore, random: { next: () => 0.5 }, feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() } })
+    const session = createScenarioRace(scoreStore)
     const start = vi.spyOn(session, 'start')
     const save = vi.fn(() => true)
     const saveLast = vi.fn(() => true)
@@ -1532,7 +1480,7 @@ describe('AppController', () => {
     const trackStore = new TrackMemory()
     trackStore.tracks.set(track.id, track)
     const scoreStore: ScoreStore = { forTrack: () => [], record: () => true, removeTrack: () => true }
-    const session = new RaceSession({ scoreStore, random: { next: () => 0.5 }, feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() } })
+    const session = createScenarioRace(scoreStore)
     const lastRaceStore = { load: () => ({ trackId: track.id, course: courseIdentity(track), setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2, mode: 'normal' as const, lighting: 'night' as const } }), save: () => true }
     const controller = new AppController({ trackStore, scoreStore, lastRaceStore, preferencesStore: { load: () => preferences, save: () => true }, raceSession: session, geometry: new TrackGeometryService() })
     expect(controller.snapshot().raceAgainTrackName).toBe(track.name)
@@ -1568,13 +1516,10 @@ describe('AppController', () => {
 
   it('keeps a completed Cup local when the player declines to publish', () => {
     const store = memoryCupStore()
-    const standings = cupWinningStandings()
-    let cup = recordCupResult(createCup(), standings)
-    for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
+    const cup = finishCupRounds(createCup(), DEFAULT_CUP_TRACK_IDS.length)
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn()
-    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const { controller } = setupCupPublishing(store, '111', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'resume-cup' })
     controller.dispatch({ type: 'next-cup-race', localOnly: true })
@@ -1585,9 +1530,7 @@ describe('AppController', () => {
 
   it.each(['success', 'failure'] as const)('publishes a completed Cup once from Finish and retains local data on %s', async outcome => {
     const store = memoryCupStore()
-    const standings = cupWinningStandings()
-    let cup = recordCupResult(createCup(), standings)
-    for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
+    const cup = finishCupRounds(createCup(), DEFAULT_CUP_TRACK_IDS.length)
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn(async (): Promise<CupMutationResult> => {
       expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
@@ -1595,8 +1538,7 @@ describe('AppController', () => {
       if (outcome === 'failure') throw new Error('Network unavailable')
       return { accepted: true, action: 'publish' as const }
     })
-    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const { controller } = setupCupPublishing(store, '111', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'resume-cup' })
     expect(publish).not.toHaveBeenCalled()
@@ -1625,14 +1567,12 @@ describe('AppController', () => {
   ])('publishes a weekly championship under its frozen week with the applicable reward message ($week)', async ({ week, solo, notice }) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime((week + 1) * 86400000)
-    const standings = [{ id: 'player', car: solo ? weeklyCup(week).car : 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
-    let cup = recordCupResult(solo ? createSoloWeeklyCup(week) : createWeeklyCup('blue', 'normal', week), standings)
-    for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
+    const standings = cupWinningStandings(solo ? weeklyCup(week).car : 'blue')
+    const cup = finishCupRounds(solo ? createSoloWeeklyCup(week) : createWeeklyCup('blue', 'normal', week), 3, standings)
     const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true } }))
-    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const publish = successfulCupPublish(30, 30000)
+    const { controller } = setupCupPublishing(store, '111', publish)
     try {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
@@ -1646,14 +1586,11 @@ describe('AppController', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 1))
     const week = Date.UTC(2026, 10, 30) / 86400000
-    const standings = cupWinningStandings()
-    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week, '111'), standings, Date.now())
-    for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings, Date.now())
+    const cup = finishCupRounds(createWeeklyCup('blue', 'normal', week, '111'), 3, cupWinningStandings(), Date.now)
     const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn()
-    const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const { controller } = setupCupPublishing(store, '222', publish)
     try {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
@@ -1665,12 +1602,8 @@ describe('AppController', () => {
 
   it('preserves multiple pending Cups across reloads and retries only the chosen result', async () => {
     const store = memoryCupStore()
-    const finish = (ids: readonly string[], time: number) => {
-      let cup = createCup('blue', 'normal', ids, '111')
-      const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: time, lap: 1 }]
-      for (let i = 0; i < ids.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
-      return cup
-    }
+    const finish = (ids: readonly string[], time: number) =>
+      finishCupRounds(createCup('blue', 'normal', ids, '111'), ids.length, cupWinningStandings('blue', time))
     const first = finish(DEFAULT_CUP_TRACK_IDS, 10)
     const second = finish(CURATED_CUP_TRACK_IDS, 12)
     store.save({ checkpoint: second, bestPlacement: 1, lastCompleted: first })
@@ -1679,9 +1612,8 @@ describe('AppController', () => {
     offline.controller.dispatch({ type: 'next-cup-race' })
     offline.controller.destroy()
     expect(store.load().pendingPublications).toEqual([first, second])
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
-    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const publish = successfulCupPublish(40, 40000)
+    const { controller } = setupCupPublishing(store, '111', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-cup' })
     controller.dispatch({ type: 'cup-navigate', view: 'completed' })
@@ -1696,22 +1628,17 @@ describe('AppController', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 7))
     const store = memoryCupStore()
-    const standingsFor = (seconds: number) => [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: seconds, lap: 1 }]
     const closedWeek = Date.UTC(2026, 10, 30) / 86400000
     const closed: ReturnType<typeof recordCupResult>[] = []
     for (let i = 0; i < 64; i++) {
-      let cup = createWeeklyCup('blue', 'normal', closedWeek, '111')
-      for (let round = 0; round < 3; round++) cup = recordCupResult(round ? advanceCup(cup) : cup, standingsFor(10 + i / 1000))
-      closed.push(cup)
+      closed.push(finishCupRounds(createWeeklyCup('blue', 'normal', closedWeek, '111'), 3, cupWinningStandings('blue', 10 + i / 1000)))
     }
     const firstClosed = closed[0]
     if (!firstClosed) throw new Error('Expected the closed weekly archive fixture.')
-    let current = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222')
-    for (let round = 0; round < DEFAULT_CUP_TRACK_IDS.length; round++) current = recordCupResult(round ? advanceCup(current) : current, standingsFor(12))
+    const current = finishCupRounds(createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222'), DEFAULT_CUP_TRACK_IDS.length, cupWinningStandings('blue', 12))
     store.save({ checkpoint: current, bestPlacement: null, lastCompleted: firstClosed, pendingPublications: closed })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
-    const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const publish = successfulCupPublish(40, 40000)
+    const { controller } = setupCupPublishing(store, '222', publish)
     try {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
@@ -1733,14 +1660,11 @@ describe('AppController', () => {
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null,
       set: (key, value) => { if (failSave) return false; values.set(key, value); return true },
       remove: key => values.delete(key) })
-    const standings = cupWinningStandings()
-    let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222')
-    for (let round = 0; round < DEFAULT_CUP_TRACK_IDS.length; round++) cup = recordCupResult(round ? advanceCup(cup) : cup, standings)
+    const cup = finishCupRounds(createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222'), DEFAULT_CUP_TRACK_IDS.length)
     store.save({ checkpoint: cup, bestPlacement: null })
     failSave = true
     const publish = vi.fn()
-    const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const { controller } = setupCupPublishing(store, '222', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'resume-cup' })
     controller.dispatch({ type: 'next-cup-race' })
@@ -1761,13 +1685,10 @@ describe('AppController', () => {
       },
       remove: key => values.delete(key),
     })
-    let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111')
-    const standings = cupWinningStandings()
-    for (let i = 0; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
+    const cup = finishCupRounds(createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111'), DEFAULT_CUP_TRACK_IDS.length)
     store.save({ checkpoint: cup, bestPlacement: null })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
-    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
-    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    const publish = successfulCupPublish(40, 40000)
+    const { controller } = setupCupPublishing(store, '111', publish)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'resume-cup' })
     controller.dispatch({ type: 'next-cup-race' })
@@ -1797,9 +1718,7 @@ describe('AppController', () => {
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {
     const store = memoryCupStore()
     const week = Date.UTC(2026, 10, 30) / 86400000
-    const standings = cupWinningStandings()
-    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
-    for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
+    const cup = finishCupRounds(createWeeklyCup('blue', 'normal', week), 3)
     expect(completedCupSubmission(cup)?.week).toBe(week)
     store.save({ checkpoint: cup, bestPlacement: null, lastCompleted: cup })
     const first = setup(undefined, false, store)
@@ -1824,9 +1743,7 @@ describe('AppController', () => {
     vi.mocked(scoreStore.record).mockImplementation((_id, score) => { scores = [score]; return true })
     controller.dispatch({ type: 'select-track-for-race', id: asTrackId('official-harbor-grid') })
     controller.dispatch({ type: 'start-race' })
-    const input = { steering: 0, throttle: 1, braking: false }
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession)
     controller.dispatch({ type: 'go-home' })
     expect(controller.snapshot().scoresByTrack['official-harbor-grid']?.[0]?.time).toBe(12.5)
     expect(controller.snapshot().tracks.map((track) => track.id)).toEqual(['starter'])
@@ -1834,8 +1751,7 @@ describe('AppController', () => {
 
   it('runs the cup from Home, retries without duplicate points, and restores the saved track', () => {
     const { controller, raceSession, trackStore } = setup(undefined, true)
-    const input = { steering: 0, throttle: 1, braking: false }
-    const finish = () => { raceSession.advance(3.7, input); raceSession.advance(0.02, input) }
+    const finish = () => advanceToFirstRaceTick(raceSession)
     controller.dispatch({ type: 'open-cup' })
     controller.dispatch({ type: 'start-cup' })
     expect(controller.snapshot()).toMatchObject({ mode: 'race', cup: { index: 0 }, currentTrack: { id: 'official-harbor-grid' } })
@@ -1883,11 +1799,6 @@ describe('AppController', () => {
 
   it('loads and resumes the curated progression through its unique official tracks', () => {
     const store = memoryCupStore()
-    const input = { steering: 0, throttle: 1, braking: false }
-    const finish = (session: RaceSessionPort) => {
-      session.advance(3.7, input)
-      session.advance(0.02, input)
-    }
     const first = setup(undefined, true, store)
     let resumed: ReturnType<typeof setup> | undefined
     try {
@@ -1896,7 +1807,7 @@ describe('AppController', () => {
       expect(first.controller.snapshot().cupProgress?.lineup).toEqual(CURATED_CUP_TRACK_IDS)
       first.controller.dispatch({ type: 'start-cup' })
       expect(first.controller.snapshot().currentTrack?.id).toBe(CURATED_CUP_TRACK_IDS[0])
-      finish(first.raceSession)
+      advanceToFirstRaceTick(first.raceSession)
       first.controller.dispatch({ type: 'go-home' })
       first.controller.dispatch({ type: 'open-cup' })
       first.controller.dispatch({ type: 'cup-remove-track', index: 0 })
@@ -1906,11 +1817,11 @@ describe('AppController', () => {
       resumed = setup(undefined, true, store)
       resumed.controller.dispatch({ type: 'resume-cup' })
       expect(resumed.controller.snapshot().currentTrack?.id).toBe(CURATED_CUP_TRACK_IDS[1])
-      finish(resumed.raceSession)
+      advanceToFirstRaceTick(resumed.raceSession)
       resumed.controller.dispatch({ type: 'next-cup-race' })
       expect(resumed.controller.snapshot().currentTrack?.id).toBe(CURATED_CUP_TRACK_IDS[2])
       expect(resumed.raceSession.snapshot().setup?.laps).toBe(1)
-      finish(resumed.raceSession)
+      advanceToFirstRaceTick(resumed.raceSession)
       resumed.controller.dispatch({ type: 'next-cup-race' })
       expect(resumed.controller.snapshot()).toMatchObject({ mode: 'home', cup: null })
       expect(store.load().checkpoint).toBeNull()
@@ -2001,9 +1912,7 @@ describe('AppController', () => {
     controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
     controller.dispatch({ type: 'start-race' })
     controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-    const input = { steering: 0, throttle: 1, braking: false }
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession)
     expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: true, overlay: { type: 'results' } })
 
     controller.dispatch({ type: 'open-editor' })
@@ -2023,16 +1932,14 @@ describe('AppController', () => {
     const { controller, raceSession } = setup(undefined, true)
     const input = { steering: 0, throttle: 1, braking: false }
     controller.dispatch({ type: 'start-race' })
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession, input)
     expect(controller.snapshot().overlay.type).toBe('results')
     controller.dispatch({ type: 'restart-race' })
     expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' } })
     expect(raceSession.snapshot().result).toBeNull()
     raceSession.advance(0.25, input)
     expect(raceSession.snapshot().state).toMatchObject({ phase: 'countdown', elapsed: 0 })
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession, input)
     expect(controller.snapshot().overlay.type).toBe('results')
     controller.dispatch({ type: 'go-home' })
     expect(controller.snapshot()).toMatchObject({ mode: 'home', paused: false, overlay: { type: 'none' } })
@@ -2046,8 +1953,7 @@ describe('AppController', () => {
     const { controller, raceSession } = setup(undefined, true)
     const input = { steering: 0, throttle: 1, braking: false }
     controller.dispatch({ type: 'start-race' })
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession, input)
     expect(raceSession.snapshot().result?.rivalsFinishing).toBe(true)
 
     controller.dispatch({ type: 'open-track-library', purpose: 'race' })
@@ -2932,9 +2838,7 @@ describe('cloud gameplay inventory', () => {
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests, cloud)
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'start-race' })
-    const input = { steering: 0, throttle: 1, braking: false }
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession)
     expect(controller.snapshot().overlay.type).toBe('results')
     expect(controller.snapshot().quests?.ledger.daily.counts.finish).toBe(0)
     expect(save).not.toHaveBeenCalled()
@@ -3552,9 +3456,7 @@ describe('owner skin test drives', () => {
     expect(controller.snapshot().overlay.type).toBe('pause')
     controller.dispatch({ type: 'restart-race' })
     expect(raceSession.snapshot().setup?.skinTrial).toBe(trial.skin)
-    const input = { steering: 0, throttle: 1, braking: false }
-    raceSession.advance(3.7, input)
-    raceSession.advance(0.02, input)
+    advanceToFirstRaceTick(raceSession)
     expect(raceSession.snapshot().result?.practiceOnly).toBe(true)
     controller.dispatch({ type: 'open-track-share', track: requireFixture(before.currentTrack) })
     controller.dispatch({ type: 'start-race' })

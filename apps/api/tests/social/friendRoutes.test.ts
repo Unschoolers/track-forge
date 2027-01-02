@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { friendsHandler } from '../../src/social/friendRoutes.js'
 import { inboxHandler } from '../../src/social/inboxRoutes.js'
 import { registeredGameUser } from '../../src/auth/auth.js'
@@ -16,8 +16,8 @@ vi.mock('../../src/social/inboxStore.js', () => ({ listInbox: vi.fn(), markInbox
 vi.mock('../../src/auth/playerPresence.js', () => ({ notePlayerConnection: vi.fn() }))
 
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (query = '') => ({ method: 'GET', headers: new Headers(), query: new URLSearchParams(query) }) as HttpRequest
+const context = testContext()
+const request = (query = '') => testRequest('GET', { query })
 
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
 
@@ -71,12 +71,12 @@ it('distinguishes successful exact-name lookup, unavailable player and infrastru
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue(config)
   vi.mocked(registeredGameUser).mockResolvedValue('123')
-  const lookup = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ action: 'find', name: 'Fwenk' }) } as unknown as HttpRequest
+  const lookup = () => testRequest('POST', { json: { action: 'find', name: 'Fwenk' } })
   vi.mocked(findFriendName).mockResolvedValueOnce('Fwenk').mockRejectedValueOnce(new HttpError(404, 'Player unavailable.')).mockRejectedValueOnce(new Error('Storage failure'))
-  expect(await friendsHandler(lookup, context)).toMatchObject({ status: 200, jsonBody: { name: 'Fwenk' } })
+  expect(await friendsHandler(lookup(), context)).toMatchObject({ status: 200, jsonBody: { name: 'Fwenk' } })
   expect(findFriendName).toHaveBeenCalledWith(config, '123', 'Fwenk')
-  expect(await friendsHandler(lookup, context)).toMatchObject({ status: 404, jsonBody: { error: 'Player unavailable.' } })
-  expect(await friendsHandler(lookup, context)).toMatchObject({ status: 503, jsonBody: { error: 'Friends unavailable.' } })
+  expect(await friendsHandler(lookup(), context)).toMatchObject({ status: 404, jsonBody: { error: 'Player unavailable.' } })
+  expect(await friendsHandler(lookup(), context)).toMatchObject({ status: 503, jsonBody: { error: 'Friends unavailable.' } })
 })
 
 it.each(['creator-status', 'creator-request'])('routes %s through authenticated publication identity', async action => {
@@ -86,7 +86,7 @@ it.each(['creator-status', 'creator-request'])('routes %s through authenticated 
   const trackId = 'a'.repeat(64)
   const friend = { id: '00000000-0000-4000-8000-000000000001', name: 'Racer', state: 'outgoing' as const }
   vi.mocked(creatorFriend).mockResolvedValue(friend)
-  const post = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ action, trackId }) } as unknown as HttpRequest
+  const post = testRequest('POST', { json: { action, trackId } })
   expect(await friendsHandler(post, context)).toMatchObject({ status: 200, jsonBody: { friend } })
   expect(creatorFriend).toHaveBeenCalledWith(config, '123', trackId, expect.any(Number), { request: action === 'creator-request', notify: expect.any(Function) })
 })

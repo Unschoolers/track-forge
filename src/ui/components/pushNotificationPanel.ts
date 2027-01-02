@@ -1,5 +1,5 @@
 import type { PushNotificationPreferencesPort, PushStatus } from '@/application/progression/pushNotificationPreferences'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 
 const messages: Record<PushStatus, string> = {
   unavailable: 'Push messaging is not configured in this build.',
@@ -11,8 +11,7 @@ const messages: Record<PushStatus, string> = {
 
 export function createPushNotificationPanel(preferences: PushNotificationPreferencesPort) {
   const root = createUiSurface('section', 'setup-section', 'dense')
-  const message = element('p', 'modal-subtitle', 'Checking notification settings…')
-  message.setAttribute('role', 'status')
+  const message = statusText('modal-subtitle', 'Checking notification settings…')
   const feedback = element('p', 'modal-subtitle')
   feedback.setAttribute('role', 'alert')
   const action = button('Enable notifications', 'push-notifications-toggle', () => { void toggle() }, 'button button-secondary')

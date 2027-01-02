@@ -1,6 +1,5 @@
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 import { describe, expect, it } from 'vitest'
-import type { AppSnapshot } from '@/application/appState'
-import { createEditorState } from '@/domain/editor/editorState'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { formatCupTimeLeft, homeCupTheme } from '@/ui/screens/homeCupEvent'
@@ -13,14 +12,7 @@ const configuration = {
   snapshot, displayTitle: 'Published event',
   effectiveWindow: { startsAt: now - 60_000, endsAt: now + 3_600_000 },
 }
-const state: AppSnapshot = {
-  mode: 'home', paused: false, overlay: { type: 'none' }, tracks: [], currentTrack: null,
-  editor: createEditorState([], []),
-  editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 },
-    grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null },
-  preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-  scoresByTrack: {}, notice: null,
-}
+const state = createAppSnapshot(null)
 
 describe('home Cup event', () => {
   it('uses the active published title, car and effective deadline', () => {

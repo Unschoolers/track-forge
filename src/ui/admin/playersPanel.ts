@@ -1,6 +1,6 @@
 import type { RecentPlayers } from './recentPlayers'
 import { lookupFields, lookupPanel } from './playerLookup'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createAdminGiftPanel } from './adminGiftPanel'
 import { createRewardProvenancePanel } from './rewardProvenancePanel'
 import { isPlayerId } from '@/domain/progression/playerIdentity'
@@ -70,8 +70,7 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   const lookup = lookupPanel('player', 'Find a player', 'View a driver’s garage, progress and history.')
   const fields = lookupFields('Lookup by')
   const { field, modes } = fields
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const details = createUiSurface('section', 'admin-player-result', 'dense')
   details.hidden = true
   const submit = button('Look up player', 'admin-player-lookup', () => { void load() }, 'tf-menu-action tf-menu-action--primary')

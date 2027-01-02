@@ -1,6 +1,7 @@
+import { terrainRectangle } from '../fixtures/domainScenarioGeometry'
 import { describe, expect, it } from 'vitest'
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
-import type { TerrainCell, Vector2 } from '@/domain/model'
+import type { Vector2 } from '@/domain/model'
 import {
   compileTerrainSurface,
   type TerrainSurface,
@@ -9,21 +10,6 @@ import {
   EMPTY_TERRAIN,
   paintTerrain,
 } from '@/domain/terrain/terrainField'
-
-function rectangle(
-  minimumColumn: number,
-  maximumColumn: number,
-  minimumRow: number,
-  maximumRow: number,
-): readonly Pick<TerrainCell, 'column' | 'row'>[] {
-  const cells: Pick<TerrainCell, 'column' | 'row'>[] = []
-  for (let row = minimumRow; row <= maximumRow; row += 1) {
-    for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-      cells.push({ column, row })
-    }
-  }
-  return cells
-}
 
 function compile(
   terrain = EMPTY_TERRAIN,
@@ -45,8 +31,8 @@ function signedArea(points: readonly Vector2[]): number {
 
 describe('compiled terrain surface', () => {
   it('compacts long hill and water contours without changing holes or authored cells', () => {
-    const hill = paintTerrain(EMPTY_TERRAIN, rectangle(0, 79, 0, 59), 'hill')
-    const terrain = paintTerrain(hill, rectangle(20, 29, 20, 29), 'water')
+    const hill = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 79, 0, 59), 'hill')
+    const terrain = paintTerrain(hill, terrainRectangle(20, 29, 20, 29), 'water')
     const surface = compile(terrain)
     const hills = surface.contours.filter(contour => contour.kind === 'hill')
     const lakes = surface.contours.filter(contour => contour.kind === 'water')
@@ -76,7 +62,7 @@ describe('compiled terrain surface', () => {
 
   it('preserves visual hill holes, isolated cells and water junctions', () => {
     const hills = paintTerrain(EMPTY_TERRAIN, [
-      ...rectangle(0, 2, 0, 2).filter(cell => cell.column !== 1 || cell.row !== 1),
+      ...terrainRectangle(0, 2, 0, 2).filter(cell => cell.column !== 1 || cell.row !== 1),
       { column: 6, row: 6 },
     ], 'hill')
     const surface = compile(paintTerrain(hills, [{ column: 1, row: 1 }], 'water'))
@@ -93,7 +79,7 @@ describe('compiled terrain surface', () => {
   it('samples natural boundary slopes and a merged hill plateau', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 3, 0, 3),
+      terrainRectangle(0, 3, 0, 3),
       'hill',
     )
     const surface = compile(terrain)
@@ -108,8 +94,8 @@ describe('compiled terrain surface', () => {
   })
 
   it('raises level-two cells to a 48-unit plateau with continuous ground and level-one transitions', () => {
-    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 7, 0, 7), 'hill')
-    const terrain = paintTerrain(levelOne, rectangle(2, 5, 2, 5), 'hill2')
+    const levelOne = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 7, 0, 7), 'hill')
+    const terrain = paintTerrain(levelOne, terrainRectangle(2, 5, 2, 5), 'hill2')
     const surface = compile(terrain)
 
     expect(surface.heightAt({ x: 3, y: 128 })).toBeCloseTo(3, 5)
@@ -121,10 +107,10 @@ describe('compiled terrain surface', () => {
   })
 
   it('exposes only the level-two upper-slope boundary, preserving holes and islands', () => {
-    const plateau = rectangle(0, 6, 0, 6).filter(cell =>
+    const plateau = terrainRectangle(0, 6, 0, 6).filter(cell =>
       !(cell.column >= 2 && cell.column <= 4 && cell.row >= 2 && cell.row <= 4),
     )
-    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 14, 0, 14), 'hill')
+    const levelOne = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 14, 0, 14), 'hill')
     const levelTwo = paintTerrain(levelOne, [...plateau, { column: 14, row: 14 }], 'hill2')
     const surface = compile(levelTwo)
     const upper = surface.visualLevelTwoContours ?? []
@@ -138,7 +124,7 @@ describe('compiled terrain surface', () => {
   })
 
   it('orders upper-slope contours deterministically regardless of authored cell order', () => {
-    const cells = [...rectangle(0, 3, 0, 3), ...rectangle(6, 7, 1, 2)]
+    const cells = [...terrainRectangle(0, 3, 0, 3), ...terrainRectangle(6, 7, 1, 2)]
     const forward = paintTerrain(EMPTY_TERRAIN, cells, 'hill2')
     const reverse = paintTerrain(EMPTY_TERRAIN, [...cells].reverse(), 'hill2')
 
@@ -147,12 +133,12 @@ describe('compiled terrain surface', () => {
   })
 
   it('keeps the upper-slope source empty for level-one terrain', () => {
-    const surface = compile(paintTerrain(EMPTY_TERRAIN, rectangle(0, 3, 0, 3), 'hill'))
+    const surface = compile(paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 3, 0, 3), 'hill'))
     expect(surface.visualLevelTwoContours).toEqual([])
   })
 
   it('transitions directly from ground to a level-two hill without a height gap', () => {
-    const terrain = paintTerrain(EMPTY_TERRAIN, rectangle(0, 7, 0, 7), 'hill2')
+    const terrain = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 7, 0, 7), 'hill2')
     const surface = compile(terrain)
 
     expect(surface.heightAt({ x: -0.001, y: 128 })).toBe(0)
@@ -161,7 +147,7 @@ describe('compiled terrain surface', () => {
   })
 
   it('uses the same two-level height contributions for road-adjacent slopes and grades', () => {
-    const terrain = paintTerrain(EMPTY_TERRAIN, rectangle(0, 30, -30, 30), 'hill2')
+    const terrain = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 30, -30, 30), 'hill2')
     const surface = compile(terrain, [
       { x: -1_000, y: 0 },
       { x: 1_000, y: 0 },
@@ -176,8 +162,8 @@ describe('compiled terrain surface', () => {
   })
 
   it('does not report an upper-level grade on a distant level-one plateau', () => {
-    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 15, 0, 15), 'hill')
-    const terrain = paintTerrain(levelOne, rectangle(4, 11, 4, 11), 'hill2')
+    const levelOne = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 15, 0, 15), 'hill')
+    const terrain = paintTerrain(levelOne, terrainRectangle(4, 11, 4, 11), 'hill2')
     const surface = compile(terrain)
 
     expect(surface.gradeAt({ x: 80, y: 128 }, 'natural')).toBe(0)
@@ -185,8 +171,8 @@ describe('compiled terrain surface', () => {
   })
 
   it('avoids upper-boundary sampling just outside a level-two cell', () => {
-    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 15, 0, 15), 'hill')
-    const twoLevels = paintTerrain(levelOne, rectangle(4, 11, 4, 11), 'hill2')
+    const levelOne = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 15, 0, 15), 'hill')
+    const twoLevels = paintTerrain(levelOne, terrainRectangle(4, 11, 4, 11), 'hill2')
     const oneLevelSurface = compile(levelOne)
     const twoLevelSurface = compile(twoLevels)
     const sampleReads = (surface: TerrainSurface): number => {
@@ -207,7 +193,7 @@ describe('compiled terrain surface', () => {
   it('keeps road-adjacent terrain slopes gentler than natural slopes', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 3, 0, 3),
+      terrainRectangle(0, 3, 0, 3),
       'hill',
     )
     const position = { x: 16, y: 64 }
@@ -224,7 +210,7 @@ describe('compiled terrain surface', () => {
   it('blends continuously from road-adjacent to natural hill grade', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 30, -30, 30),
+      terrainRectangle(0, 30, -30, 30),
       'hill',
     )
     const surface = compile(terrain, [
@@ -263,7 +249,7 @@ describe('compiled terrain surface', () => {
   it('samples authoritative height and gradient without finite-difference lookups', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 30, -30, 30),
+      terrainRectangle(0, 30, -30, 30),
       'hill',
     )
     const surface = compile(terrain, [
@@ -295,7 +281,7 @@ describe('compiled terrain surface', () => {
   it('keeps road blending continuous around short-path endpoints and lookup buckets', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(-20, 20, 0, 10),
+      terrainRectangle(-20, 20, 0, 10),
       'hill',
     )
     const pathEnd = ROAD_GEOMETRY.edgeWidth - 1
@@ -367,7 +353,7 @@ describe('compiled terrain surface', () => {
   })
 
   it('reuses terrain contours across road changes and recalculates nearby heights', () => {
-    const terrain = paintTerrain(EMPTY_TERRAIN, rectangle(0, 3, 0, 3), 'hill')
+    const terrain = paintTerrain(EMPTY_TERRAIN, terrainRectangle(0, 3, 0, 3), 'hill')
     const point = { x: 16, y: 64 }
     const before = compile(terrain, [{ x: 16, y: 0 }, { x: 16, y: 128 }])
     const after = compile(terrain, [{ x: 400, y: 0 }, { x: 400, y: 128 }])
@@ -400,7 +386,7 @@ describe('compiled terrain surface', () => {
   it('uses true distance to a concave boundary for natural and road slopes', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 2, 0, 2).filter(
+      terrainRectangle(0, 2, 0, 2).filter(
         (cell) => !(cell.column === 2 && cell.row === 2),
       ),
       'hill',
@@ -437,7 +423,7 @@ describe('compiled terrain surface', () => {
   it('traces a hill hole separately with the opposite winding', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 2, 0, 2).filter(
+      terrainRectangle(0, 2, 0, 2).filter(
         (cell) => !(cell.column === 1 && cell.row === 1),
       ),
       'hill',

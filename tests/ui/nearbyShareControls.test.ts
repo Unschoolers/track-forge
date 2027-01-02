@@ -26,6 +26,19 @@ const result: RaceResult = {
   newRecord: false, standings: [], highScores: [], mode: 'nearby',
 }
 
+function nearbyActions(overrides: Partial<Parameters<typeof createNearbyRaceModal>[1]> = {}) {
+  return {
+    close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
+    saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
+    downloadDiagnostics: vi.fn(async () => true),
+    ...overrides,
+  }
+}
+
+function resultActions(overrides: Partial<Parameters<typeof createNearbyRaceResults>[2]> = {}) {
+  return { race: vi.fn(), selectTrack: vi.fn(), leave: vi.fn(), downloadDiagnostics: vi.fn(async () => true), ...overrides }
+}
+
 describe('Nearby sharing and rematch controls', () => {
   it('lets the host configure a rematch before starting it', () => {
     const setLaps = vi.fn()
@@ -37,11 +50,7 @@ describe('Nearby sharing and rematch controls', () => {
         canRematch: true, error: null }),
       setLaps, setWeather, start,
     } as unknown as NearbyRace
-    const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-      downloadDiagnostics: vi.fn(async () => true),
-    })
+    const modal = createNearbyRaceModal(nearby, nearbyActions())
 
     expect(modal.querySelector('[aria-label="Host race settings"]')).not.toBeNull()
     expect(modal.querySelector('[data-action="nearby-start"]')).not.toBeNull()
@@ -87,11 +96,7 @@ describe('Nearby sharing and rematch controls', () => {
           { slot: 1, car: 'green', name: 'Guest', accepted: true, choice: 1 }] }),
       localSlot: () => 0, selectLobbyCar, setLobbyReady,
     } as unknown as NearbyRace
-    const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-      downloadDiagnostics,
-    })
+    const modal = createNearbyRaceModal(nearby, nearbyActions({ downloadDiagnostics }))
     const details = modal.querySelector<HTMLDetailsElement>('.nearby-lobby-diagnostics')
     expect(details?.open).toBe(false)
     expect(details?.querySelector('summary')?.textContent).toBe('Diagnostics')
@@ -127,11 +132,7 @@ describe('Nearby sharing and rematch controls', () => {
       }),
       localSlot: () => localSlot, selectLobbyCar, setLobbyReady,
     } as unknown as NearbyRace
-    const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-      downloadDiagnostics: vi.fn(async () => true),
-    })
+    const modal = createNearbyRaceModal(nearby, nearbyActions())
     expect(modal.classList.contains('nearby-lobby-modal')).toBe(true)
     expect(modal.querySelector('.race-preparation-meta')?.textContent).toContain('2 laps · Night race')
     expect(modal.querySelectorAll('.nearby-lobby-player')).toHaveLength(8)
@@ -153,11 +154,7 @@ describe('Nearby sharing and rematch controls', () => {
 
   it('shows host-selectable Day/Night choices for normal races and Cups', async () => {
     const nearby = new NearbyRace(transport, () => true)
-    const actions = {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-      downloadDiagnostics: vi.fn(async () => true),
-    }
+    const actions = nearbyActions()
     try {
       nearby.host({ track: nearbyTrack, car: 'blue', laps: 2, lighting: 'day' })
       await vi.waitFor(() => expect(nearby.snapshot().phase).toBe('hosting'))
@@ -190,11 +187,7 @@ describe('Nearby sharing and rematch controls', () => {
     const configureCup = vi.fn()
     const scan = vi.fn()
     try {
-      const modal = createNearbyRaceModal(nearby, {
-        close: vi.fn(), chooseTrack, configureCup, scan,
-        saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-        downloadDiagnostics: vi.fn(async () => true),
-      })
+      const modal = createNearbyRaceModal(nearby, nearbyActions({ chooseTrack, configureCup, scan }))
       expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Multiplayer')
       expect(modal.querySelector('[data-action="nearby-download-diagnostics"], .car-picker, .car-stats, [data-action^="nearby-topper-"]')).toBeNull()
       expect(modal.textContent).not.toContain('Your topper')
@@ -233,11 +226,7 @@ describe('Nearby sharing and rematch controls', () => {
       choose: mode => { selected = mode; return true },
       hostAddress: () => null,
     }
-    const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-      downloadDiagnostics: vi.fn(async () => true),
-    }, connections)
+    const modal = createNearbyRaceModal(nearby, nearbyActions(), connections)
 
     const actions = [...modal.querySelectorAll<HTMLButtonElement>('.nearby-entry-section > button, .nearby-entry-host-actions button')]
     expect(actions.map(button => button.textContent)).toEqual(['HOST RACE', 'JOIN RACE', 'HOST CUP'])
@@ -265,10 +254,7 @@ describe('Nearby sharing and rematch controls', () => {
       ],
       subscribe: () => () => undefined,
     } as unknown as NearbyRace
-    const view = createNearbyRaceResults(nearby, result, {
-      race: vi.fn(), selectTrack: vi.fn(), leave: vi.fn(),
-      downloadDiagnostics: vi.fn(async () => true),
-    })
+    const view = createNearbyRaceResults(nearby, result, resultActions())
     const tiles = [...view.element.querySelectorAll('.nearby-player-tile')]
     expect(tiles).toHaveLength(3)
     expect(tiles.map(tile => tile.querySelector('.nearby-scoreboard-name')?.textContent)).toEqual([
@@ -290,10 +276,7 @@ describe('Nearby sharing and rematch controls', () => {
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'))
       guest.scan('red')
       const leaveHost = vi.fn()
-      const hostActions = {
-        race: vi.fn(), selectTrack: vi.fn(), leave: leaveHost,
-        downloadDiagnostics: vi.fn(async () => true),
-      }
+      const hostActions = resultActions({ leave: leaveHost })
       const hostResults = createNearbyRaceResults(host, result, hostActions)
       const raceButton = hostResults.element.querySelector<HTMLButtonElement>('[data-action="nearby-race-again"]')
       expect(raceButton?.textContent).toBe('NEXT RACE')
@@ -302,10 +285,7 @@ describe('Nearby sharing and rematch controls', () => {
       hostResults.element.querySelector<HTMLButtonElement>('[data-action="nearby-leave-room"]')?.click()
       expect(leaveHost).toHaveBeenCalledOnce()
 
-      const guestResults = createNearbyRaceResults(guest, result, {
-        race: vi.fn(), selectTrack: vi.fn(), leave: vi.fn(),
-        downloadDiagnostics: vi.fn(async () => true),
-      })
+      const guestResults = createNearbyRaceResults(guest, result, resultActions())
       expect(guestResults.element.querySelector('[data-action="nearby-race-again"]')).toBeNull()
       expect(guestResults.element.querySelector('[data-action="nearby-next-track"]')).toBeNull()
       expect(guestResults.element.querySelector('[data-action="nearby-leave-room"]')).not.toBeNull()
@@ -331,11 +311,7 @@ describe('multiplayer garage shortcut', () => {
       snapshot: () => ({ purpose: 'race', role: 'guest', localCar: 'red', lobbyPlayers: [], ...state }),
       localSlot: () => 1,
     } as unknown as NearbyRace
-    const modal = createNearbyRaceModal(nearby, {
-      close: vi.fn(), chooseTrack: vi.fn(), configureCup: vi.fn(), scan: vi.fn(),
-      saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
-      downloadDiagnostics: vi.fn(async () => true), garage,
-    })
+    const modal = createNearbyRaceModal(nearby, nearbyActions({ garage }))
     const shortcut = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-garage"]'))
     expect(shortcut.disabled).toBe(state.disabled)
     shortcut.click()

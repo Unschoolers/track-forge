@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { playerRecord, validCount } from '../playerData'
 import { incidentException } from './incidentException'
 import type { DetailRequest } from './incidentDetail'
@@ -53,8 +53,7 @@ function renderRow(row: ReturnType<typeof decodeRow>) {
 
 export function createRuntimeEvidence(request: DetailRequest, isCurrent: () => boolean) {
   const root = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
-  const status = element('p', 'admin-muted', 'Load the last 24 hours of exception observations.')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted', 'Load the last 24 hours of exception observations.')
   const results = element('div')
   let pending = false
   const load = button('Load runtime evidence', 'admin-runtime-load', () => { void refresh() }, 'tf-menu-action')

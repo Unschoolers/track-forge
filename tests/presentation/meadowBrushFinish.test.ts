@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createCanvasImageData, mockCanvasContexts } from '../fixtures/visualCanvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GRASS_MATERIALS, PAINT_TILE_SIZE, type GrassMaterial } from '@/domain/track/texturePaint'
 import { paintMeadowBrush } from '@/presentation/environments/meadow/brushFinish'
@@ -13,17 +14,14 @@ function recordFinish(material: GrassMaterial, chunk: { x: number; y: number }, 
   }
   const ctx = {
     save: vi.fn(), restore: vi.fn(), scale: vi.fn(), translate: vi.fn(position), rotate: vi.fn(),
-    createImageData: vi.fn((width: number, height: number) => new ImageData(width, height)),
+    createImageData: vi.fn(createCanvasImageData),
     putImageData: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(),
     beginPath: vi.fn(), moveTo: vi.fn(material === 0 ? position : undefined), quadraticCurveTo: vi.fn(),
     stroke: vi.fn(), lineTo: vi.fn(), fill: vi.fn(), ellipse: vi.fn(position), arc: vi.fn(),
     createPattern: vi.fn(() => ({ setTransform })),
     globalAlpha: 1,
   }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-  vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockImplementation(function (this: HTMLCanvasElement) {
-    return { ...ctx, canvas: this }
-  })
+  mockCanvasContexts(canvas => ({ ...ctx, canvas }))
   const canvas = document.createElement('canvas').getContext('2d')
   if (!canvas) throw new Error('Expected a recording canvas context')
   const source = document.createElement('canvas')

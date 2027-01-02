@@ -1,8 +1,9 @@
+import { adminField } from './adminComponents'
 import {
   PUSH_NOTIFICATION_MAX_SCHEDULE_MS, type PushNotificationCommand, type PushNotificationRecent,
 } from '@/domain/notifications/pushNotificationContract'
 import { button, createUiSurface, element } from '@/ui/dom'
-import { createPushMessageFields, createPushPreview, pushField, pushMessageError, pushStatus, type SubmitPushCommand } from './pushNotificationFields'
+import { createPushMessageFields, createPushPreview, pushMessageError, pushStatus, type SubmitPushCommand } from './pushNotificationFields'
 
 type ScheduleCommand = Extract<PushNotificationCommand, { action: 'schedule' }>
 
@@ -23,7 +24,7 @@ function createScheduleField() {
   }
   input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); update() })
   update()
-  return { element: pushField('Schedule (local time, optional)', input), input, note, update, time }
+  return { element: adminField('Schedule (local time, optional)', input), input, note, update, time }
 }
 
 export function createManualPushComposer(submit: SubmitPushCommand) {

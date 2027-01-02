@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { adminStatus } from '../adminComponents'
 import { playerRecord, validCount } from '../playerData'
 import type { DetailRequest } from './incidentDetail'
@@ -57,8 +57,7 @@ function renderJobDetails(job: Job) {
 
 export function createCupVerificationRecovery(request: DetailRequest, isCurrent: () => boolean, draftId?: string) {
   const panel = createUiSurface('section', 'admin-case admin-operations-health', 'dense')
-  const status = element('p', 'admin-muted', 'Checking private practice verification…')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted', 'Checking private practice verification…')
   const content = element('div', 'admin-operations-service')
   const refresh = button('Refresh', 'admin-cup-verification-refresh', () => { void load({ action: 'read' }) }, 'tf-menu-action')
   const actions = element('div', 'admin-actions')

@@ -1,5 +1,5 @@
 import type { PublicTrackListing, PublicTrackSort } from '@/application/progression/cloudProgress'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMarketFilters, createMarketSearch } from './trackMarketFilters'
@@ -17,9 +17,7 @@ interface ToolbarOptions {
 
 export function createMarketToolbar({ frame, catalog, run, isBusy, current }: ToolbarOptions) {
   const toolbar = createUiSurface('div', 'market-toolbar')
-  const tabs = element('div', 'market-sort')
-  tabs.setAttribute('role', 'group')
-  tabs.setAttribute('aria-label', 'Sort public tracks')
+  const tabs = labelGroup(element('div', 'market-sort'), 'Sort public tracks')
   const changeCreator = (next: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined) => {
     if (isBusy() || !current()) return
     catalog.creator = next
@@ -73,8 +71,7 @@ export function createMarketToolbar({ frame, catalog, run, isBusy, current }: To
     search.update(isBusy())
     filterControls.update(isBusy(), Object.keys(catalog.filters).length > 0)
     for (const [control, key] of [[top, 'top'], [latest, 'new']] as const) {
-      control.classList.toggle('active', catalog.sort === key)
-      control.setAttribute('aria-pressed', String(catalog.sort === key))
+      setChoiceActive(control, catalog.sort === key)
       control.disabled = isBusy()
     }
     refresh.disabled = isBusy()

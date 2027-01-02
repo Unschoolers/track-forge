@@ -82,6 +82,12 @@ Do **not** blindly cartesian-product every car/track/difficulty/mode. Choose rep
 - Be careful with `requireFixture`: an invalid fixture should fail loudly, not be silently replaced with a fallback.
 - No global mutable setup shared across tests. Clean up subscriptions, touch contacts, storage, Phaser objects and fake timers.
 
+### Shared scenarios
+
+- In `tests/fixtures`, use `scenarioNearby` for individual room transitions and `scenarioRaceSession` for a real session. Stop before the transition under test. Keep the injected clock and unusual input sequences visible in the case.
+- Use `visualAppSnapshot` and `tests/ui/uiRuntime.ts` for screen state and ports. Use `visualEditorInput` when a gesture needs a real reducer. Supply only the canvas methods the case should see.
+- In `apps/api/tests`, `httpScenario` builds Azure requests and a fresh log context. Construct a new request for each body read. Keep authorization, expected queries, partition boundaries and proof assertions in the suite.
+
 Example of a strong, narrow contract:
 
 ```ts

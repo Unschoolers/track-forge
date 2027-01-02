@@ -2,7 +2,7 @@ import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { SEASON_CHAMPIONSHIP } from '@/domain/progression/winterEdition'
 import type { AdminCupCalendar, AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { titleArtworkByCar } from '@/ui/components/titlePresentation'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createSeasonPoster, seasonPromotion } from '@/ui/modals/promotion'
 import { cupScheduleSummary } from '../cupScheduleSummary'
 import { createCupSkinChoices } from '../contentStudio/cupSkinChoices'
@@ -79,8 +79,7 @@ function createSeasonSchedule(client: Client, read: () => Promise<AdminCupCalend
   weeks.setAttribute('role', 'list')
   weeks.setAttribute('aria-label', 'Season Cup weeks')
   const banner = element('div', 'admin-season-cover')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const skins = createCupSkinChoices(client)
   let generation = 0
   function render(calendar: AdminCupCalendar) {
@@ -126,8 +125,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
   const root = element('div', 'admin-list admin-season-workspace')
   const library = createSeasonLibrary(request)
   const selection = seasonSelection(library, activate)
-  const message = element('p', 'season-hint')
-  message.setAttribute('role', 'status')
+  const message = statusText('season-hint')
   const schedule = createSeasonSchedule(client, read, openCup, library)
   const editor = createSeasonAuthor(library, client.framing, selection.refresh)
   const simulation = element('div', 'season-simulation')

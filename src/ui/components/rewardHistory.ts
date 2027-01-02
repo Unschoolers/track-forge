@@ -3,7 +3,7 @@ import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { MAX_HISTORY_RACES, type CollectibleHistoryMetadata, type ProgressionHistory } from '@/domain/progression/progressionHistory'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import { collectibleHistoryRows, createHistoryGroup, progressionHistoryRows } from '@/ui/components/rewardHistoryRows'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 interface HistorySources {
@@ -18,8 +18,7 @@ const FILTERS: Readonly<Record<Filter, string>> = { all: 'All', paint: 'Paint', 
 function createProgressionSection(load: HistorySources['progression'], onSources: (sources: CollectibleHistoryMetadata) => void) {
   const root = createUiSurface('section', 'paint-history', 'dense')
   const feedback = element('div', 'reward-history-feedback')
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const group = createHistoryGroup([], 'No progression receipts yet.', 'reward-history-progression-more')
   group.root.hidden = true
   let pending: AbortController | undefined

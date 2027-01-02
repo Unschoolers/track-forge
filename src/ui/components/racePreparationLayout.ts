@@ -5,7 +5,7 @@ import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { createCarPicker, type CarPickerOptions, updateCarPicker } from '@/ui/components/carPicker'
-import { button, element } from '@/ui/dom'
+import { button, element, labelGroup } from '@/ui/dom'
 
 interface RacePreparationOptions {
   readonly car: CarId
@@ -72,9 +72,7 @@ export function createPreparationCarPicker(initial: CarId, state: AppSnapshot, a
   vehicles.classList.add('preparation-cars')
   vehicles.setAttribute('aria-label', 'Choose your car')
   const { tune, appearance } = actions
-  const group = element('div', 'setup-car-actions')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', 'Selected car actions')
+  const group = labelGroup(element('div', 'setup-car-actions'), 'Selected car actions')
   const tuneButton = tune && button('Tune', tune.action, () => tune.activate(car))
   const appearanceButton = appearance && button('Appearance', appearance.action, () => appearance.activate(car))
   if (tuneButton) group.append(tuneButton)

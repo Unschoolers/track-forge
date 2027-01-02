@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
-import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
-import type { AppSnapshot } from '@/application/appState'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { bindHomeCupClock } from '@/ui/screens/homePlay'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
@@ -18,14 +17,7 @@ import { winterCardOutfit } from '@/domain/progression/winterCards'
 import { winterCardArtwork } from '@/presentation/winterArtwork'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
-const state: AppSnapshot = {
-  mode: 'home', paused: false, overlay: { type: 'none' }, tracks: [track], currentTrack: track,
-  editor: createEditorState(track.points, track.trees),
-  preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-  editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 }, grid: false,
-    cameraRequest: null, selectedCrossing: null, selectedPoint: null },
-  scoresByTrack: {}, notice: null, raceAgainTrackName: 'City Sprint',
-}
+const state = createAppSnapshot(track, { raceAgainTrackName: 'City Sprint' })
 
 describe('home screen', () => {
   it.each([true, false])('uses the shared track picker for Solo with author access %s', admin => {

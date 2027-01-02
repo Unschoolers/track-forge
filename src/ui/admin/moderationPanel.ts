@@ -1,6 +1,6 @@
 import { adminTime } from './adminTime'
 import { adminMetric, adminStatus } from './adminComponents'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import { adminIcon } from './adminIcons'
 import './moderation.css'
@@ -92,8 +92,7 @@ function moderationDetails(item: ModerationCase, actions: ModerationActions): HT
   for (const option of decisionOptions(item)) tools.append(decisionButton(item, option, actions))
   decisions.append(tools)
   if (item.requested.length) {
-    const retry = element('p', 'admin-moderation-retry', `Decision in progress · retry the original action: ${item.requested.join(', ')}`)
-    retry.setAttribute('role', 'status')
+    const retry = statusText('admin-moderation-retry', `Decision in progress · retry the original action: ${item.requested.join(', ')}`)
     details.append(retry)
   }
   details.append(element('span', 'admin-moderation-type', 'Distinct reporters'), metrics, oldest, evidenceTools, evidence, decisions)

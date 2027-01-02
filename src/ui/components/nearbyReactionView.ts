@@ -2,7 +2,7 @@ import { createRaceReaction } from './raceReaction'
 import { REACTION_VISIBLE_MS, type NearbyReactions, type ReceivedReaction } from '@/application/multiplayer/nearbyReactions'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { DEFAULT_REACTION_LOADOUT } from '@/domain/progression/reactionLoadout'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 
 interface ReactionSlot {
   readonly stage: HTMLElement
@@ -20,8 +20,7 @@ function createReactionSlot(slot: number): ReactionSlot {
 }
 
 function createReactionActivity() {
-  const notice = element('p', 'nearby-reaction-activity')
-  notice.setAttribute('role', 'status')
+  const notice = statusText('nearby-reaction-activity')
   let latest: HTMLElement | undefined
   return {
     notice,
@@ -55,9 +54,7 @@ export function createNearbyReactionView(
   equipped: () => readonly RaceReaction[] = () => DEFAULT_REACTION_LOADOUT,
 ) {
   const root = createUiSurface('section', 'nearby-reactions', 'dense')
-  const dock = createUiSurface('div', 'nearby-reaction-dock')
-  dock.setAttribute('role', 'group')
-  dock.setAttribute('aria-label', 'Send a race reaction')
+  const dock = labelGroup(createUiSurface('div', 'nearby-reaction-dock'), 'Send a race reaction')
   const controls: HTMLButtonElement[] = []
   const slots = new Map<number, ReactionSlot>()
   const activity = createReactionActivity()

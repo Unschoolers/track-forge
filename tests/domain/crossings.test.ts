@@ -1,5 +1,6 @@
+import { terrainRectangle } from '../fixtures/domainScenarioGeometry'
 import { describe, expect, it } from 'vitest'
-import type { TerrainCell, TrackPoint } from '@/domain/model'
+import type { TrackPoint } from '@/domain/model'
 import {
   EMPTY_TERRAIN,
   paintTerrain,
@@ -17,21 +18,6 @@ const bowTie: readonly TrackPoint[] = [
   { x: 120, y: -100, surface: 'street' },
   { x: -120, y: -100, surface: 'street' },
 ]
-
-function rectangle(
-  minimumColumn: number,
-  maximumColumn: number,
-  minimumRow: number,
-  maximumRow: number,
-): readonly Pick<TerrainCell, 'column' | 'row'>[] {
-  const cells: Pick<TerrainCell, 'column' | 'row'>[] = []
-  for (let row = minimumRow; row <= maximumRow; row += 1) {
-    for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-      cells.push({ column, row })
-    }
-  }
-  return cells
-}
 
 describe('track crossings', () => {
   it('derives one non-circular junction from non-adjacent branches', () => {
@@ -82,7 +68,7 @@ describe('track crossings', () => {
   it('compares absolute branch heights on a hill', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(-7, 6, -7, 6),
+      terrainRectangle(-7, 6, -7, 6),
       'hill',
     )
     const path = buildRoadPath(

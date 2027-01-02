@@ -1,7 +1,7 @@
 import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment node
 import { assert, describe, expect, it, vi } from 'vitest'
-import { LOBBY_DELIVERY_TIMEOUT_MS, NearbyRace, type NearbyEvent, type NearbyStart, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
+import { LOBBY_DELIVERY_TIMEOUT_MS, NearbyRace, type NearbyEvent, type NearbyStart } from '@/application/multiplayer/nearbyRace'
 import { decodePoseBatch, Packet, POSE_BYTES } from '@/application/multiplayer/raceWire'
 import { decodeControl, encodeControl } from '@/application/multiplayer/controlProtocol'
 import { packTrack } from '@/application/multiplayer/trackTransfer'
@@ -12,37 +12,14 @@ import { sprint } from '@/domain/race/driftLayouts'
 import { trackFromDriftLayout } from '@/domain/track/driftTrack'
 import { nearbyCar as makeCar, nearbyPath as path, nearbyTrack as track, nearbyTestSigner } from '../fixtures/nearbyRace'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
-
-async function hostRaceRoom(host: NearbyRace): Promise<void> {
-  host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-  await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-}
-
-async function joinRaceRoom(guest: NearbyRace): Promise<void> {
-  guest.scan('red')
-  await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-  guest.connect('host')
-}
-
-async function readyEveryone(host: NearbyRace, guests: readonly NearbyRace[]): Promise<void> {
-  host.start()
-  await vi.waitFor(() => {
-    expect(host.snapshot().phase).toBe('lobby')
-    for (const guest of guests) expect(guest.snapshot().phase).toBe('lobby')
-  }, { interval: 5 })
-  for (const guest of guests) guest.setLobbyReady(true)
-  host.setLobbyReady(true)
-}
+import { createNearbyPair, hostRaceRoom, joinNearbyRoom, joinWaitingGuests, readyEveryone, waitForStaging } from '../fixtures/scenarioNearby'
+import { nearbyTransportStub } from '../fixtures/scenarioNearbyTransport'
 
 async function stagePair(host: NearbyRace, guest: NearbyRace): Promise<void> {
   await hostRaceRoom(host)
-  await joinRaceRoom(guest)
-  await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+  await joinWaitingGuests([guest])
   await readyEveryone(host, [guest])
-  await vi.waitFor(() => {
-    expect(host.snapshot().phase).toBe('staging')
-    expect(guest.snapshot().phase).toBe('staging')
-  }, { interval: 5 })
+  await waitForStaging(host, guest)
 }
 
 async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<void> {
@@ -54,10 +31,7 @@ async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<voi
 async function startFinalCupRound(host: NearbyRace, guests: readonly NearbyRace[]): Promise<void> {
   host.hostCup([track], 'blue', 1)
   await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-  for (const guest of guests) {
-    await joinRaceRoom(guest)
-    await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
-  }
+  await joinWaitingGuests(guests)
   await readyEveryone(host, guests)
   for (const device of [host, ...guests]) {
     await vi.waitFor(() => expect(device.snapshot().phase).toBe('staging'), { interval: 5 })
@@ -112,8 +86,7 @@ describe('Nearby Arcade', () => {
       if (kind === 'start-ack' && message?.type === kind) return encodeControl({ ...message, hostStartsAt: message.hostStartsAt - 1 })
       return bytes
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true, () => 1000)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true, () => 1000)
+    const { host, guest } = createNearbyPair(network, () => 1000)
     const hostCountdown = vi.fn()
     host.onCountdown(hostCountdown)
     try {
@@ -149,10 +122,7 @@ describe('Nearby Arcade', () => {
     host.onCountdown(hostCountdown)
     try {
       await hostRaceRoom(host)
-      for (const guest of [first, second]) {
-        await joinRaceRoom(guest)
-        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([first, second])
       await readyEveryone(host, [first, second])
       await vi.waitFor(() => {
         for (const device of [host, first, second]) expect(device.snapshot().phase).toBe('staging')
@@ -188,10 +158,7 @@ describe('Nearby Arcade', () => {
     const second = new NearbyRace(network.endpoint('guest-b'), () => true)
     try {
       await hostRaceRoom(host)
-      for (const guest of [first, second]) {
-        await joinRaceRoom(guest)
-        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([first, second])
       await readyEveryone(host, [first, second])
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
       host.sceneReady(); first.sceneReady(); second.sceneReady()
@@ -236,10 +203,7 @@ describe('Nearby Arcade', () => {
     assert(host && a && b && c)
     try {
       await hostRaceRoom(host)
-      for (const guest of [a, b, c]) {
-        await joinRaceRoom(guest)
-        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([a, b, c])
       await vi.waitFor(() => expect(host.snapshot().players).toBe(4), { interval: 5 })
       await readyEveryone(host, [a, b, c])
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
@@ -308,9 +272,7 @@ describe('Nearby Arcade', () => {
 
   it('settles the final Cup scores when the unfinished host disconnects after the guest finishes', async () => {
     let time = 1000
-    const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true, () => time)
+    const { host, guest } = createNearbyPair(undefined, () => time)
     try {
       await startFinalCupRound(host, [guest])
       time += 50_000
@@ -335,8 +297,7 @@ describe('Nearby Arcade', () => {
         throw new Error('unavailable')
       }
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     try {
       await startPairInRace(host, guest)
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -369,10 +330,7 @@ describe('Nearby Arcade', () => {
     const second = new NearbyRace(network.endpoint('guest-b'), () => true)
     try {
       await hostRaceRoom(host)
-      for (const guest of [first, second]) {
-        await joinRaceRoom(guest)
-        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([first, second])
       await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
       await readyEveryone(host, [first, second])
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
@@ -412,10 +370,7 @@ describe('Nearby Arcade', () => {
     const second = new NearbyRace(network.endpoint('guest-b'), () => true)
     try {
       await hostRaceRoom(host)
-      for (const guest of [first, second]) {
-        await joinRaceRoom(guest)
-        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([first, second])
       await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
       await readyEveryone(host, [first, second])
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
@@ -464,13 +419,10 @@ describe('Nearby Arcade', () => {
     guest.onCountdown(countdown)
     try {
       await hostRaceRoom(host)
-      await joinRaceRoom(guest)
+      await joinNearbyRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       await readyEveryone(host, [guest])
-      await vi.waitFor(() => {
-        expect(host.snapshot().phase).toBe('staging')
-        expect(guest.snapshot().phase).toBe('staging')
-      }, { interval: 5 })
+      await waitForStaging(host, guest)
 
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       host.sceneReady()
@@ -516,13 +468,12 @@ describe('Nearby Arcade', () => {
         await delayed
       }
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     const started = vi.fn()
     host.onStart(started)
     try {
       await hostRaceRoom(host)
-      await joinRaceRoom(guest)
+      await joinNearbyRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(guest.snapshot().lobbyPlayers).toHaveLength(2), { interval: 5 })
@@ -569,28 +520,19 @@ describe('Nearby Arcade', () => {
         throw new Error('Final roster recipient disconnected')
       }
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     const leaver = new NearbyRace(network.endpoint('leaver'), () => true)
     depart = () => leaver.close()
     const started = vi.fn()
     host.onStart(started)
     try {
       await hostRaceRoom(host)
-      for (const device of [guest, leaver]) {
-        device.scan('red')
-        await vi.waitFor(() => expect(device.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        device.connect('host')
-        await vi.waitFor(() => expect(device.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([guest, leaver])
       await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
       await readyEveryone(host, [guest, leaver])
       await vi.waitFor(() => expect(failed).toBe(true), { interval: 5 })
       expect(started).not.toHaveBeenCalled()
-      await vi.waitFor(() => {
-        expect(host.snapshot().phase).toBe('staging')
-        expect(guest.snapshot().phase).toBe('staging')
-      }, { interval: 5 })
+      await waitForStaging(host, guest)
       expect(host.standings()).toHaveLength(2)
       expect(started).toHaveBeenCalledOnce()
       host.sceneReady()
@@ -614,11 +556,10 @@ describe('Nearby Arcade', () => {
         await delayed
       }
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     try {
       await hostRaceRoom(host)
-      await joinRaceRoom(guest)
+      await joinNearbyRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(guest.snapshot().lobbyPlayers).toHaveLength(2), { interval: 5 })
@@ -660,20 +601,14 @@ describe('Nearby Arcade', () => {
         throw new Error('Peer disconnected during delivery')
       }
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     const leaver = new NearbyRace(network.endpoint('leaver'), () => true)
     depart = () => leaver.close()
     const started = vi.fn()
     host.onStart(started)
     try {
       await hostRaceRoom(host)
-      for (const device of [guest, leaver]) {
-        device.scan('red')
-        await vi.waitFor(() => expect(device.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        device.connect('host')
-        await vi.waitFor(() => expect(device.snapshot().phase).toBe('waiting'), { interval: 5 })
-      }
+      await joinWaitingGuests([guest, leaver])
       await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
       host.start()
       await vi.waitFor(() => {
@@ -705,11 +640,10 @@ describe('Nearby Arcade', () => {
         throw new Error('Track delivery failed')
       }
     })
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     try {
       await hostRaceRoom(host)
-      await joinRaceRoom(guest)
+      await joinNearbyRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       host.start()
@@ -731,15 +665,14 @@ describe('Nearby Arcade', () => {
 
   it('requires consent every round, permits car changes and rejects stale readiness', async () => {
     const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     const hostStarts: NearbyStart[] = []
     const guestStarts: NearbyStart[] = []
     host.onStart(start => hostStarts.push(start))
     guest.onStart(start => guestStarts.push(start))
     try {
       await hostRaceRoom(host)
-      await joinRaceRoom(guest)
+      await joinNearbyRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(guest.snapshot().lobbyPlayers).toHaveLength(2), { interval: 5 })
@@ -799,9 +732,7 @@ describe('Nearby Arcade', () => {
   })
 
   it('lets the host configure lighting and laps for a Cup session without changing saved tracks', async () => {
-    const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair()
     const hostStarts: NearbyStart[] = []
     const guestStarts: NearbyStart[] = []
     host.onStart(start => hostStarts.push(start))
@@ -823,8 +754,7 @@ describe('Nearby Arcade', () => {
       expect(host.snapshot().lighting).toBe('night')
       expect(host.snapshot().weather).toBe('thunderstorm')
       expect(first.lighting).toBe('day')
-      await joinRaceRoom(guest)
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      await joinWaitingGuests([guest])
       expect(guest.setLighting('day')).toBe(false)
       expect(guest.setLaps(1)).toBe(false)
       await readyEveryone(host, [guest])
@@ -873,9 +803,7 @@ describe('Nearby Arcade', () => {
       await hostRaceRoom(host)
       for (let index = 1; index < devices.length; index++) {
         const guest = requireFixture(devices[index])
-        guest.scan(requireFixture(car[index % car.length]))
-        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        guest.connect('host')
+        await joinNearbyRoom(guest, requireFixture(car[index % car.length]))
         await vi.waitFor(() => {
           expect(guest.snapshot().phase).toBe('waiting')
           expect(host.snapshot().players).toBe(index + 1)
@@ -950,8 +878,7 @@ describe('Nearby Arcade', () => {
     const [host, red, green, yellow] = devices
     assert(host && red && green && yellow)
     try {
-      host.host({ track, laps: 2, lighting: 'night', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host, { track, laps: 2, lighting: 'night', car: 'blue' })
 
       for (const [index, { car, device: guest }] of setups.slice(1).entries()) {
         guest.scan(car)
@@ -1133,16 +1060,14 @@ describe('Nearby Arcade', () => {
         else packet.protocolVersion = version
         return encodeControl(packet)
       })
-      const host = new NearbyRace(network.endpoint('host'), () => true)
-      const guest = new NearbyRace(network.endpoint('guest'), () => true)
+      const { host, guest } = createNearbyPair(network)
       const startHost = vi.fn()
       const startGuest = vi.fn()
       host.onStart(startHost)
       guest.onStart(startGuest)
       try {
         await hostRaceRoom(host)
-        await joinRaceRoom(guest)
-        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+        await joinWaitingGuests([guest])
         host.start()
         const rejectingDevice = legacy === 'host' ? guest : host
         await vi.waitFor(() => {
@@ -1170,12 +1095,9 @@ describe('Nearby Arcade', () => {
     }
     const host = requireFixture(participants[0]).device
     try {
-      host.host({ track, laps: 1, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host, { track, laps: 1, lighting: 'day', car: 'blue' })
       for (const { device } of participants.slice(1)) {
-        device.scan('red')
-        await vi.waitFor(() => expect(device.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        device.connect('host')
+        await joinNearbyRoom(device)
         await vi.waitFor(() => expect(device.snapshot().phase).toBe('waiting'), { interval: 5 })
       }
       await readyEveryone(host, participants.slice(1).map(({ device }) => device))
@@ -1262,9 +1184,7 @@ describe('Nearby track sharing and rematches', () => {
 
       host.hostShare(drift)
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red', 'share')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await joinNearbyRoom(guest, 'red', 'share')
       await vi.waitFor(() => expect(guest.snapshot().phase).toBe('share-review'), { interval: 5 })
       expect(guest.pendingSharedTrack()?.drift).toEqual(drift.drift)
     } finally {
@@ -1277,12 +1197,10 @@ describe('Nearby track sharing and rematches', () => {
     const driftPacket = requireFixture((await packTrack(drift))[0])
     const network = new NearbyNetwork((sender, _guest, bytes) =>
       sender === 'host' && bytes[0] === Packet.Track ? driftPacket : bytes)
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     try {
       await hostRaceRoom(host)
-      await joinRaceRoom(guest)
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      await joinWaitingGuests([guest])
       host.start()
       await vi.waitFor(() => expect(guest.snapshot()).toMatchObject({ phase: 'idle',
         error: 'The nearby track is not ready to race.' }), { interval: 5 })
@@ -1300,9 +1218,7 @@ describe('Nearby track sharing and rematches', () => {
       host.hostShare(track)
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
       for (const [index, guest] of guests.entries()) {
-        guest.scan('blue', 'share')
-        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        guest.connect('host')
+        await joinNearbyRoom(guest, 'blue', 'share')
         if (index < 3) {
           await vi.waitFor(() => expect(host.snapshot().players).toBe(index + 2), { interval: 5 })
           await vi.waitFor(() => expect(guest.snapshot().phase).toBe('share-review'), { interval: 5 })
@@ -1361,9 +1277,7 @@ describe('Nearby track sharing and rematches', () => {
   })
 
   it('hosts a configured Nearby Cup, scores every round once and ends after its last track', async () => {
-    const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair()
     const nextTrack = { ...track, name: 'Final track' }
     const hostStarts: NearbyStart[] = []
     const guestStarts: NearbyStart[] = []
@@ -1373,8 +1287,7 @@ describe('Nearby track sharing and rematches', () => {
       host.hostCup([track, nextTrack], 'blue', 2)
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
       expect(host.snapshot().cup).toMatchObject({ index: 0, total: 2, nextTrack: 'Final track' })
-      await joinRaceRoom(guest)
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      await joinWaitingGuests([guest])
       await readyEveryone(host, [guest])
       await vi.waitFor(() => expect(guestStarts).toHaveLength(1), { interval: 5 })
       expect(guest.snapshot().cup).toMatchObject({ index: 0, total: 2 })
@@ -1427,9 +1340,7 @@ describe('Nearby track sharing and rematches', () => {
   })
 
   it('applies host car and paint for one rematch then restores guest choices', async () => {
-    const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair()
     const starts: NearbyStart[] = []
     guest.onStart(start => starts.push(start))
     host.setPaintProvider(() => 'silver')
@@ -1467,17 +1378,14 @@ describe('Nearby track sharing and rematches', () => {
 
   it('lets a host race again with a new circuit without reconnecting, rejecting stale round results', async () => {
     const network = new NearbyNetwork()
-    const host = new NearbyRace(network.endpoint('host'), () => true)
-    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    const { host, guest } = createNearbyPair(network)
     const hostStarts: NearbyStart[] = []
     const guestStarts: NearbyStart[] = []
     host.onStart(start => hostStarts.push(start))
     guest.onStart(start => guestStarts.push(start))
     try {
-      host.host({ track, car: 'blue', laps: 2, lighting: 'day' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      await joinRaceRoom(guest)
-      await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      await hostRaceRoom(host)
+      await joinWaitingGuests([guest])
       await readyEveryone(host, [guest])
       await vi.waitFor(() => expect(guestStarts).toHaveLength(1), { interval: 5 })
       host.sceneReady()
@@ -1527,13 +1435,11 @@ describe('Nearby track sharing and rematches', () => {
 describe('Nearby diagnostics', () => {
   it('keeps bounded, private context after a hosting failure and a native retrieval failure', async () => {
     let listener: ((event: NearbyEvent) => void) | undefined
-    const transport: NearbyTransport = {
+    const transport = nearbyTransportStub({
       subscribe: (next) => { listener = next; return () => undefined },
       host: async () => { throw new Error('secret-room endpoint-123') },
-      scan: async () => undefined, connect: async () => undefined, respond: async () => undefined,
-      lock: async () => undefined, send: async () => undefined, stop: async () => undefined,
       diagnostics: async () => { throw new Error('native-secret') },
-    }
+    })
     const race = new NearbyRace(transport, () => true, () => 100)
     race.host({ track, laps: 1, lighting: 'day', car: 'blue' })
     await vi.waitFor(() => expect(race.snapshot().phase).toBe('idle'), { interval: 5 })
@@ -1547,12 +1453,10 @@ describe('Nearby diagnostics', () => {
 
   it('bounds the timeline and does not record pairing codes, room names or endpoint IDs', async () => {
     let emit: (event: NearbyEvent) => void = () => undefined
-    const transport: NearbyTransport = {
+    const transport = nearbyTransportStub({
       subscribe: (next) => { emit = next; return () => undefined },
-      host: async () => undefined, scan: async () => undefined, connect: async () => undefined,
-      respond: async () => undefined, lock: async () => undefined, send: async () => undefined,
-      stop: async () => undefined, diagnostics: async () => ({ platform: 'test' }),
-    }
+      diagnostics: async () => ({ platform: 'test' }),
+    })
     const race = new NearbyRace(transport, () => true)
     race.host({ track, laps: 1, lighting: 'day', car: 'blue' })
     await vi.waitFor(() => expect(race.snapshot().phase).toBe('hosting'), { interval: 5 })
@@ -1571,10 +1475,9 @@ it('keeps broadcasting guest poses after the host finishes and stops when all ra
   const first = new NearbyRace(network.endpoint('first'), () => true, () => now)
   const second = new NearbyRace(network.endpoint('second'), () => true, () => now)
   try {
-    host.host({ track, laps: 1, lighting: 'day', car: 'blue' })
-    await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+    await hostRaceRoom(host, { track, laps: 1, lighting: 'day', car: 'blue' })
     for (const [index, guest] of [first, second].entries()) {
-      await joinRaceRoom(guest)
+      await joinNearbyRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().players).toBe(index + 2), { interval: 5 })
     }
     await readyEveryone(host, [first, second])
@@ -1608,10 +1511,8 @@ it('keeps broadcasting guest poses after the host finishes and stops when all ra
 it('ranks fractional split progress at wire precision on either device', async () => {
   const { splitStage } = await import('../fixtures/splitStage')
   const { buildTrackGeometry } = await import('@/domain/track/trackGeometry')
-  const network = new NearbyNetwork()
   let time = 1000
-  const host = new NearbyRace(network.endpoint('host'), () => true, () => time)
-  const guest = new NearbyRace(network.endpoint('guest'), () => true, () => time)
+  const { host, guest } = createNearbyPair(undefined, () => time)
   try {
     await startPairInRace(host, guest)
     const state = createRace({ path: buildTrackGeometry(splitStage()).path, playerCar: 'blue',

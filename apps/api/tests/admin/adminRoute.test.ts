@@ -1,13 +1,13 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { createAdminRouteHandler } from '../../src/admin/adminRoute.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { HttpError, response } from '../../src/http/http.js'
 import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
 
 vi.mock('../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unschoolers.github.io', authorizeModerator: vi.fn() }))
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (method = 'GET', origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin }) }) as HttpRequest
+const context = testContext()
+const request = (method = 'GET', origin = ADMIN_ORIGIN) => testRequest(method, { headers: { origin } })
 afterEach(() => vi.clearAllMocks())
 
 it('checks origin, handles preflight, restricts methods, and authenticates before dispatch', async () => {

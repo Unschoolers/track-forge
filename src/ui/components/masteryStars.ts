@@ -6,7 +6,7 @@ import { driftMasteryStars, soloDriftObjectives, soloDriftStars, type DriftMaste
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import type { Track } from '@/domain/model'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 
 const STAR_COUNT = 5
 const STAR_STAGGER_MS = 180
@@ -125,8 +125,7 @@ export class MasteryResultPresenter {
     const body = modal.querySelector('.modal-body')
     if (!body) return
     if (career.kind !== 'confirmed') {
-      const status = element('p', 'career-result-xp', career.kind === 'pending' ? 'Confirming Career XP…' : career.message)
-      status.setAttribute('role', 'status')
+      const status = statusText('career-result-xp', career.kind === 'pending' ? 'Confirming Career XP…' : career.message)
       body.prepend(status)
       return
     }

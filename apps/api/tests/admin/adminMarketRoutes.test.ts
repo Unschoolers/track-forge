@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest } from '@azure/functions'
 import { adminMarketHandler, ADMIN_ORIGIN } from '../../src/admin/adminMarketRoutes.js'
 const mocks = vi.hoisted(() => ({ authorize: vi.fn(), market: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -8,9 +8,9 @@ vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 vi.mock('../../src/marketplace/trackMarketplace.js', () => ({ cosmosTrackMarketplace: mocks.market }))
 vi.mock('../../src/tracks/trackBackup.js', () => ({ MAX_TRACK_BYTES: 1000 }))
 vi.mock('../../src/infrastructure/compressedContent.js', () => ({ decodeContent: vi.fn(() => '{"track":true}') }))
-const context = { error: vi.fn() } as never
+const context = testContext()
 function request(method: string, body = '', url = 'https://api.test/api/trackforge/admin/market') {
-  return { method, url, headers: new Headers({ origin: ADMIN_ORIGIN }), text: async () => body } as unknown as HttpRequest
+  return testRequest(method, { url, headers: { origin: ADMIN_ORIGIN }, rawBody: body })
 }
 afterEach(() => vi.clearAllMocks())
 

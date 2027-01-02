@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminGiftsHandler } from '../../src/admin/adminGiftRoutes.js'
 import { giftRecipientToken } from '../../src/admin/adminGiftRecipient.js'
@@ -21,10 +21,8 @@ vi.mock('../../src/progression/giftHistory.js', async () => ({
   isGiftHistoryCursor: (await import('../../../../src/domain/progression/giftWire.js')).isGiftHistoryCursor,
 }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN, query = '') => ({
-  method, query: new URLSearchParams(query), headers: new Headers({ origin }), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const context = testContext()
+const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN, query = '') => testRequest(method, { headers: { origin }, query, json: body })
 const recipient = { mode: 'name', value: 'Driver Name', token: giftRecipientToken('12345') }
 const key = 'a'.repeat(32)
 const cursor = 'b'.repeat(128)

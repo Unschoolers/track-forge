@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminPushNotificationsHandler, pushDevicesHandler } from '../../src/notifications/notificationRoutes.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { gamePrincipal } from '../../src/auth/auth.js'
@@ -19,10 +19,8 @@ vi.mock('../../src/notifications/pushDeviceStore.js', () => ({
   decodePushDevice: () => ({ token: 'token', platform: 'android' }), registerPushDevice: vi.fn(), unregisterPushDevice: vi.fn(),
 }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => ({
-  method, headers: new Headers({ origin }), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const context = testContext()
+const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => testRequest(method, { headers: { origin }, json: body })
 
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs() })
 

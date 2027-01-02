@@ -12,7 +12,7 @@ import { ghostPoseAt, ghostRaceKey, type GhostFrame } from '@/application/race/g
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { RaceSession } from '@/application/race/raceSession'
 import type { RaceStep } from '@/domain/race/raceEngine'
-import type { KeyValueStore } from '@/application/ports/storage'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const track = createStarterTrack(asTrackId('ghost-track'), 42)
 const setup = { car: 'blue' as const, difficulty: 'normal' as const, laps: 1 }
@@ -33,20 +33,11 @@ it('matches uncached replay samples after cuts, clock reversals and switching ru
   expect(ghostPoseAt(replacement, 0.5, cursor)).toStrictEqual(ghostPoseAt(replacement, 0.5))
 })
 
-function memory(): KeyValueStore {
-  const data = new Map<string, string>()
-  return {
-    get: (key) => data.get(key) ?? null,
-    set: (key, value) => { data.set(key, value); return true },
-    remove: (key) => data.delete(key),
-  }
-}
-
 describe('personal-best ghost replay', () => {
   it.each([
     [-0.1, 1], [0.1, 1], [0, 0.5], [0, 2], [0, 0], [0, 0.8, 0.4, 1],
   ])('rejects an invalid replay timeline %j on record and load', (...times) => {
-    const storage = memory()
+    const storage = memoryStorage()
     const store = new BrowserGhostRepository(storage)
     const invalid = times.map((t) => ({ ...requireFixture(frames[0]), t }))
     expect(store.record(track, setup, 1, invalid)).toBe(false)
@@ -65,7 +56,7 @@ describe('personal-best ghost replay', () => {
     expect(ghostPoseAt(run, 1.01)).toBeNull()
   })
   it('keeps the fastest replay only for the same track revision and race setup', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     expect(store.record(track, setup, 1, frames)).toBe(true)
     expect(store.record(track, setup, 2, frames)).toBe(false)
     expect(store.load(track, setup)?.time).toBe(1)
@@ -73,7 +64,7 @@ describe('personal-best ghost replay', () => {
     expect(store.load(track, { ...setup, laps: 2 })).toBeNull()
   })
   it('shares a single personal-best replay per color across tuning builds', () => {
-    const storage = memory()
+    const storage = memoryStorage()
     const store = new BrowserGhostRepository(storage)
     const first = createPlayerTuning({ revision: 'garage-v3',
       allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 1, braking: 4 } })
@@ -92,7 +83,7 @@ describe('personal-best ghost replay', () => {
     expect(store.load(track, { ...setup, car: 'red' })).toBeNull()
   })
   it('classifies valid ghosts for the same layout and chooses the closest, then fastest setup', () => {
-    const storage = memory()
+    const storage = memoryStorage()
     const store = new BrowserGhostRepository(storage)
     const run = (car: string, time: number) => ({ car, time, frames: [frames[0], { ...frames[1], t: time }] })
     const green = { ...setup, car: 'green' as const }
@@ -114,7 +105,7 @@ describe('personal-best ghost replay', () => {
     expect(store.load(track, green)?.time).toBe(2)
   })
   it('captures a race finish and loads the best ghost on replay', () => {
-    const store = new BrowserGhostRepository(memory())
+    const store = new BrowserGhostRepository(memoryStorage())
     const step: RaceStep = (state) => ({
       state: {
         ...state, phase: 'finished', elapsed: 1,
@@ -155,7 +146,7 @@ it('preserves legacy ghost keys across appearance changes and changes them for r
   const legacy = createStarterTrack(asTrackId('legacy-appearance'), 123)
   const setup = { car: 'blue' as const, laps: 3 }
   const appearance = { ...legacy, environmentId: 'desert' as const, scenery: [{ kind: 'desert-cactus' as const, x: 4, y: 7 }], updatedAt: 456, raceRevision: legacy.updatedAt }
-  const store = new BrowserGhostRepository(memory())
+  const store = new BrowserGhostRepository(memoryStorage())
   expect(store.record(legacy, setup, 1, frames)).toBe(true)
   expect(store.load(appearance, setup)?.time).toBe(1)
   expect(store.load({ ...appearance, raceRevision: 457 }, setup)).toBeNull()
@@ -166,8 +157,8 @@ it('preserves legacy ghost keys across appearance changes and changes them for r
 describe('private cloud ghost roundtrip', () => {
   it.each(RACE_LAP_COUNTS)('restores a valid %i-lap ghost and preserves the fastest run', laps => {
     const raceSetup = { ...setup, laps }
-    const source = new BrowserGhostRepository(memory())
-    const storage = memory()
+    const source = new BrowserGhostRepository(memoryStorage())
+    const storage = memoryStorage()
     const target = new BrowserGhostRepository(storage)
     const key = ghostRaceKey(track, raceSetup)
     expect(source.record(track, raceSetup, 1, frames)).toBe(true)
@@ -178,14 +169,14 @@ describe('private cloud ghost roundtrip', () => {
   })
 
   it.each(['0', '11', '01', '1.5', '1e0', ' 1', '-1', ''])('rejects an invalid lap suffix %j without changing the bank', laps => {
-    const target = new BrowserGhostRepository(memory())
+    const target = new BrowserGhostRepository(memoryStorage())
     const key = `${ghostRaceKey(track, setup).split('|').slice(0, -1).join('|')}|${laps}`
     expect(() => target.mergeCloudRun(key, { car: 'blue', time: 1, frames })).toThrow('Invalid cloud ghost')
     expect(target.cloudRuns()).toEqual({})
   })
 
   it('rejects a mismatched car, unsupported direction, or malformed replay', () => {
-    const target = new BrowserGhostRepository(memory())
+    const target = new BrowserGhostRepository(memoryStorage())
     const key = ghostRaceKey(track, setup)
     const run = { car: 'blue', time: 1, frames }
     expect(() => target.mergeCloudRun(key, { ...run, car: 'red' })).toThrow('Invalid cloud ghost')
@@ -213,7 +204,7 @@ it('credits a fresh Red personal ghost on an imported track against the frozen p
   const imported = { ...track, origin: 'imported' as const,
     creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 18, frames } }
   const red = { ...setup, car: 'red' as const }
-  const store = new BrowserGhostRepository(memory())
+  const store = new BrowserGhostRepository(memoryStorage())
   let finishTime = 20
   const step: RaceStep = state => ({
     state: { ...state, phase: 'finished', elapsed: finishTime,

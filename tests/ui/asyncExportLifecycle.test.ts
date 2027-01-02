@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 import { describe, expect, it, vi } from 'vitest'
 import { exportTrack, saveJsonFile, shareTrack } from '@/infrastructure/export/trackExport'
-import { DomUiHost, type UiControllerPort, type UiRuntime } from '@/ui/uiHost'
-import { createUiRuntime } from './uiRuntime'
-import { createEditorState } from '@/domain/editor/editorState'
+import { DomUiHost, type UiRuntime } from '@/ui/uiHost'
+import { createUiControllerStub, createUiRuntime } from './uiRuntime'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { RaceSession } from '@/application/race/raceSession'
-import type { AppSnapshot } from '@/application/appState'
 
 vi.mock('@/infrastructure/export/trackExport', () => ({
   exportTrack: vi.fn(),
@@ -17,31 +16,15 @@ vi.mock('@/infrastructure/export/trackExport', () => ({
 }))
 
 const track = createStarterTrack(asTrackId('async-export'), 10)
-const state: AppSnapshot = {
+const state = createAppSnapshot(track, {
   mode: 'editor',
-  paused: false,
   overlay: { type: 'track-share', track, returnTo: { type: 'editor-menu' } },
-  tracks: [track],
-  currentTrack: track,
-  editor: createEditorState(track.points, track.trees),
-  preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-  editorUi: {
-    tool: 'draw', surface: 'street', structure: 'overpass',
-    terrainBrush: { mode: 'raise', radius: 48 },
-    grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null,
-  },
-  scoresByTrack: {},
-  notice: null,
-}
+})
 
 function setup(snapshot = state, runtime: UiRuntime = createUiRuntime()) {
   const root = document.createElement('div')
   document.body.replaceChildren(root)
-  const controller: UiControllerPort = {
-    snapshot: () => snapshot,
-    dispatch: vi.fn(),
-    subscribe: () => () => undefined,
-  }
+  const controller = createUiControllerStub(() => snapshot, () => () => undefined)
   const host = new DomUiHost(root, controller, runtime)
   host.mount()
   return { root, host, controller }

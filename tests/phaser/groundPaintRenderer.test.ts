@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createCanvasImageData, mockCanvasContexts } from '../fixtures/visualCanvas'
 import Phaser from 'phaser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { activeTexturePaint } from '@/domain/track/environmentAppearance'
@@ -32,12 +33,11 @@ function sprite(x: number, y: number, texture: string) {
 
 function setup({ drawMaterials = false } = {}) {
   const clearRect = vi.fn<CanvasRenderingContext2D['clearRect']>()
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-  vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockImplementation(function (this: HTMLCanvasElement) {
+  mockCanvasContexts(canvas => {
     return {
-      canvas: this, clearRect, save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      canvas, clearRect, save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
       drawImage: vi.fn(), fillRect: vi.fn(), putImageData: vi.fn(), scale: vi.fn(), translate: vi.fn(), rotate: vi.fn(),
-      createImageData: vi.fn((width: number, height: number) => new ImageData(width, height)),
+      createImageData: vi.fn(createCanvasImageData),
       moveTo: vi.fn(), quadraticCurveTo: vi.fn(), stroke: vi.fn(),
       arc: vi.fn(), fill: vi.fn(), createPattern: vi.fn(() => ({ setTransform: vi.fn() })),
     }

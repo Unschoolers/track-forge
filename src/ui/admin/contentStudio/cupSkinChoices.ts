@@ -1,11 +1,19 @@
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import { BUNDLED_SKIN_IDS, isCupSkin, parseStudioSkinId, studioSkinId, vehicleSkinDefinition, VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
-import { element } from '@/ui/dom'
+import { selectWithOptions, statusText } from '@/ui/dom'
 import type { RacerClient } from './racerClient'
 
 export type SkinChoice = Pick<StudioSummary, 'id' | 'car' | 'label'>
 const REVISION_PREFIX = 8
 const bundled: SkinChoice[] = BUNDLED_SKIN_IDS.filter(isCupSkin).map(id => ({ id, ...VEHICLE_SKINS[id] }))
+
+export function cupSkinOptions(skins: readonly SkinChoice[]) {
+  return [new Option('No extra vehicle skin', ''), ...skins.map(({ id, label }) => new Option(label, id))]
+}
+
+export function cupRankSelect() {
+  return selectWithOptions('admin-announcement-input', [['1', 'Top 1'], ['2', 'Top 2'], ['3', 'Top 3']])
+}
 
 export function cupSkinLabel(id: string, choices: readonly SkinChoice[] = bundled): string {
   const selected = choices.find(item => item.id === id)
@@ -17,8 +25,7 @@ export function cupSkinLabel(id: string, choices: readonly SkinChoice[] = bundle
 export function createCupSkinChoices(client?: Partial<Pick<RacerClient, 'listAssets'>>) {
   let choices = bundled
   let generation = 0
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   status.hidden = true
   async function refresh() {
     if (!client?.listAssets) return

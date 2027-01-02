@@ -1,9 +1,8 @@
-import { expect, it, vi } from 'vitest'
-import { CloudProgressClient } from '@/application/progression/cloudProgress'
+import { expect, it } from 'vitest'
+import { connectCloudProgress } from '../fixtures/scenarioCloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
 
-const identity = () => ({ requestCredential: vi.fn(async () => 'google-id-token'), clearCredentialState: vi.fn(async () => undefined) })
 const request = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), car: 'blue' as const }
 const issuedAt = 1_800_000_000_000
 const session = { ...request, sessionId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55',
@@ -12,9 +11,7 @@ const receipt = { leaderboardId: 'd'.repeat(64), timeMicros: 2_000_000 }
 const account = (userId = '111') => Response.json({ userId, progress: null })
 
 async function fixture() {
-  const fetcher = vi.fn<typeof fetch>(async () => account())
-  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
-  await client.signIn()
+  const { client, transport: fetcher } = await connectCloudProgress(async () => account())
   return { client, fetcher }
 }
 it('issues a bound session and sends only canonical input controls with the existing bearer', async () => {

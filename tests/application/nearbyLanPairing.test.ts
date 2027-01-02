@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { NearbyRace, type NearbyEvent, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
+import { NearbyRace, type NearbyEvent } from '@/application/multiplayer/nearbyRace'
 import { nearbyTrack as track } from '../fixtures/nearbyRace'
+import { nearbyTransportStub } from '../fixtures/scenarioNearbyTransport'
 
 describe('LAN pairing disconnect regression', () => {
   it('keeps the host room open if a guest drops before its accept command finishes', async () => {
@@ -10,16 +11,11 @@ describe('LAN pairing disconnect regression', () => {
       rejectAccept = reject
     }))
     const stop = vi.fn(async () => undefined)
-    const transport: NearbyTransport = {
+    const transport = nearbyTransportStub({
       subscribe: listener => { emit = listener; return () => {} },
-      host: async () => undefined,
-      scan: async () => undefined,
-      connect: async () => undefined,
       respond,
-      lock: async () => undefined,
-      send: async () => undefined,
       stop,
-    }
+    })
     const host = new NearbyRace(transport, () => true)
     try {
       host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
@@ -50,14 +46,10 @@ describe('LAN pairing disconnect regression', () => {
 
   it('keeps a real host-side acceptance error visible while the peer is still pending', async () => {
     let emit: (event: NearbyEvent) => void = () => {}
-    const transport: NearbyTransport = {
+    const transport = nearbyTransportStub({
       subscribe: listener => { emit = listener; return () => {} },
-      host: async () => undefined, scan: async () => undefined,
-      connect: async () => undefined,
       respond: async () => { throw new Error('Transport unavailable') },
-      lock: async () => undefined, send: async () => undefined,
-      stop: async () => undefined,
-    }
+    })
     const host = new NearbyRace(transport, () => true)
     try {
       host.host({ track, laps: 2, lighting: 'day', car: 'blue' })

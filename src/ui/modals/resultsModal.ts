@@ -18,7 +18,7 @@ import { completedCupSubmission, cupRoundCount, cupStandings, cupTrackIds, type 
 import { createTrainingStats } from '@/ui/screens/cupTrainingHud'
 import type { RaceResult, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { cupBoardFor, cupPerformanceScore, cupScore } from '@/domain/race/cupLeaderboard'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createHighScores, createStandings } from '@/ui/components/scoreboard'
 import { createModalFrame, type ModalFrame } from '@/ui/modals/modalFrame'
@@ -330,8 +330,7 @@ function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
     : status.kind === 'submitting' ? 'Verifying replay on the server…'
     : status.kind === 'failed' ? `Not verified · ${status.message}`
     : 'Ready to submit your exact race replay.'
-  const message = element('p', 'modal-subtitle', text)
-  message.setAttribute('role', 'status')
+  const message = statusText('modal-subtitle', text)
   region.append(element('h3', 'results-heading', 'Ranked time trial'), message)
   if (actions.submitRanked && canSubmitRanked(status)) {
     region.append(button(status.kind === 'ready' ? 'Submit ranked time' : 'Retry verification', 'results-submit-ranked', actions.submitRanked, 'button'))
@@ -437,8 +436,7 @@ function appendDirectGhostReply(frame: ModalFrame, actions: ResultsActions, acti
     frame.overlay.classList.remove('ghost-reply-step')
     frame.header.querySelector('[data-action="results-home"]')?.remove()
     frame.header.classList.remove('results-header-with-back')
-    const confirmation = element('p', 'ghost-reply-confirmation', 'Winning ghost sent!')
-    confirmation.setAttribute('role', 'status')
+    const confirmation = statusText('ghost-reply-confirmation', 'Winning ghost sent!')
     showFriendChallengeHero(frame)
     frame.body.append(confirmation)
     frame.footer.replaceChildren(button('Home', 'results-home', actions.home, 'button button-primary'))

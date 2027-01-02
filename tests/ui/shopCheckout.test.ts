@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
+import { createAppSnapshot, createUiPreferences } from '../fixtures/visualAppSnapshot'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { AppSnapshot } from '@/application/appState'
-import { createEditorState } from '@/domain/editor/editorState'
 import { createPaintInventory, paintTotal } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
 import type { ShopCommand, ShopReceipt } from '@/domain/progression/shopCommand'
@@ -401,14 +400,7 @@ it('keeps the effect catalog in one glass group with colors, outside the vehicle
 
 async function purchaseEffect() {
   const overlay = { type: 'garage', returnTo: 'home', shop: 'home' } as const
-  const state: AppSnapshot = {
-    mode: 'home', paused: false, overlay, tracks: [], currentTrack: null, editor: createEditorState(),
-    editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 },
-      grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null },
-    preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true,
-      dynamicZoomEnabled: true, graphicsQuality: 'low' },
-    scoresByTrack: {}, notice: null,
-  }
+  const state = createAppSnapshot(null, { overlay, preferences: createUiPreferences({ graphicsQuality: 'low' }) })
   let current: ShopStorefrontModel = { ...model, wallet: { coins: 153, owned: [{ car: 'red', item: 'smoke' }],
     equipped: { red: { smoke: 'gold' } } } }
   vi.spyOn(ShopSession.prototype, 'load').mockResolvedValue(undefined)

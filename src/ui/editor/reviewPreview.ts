@@ -3,7 +3,7 @@ import { paintReviewMap, type ReviewMapSource } from '@/presentation/environment
 import { reviewEditorZones, type ZoneReview } from '@/presentation/environments/editorZoneReview'
 import { loadSceneryBitmapArt } from '@/presentation/environments/sceneryBitmapArt'
 import type { ZoneItem } from '@/presentation/environments/zonePlacement'
-import { element, createUiSurface } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 
 const PREVIEW = { width: 960, height: 480, sliceMs: 4 }
 
@@ -33,8 +33,7 @@ function reviewFrames() {
 export function reviewPreview(source: ReviewMapSource, receive: (reviews: readonly ZoneReview[], count: number) => void) {
   const frames = reviewFrames()
   const surface = createUiSurface('div', 'review-preview', 'artwork')
-  const status = element('p', 'review-loading', 'Checking scenery…')
-  status.setAttribute('role', 'status')
+  const status = statusText('review-loading', 'Checking scenery…')
   surface.append(status)
   const paint = (items: readonly ZoneItem[], focus?: Vector2) => {
     const canvas = element('canvas')

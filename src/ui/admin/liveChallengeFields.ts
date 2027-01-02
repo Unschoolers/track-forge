@@ -1,3 +1,4 @@
+import { fieldWithError } from './adminComponents'
 import { CAR_IDS, isCarId } from '@/domain/carId'
 import { decodeLiveChallenge, RED_FURY_CHALLENGE, type LiveChallenge } from '@/domain/progression/liveChallenge'
 import { PAINT_COLORS, PAINT_IDS, isPaintColor, paintOwner, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
@@ -127,23 +128,12 @@ export function createLiveChallengeFields() {
 
 function createFieldset(fields: ChallengeFields, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>): HTMLFieldSetElement {
   const fieldset = element('fieldset', 'admin-live-challenge-fields')
+  const label = fieldWithError('admin-live-challenge', errors)
   fieldset.append(element('legend', '', 'Challenge'),
-    ...[
-      ['Objective', fields.objective], ['Required car (optional)', fields.car], ['Race target', fields.target],
-      ['Time limit (hours)', fields.durationHours], ['Guaranteed paint color', fields.rewardColor], ['Guaranteed paint cans', fields.rewardCount],
-    ].map(([label, control]) => errorField(label as string, control as HTMLInputElement | HTMLSelectElement, errors)))
+    label('Objective', fields.objective), label('Required car (optional)', fields.car), label('Race target', fields.target),
+    label('Time limit (hours)', fields.durationHours), label('Guaranteed paint color', fields.rewardColor),
+    label('Guaranteed paint cans', fields.rewardCount))
   return fieldset
-}
-
-function errorField(label: string, field: HTMLInputElement | HTMLSelectElement, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>): HTMLElement {
-  const labelNode = element('label', 'admin-announcement-field', label)
-  const error = element('span', 'admin-announcement-field-error')
-  error.id = `admin-live-challenge-${errors.size}-error`
-  error.hidden = true
-  field.setAttribute('aria-describedby', error.id)
-  errors.set(field, error)
-  labelNode.append(field, error)
-  return labelNode
 }
 
 function updateChallengeView(fields: ChallengeFields, fieldset: HTMLFieldSetElement, preview: HTMLElement, errors: Map<HTMLInputElement | HTMLSelectElement, HTMLElement>): void {

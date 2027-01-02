@@ -10,6 +10,7 @@ import type { WeeklyLeaderGhost } from '@/domain/race/weeklyCupGhost'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { waitForUpdate } from '../fixtures/waitForUpdate'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const preferences: Preferences = { car: 'red', difficulty: 'hard', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true,
   playerBuilds: { ...DEFAULT_PLAYER_BUILDS, red: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.red, 'speed', 'handling') } }
@@ -18,9 +19,7 @@ const blankGhostStore: GhostStore = { load: () => null, record: () => true }
 const stockRace = { mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], car: 'red' }
 
 function cupStore() {
-  const record = new Map<string, string>()
-  return new BrowserCupRepository({ get: key => record.get(key) ?? null, set: (key, value) => { record.set(key, value); return true },
-    remove: key => record.delete(key) })
+  return new BrowserCupRepository(memoryStorage())
 }
 
 function connectedCloud(lookup: NonNullable<CloudProgressPort['fixedCupLeaderGhost']>): CloudProgressPort {

@@ -1,3 +1,4 @@
+import { outlineIcon } from '@/ui/components/outlineIcon'
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { ModalFrame } from './modalFrame'
 import type { OptionsTab, OptionsNavigation } from './optionsContracts'
@@ -15,19 +16,8 @@ const optionsTabPaths: Record<OptionsTab | 'keyboard', string> = {
 }
 
 export function optionsTabIcon(tab: OptionsTab | 'keyboard'): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.classList.add('options-tab-icon')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.9')
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  svg.setAttribute('aria-hidden', 'true')
+  const svg = outlineIcon([optionsTabPaths[tab]], '1.9', 'options-tab-icon')
   svg.setAttribute('focusable', 'false')
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  path.setAttribute('d', optionsTabPaths[tab])
-  svg.append(path)
   return svg
 }
 

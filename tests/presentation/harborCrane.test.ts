@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { zoneStampBounds } from '@/presentation/environments/zoneViewBounds'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -21,8 +22,7 @@ function craneCanvas() {
     rotate: vi.fn(), scale: vi.fn(), drawImage: vi.fn(),
     lineWidth: 1, fillStyle: '',
   }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-  vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockReturnValue(drawing)
+  mockCanvasContexts(() => drawing)
   const context = requireFixture(document.createElement('canvas').getContext('2d'))
   return { context, drawing, paints }
 }

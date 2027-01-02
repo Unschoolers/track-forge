@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { adminActivity, adminAnalyticsHandler } from '../../src/admin/adminAnalyticsRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { authorizeModerator } from '../../src/admin/adminIdentity.js'
@@ -13,8 +13,8 @@ vi.mock('../../src/admin/playerAccountMix.js', async importOriginal => ({
 }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
-const context = { error: vi.fn(), warn: vi.fn() } as unknown as InvocationContext
-const request = (method = 'GET', origin = ADMIN_ORIGIN) => ({ method, headers: new Headers({ origin }) }) as HttpRequest
+const context = testContext()
+const request = (method = 'GET', origin = ADMIN_ORIGIN) => testRequest(method, { headers: { origin } })
 
 it('adds current account types only for opted-in activity windows', async () => {
   const now = 1_800_000_000_000
@@ -60,7 +60,7 @@ it('opts in through the owner route only for accounts=1', async () => {
   vi.mocked(authorizeModerator).mockResolvedValue()
   vi.mocked(activePlayerActivity).mockResolvedValue([])
   vi.mocked(readPlayerAccountTypes).mockResolvedValue(new Map())
-  const withQuery = (query: string) => ({ ...request(), query: new URLSearchParams(query) }) as HttpRequest
+  const withQuery = (query: string) => testRequest('GET', { headers: { origin: ADMIN_ORIGIN }, query })
   const result = await adminAnalyticsHandler(withQuery('accounts=1'), context)
   expect(result.jsonBody).toMatchObject({ lastDay: { count: 0, providers: { email: 0, google: 0, guest: 0, unknown: 0 } } })
   await adminAnalyticsHandler(withQuery('accounts=0'), context)

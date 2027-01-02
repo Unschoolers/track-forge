@@ -1,31 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { KeyValueStore } from '@/application/ports/storage'
 import { BrowserDriftBestRepository } from '@/infrastructure/storage/driftBestRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
-
-class MemoryStore implements KeyValueStore {
-  readonly values = new Map<string, string>()
-  failRead = false
-  failWrite = false
-
-  get(key: string): string | null {
-    return this.values.get(key) ?? null
-  }
-
-  getChecked(key: string) {
-    return this.failRead ? { ok: false as const } : { ok: true as const, value: this.get(key) }
-  }
-
-  set(key: string, value: string): boolean {
-    if (this.failWrite) return false
-    this.values.set(key, value)
-    return true
-  }
-
-  remove(key: string): boolean {
-    return this.values.delete(key)
-  }
-}
+import { CheckedMemoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const target = { key: '["course-1","red",1]', seconds: 60 }
 const keyFor = (owner: string, key = target.key) =>
@@ -33,7 +9,7 @@ const keyFor = (owner: string, key = target.key) =>
 
 describe('BrowserDriftBestRepository', () => {
   it('stores validated owner and target scoped versioned bests and reloads them', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftBestRepository(storage)
     const result = repository.record('admin-a', target, { score: 0, elapsed: 59.5 })
 
@@ -45,7 +21,7 @@ describe('BrowserDriftBestRepository', () => {
   })
 
   it('keeps the current durable result for lower scores and exact ties without writing', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftBestRepository(storage)
     repository.record('admin-a', target, { score: 120, elapsed: 40 })
     const saved = storage.get(keyFor('admin-a'))
@@ -61,7 +37,7 @@ describe('BrowserDriftBestRepository', () => {
   })
 
   it('rejects invalid candidates and deadlines including late zero point finishes', () => {
-    const repository = new BrowserDriftBestRepository(new MemoryStore())
+    const repository = new BrowserDriftBestRepository(new CheckedMemoryStorage())
     for (const candidate of [
       { score: -1, elapsed: 1 },
       { score: 90_001, elapsed: 1 },
@@ -76,7 +52,7 @@ describe('BrowserDriftBestRepository', () => {
   })
 
   it('does not write when existing data is corrupt or the checked read is unavailable', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftBestRepository(storage)
     storage.values.set(keyFor('admin-a'), '{broken')
     expect(() => repository.record('admin-a', target, { score: 10, elapsed: 20 })).toThrow(/invalid/u)
@@ -95,7 +71,7 @@ describe('BrowserDriftBestRepository', () => {
   })
 
   it('fails explicitly when storage rejects an improved result and preserves prior data', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftBestRepository(storage)
     repository.record('admin-a', target, { score: 10, elapsed: 20 })
     const saved = storage.get(keyFor('admin-a'))
@@ -106,7 +82,7 @@ describe('BrowserDriftBestRepository', () => {
   })
 
   it('rejects invalid owners and target descriptors before accessing storage', () => {
-    const storage = new MemoryStore()
+    const storage = new CheckedMemoryStorage()
     const repository = new BrowserDriftBestRepository(storage)
     expect(() => repository.load(' ', target)).toThrow(/owner/u)
     expect(() => repository.load('admin-a', { key: '', seconds: 60 })).toThrow(/target/u)
@@ -116,7 +92,7 @@ describe('BrowserDriftBestRepository', () => {
 })
 
 it('compares against the latest local result and uses the raw time even when displayed milliseconds tie', () => {
-  const storage = new MemoryStore()
+  const storage = new CheckedMemoryStorage()
   const first = new BrowserDriftBestRepository(storage)
   const other = new BrowserDriftBestRepository(storage)
   const old = { score: 800, elapsed: 23.1 }

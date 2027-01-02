@@ -1,7 +1,8 @@
+import { fieldWithError } from './adminComponents'
 import { confirmStatus } from './adminFeedback'
 import { adminDate, adminTime } from './adminTime'
 import { adminIcon } from './adminIcons'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { announcementId } from '@/domain/progression/inbox'
 import './announcement.css'
 import { decodeLiveChallenge, type LiveChallenge } from '@/domain/progression/liveChallenge'
@@ -110,8 +111,7 @@ type AnnouncementContext = {
 export function createAnnouncementPanel(request: AdminRequest, current: () => boolean) {
   const panel = element('div', 'admin-list admin-announcements')
   const audienceLabel = element('p', 'admin-muted', 'Loading eligible players…')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const history = createUiSurface('div', 'admin-list admin-announcement-rows')
   const state: AnnouncementPanelState = { audience: undefined, busy: false, draftId: undefined, editing: undefined, validationAttempted: false }
   function setStatus(message: string, error = false, confirmed = false) {
@@ -182,16 +182,7 @@ function createAnnouncementFields() {
   cans.value = '0'
   const fieldErrors = new Map<HTMLInputElement | HTMLTextAreaElement, HTMLElement>()
   const liveChallenge = createLiveChallengeFields()
-  const label = (text: string, field: HTMLInputElement | HTMLTextAreaElement) => {
-    const node = element('label', 'admin-announcement-field', text)
-    const error = element('span', 'admin-announcement-field-error')
-    error.id = `admin-announcement-${fieldErrors.size}-error`
-    error.hidden = true
-    field.setAttribute('aria-describedby', error.id)
-    fieldErrors.set(field, error)
-    node.append(field, error)
-    return node
-  }
+  const label = fieldWithError('admin-announcement', fieldErrors)
   const composeFields = element('div', 'admin-announcement-fields')
   composeFields.append(label('Title', title), label('Message', body), label('Spray cans per player (optional, max 100)', cans),
     element('p', 'admin-muted admin-announcement-help', 'Random cans use normal rarity rules. Players claim gifts in their inbox.'))

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decodeReplayTrackExport, parseReplayTrackImport, parseSharedTrackImport, parseTrackImport, type TrackImportResult } from '@/application/library/trackImport'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
-import type { KeyValueStore } from '@/application/ports/storage'
 import { asTrackId, type Track } from '@/domain/model'
 import { courseIdentity } from '@/domain/track/courseIdentity'
 import { ROAD_DECORATIONS } from '@/domain/track/roadDecoration'
@@ -10,6 +9,7 @@ import { decodeTrack, TRACK_EXPORT_FORMAT, TRACK_EXPORT_FORMAT_VERSION } from '@
 import { serializeTrack } from '@/infrastructure/export/trackExport'
 import { BrowserTrackRepository } from '@/infrastructure/storage/trackRepository'
 import { requireFixture } from '../fixtures/requireFixture'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const legacy = { ...createStarterTrack(asTrackId('road-decoration-roundtrip'), 1), version: 7 }
 const plain = requireFixture(decodeTrack(legacy, 1))
@@ -21,15 +21,6 @@ const decorated: Track = {
   }),
 }
 
-function memoryStore(): KeyValueStore {
-  const data = new Map<string, string>()
-  return {
-    get: key => data.get(key) ?? null,
-    set: (key, value) => { data.set(key, value); return true },
-    remove: key => data.delete(key),
-  }
-}
-
 function importedTrack(result: TrackImportResult): Track {
   if (!result.ok) throw new Error(result.message)
   return result.track
@@ -37,7 +28,7 @@ function importedTrack(result: TrackImportResult): Track {
 
 describe('road decoration persistence', () => {
   it('preserves every decoration and the rest of each control point after saving and reloading', () => {
-    const storage = memoryStore()
+    const storage = memoryStorage()
     expect(new BrowserTrackRepository(storage).save(decorated)).toBe(true)
     expect(new BrowserTrackRepository(storage).find(decorated.id)?.points).toEqual(decorated.points)
   })

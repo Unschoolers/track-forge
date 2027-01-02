@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { PODIUM_CUP_START } from '../../../../src/domain/race/cupLeaderboard.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminGiftCatalogHandler } from '../../src/admin/adminGiftCatalogRoutes.js'
@@ -13,10 +13,8 @@ vi.mock('../../src/admin/adminIdentity.js', async importOriginal => ({
 }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn(() => ({ endpoint: 'test' })) }))
 vi.mock('../../src/progression/giftCatalogStore.js', () => ({ readGiftCatalog: vi.fn() }))
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (query = '', origin = ADMIN_ORIGIN) => ({
-  method: 'GET', headers: new Headers({ origin }), query: new URLSearchParams(query),
-}) as unknown as HttpRequest
+const context = testContext()
+const request = (query = '', origin = ADMIN_ORIGIN) => testRequest('GET', { headers: { origin }, query })
 
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')

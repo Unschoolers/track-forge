@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { createEffectGraphics, createLineGraphics } from '../fixtures/visualGraphics'
 import type Phaser from 'phaser'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import type { RaceEffectsState, RaceParticle, SkidMark } from '@/domain/race/effects'
 import { playerTireColors } from '@/phaser/rendering/playerTireColors'
 import { raceParticleStyle } from '@/phaser/rendering/raceParticleStyle'
@@ -39,7 +40,7 @@ it('resolves only equipped slots for a local vehicle and keeps the other slot in
 })
 
 it('colors only the local street streak and tire smoke, preserving both birth layers in graphics mode', () => {
-  const graphics = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn() }
+  const graphics = createEffectGraphics()
   const neutralSkid: SkidMark = { vehicleId: localId, start: skid.start, end: skid.end, width: 1, life: 1, maxLife: 1 }
   const brakingSmoke: RaceParticle = { kind: 'tire-smoke', vehicleId: localId, x: 0, y: 0, vx: 0, vy: 0, life: 1, maxLife: 1, size: 2 }
   const effects: RaceEffectsState = {
@@ -60,7 +61,7 @@ it('colors only the local street streak and tire smoke, preserving both birth la
 })
 
 it('renders a brighter fading trial streak without altering stock marks or adding draw calls', () => {
-  const graphics = { lineStyle: vi.fn(), lineBetween: vi.fn() }
+  const graphics = createLineGraphics()
   const target = graphics as unknown as Phaser.GameObjects.Graphics
   const trial = playerTireColors(localId, { car: 'blue' }, { car: 'blue', streaks: 'gold' })
   const halfLife = { ...skid, life: .5 }

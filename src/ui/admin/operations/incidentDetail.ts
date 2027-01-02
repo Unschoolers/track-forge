@@ -1,5 +1,5 @@
 import { incidentException } from './incidentException'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { playerRecord, validCount } from '../playerData'
 
 export type DetailRequest = (body: Record<string, unknown>) => Promise<unknown>
@@ -86,8 +86,7 @@ async function copyReport(payload: unknown, status: HTMLElement, current: () => 
 }
 
 function renderDetail(root: HTMLElement, data: NonNullable<ReturnType<typeof decodeDetail>>, summary: Record<string, unknown>, current: () => boolean) {
-  const state = element('p', 'admin-muted')
-  state.setAttribute('role', 'status')
+  const state = statusText('admin-muted')
   const list = element('ol', 'admin-occurrence-list')
   list.append(...data.occurrences.map(occurrenceRow))
   root.append(element('h4', '', 'Recent observations'),

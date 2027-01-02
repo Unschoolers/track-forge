@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 import { createGroundCellArt } from '@/presentation/environments/groundCellArt'
@@ -16,11 +17,10 @@ function setupSources() {
   const sources = Array.from({ length: GROUND_TILE_VARIANTS }, () => document.createElement('canvas'))
   vi.mocked(getEnvironmentTileImage).mockImplementation((_, variant) => requireFixture(sources[variant]))
   const drawings = new WeakMap<HTMLCanvasElement, ReturnType<typeof vi.fn<DrawImage>>>()
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-  vi.mocked(HTMLCanvasElement.prototype.getContext, { partial: true }).mockImplementation(function (this: HTMLCanvasElement) {
+  mockCanvasContexts(canvas => {
     const drawImage = vi.fn<DrawImage>()
-    const context: Pick<CanvasRenderingContext2D, 'canvas' | 'drawImage'> = { canvas: this, drawImage }
-    drawings.set(this, drawImage)
+    const context: Pick<CanvasRenderingContext2D, 'canvas' | 'drawImage'> = { canvas, drawImage }
+    drawings.set(canvas, drawImage)
     return context
   })
   return { sources, drawings }

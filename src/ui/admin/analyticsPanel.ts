@@ -1,4 +1,4 @@
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { adminMetric } from './adminComponents'
 import { comparisonChart, distributionRows } from './analyticsCharts'
 import { analyticsRate } from './analyticsInsights'
@@ -125,8 +125,7 @@ function playerReport(data: PlayerReport) {
 export function createAnalyticsPanel(request: () => Promise<unknown>, isCurrent: () => boolean): HTMLElement {
   const panel = createUiSurface('section', 'data-results admin-analytics-panel', 'dense')
   panel.setAttribute('aria-label', 'New and active players')
-  const status = element('p', 'admin-muted', 'Loading activity…')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted', 'Loading activity…')
   panel.append(status)
   void request().then(value => {
     if (!isCurrent()) return

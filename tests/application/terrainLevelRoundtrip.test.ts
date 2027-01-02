@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createTrackSigningKey, serializeSignedTrack } from '@/application/library/trackSignature'
 import { packTrack, TrackReceiver } from '@/application/multiplayer/trackTransfer'
-import type { KeyValueStore } from '@/application/ports/storage'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { BrowserTrackRepository } from '@/infrastructure/storage/trackRepository'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const terrain = {
   cellSize: 32,
@@ -17,18 +17,9 @@ const terrain = {
 }
 const track = { ...createStarterTrack(asTrackId('height-roundtrip'), 1), terrain }
 
-function memoryStore(): KeyValueStore {
-  const values = new Map<string, string>()
-  return {
-    get: key => values.get(key) ?? null,
-    set: (key, value) => { values.set(key, value); return true },
-    remove: key => values.delete(key),
-  }
-}
-
 describe('level 2 terrain persistence and sharing', () => {
   it('survives a save and reload with legacy hill and water cells intact', () => {
-    const store = memoryStore()
+    const store = memoryStorage()
     expect(new BrowserTrackRepository(store).save(track)).toBe(true)
     expect(new BrowserTrackRepository(store).find(track.id)?.terrain).toEqual(terrain)
   })

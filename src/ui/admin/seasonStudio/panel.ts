@@ -6,7 +6,7 @@ import { questLabel } from '@/ui/components/featuredQuestGoals'
 import { completedQuests, isRewardComplete, QUEST_OBJECTIVES } from '@/domain/progression/quests'
 import { createPassShortcut } from '@/ui/components/passShortcut'
 import { createRewardProgress } from '@/ui/components/rewardRow'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
 import { createSeasonPreviews, type PracticeOutcome, type SeasonPreviews } from './previews'
 import type { ReadFraming } from '@/ui/components/seasonCardScene'
@@ -59,8 +59,7 @@ function simulationControls(session: SeasonSession, advanced: boolean, update: (
   })
   cup.disabled = !session.canCompleteCup
   controls.append(finish, next, cup)
-  const status = element('p', 'season-hint')
-  status.setAttribute('role', 'status')
+  const status = statusText('season-hint')
   if (level === FORGE_PASS.levels) status.textContent = advanced && session.season.id === FORGE_PASS.id ? 'Pass complete. Santa’s Sleigh is unlocked.' : 'Pass complete.'
   else if (session.ended) status.textContent = 'New unlocks have ended. You can still use earned spins.'
   else if (complete) status.textContent = 'Today’s quests are complete. View the pass to try your rewards.'
