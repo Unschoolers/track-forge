@@ -1,7 +1,9 @@
 import type { PartyRound } from '@/application/party/partyRound'
-import type { RaceSessionSnapshot } from '@/application/race/raceSession'
+import type { FeedbackPort } from '@/application/ports/feedback'
+import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { element, createUiSurface } from '../dom'
-import { createHudChrome, type createRaceHudHeader } from '../screens/raceHudHeader'
+import { createHudChrome } from '../screens/raceHudHeader'
+import { createPartyFuse } from './partyFuse'
 import { setTextIfChanged } from '../screens/raceHudDom'
 
 function role(round: PartyRound) {
@@ -17,7 +19,7 @@ function clock(seconds: number) {
   return `${Math.floor(Math.ceil(seconds) / minutes)}:${String(Math.ceil(seconds) % minutes).padStart(digits, '0')}`
 }
 
-export const createPartyHeader: typeof createRaceHudHeader = (session, pauseRace) => {
+export function createPartyHeader(feedback: FeedbackPort, session: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
   const { hud, fps, pause, minimap } = createHudChrome(session, pauseRace)
   const position = createUiSurface('div', 'hud-card race-position party-position', 'live')
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')
@@ -32,6 +34,8 @@ export const createPartyHeader: typeof createRaceHudHeader = (session, pauseRace
   position.append(rank)
   timing.append(phase, time)
   hud.append(position, timing, pause, minimap.element, fps, notice)
+  const potato = session.snapshot().setup?.party?.state.mode === 'potato'
+  const updateFuse = potato ? createPartyFuse(hud, feedback) : undefined
   let previous = 0, until = 0
   function update(snapshot: RaceSessionSnapshot) {
     const round = snapshot.setup?.party
@@ -48,7 +52,8 @@ export const createPartyHeader: typeof createRaceHudHeader = (session, pauseRace
     setTextIfChanged(points, `${round.points} pts`)
     const hiding = s.slots.length - s.seekers.length
     const label = s.phase === 'hiding' ? 'HEAD START' : `${hiding} HIDDEN`
-    setTextIfChanged(phase, s.mode === 'potato' ? `FUSE ${Math.ceil(s.fuse)}s` : label)
+    setTextIfChanged(phase, potato ? 'MATCH' : label)
+    updateFuse?.(round)
     setTextIfChanged(time, clock(s.remaining))
   }
   return { element: hud, fps, minimap, renderRacePosition: () => undefined, renderRaceTiming: update }

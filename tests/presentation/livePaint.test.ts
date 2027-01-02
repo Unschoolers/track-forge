@@ -23,6 +23,7 @@ vi.mock('@/presentation/vehiclePaintArt', () => ({
           canvas.data.fill(0, (height - 20) * width * 4)
         }
         canvas.data[11] = 0
+        if (layer === 'factory') canvas.data[19] = 128
         if (layer === 'key') canvas.data.set([255, 220, 255], 12)
       },
       getImageData: () => ({ width, height, data: canvas.data.slice() }),
@@ -55,6 +56,27 @@ describe('Nearby body paint', () => {
     expect(paint.undo()).toBe(false)
   })
 
+  it('paints windows only for Hide, restoring factory glass on erase or undo without changing alpha', () => {
+    const hide = new LivePaint('blue', 'hide-camouflage')
+    const original = pixels(hide).slice()
+    const general = new LivePaint('blue', 'body-mask')
+    expect(hide.begin(fill, 0, 0)).toBe(true)
+    const full = pixels(hide).slice()
+    expect(full.slice(4, 8)).toEqual(full.slice(0, 4))
+    expect(full.slice(4, 8)).not.toEqual(original.slice(4, 8))
+    expect(full.slice(8, 12)).toEqual(original.slice(8, 12))
+    expect(full.slice(16, 19)).toEqual(full.slice(0, 3))
+    expect(full[19]).toBe(128)
+    expect(general.apply(hide.encode())).toBe(true)
+    expect(pixels(general).slice(4, 8)).toEqual(original.slice(4, 8))
+    expect(hide.begin({ ...fill, tool: 'erase' }, 0, 0)).toBe(true)
+    expect(pixels(hide).slice(4, 8)).toEqual(original.slice(4, 8))
+    expect(hide.undo()).toBe(true)
+    expect(pixels(hide).every((value, i) => value === full[i])).toBe(true)
+    expect(hide.undo()).toBe(true)
+    expect(pixels(hide).every((value, i) => value === original[i])).toBe(true)
+  })
+
   it('interpolates sparse swipes, erases locally and uses one undo per stroke', () => {
     const paint = new LivePaint('red')
     expect(paint.begin({ ...fill, tool: 'brush' }, .1, .5)).toBe(true)
@@ -77,8 +99,8 @@ describe('Nearby body paint', () => {
   })
 
   it('copies two-tone camo to another car without carrying local undo history', () => {
-    const sender = new LivePaint('yellow')
-    const receiver = new LivePaint('yellow')
+    const sender = new LivePaint('yellow', 'hide-camouflage')
+    const receiver = new LivePaint('yellow', 'hide-camouflage')
     expect(sender.begin({ ...fill, tool: 'camo', secondary: '#000000' }, .5, .5)).toBe(true)
     const data = sender.encode()
     const grid = new PaintGrid()

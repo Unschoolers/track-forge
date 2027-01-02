@@ -1,7 +1,7 @@
 import { clamp } from '@/domain/geometry/math'
 import type { CarId } from '@/domain/carId'
 import { PAINT_COLUMNS, PAINT_ROWS, PaintGrid } from '@/domain/party/paint'
-import { LivePaintSurface } from './livePaintSurface'
+import { LivePaintSurface, type PaintCoverage } from './livePaintSurface'
 
 export interface LiveBrush {
   readonly tool: 'brush' | 'fill' | 'camo' | 'erase'
@@ -60,7 +60,9 @@ export class LivePaint {
   private readonly history: string[] = []
   private stroke: Stroke | undefined
 
-  constructor(car: CarId) { this.surface = new LivePaintSurface(car) }
+  constructor(car: CarId, coverage: PaintCoverage = 'body-mask') {
+    this.surface = new LivePaintSurface(car, coverage)
+  }
 
   get canvas(): HTMLCanvasElement { return this.surface.canvas }
   get canUndo(): boolean { return this.history.length > 0 }

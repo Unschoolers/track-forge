@@ -27,7 +27,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'selectSeasonBackground'>
-  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'feedback' | 'geometry' | 'raceSession' | 'raceControls' | 'editorViewport' | 'readPoster' | 'homeDialogue'>
+  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'feedback' | 'raceCameraRotation' | 'geometry' | 'raceSession' | 'raceControls' | 'editorViewport' | 'readPoster' | 'homeDialogue'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   pendingFriends: InboxIndicator['pendingFriends']
@@ -78,7 +78,7 @@ function bindHomeIndicators(
 function raceActions(context: ScreenContext, state: AppSnapshot) {
   const setup = context.runtime.raceSession.snapshot().setup
   if (setup) {
-    if (setup.party) return { header: createPartyHeader }
+    if (setup.party) return { header: createPartyHeader.bind(null, context.runtime.feedback) }
     if (setup.driftTrial) return { header: createDriftHeader }
   }
   if (!state.previewOrigin && !state.arcade) return {}

@@ -8,7 +8,6 @@ import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 type Room = Pick<NearbyRace, 'localSlot' | 'party' | 'partySlots' | 'partyPose' | 'partyComplete' | 'synchronizedElapsed'>
 const HOST_SLOT = 0
 const SEND_INTERVAL = .1
-const HORN_PULSE = .65
 const MIN_PLAYERS = 2
 const STARTUP_GRACE_SECONDS = 5
 const POSE_GRACE_SECONDS = 2
@@ -18,7 +17,6 @@ export class PartyRound {
   readonly layout: ReturnType<typeof partyLayout>
   readonly local: number
   readonly paints = new Map<number, string>()
-  readonly horns = new Map<number, number>()
   private readonly drive: PartyDrive
   private readonly referee?: PartyReferee
   private readonly cleanups: (() => void)[]
@@ -41,10 +39,7 @@ export class PartyRound {
     if (this.local === HOST_SLOT) this.referee = new PartyReferee(setup, slots)
     this.cleanups = [
       room.party.onState(state => { if (!this.referee && state.mode === setup.mode) this.current = state }),
-      room.party.onHorn(slot => {
-        this.horns.set(slot, this.time + HORN_PULSE)
-        this.referee?.honk(slot, this.pose, room.synchronizedElapsed() ?? this.time)
-      }),
+      room.party.onHorn(slot => this.referee?.honk(slot, this.pose, room.synchronizedElapsed() ?? this.time)),
       room.party.onPaint((slot, data) => { this.paints.set(slot, data) }),
     ]
   }
@@ -144,7 +139,6 @@ export class PartyRound {
   destroy() {
     for (const dispose of this.cleanups.splice(0)) dispose()
     this.paints.clear()
-    this.horns.clear()
     this.sightings.length = 0
     delete this.sample
   }

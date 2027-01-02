@@ -1,8 +1,14 @@
+import type { PartyMode } from '@/domain/party/rules'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import type { RaceVehicleLayers } from './raceVehicleLayers'
 import { transformVehicleLights, vehicleScaleOnPath, type VehicleLightBuffer } from './vehicleRenderer'
+
+/** Vehicle beams, fixtures and wet-road reflections share one switch. Environment lamps are separate. */
+export function enableVehicleLights(night: boolean, mode: PartyMode | undefined): boolean {
+  return night && mode !== 'hide'
+}
 
 type Blocker = { x: number; y: number; angle: number; halfLength: number; halfWidth: number }
 
