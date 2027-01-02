@@ -1,3 +1,4 @@
+import { recordCosmosRetry } from './cosmosMetrics.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 
 function status(error: unknown): unknown {
@@ -27,6 +28,7 @@ export async function withCosmosRetry<T>(operation: () => Promise<T>): Promise<T
       const retryAfter = (error as { retryAfterInMs?: number }).retryAfterInMs
       const delay = typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : COSMOS_INITIAL_BACKOFF_MS * COSMOS_BACKOFF_MULTIPLIER ** attempt
       if (delay > COSMOS_RETRY_BUDGET_MS - waited) throw error
+      recordCosmosRetry()
       waited += delay
       await new Promise(resolve => setTimeout(resolve, delay))
     }

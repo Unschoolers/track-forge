@@ -80,3 +80,23 @@ A newer matching timestamp beyond the checked watermark makes the group unchecke
 No CI workflow automatically dismisses incidents merely because tests or deployment passed. Rollout requires the compatible API and Race Control site; no APK or database migration is required. Confirm the one-tap action, refresh, history, newer matching observation, real conditional write conflict and mobile layout after deployment.
 
 When checking Runtime after deployment, confirm the query succeeds even with zero rows. Both union inputs must retain `timestamp` as the first column through the final projection and descending sort. The API maps it to `time` after decoding.
+
+## Cosmos usage by endpoint
+
+The shared Cosmos client logs one `TF_COSMOS_V1` trace at the end of each HTTP or timer invocation that started a database request. The operation is a registered route template or timer name. Parameters, identifiers, request bodies, query text and exception messages are excluded. This adds no database writes.
+
+Run this query in Application Insights to find frequent or expensive operations and review throttling.
+
+```kusto
+traces
+| where timestamp > ago(24h) and message startswith "TF_COSMOS_V1 "
+| extend m = parse_json(substring(message, strlen("TF_COSMOS_V1 ")))
+| summarize samples=count(), attempts=sum(tolong(m.requests)),
+    observedRU=sum(todouble(m.requestCharge)), missingCharges=sum(tolong(m.missingCharges)),
+    throttles=sum(tolong(m.throttles)), sdkRetries=sum(tolong(m.sdkRetries)),
+    applicationRetries=sum(tolong(m.applicationRetries)), p95Ms=percentile(todouble(m.durationMs), 95)
+    by operation=tostring(m.operation)
+| order by observedRU desc
+```
+
+`durationMs` measures the whole handler. Attempts include SDK retries and can include metadata requests. The SDK retry count tracks repeat attempts with the same request context. Application retries count retries scheduled by `withCosmosRetry`. A 429 can contribute to both a throttle and a retry. Charges are summed from valid response headers, including errors. Missing or invalid headers and requests still pending at handler exit count as unknown. Sampling and log filtering can omit invocations. Compare equivalent traffic windows and check Azure's service metrics for total consumption.

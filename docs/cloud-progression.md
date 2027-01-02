@@ -231,6 +231,8 @@ Online-only cutover: activity submissions require `economyProtocol: 1`. Previous
 
 ## Connect once, synchronize by default
 
+Overlapping inventory reads share one in-flight GET within the current account and rehearsal. Each caller can cancel independently. The transport is cancelled when the last caller leaves. Completion or failure clears the shared read. Explicit refreshes after completion still go to the server. Account changes and the start and end of authenticated writes prevent a later refresh from joining an older read. Existing generation and revision checks still decide whether a response may update state.
+
 Interactive Google connection from the welcome screen or Options > Profile also enables private device synchronization when the verified account supports it. The connection UI discloses which private library data is synchronized before the user connects. Consent is persisted against the verified account before queuing the Phase 3 coordinator; library work waits until idle home, so no second Enable sync confirmation is needed. Returning users who silently restore or explicitly reconnect the same remembered subject keep their existing setting, including an explicit opt-out. Existing installations without stored consent are not silently opted in on upgrade (the old preference cannot distinguish an explicit disable from never enabling); they can use Enable sync once or disconnect and explicitly connect again. Disable automatic sync remains available in Diagnostics. No public publishing, inventory import, account merging, or backend configuration change.
 
 ### First cloud save

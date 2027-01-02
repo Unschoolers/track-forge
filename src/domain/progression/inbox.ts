@@ -7,6 +7,7 @@ import { decodeLiveChallenge, type LiveChallenge } from './liveChallenge.js'
 
 export const INBOX_RETENTION_MS = 90 * 86_400_000
 export const INBOX_PAGE_SIZE = 20
+const MAX_UNREAD_COUNT = 8
 
 export type InboxEvent =
   | TrackChallengeEvent
@@ -32,6 +33,30 @@ export interface InboxPage {
   /** Saturates at eight; the UI renders eight as 8+. */
   readonly unread: number
   readonly nextBefore?: string
+}
+
+/** A missing count remains unknown when only one source is available. */
+export interface InboxBadge {
+  readonly unread?: number
+  readonly pendingGiftCount?: number
+}
+
+function isInboxObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isUnreadCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_UNREAD_COUNT
+}
+
+export function decodeInboxBadge(value: unknown): InboxBadge | null {
+  if (!isInboxObject(value)) return null
+  const { unread, pendingGiftCount } = value
+  const badge = {
+    ...(isUnreadCount(unread) ? { unread } : {}),
+    ...(typeof pendingGiftCount === 'number' && Number.isSafeInteger(pendingGiftCount) && pendingGiftCount >= 0 ? { pendingGiftCount } : {}),
+  }
+  return badge.unread === undefined && badge.pendingGiftCount === undefined ? null : badge
 }
 
 export function inboxAction(event: InboxEvent): InboxAction | undefined {
@@ -94,18 +119,23 @@ export function decodeInboxMessage(value: unknown): InboxMessage | null {
   return { id: v.id, event, createdAt: v.createdAt, readAt: v.readAt }
 }
 
-export function decodeInboxPage(value: unknown): InboxPage | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const v = value as Record<string, unknown>
-  if (!Array.isArray(v.items) || v.items.length > INBOX_PAGE_SIZE ||
-      typeof v.unread !== 'number' || !Number.isInteger(v.unread) || v.unread < 0 || v.unread > 8) return null
+function decodeOrderedMessages(rows: readonly unknown[]): InboxMessage[] | null {
   const items: InboxMessage[] = []
-  for (const raw of v.items) {
+  for (const raw of rows) {
     const item = decodeInboxMessage(raw)
     const previous = items.at(-1)
     if (!item || (previous && previous.id <= item.id)) return null
     items.push(item)
   }
+  return items
+}
+
+export function decodeInboxPage(value: unknown): InboxPage | null {
+  if (!isInboxObject(value)) return null
+  const v = value
+  if (!Array.isArray(v.items) || v.items.length > INBOX_PAGE_SIZE || !isUnreadCount(v.unread)) return null
+  const items = decodeOrderedMessages(v.items)
+  if (!items) return null
   if (v.nextBefore !== undefined && (!inboxId(v.nextBefore) || v.nextBefore !== items.at(-1)?.id)) return null
   return { items, unread: v.unread, ...(typeof v.nextBefore === 'string' ? { nextBefore: v.nextBefore } : {}) }
 }

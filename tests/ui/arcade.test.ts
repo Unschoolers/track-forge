@@ -13,7 +13,7 @@ import { createPauseModal } from '@/ui/modals/pauseModal'
 import { showEditorMenu } from '@/ui/editor/showEditorMenu'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { starterLevel } from '@/domain/playground/levels'
-import type { ArcadeCard, ArcadeDraft } from '@/domain/playground/arcade'
+import type { ArcadeBoard, ArcadeCard, ArcadeDraft } from '@/domain/playground/arcade'
 import { menuCloud } from '../../qa/visual/menus/cloudFixture'
 import { menuState, noop } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -39,6 +39,7 @@ function deferred<T>() {
 function api() {
   return {
     publishedDrafts: async () => [], active: () => true, ranked: () => true, catalog: vi.fn(async (): Promise<readonly ArcadeCard[]> => [card]),
+    opening: vi.fn(async (): Promise<{ level: typeof level; board: ArcadeBoard | null }> => ({ level, board })),
     course: vi.fn(async () => level), board: vi.fn(async () => board), stage: vi.fn(async () => draft),
     submit: vi.fn(async () => ({ ...board, best: score })),
   }
@@ -138,11 +139,20 @@ describe('Arcade play', () => {
     expect(action(home, 'home-arcade').textContent).toContain('Mini Games')
     expect(action(home, 'home-arcade').textContent).toContain('1 game available')
     expect(port.dispatch).not.toHaveBeenCalled()
-    expect(client.course).not.toHaveBeenCalled()
+    expect(client.opening).not.toHaveBeenCalled()
     action(home, 'home-arcade').click()
     action(home, 'home-arcade').click()
     await vi.waitFor(() => expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-arcade', card }))
     expect(port.dispatch).toHaveBeenCalledOnce()
+    const panel = requireFixture(launcher.panel)
+    const view = panel.show({ type: 'arcade', card }, port, geometry, noop)
+    await vi.waitFor(() => expect(action(view.element, 'arcade-play').disabled).toBe(false))
+    expect(view.element.querySelector('.cup-hero-podium-score')?.textContent).toBe('10.045s')
+    expect(client.catalog).toHaveBeenCalledOnce()
+    expect(client.opening).toHaveBeenCalledExactlyOnceWith(card, expect.any(AbortSignal))
+    expect(client.course).not.toHaveBeenCalled()
+    expect(client.board).not.toHaveBeenCalled()
+    view.dispose()
     stop?.()
     const restored = render()
     expect(action(restored, 'home-mode-arcade').getAttribute('aria-pressed')).toBe('true')
@@ -162,6 +172,39 @@ describe('Arcade play', () => {
     stop?.()
     expect(launcher.bind(noop, cloud, port, { ...menuState(), mode: 'race' })).toBeUndefined()
     expect(client.catalog).toHaveBeenCalledTimes(3)
+  })
+
+  it('lets the selected course play while its standings are unavailable', async () => {
+    const client = api()
+    client.opening.mockResolvedValueOnce({ level, board: null })
+    const panel = new ArcadePanel(client, [card])
+    const port = controller()
+    const view = panel.show({ type: 'arcade', card }, port, geometry, noop)
+    const play = action(view.element, 'arcade-play')
+    expect(play.disabled).toBe(true)
+    await vi.waitFor(() => expect(view.element.textContent).toContain('Leaderboard unavailable.'))
+    expect(play.disabled).toBe(false)
+    play.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'play-arcade', card, level, car: menuState().preferences.car })
+    expect(client.opening).toHaveBeenCalledOnce()
+    expect(client.course).not.toHaveBeenCalled()
+    expect(client.board).not.toHaveBeenCalled()
+    view.dispose()
+  })
+
+  it('ignores a combined reply when the opening account changed', async () => {
+    let active = true
+    const client = { ...api(), active: () => active }
+    const pending = deferred<Awaited<ReturnType<typeof client.opening>>>()
+    client.opening.mockReturnValueOnce(pending.promise)
+    const panel = new ArcadePanel(client, [card])
+    const view = panel.show({ type: 'arcade', card }, controller(), geometry, noop)
+    active = false
+    pending.resolve({ level, board })
+    await vi.waitFor(() => expect(view.element.dataset.check).toBe('expired'))
+    expect(action(view.element, 'arcade-play').disabled).toBe(true)
+    expect(view.element.querySelector('.cup-track-row')).toBeNull()
+    view.dispose()
   })
 
   it('retains the Arcade car, refreshes its Race setup after Garage and keeps Tune and Appearance separate', async () => {
@@ -229,6 +272,7 @@ describe('Arcade play', () => {
     await vi.waitFor(() => expect(client.submit).toHaveBeenCalledOnce())
     expect(view.element.querySelector('[data-action="arcade-submit"]')).toBeNull()
     expect(client.board).not.toHaveBeenCalled()
+    expect(client.opening).not.toHaveBeenCalled()
     expect(play.disabled).toBe(true)
     expect(action(view.element, 'car-red').getAttribute('aria-pressed')).toBe('true')
     const changeCar = action(view.element, 'car-green')
@@ -348,7 +392,8 @@ describe('Arcade play', () => {
     const view = panel.show({ type: 'arcade', card, result: { remaining: 0, count: 1, collected: new Set<number>(), outcome: 'complete' } }, controller(), geometry, noop)
     await vi.waitFor(() => expect(action(view.element, 'arcade-play').disabled).toBe(false))
     expect(client.submit).not.toHaveBeenCalled()
-    expect(client.board).toHaveBeenCalledOnce()
+    expect(client.opening).toHaveBeenCalledOnce()
+    expect(client.board).not.toHaveBeenCalled()
     view.dispose()
   })
 })

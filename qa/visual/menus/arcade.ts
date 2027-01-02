@@ -55,11 +55,13 @@ type Preview = 'scores' | 'best' | 'standings' | 'loading' | 'empty' | 'verifyin
 export function arcadePreview(mode: Preview = 'scores') {
   const card = mode === 'empty' ? bomb : mode === 'scores' || mode === 'standings' || mode === 'loading' ? rush : jump
   const live = [bomb, rush, jump]
+  const board = (item: ArcadeCard) => mode === 'empty' ? { revision: item.revision, entries: [] } : results(item)
   const panel = new ArcadePanel({
     active: () => true, ranked: () => true,
     catalog: async () => live,
-    course: async item => mode === 'loading' ? new Promise<never>(noop) : previewCourse(item),
-    board: async item => mode === 'empty' ? { revision: item.revision, entries: [] } : results(item),
+    opening: async item => mode === 'loading' ? new Promise<never>(noop) : { level: previewCourse(item), board: board(item) },
+    course: async item => previewCourse(item),
+    board: async item => board(item),
     publishedDrafts: unavailable, stage: unavailable,
     submit: async item => {
       if (mode === 'retry') throw new Error('Preview offline')

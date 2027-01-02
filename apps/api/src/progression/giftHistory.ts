@@ -133,6 +133,14 @@ async function pendingGiftCount(config: ApiConfig, userId: string, now: number, 
   return count
 }
 
+export async function listPendingGiftCount(
+  config: ApiConfig, userId: string, now: number, options: { version: GiftProtocolVersion; includeLightTrails: boolean },
+): Promise<number> {
+  if (!await requireHistoryAccess(config, userId)) return 0
+  const count = await pendingGiftCount(config, userId, now, options.version, options.includeLightTrails)
+  return await requireHistoryAccess(config, userId) ? count : 0
+}
+
 interface GiftHistoryOptions {
   readonly version: GiftProtocolVersion
   readonly includePendingCount?: boolean

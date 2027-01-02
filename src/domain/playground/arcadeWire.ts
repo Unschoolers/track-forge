@@ -64,3 +64,13 @@ export function decodeArcadeBoard(value: unknown, revision: string): ArcadeBoard
   }
   return { revision, entries: value.entries, ...(value.best ? { best: value.best } : {}) }
 }
+
+export function decodeArcadeOpening(value: unknown, expected: ArcadeCard) {
+  if (!record(value) || !('board' in value)) throw new Error('Invalid Arcade opening.')
+  const level = decodeArcadeLevel(value.course, expected)
+  try {
+    return { level, board: value.board === null ? null : decodeArcadeBoard(value.board, expected.revision) }
+  } catch {
+    return { level, board: null }
+  }
+}

@@ -3,7 +3,7 @@ import { decodeGiftHistoryPage, decodeGiftView } from '../../../../src/domain/pr
 import { requireAccountNotDeleting } from '../../src/account/accountDeletionStore.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../../src/infrastructure/config.js'
-import { giftHistoryPage, listGiftHistory, publicGift } from '../../src/progression/giftHistory.js'
+import { giftHistoryPage, listGiftHistory, listPendingGiftCount, publicGift } from '../../src/progression/giftHistory.js'
 import { createPaintGift } from '../../src/progression/paintGiftRecord.js'
 import { createProgress } from '../../src/progression/progress.js'
 import { readProgress } from '../../src/progression/repository.js'
@@ -184,4 +184,38 @@ it('hides Light trails gifts from older v2 clients before paging and counting', 
   expect(giftHistoryPage([trail, old], userId, now, 2, false).items.map(item => item.key)).toEqual([old.key])
   await expect(listGiftHistory(config, userId, now, legacy.nextCursor, { version: 2, includeLightTrails: true })).rejects.toMatchObject({ status: 400 })
   await expect(listGiftHistory(config, userId, now, current.nextCursor, { version: 2, includeLightTrails: false })).rejects.toMatchObject({ status: 400 })
+})
+
+it.each([
+  { version: 1, includeLightTrails: false, shop: false, filterTrails: false },
+  { version: 2, includeLightTrails: false, shop: true, filterTrails: true },
+  { version: 2, includeLightTrails: true, shop: true, filterTrails: false },
+] as const)('reads only the filtered pending aggregate for $version / Light trails $includeLightTrails', async options => {
+  fetchAll.mockResolvedValue({ resources: [42] })
+  await expect(listPendingGiftCount(config, userId, now, options)).resolves.toBe(42)
+  expect(query).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    query: expect.stringContaining('SELECT VALUE COUNT(1)'),
+    parameters: expect.arrayContaining([{ name: '@issued', value: 'issued' }, { name: '@now', value: now }]),
+  }), { partitionKey: userId })
+  const spec = query.mock.calls[0]?.[0]
+  expect(spec.query.includes('@shop')).toBe(options.shop)
+  expect(spec.query.includes('c.shopKey.item != @lightTrails')).toBe(options.filterTrails)
+  expect(fetchNext).not.toHaveBeenCalled()
+  expect(fetchAll).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(requireAccountNotDeleting).mock.calls).toEqual([[config, userId], [config, userId]])
+  expect(readProgress).toHaveBeenCalledTimes(2)
+})
+
+it('never queries gifts for a missing or deletion-pending owner and never returns counts after deletion', async () => {
+  const options = { version: 2, includeLightTrails: true } as const
+  vi.mocked(readProgress).mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...player, accountDeletionRequestedAt: now })
+  await expect(listPendingGiftCount(config, userId, now, options)).resolves.toBe(0)
+  await expect(listPendingGiftCount(config, userId, now, options)).rejects.toMatchObject({ status: 410 })
+  expect(query).not.toHaveBeenCalled()
+  vi.mocked(readProgress).mockResolvedValueOnce(player).mockResolvedValueOnce({ ...player, accountDeletionRequestedAt: now })
+  fetchAll.mockResolvedValue({ resources: [42] })
+  await expect(listPendingGiftCount(config, userId, now, options)).rejects.toMatchObject({ status: 410 })
+  expect(fetchAll).toHaveBeenCalledTimes(1)
+  expect(fetchNext).not.toHaveBeenCalled()
 })

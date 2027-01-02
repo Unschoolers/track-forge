@@ -24,7 +24,7 @@ import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './r
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
 import { validDriftRules } from '@/domain/race/driftRules'
-import type { InboxPage } from '@/domain/progression/inbox'
+import type { InboxBadge, InboxPage } from '@/domain/progression/inbox'
 import { decodeLiveEvents, decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
 export { decodeLiveEventProgress } from '@/domain/progression/liveEventProgress'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
@@ -336,6 +336,7 @@ export interface CloudProgressPort {
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   inbox?(before?: string, signal?: AbortSignal, unreadOnly?: boolean): Promise<InboxPage>
+  inboxBadge?(signal?: AbortSignal): Promise<InboxBadge>
   friends?(signal?: AbortSignal): Promise<readonly Friend[]>
   findFriend?(name: string, signal?: AbortSignal): Promise<string>
   requestFriend?(name: string, signal?: AbortSignal): Promise<void>

@@ -1,6 +1,6 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
-import type { Container } from '@azure/cosmos'
+import type { Container, PatchOperationInput } from '@azure/cosmos'
 import { cosmosContainer } from '../infrastructure/cloudCosmos.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
@@ -12,7 +12,7 @@ import { decodeCatalogPreview, type TrackCatalogPreview } from '../../../../src/
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator } from '../../../../src/domain/community/publicContentPolicy.js'
 import { creatorSafetyKey, type PublicContentSafety, type ReportInput } from '../moderation/publicContentSafety.js'
 import { normalizeDisplayName } from '../../../../src/domain/track/trackCreator.js'
-import { classifyGhostDuration, isTrackShortCode, normalizeTrackTags, type TrackTagId } from '../../../../src/domain/track/trackDiscovery.js'
+import { classifyGhostDuration, isTrackShortCode, MAX_MARKETPLACE_SEARCH_CHARS, normalizeTrackTags, type TrackTagId } from '../../../../src/domain/track/trackDiscovery.js'
 import type { DriftRules, RouteKind } from '../../../../src/domain/model.js'
 import { verifyDriftPublication } from './driftPublicationWorker.js'
 
@@ -71,6 +71,7 @@ export interface PublicTrackRow {
   readonly _etag?: string
 }
 export type PublicTrackMetadata = Omit<PublicTrackRow, 'payload' | '_etag'>
+type VoteVisibility = (row: PublicTrackMetadata) => Promise<boolean>
 type PublicTrackDiscovery = Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags' | 'routeKind' | 'drift'>
 interface PublicTrackPublication {
   author: string
@@ -94,7 +95,7 @@ export interface TrackMarketplaceStore {
   hide?(trackId: string, revision: string): Promise<void>
   readReviewMetadata?(trackId: string): Promise<Pick<PublicTrackRow, 'name' | 'author' | 'revision' | 'moderated'> | undefined>
   readVote(userId: string, row: PublicTrackMetadata): Promise<PublicTrackVote>
-  vote(userId: string, trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackRow>
+  vote(userId: string, trackId: string, revision: string, value: PublicTrackVote, visible: VoteVisibility): Promise<PublicTrackMetadata>
 }
 
 export function publicTrackId(userId: string, localTrackId: string): string {
@@ -190,23 +191,34 @@ Promise<{ readonly author: string; readonly authorVerified: boolean; readonly va
       tags: normalizeTrackTags(validation.track.tags) } }
 }
 
+function validateCatalogFilters(search: string, filters: PublicTrackFilters): void {
+  if (search.length > MAX_MARKETPLACE_SEARCH_CHARS) throw new HttpError(HTTP_STATUS.badRequest, 'Search is too long.')
+  if (filters.duration !== undefined && !['short', 'medium', 'long'].includes(filters.duration)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ghost duration filter.')
+  if (filters.tags !== undefined && (!filters.tags.length || !normalizeTrackTags(filters.tags))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track tag filter.')
+  if (filters.environment !== undefined && !/^[a-z0-9-]{1,32}$/.test(filters.environment)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid environment filter.')
+}
+
 /** Authenticated public catalog operations. Public content contains only rows explicitly published by their owner. */
 export class TrackMarketplace {
   constructor(private readonly store: TrackMarketplaceStore,
     private readonly validate: typeof validatePublication = validatePublication,
     private readonly safety?: PublicContentSafety) {}
-  private async visible(viewer: string, row: PublicTrackMetadata, blocked?: ReadonlySet<string>,
-    authorChecks?: Map<string, Promise<boolean>>): Promise<boolean> {
+  private async visible(viewer: string, row: PublicTrackMetadata): Promise<boolean> {
     if (row.moderated) return false
     if (!this.safety) return true
     const key = creatorSafetyKey(row.userId)
-    if (blocked?.has(key) || (!blocked && (await this.safety.blocked(viewer)).some(entry => entry.key === key))) return false
-    let pending = authorChecks?.get(key)
-    if (!pending) {
-      pending = this.safety.suspended(key)
-      authorChecks?.set(key, pending)
-    }
-    return !await pending
+    if ((await this.safety.blocked(viewer)).some(entry => entry.key === key)) return false
+    return !await this.safety.suspended(key)
+  }
+  private async visibleCatalogRows(viewer: string, rows: readonly PublicTrackMetadata[]): Promise<readonly PublicTrackMetadata[]> {
+    const candidates = rows.filter(row => !row.moderated)
+    if (!this.safety || !candidates.length) return candidates
+    const blocked = new Set((await this.safety.blocked(viewer)).map(entry => entry.key))
+    const unblocked = candidates.map(row => ({ row, key: creatorSafetyKey(row.userId) }))
+      .filter(({ key }) => !blocked.has(key))
+    if (!unblocked.length) return []
+    const suspended = await this.safety.suspendedAmong([...new Set(unblocked.map(({ key }) => key))])
+    return unblocked.filter(({ key }) => !suspended.has(key)).map(({ row }) => row)
   }
   async report(viewer: string, trackId: string, input: ReportInput, now: number) {
     if (!isDigest(trackId)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
@@ -259,27 +271,18 @@ export class TrackMarketplace {
     return { ...page, creatorOf: anchor }
   }
   async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
-    if (search.length > 128) throw new HttpError(HTTP_STATUS.badRequest, 'Search is too long.')
-    if (filters.duration !== undefined && !['short', 'medium', 'long'].includes(filters.duration)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ghost duration filter.')
-    if (filters.tags !== undefined && (!filters.tags.length || filters.tags.length > 3 || !normalizeTrackTags(filters.tags))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track tag filter.')
-    if (filters.environment !== undefined && !/^[a-z0-9-]{1,32}$/.test(filters.environment)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid environment filter.')
+    validateCatalogFilters(search, filters)
     const page = await this.store.list(cursor, sort, search.trim(), filters)
     if (filters.creatorOwner && page.rows.some(row => row.userId !== filters.creatorOwner)) throw new Error('Creator catalog scope mismatch.')
-    const blocked = new Set((await this.safety?.blocked(userId) ?? []).map(entry => entry.key))
-    const checks = new Map<string, Promise<boolean>>()
-    const visible = await Promise.all(page.rows.map(row => this.visible(userId, row, blocked, checks)))
-    const items = await Promise.all(page.rows.filter((_, index) => visible[index]).map(async row => listing(row, userId, row.userId === userId ? 0 : await this.store.readVote(userId, row))))
+    const visible = await this.visibleCatalogRows(userId, page.rows)
+    const items = await Promise.all(visible.map(async row => listing(row, userId, row.userId === userId ? 0 : await this.store.readVote(userId, row))))
     return { items, ...(page.cursor ? { cursor: page.cursor } : {}) }
   }
   async vote(userId: string, trackId: string, revision: unknown, value: unknown): Promise<PublicTrackListing> {
     if (!isDigest(trackId) || !isDigest(revision) || (value !== -1 && value !== 0 && value !== 1)) {
       throw new HttpError(HTTP_STATUS.badRequest, 'Invalid track vote.')
     }
-    if (this.safety) {
-      const current = await this.store.read(trackId)
-      if (!current || !await this.visible(userId, current)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
-    }
-    const row = await this.store.vote(userId, trackId, revision, value)
+    const row = await this.store.vote(userId, trackId, revision, value, current => this.visible(userId, current))
     return listing(row, userId, value)
   }
   /** Internal ranked authorization. The current publication, not a downloaded
@@ -419,10 +422,10 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     async readVote(userId, row) {
       if (row.score === undefined && row.voteEpoch === undefined) return 0
       const vote = await readPublicVote(container, userId, row.trackId)
-      return vote?.epoch === (row.voteEpoch ?? row.trackId) ? vote.value : 0
+      return voteForEpoch(vote, row.voteEpoch ?? row.trackId)
     },
-    async vote(userId, trackId, revision, value) {
-      const row = await changePublicTrackVote(container, userId, trackId, value, revision)
+    async vote(userId, trackId, revision, value, visible) {
+      const row = await changePublicTrackVote(container, userId, trackId, value, { revision, visible })
       if (!row) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
       return row
     },
@@ -621,6 +624,13 @@ interface PublicVoteRow {
   readonly value: -1 | 1
   readonly _etag?: string
 }
+interface PublicVoteTarget {
+  revision: string
+  visible: VoteVisibility
+}
+type VotePublication = PublicTrackMetadata & Pick<PublicTrackRow, '_etag'>
+type VoteScoreUpdate = Pick<Required<PublicTrackMetadata>, 'score' | 'voteEpoch'>
+
 export function publicTrackVoteId(userId: string): string {
   return digest(JSON.stringify(['public-track-vote', userId]))
 }
@@ -641,46 +651,54 @@ export function publicTrackVoteScore(score: number, previous: PublicTrackVote, n
   return result
 }
 
+function voteForEpoch(vote: PublicVoteRow | null, epoch: string): PublicTrackVote {
+  return vote?.epoch === epoch ? vote.value : 0
+}
+
 /** The listing and one per-account vote share the track partition. ETag plus
  * transactional batch makes an absolute vote idempotent, including retries. */
 async function changePublicTrackVote(container: Container, userId: string, trackId: string,
-  value: PublicTrackVote, revision?: string): Promise<PublicTrackRow | null> {
+  value: PublicTrackVote, target?: PublicVoteTarget): Promise<PublicTrackMetadata | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const vote = await readPublicVote(container, userId, trackId)
-    const row = await readPublishedTrack(container, trackId)
-    if (row && (row.kind !== 'public-track' || row.trackId !== trackId || !row._etag)) throw new Error('Invalid published track.')
-    validateVoteTarget(row, userId, revision)
+    const row = await readVotePublication(container, trackId)
+    await validateVoteTarget(row, userId, target)
     const epoch = row?.voteEpoch ?? trackId
-    const previous = vote && vote.epoch === epoch && row ? vote.value : 0
-    if (previous === value && (!vote || previous !== 0)) return row ?? null
-    const next = row && previous !== value ? { ...row, score: publicTrackVoteScore(row.score ?? 0, previous, value), voteEpoch: epoch } : undefined
+    const previous = row ? voteForEpoch(vote, epoch) : 0
+    if (previous === value && previous !== 0) return row ?? null
+    const next = row && previous !== value ? { score: publicTrackVoteScore(row.score ?? 0, previous, value), voteEpoch: epoch } : undefined
     const outcome = await commitTrackVote(container, userId, trackId, { vote, value, epoch, row, next })
     if (outcome !== undefined) return outcome
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Track votes changed. Please retry.')
 }
 
-async function readPublishedTrack(container: Container, trackId: string): Promise<PublicTrackRow | undefined> {
-  try { return (await withCosmosRetry(() => container.item('published', trackId).read<PublicTrackRow>())).resource }
-  catch (error) { if (isNotFoundError(error)) return undefined; throw error }
+async function readVotePublication(container: Container, trackId: string): Promise<VotePublication | undefined> {
+  const result = await withCosmosRetry(() => container.items.query<VotePublication>({
+    query: `SELECT ${publicTrackFields},c._etag FROM c WHERE c.id = @id`,
+    parameters: [{ name: '@id', value: 'published' }],
+  }, { partitionKey: trackId, maxItemCount: 1 }).fetchAll())
+  const row = result.resources[0]
+  if (row && (row.kind !== 'public-track' || row.trackId !== trackId || !row._etag)) throw new Error('Invalid published track.')
+  return row
 }
 
-function validateVoteTarget(row: PublicTrackRow | undefined, userId: string, revision?: string): void {
-  if (revision === undefined) return
-  if (!row || row.moderated) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
+async function validateVoteTarget(row: PublicTrackMetadata | undefined, userId: string, target?: PublicVoteTarget): Promise<void> {
+  if (!target) return
+  if (!row || row.moderated || !await target.visible(row)) throw new HttpError(HTTP_STATUS.notFound, 'Public track not found.')
   if (row.userId === userId) throw new HttpError(HTTP_STATUS.forbidden, 'You cannot vote for your own track.')
-  if (row.revision !== revision) throw new HttpError(HTTP_STATUS.conflict, 'Track was updated. Refresh the market.')
+  if (row.revision !== target.revision) throw new HttpError(HTTP_STATUS.conflict, 'Track was updated. Refresh the market.')
 }
 
 interface VoteCommit {
   vote: PublicVoteRow | null
   value: PublicTrackVote
   epoch: string
-  row: PublicTrackRow | undefined
-  next: PublicTrackRow | undefined
+  row: VotePublication | undefined
+  next: VoteScoreUpdate | undefined
 }
 async function commitTrackVote(container: Container, userId: string, trackId: string,
-  { vote, value, epoch, row, next }: VoteCommit): Promise<PublicTrackRow | null | undefined> {
+  { vote, value, epoch, row, next }: VoteCommit): Promise<PublicTrackMetadata | null | undefined> {
   const voteDocument = { id: publicTrackVoteId(userId), trackId, userId, kind: 'public-track-vote', epoch, value }
   const operation = voteOperation(vote, voteDocument, value)
   if (!operation) return row ?? null
@@ -702,21 +720,24 @@ function voteOperation(vote: PublicVoteRow | null, document: { id: string; track
     : { operationType: 'Replace' as const, id: vote.id, ifMatch: etag, resourceBody: document }
 }
 
-function publicationVoteOperation(next: PublicTrackRow, etag: string | undefined) {
+function publicationVoteOperation({ score, voteEpoch }: VoteScoreUpdate, etag: string | undefined): PatchOperationInput {
   if (!etag) throw new Error('Invalid published track.')
-  const { drift, ...row } = next
-  return { operationType: 'Replace' as const, id: 'published', ifMatch: etag,
-    resourceBody: { ...row, ...(drift ? { drift: { ...drift } } : {}), payload: { ...row.payload } } }
+  return { operationType: 'Patch', id: 'published', ifMatch: etag, resourceBody: { operations: [
+    { op: 'set', path: '/score', value: score },
+    { op: 'set', path: '/voteEpoch', value: voteEpoch },
+  ] } }
 }
 
+const FIRST_REDIRECT_STATUS = 300
+
 async function applyTrackVoteBatch(container: Container, trackId: string, operation: NonNullable<ReturnType<typeof voteOperation>>,
-  row: PublicTrackRow | undefined, next: PublicTrackRow | undefined): Promise<PublicTrackRow | null | undefined> {
+  row: VotePublication | undefined, next: VoteScoreUpdate | undefined): Promise<PublicTrackMetadata | null | undefined> {
   const etag = row?._etag
   const operations = [operation, ...(next ? [publicationVoteOperation(next, etag)] : [])]
-  const result = await container.items.batch(operations, trackId)
+  const result = await container.items.batch(operations, trackId, { contentResponseOnWriteEnabled: false })
   const statuses = result.result?.map(item => item.statusCode) ?? []
-  if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return next ?? row ?? null
-  if (statuses.some(code => code === 404 || code === 409 || code === 412)) return undefined
+  if (statuses.length === operations.length && statuses.every(code => code >= HTTP_STATUS.ok && code < FIRST_REDIRECT_STATUS)) return row ? { ...row, ...next } : null
+  if (statuses.some(code => code === HTTP_STATUS.notFound || code === HTTP_STATUS.conflict || code === HTTP_STATUS.preconditionFailed)) return undefined
   throw new Error(`Public vote transaction failed: ${statuses.join(',')}`)
 }
 
@@ -731,7 +752,8 @@ export async function erasePublicTrackVote(container: Container, userId: string,
   await changePublicTrackVote(container, userId, trackId, 0)
 }
 
-const catalogProjection = 'SELECT c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch,c.preview,c.shortCode,c.ghostTime,c.routeKind,c.drift,c.tags,c.discoveryVersion,c.moderated FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.moderated) OR c.moderated = false)'
+const publicTrackFields = 'c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch,c.preview,c.shortCode,c.ghostTime,c.routeKind,c.drift,c.tags,c.discoveryVersion,c.moderated'
+const catalogProjection = `SELECT ${publicTrackFields} FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.moderated) OR c.moderated = false)`
 const topPhases = [
   ' AND c.score > 0 ORDER BY c.score DESC',
   ' AND (NOT IS_DEFINED(c.score) OR c.score = 0) ORDER BY c.publishedAt DESC',

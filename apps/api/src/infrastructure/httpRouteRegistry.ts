@@ -11,8 +11,10 @@ export function canonicalHttpRoute(name: string, route?: string): string {
   return `/api/${template.replace(/\{[a-z0-9_]+\}/g, '{id}')}`
 }
 
-export function recordHttpRoute(name: string, route?: string): void {
-  routes.add(canonicalHttpRoute(name, route))
+export function recordHttpRoute(name: string, route?: string): string {
+  const template = canonicalHttpRoute(name, route)
+  routes.add(template)
+  return template
 }
 
 export function registeredHttpRoutes(): readonly string[] {
