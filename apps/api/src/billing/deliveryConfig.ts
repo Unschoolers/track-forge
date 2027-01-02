@@ -15,7 +15,7 @@ export function playSettings(config: ApiConfig) {
   const mode = billingMode(config)
   const encryptionKey = billingRetryKey()
   const { GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL: clientEmail, GOOGLE_PLAY_SERVICE_ACCOUNT_PRIVATE_KEY: privateKey } = process.env
-  if (!mode || !clientEmail || !privateKey || !encryptionKey) return
+  if (!mode || !clientEmail || !privateKey || !encryptionKey || !products.some(product => product.playProductId)) return
   return { encryptionKey, play: { clientEmail, privateKey, ...(mode === 'test' ? { testMode: true } : {}) } }
 }
 

@@ -60,10 +60,11 @@ async function outstanding(config: ApiConfig, userId: string, provider: BillingP
 export async function catalog(config: ApiConfig, userId: string, provider: string | null) {
   if (!billingActive() || !providerAvailable(config, provider)) return { offers: [] }
   const sale = await sales(config, userId)
-  const premium = sale.products.find(item => item.kind === 'premium')
-  const pending = await outstanding(config, userId, provider, premium?.seasonId)
   const play = provider === 'play'
-  const offers = sale.products.map(({ id, kind, playProductId, ...values }) => {
+  const offered = sale.products.filter(product => !play || product.playProductId)
+  const premium = offered.find(item => item.kind === 'premium')
+  const pending = await outstanding(config, userId, provider, premium?.seasonId)
+  const offers = offered.map(({ id, kind, playProductId, ...values }) => {
     const reward = 'coins' in values ? { coins: values.coins } : { seasonId: values.seasonId }
     return { id, kind, ...reward, ...(play ? { playProductId } : {}) }
   })
@@ -130,7 +131,8 @@ export async function reservePlay(config: ApiConfig, userId: string, body: Recor
   if (!playSettings(config) || !billingActive()) return unavailable()
   const { id, requestId } = purchaseRequest(body)
   const product = await availableOffer(config, userId, id)
-  if (product.kind !== 'premium') throw new HttpError(HTTP_STATUS.conflict, 'Offer does not require a reservation.')
+  if (product.kind !== 'premium' || !product.playProductId)
+    throw new HttpError(HTTP_STATUS.conflict, 'Offer does not require a reservation.')
   const reservation = await reserveForProduct(config, product, userId, { provider: 'play', requestId, now: Date.now() })
   return { status: 'reserved', reference: reservation.reference, expiresAt: reservation.expiresAt }
 }
@@ -139,7 +141,7 @@ export async function cancelPlay(config: ApiConfig, userId: string, body: Record
   if (!playSettings(config) || !billingActive()) return unavailable()
   const { id, requestId } = purchaseRequest(body)
   const product = products.find(item => item.id === id)
-  if (product?.kind === 'premium') await releaseUnlaunchedPlay(config, userId, product, requestId)
+  if (product?.kind === 'premium' && product.playProductId) await releaseUnlaunchedPlay(config, userId, product, requestId)
   return { status: 'cancelled' }
 }
 
@@ -181,7 +183,7 @@ export async function submitPlay(config: ApiConfig, userId: string, body: Record
   const verified = await verifyPlay(settings.play, token, userId)
   const product = verified ? products.find(item => item.playProductId === verified.productId) : undefined
   if (verified && !product) throw new InvalidPlayPurchase()
-  const hint = products.find(item => item.id === body.id)
+  const hint = products.find(item => item.id === body.id && item.playProductId)
   const requestId = typeof body.requestId === 'string' && REQUEST_ID.test(body.requestId) ? body.requestId.toLowerCase() : undefined
   const order = await rememberPlayToken(config, { userId, token, key: settings.encryptionKey, now: Date.now(),
     ...(product ? { product } : {}), ...(hint ? { hint } : {}), ...(requestId ? { requestId } : {}) })
@@ -197,7 +199,7 @@ export async function playNotification(config: ApiConfig, raw: string, authoriza
   const token = paymentToken(notice.reference)
   const userId = await notificationOwner(config, token, notice.accountId)
   if (!userId) return
-  const product = products.find(item => item.playProductId === notice.productId)
+  const product = notice.productId ? products.find(item => item.playProductId === notice.productId) : undefined
   await applyPlayNotice(config, { userId, token, ...notice, key: settings.encryptionKey, ...(product ? { product } : {}) })
 }
 
