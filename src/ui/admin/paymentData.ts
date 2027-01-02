@@ -47,14 +47,23 @@ function season(row: Row) {
   return { id: label(row.seasonId), buyers, enrolled }
 }
 
-export function readOrder(value: unknown) {
-  if (!record(value) || !isPlayerId(value.userId)) return invalid()
+function orderFields(value: Row) {
   const reference = label(value.reference)
   if (!/^order:(stripe|play):[a-f0-9]{64}$/.test(reference)) return invalid()
-  return { userId: value.userId, reference, provider: provider(value.provider), status: label(value.status),
+  return { reference, provider: provider(value.provider), status: label(value.status),
     failure: value.failure ? label(value.failure) : '', product: value.productId ? label(value.productId) : 'Product unconfirmed',
     attempts: count(value.attempts), updated: count(value.updatedAt), overdue: value.overdue === true,
     credited: value.credited === true, retryable: value.retryable === true }
+}
+
+export function readOrder(value: unknown) {
+  if (!record(value) || !isPlayerId(value.userId)) return invalid()
+  return { ...orderFields(value), userId: value.userId }
+}
+
+export function readPlayerOrderHistory(value: unknown) {
+  if (!record(value) || typeof value.more !== 'boolean') return invalid()
+  return { orders: rows(value.orders, orderFields), more: value.more }
 }
 
 export function readQueue(value: unknown) {

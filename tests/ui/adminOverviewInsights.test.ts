@@ -13,7 +13,7 @@ it('isolates failed activity and preserves health, private draft and navigation'
   expect(panel.textContent).toContain('API reachable')
   expect(panel.textContent).toContain('No upcoming private draft.')
   panel.querySelector<HTMLButtonElement>('[data-action="admin-overview-draft"]')?.click()
-  expect(open).toHaveBeenCalledWith('cups')
+  expect(open).toHaveBeenCalledWith('cup-drafts')
 })
 
 it('adds first syncs to the home activity summary using the existing request', async () => {

@@ -1,3 +1,4 @@
+import { scheduleState } from './cupScheduleSummary'
 import { createCupRoutes, type PreviewRequest } from './homeCoursePreviews'
 import type { AdminCupCalendar, AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { cupDisplayTitle, cupExtraReward } from '@/domain/race/weeklyCupConfiguration'
@@ -8,11 +9,6 @@ import { cupArtwork } from './cupArtwork'
 import { adminDate, adminTime } from './adminTime'
 import { adminIcon } from './adminIcons'
 import './homeCupBanner.css'
-
-const statusLabels: Record<AdminCupCalendarSlot['admission'], string> = {
-  legacy: 'Active · bundled', automatic: 'Automatic forecast', unpublished: 'Unpublished forecast',
-  open: 'Scheduled', locked: 'Results locked', closed: 'Closed',
-}
 
 function weekLabel(slot: AdminCupCalendarSlot, index: number) {
   if (index === 0) return 'Current Cup'
@@ -92,7 +88,7 @@ export function createHomeCupBanner(calendar: AdminCupCalendar, open: (week: num
     const timing = adminTime(active || admission === 'closed' ? window.endsAt : window.startsAt)
     const verb = admission === 'closed' ? 'Ended' : active ? 'Ends' : 'Starts'
     timing.querySelector('summary')?.prepend(`${verb} `)
-    const state = active && admission === 'open' ? 'Active' : statusLabels[admission]
+    const state = scheduleState(slot, snapshot.week === calendar.currentWeek)
     copy.querySelector('.admin-kicker')?.append(` · ${state}`)
     info.append(timing, routeDetails(slot, request))
     content.replaceChildren(art, info)

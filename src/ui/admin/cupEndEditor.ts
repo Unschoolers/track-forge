@@ -47,7 +47,7 @@ export function createCupEndEditor(configuration: WeeklyCupConfiguration, next: 
   async function apply() {
     const end = selectedEnd()
     if (busy || end === undefined || !policy || !current()) return
-    if (!confirmCupRelease(policy, `End ${cupDisplayTitle(configuration)} on ${date(end)} at 00:00 UTC and shift all later Cups?`)) return
+    if (!await confirmCupRelease(policy, `End ${cupDisplayTitle(configuration)} on ${date(end)} at 00:00 UTC and shift all later Cups?`)) return
     busy = input.disabled = true
     update()
     try {

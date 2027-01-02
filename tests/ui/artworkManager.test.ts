@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import { createArtworkManager } from '@/ui/admin/contentStudio/artworkManager'
@@ -46,9 +47,9 @@ it('groups exact card revisions with their Home rig and explains protected usage
   expect(root.textContent).not.toContain('Delete art')
   click('art-open-rig')
   expect(open).toHaveBeenCalledWith(key)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   click('art-archive')
-  expect(change).toHaveBeenCalledWith(card, 'archive')
+  await vi.waitFor(() => expect(change).toHaveBeenCalledWith(card, 'archive'))
 })
 
 it('keeps archived avatars out of active cards and offers restore for the exact version', async () => {
@@ -60,9 +61,9 @@ it('keeps archived avatars out of active cards and offers restore for the exact 
   click('art-details')
   await vi.waitFor(() => expect(root.textContent).toContain('Restore avatar'))
   expect(root.textContent).not.toContain('Open rig editor')
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   click('art-restore')
-  expect(change).toHaveBeenCalledWith(avatar, 'restore')
+  await vi.waitFor(() => expect(change).toHaveBeenCalledWith(avatar, 'restore'))
 })
 
 it('does not mutate a rig with pending edits', async () => {
@@ -91,10 +92,10 @@ it('keeps the card available when only the matching Home rig is in Trash', async
   click('art-trashed')
   click('art-details')
   await vi.waitFor(() => expect(root.textContent).toContain('Restore rig'))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   const restore = root.querySelector<HTMLButtonElement>('[data-action=art-restore]')
   restore?.click()
-  expect(change).toHaveBeenCalledWith(trashed, 'restore')
+  await vi.waitFor(() => expect(change).toHaveBeenCalledWith(trashed, 'restore'))
 })
 
 it('only trashes the selected unused revision after confirmation', async () => {
@@ -102,11 +103,11 @@ it('only trashes the selected unused revision after confirmation', async () => {
   vi.spyOn(client.artwork, 'usage').mockResolvedValue({ ...usage, racers: [], canTrash: true })
   await root.refresh(key)
   await vi.waitFor(() => expect(root.textContent).toContain('Delete art'))
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   click('art-trash')
   expect(change).not.toHaveBeenCalled()
   await vi.waitFor(() => expect(root.querySelector('.art-details')).toBeTruthy())
   click('art-trash')
   expect(confirm).toHaveBeenCalledTimes(2)
-  expect(change).toHaveBeenCalledExactlyOnceWith(card, 'trash')
+  await vi.waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith(card, 'trash'))
 })

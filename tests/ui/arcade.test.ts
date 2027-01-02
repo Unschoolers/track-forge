@@ -13,7 +13,7 @@ import { createPauseModal } from '@/ui/modals/pauseModal'
 import { showEditorMenu } from '@/ui/editor/showEditorMenu'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { starterLevel } from '@/domain/playground/levels'
-import type { ArcadeBoard, ArcadeCard, ArcadeDraft } from '@/domain/playground/arcade'
+import type { ArcadeBoard, ArcadeCard, ArcadeCatalog, ArcadeDraft } from '@/domain/playground/arcade'
 import { menuCloud } from '../../qa/visual/menus/cloudFixture'
 import { menuState, noop } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -38,7 +38,7 @@ function deferred<T>() {
 }
 function api() {
   return {
-    publishedDrafts: async () => [], active: () => true, ranked: () => true, catalog: vi.fn(async (): Promise<readonly ArcadeCard[]> => [card]),
+    publishedDrafts: async () => [], active: () => true, ranked: () => true, catalog: vi.fn(async (): Promise<readonly ArcadeCard[]> => [card]), discovery: vi.fn(async (): Promise<ArcadeCatalog> => ({ live: [card] })),
     opening: vi.fn(async (): Promise<{ level: typeof level; board: ArcadeBoard | null }> => ({ level, board })),
     course: vi.fn(async () => level), board: vi.fn(async () => board), stage: vi.fn(async () => draft),
     submit: vi.fn(async () => ({ ...board, best: score })),
@@ -81,7 +81,7 @@ describe('Arcade publishing', () => {
   })
 
   it('filters private drafts by type, previews, confirms replacement and separately confirms withdrawal', async () => {
-    const catalog = { live: [card], drafts: [draft, coins] }
+    const catalog = { live: [card], drafts: [draft, coins], scheduled: [], catalogRevision: null }
     const request = vi.fn(async (_body?: Record<string, unknown>, route?: string) => route?.includes('?') ? { ...draft, level } : catalog)
     const studio = createArcadeStudio(request)
     expect(studio.element.textContent).toContain('New Track → Point to point')
@@ -99,21 +99,113 @@ describe('Arcade publishing', () => {
     expect(slot().textContent).toContain('fresh leaderboard')
     expect(request).toHaveBeenCalledTimes(2)
     action(slot(), 'arcade-confirm').click()
-    expect(request).toHaveBeenCalledWith({ action: 'publish', kind: card.kind, expectedRevision: card.revision, draft: draft.revision }, 'arcade')
+    expect(request).toHaveBeenCalledWith({ action: 'publish', kind: card.kind, expectedRevision: card.revision, draft: draft.revision, expectedCatalogRevision: null }, 'arcade')
     await vi.waitFor(() => expect(studio.element.textContent).toContain('Time Bomb published'))
     action(slot(), 'arcade-unpublish').click()
+    expect(slot().textContent).toContain('Daily Arcade')
+    expect(slot().textContent).toContain('Arcade Triathlon')
     action(slot(), 'arcade-cancel').click()
-    expect(request).toHaveBeenCalledTimes(3)
+    expect(request.mock.calls.filter(([body]) => body)).toHaveLength(1)
     action(slot(), 'arcade-unpublish').click()
     action(slot(), 'arcade-confirm').click()
-    expect(request).toHaveBeenLastCalledWith({ action: 'unpublish', kind: card.kind, expectedRevision: card.revision }, 'arcade')
+    expect(request).toHaveBeenLastCalledWith({ action: 'unpublish', kind: card.kind, expectedRevision: card.revision, expectedCatalogRevision: null }, 'arcade')
     studio.suspend()
     await Promise.resolve()
     expect(studio.element.querySelector('.arcade-studio-slot')).toBeNull()
   })
+
+  it('keeps the selected draft on refresh and resume while dropping confirmations from the older catalog', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(new Date('2030-05-01T00:00').getTime())
+    try {
+      const planned = { kind: card.kind, name: 'Earlier rotation', revision: 'earlier', startsAt: new Date('2030-05-05T09:00').getTime() }
+      const catalogRevision = 'c'.repeat(64)
+      const catalog = { live: [card], drafts: [draft], scheduled: [planned], catalogRevision }
+      const request = vi.fn(async (_body?: Record<string, unknown>, route?: string) => route?.includes('?') ? { ...draft, level } : catalog)
+      const studio = createArcadeStudio(request)
+      await studio.refresh()
+      const slot = () => requireFixture(studio.element.querySelector<HTMLElement>('[data-kind="time-bomb"]'))
+      const picker = () => requireFixture(slot().querySelector('select'))
+      picker().value = draft.revision
+      picker().dispatchEvent(new Event('change'))
+      const details = requireFixture(slot().querySelector('details'))
+      details.open = true
+      const time = requireFixture(slot().querySelector<HTMLInputElement>('input[type="datetime-local"]'))
+      const start = '2030-05-06T10:00'
+      time.value = start
+      time.dispatchEvent(new Event('input'))
+      await vi.waitFor(() => expect(action(slot(), 'arcade-schedule-course').disabled).toBe(false))
+      action(slot(), 'arcade-schedule-course').click()
+      expect(slot().querySelector('.arcade-studio-confirm')?.textContent).toContain('Earlier rotation')
+      expect(slot().querySelector('.arcade-studio-confirm')?.textContent).toContain('UTC')
+      action(slot(), 'arcade-confirm').click()
+      expect(request).toHaveBeenCalledWith({
+        action: 'schedule', kind: card.kind, draft: draft.revision, startsAt: new Date(start).getTime(),
+        expectedRevision: card.revision, expectedCatalogRevision: catalogRevision,
+      }, 'arcade')
+      await vi.waitFor(() => expect(studio.element.textContent).toContain('Time Bomb scheduled'))
+      expect(picker().value).toBe(draft.revision)
+      action(slot(), 'arcade-cancel-rotation').click()
+      expect(slot().querySelector('.arcade-studio-confirm')).toBeTruthy()
+      await studio.refresh()
+      expect(slot().querySelector('.arcade-studio-confirm')).toBeNull()
+      expect(picker().value).toBe(draft.revision)
+      studio.suspend()
+      await studio.refresh()
+      expect(picker().value).toBe(draft.revision)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
 })
 
 describe('Arcade play', () => {
+  it('shows the first scheduled game at the discovery deadline without polling an idle catalog', async () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const client = api()
+    client.discovery.mockResolvedValueOnce({ live: [], refreshAfterMs: 5_000 }).mockResolvedValueOnce({ live: [card] })
+    const update = vi.fn()
+    const stop = new ArcadeLauncher().bind(update, { ...menuCloud(driver), arcade: async () => client }, controller(), menuState())
+    try {
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(client.discovery).toHaveBeenCalledOnce()
+      expect(update).toHaveBeenLastCalledWith(0, expect.any(Function))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(client.discovery).toHaveBeenCalledTimes(2)
+      expect(update).toHaveBeenLastCalledWith(1, expect.any(Function))
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(client.discovery).toHaveBeenCalledTimes(2)
+    } finally {
+      stop?.()
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops the scheduled wake when the account expires during discovery', async () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    let active = true
+    const client = { ...api(), active: () => active }
+    client.discovery.mockResolvedValueOnce({ live: [card], refreshAfterMs: 5_000 })
+    const arcade = vi.fn(async () => client)
+    const update = vi.fn()
+    const stop = new ArcadeLauncher().bind(update, { ...menuCloud(driver), arcade }, controller(), menuState())
+    try {
+      await vi.advanceTimersByTimeAsync(4_999)
+      active = false
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(arcade).toHaveBeenCalledTimes(2)
+      expect(client.discovery).toHaveBeenCalledOnce()
+      expect(update).toHaveBeenLastCalledWith(0, expect.any(Function))
+    } finally {
+      stop?.()
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('selects Arcade on Home and only opens games through the primary action', async () => {
     const client = api()
     const cloud = { ...menuCloud(driver), arcade: async () => client }
@@ -148,7 +240,8 @@ describe('Arcade play', () => {
     const view = panel.show({ type: 'arcade', card }, port, geometry, noop)
     await vi.waitFor(() => expect(action(view.element, 'arcade-play').disabled).toBe(false))
     expect(view.element.querySelector('.cup-hero-podium-score')?.textContent).toBe('10.045s')
-    expect(client.catalog).toHaveBeenCalledOnce()
+    expect(client.discovery).toHaveBeenCalledOnce()
+    expect(client.catalog).not.toHaveBeenCalled()
     expect(client.opening).toHaveBeenCalledExactlyOnceWith(card, expect.any(AbortSignal))
     expect(client.course).not.toHaveBeenCalled()
     expect(client.board).not.toHaveBeenCalled()
@@ -156,14 +249,15 @@ describe('Arcade play', () => {
     stop?.()
     const restored = render()
     expect(action(restored, 'home-mode-arcade').getAttribute('aria-pressed')).toBe('true')
-    expect(client.catalog).toHaveBeenCalledOnce()
+    expect(client.discovery).toHaveBeenCalledOnce()
+    expect(client.catalog).not.toHaveBeenCalled()
     const primary = action(restored, 'home-arcade')
-    client.catalog.mockResolvedValueOnce([card, coins])
+    client.discovery.mockResolvedValueOnce({ live: [card, coins] })
     launcher.invalidate()
     document.dispatchEvent(new Event('visibilitychange'))
     await vi.waitFor(() => expect(primary.textContent).toContain('2 games available'))
     expect(action(restored, 'home-arcade')).toBe(primary)
-    client.catalog.mockResolvedValueOnce([])
+    client.discovery.mockResolvedValueOnce({ live: [] })
     launcher.invalidate()
     document.dispatchEvent(new Event('visibilitychange'))
     await vi.waitFor(() => expect(restored.querySelector('[data-action="home-mode-arcade"]')).toBeNull())
@@ -171,7 +265,7 @@ describe('Arcade play', () => {
     expect(action(restored, 'home-mode-solo').getAttribute('aria-pressed')).toBe('true')
     stop?.()
     expect(launcher.bind(noop, cloud, port, { ...menuState(), mode: 'race' })).toBeUndefined()
-    expect(client.catalog).toHaveBeenCalledTimes(3)
+    expect(client.discovery).toHaveBeenCalledTimes(3)
   })
 
   it('lets the selected course play while its standings are unavailable', async () => {

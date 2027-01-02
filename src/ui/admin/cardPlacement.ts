@@ -1,3 +1,4 @@
+import { adminDialogs } from './adminDialog'
 import { type CardFraming, DEFAULT_CARD_FRAMING, normalizeCardFraming, sameFraming } from '@/domain/contentStudio/cardFraming'
 import { sameBackground, type CardBackground } from '@/domain/contentStudio/cardBackground'
 import { applyCardBackground, positionDriver } from '@/ui/components/cardScene'
@@ -127,9 +128,9 @@ export function createCardPlacementEditor(options: PlacementOptions) {
   const view = placementView(options, state, { preview, select, cancel, save: () => { void save() }, reload: () => { void load() } })
   const dispose = options.backgroundOnly ? () => {} : attachCardGestures(stage, () => state.draft.framing, preview, () => !state.busy && Boolean(state.saved))
 
-  function cancel() {
+  async function cancel() {
     if (state.busy && state.saved) return
-    if (!isDirty(state) || window.confirm('Discard the unpublished placement?')) {
+    if (!isDirty(state) || await adminDialogs.confirm('Discard the unpublished placement?', 'Discard changes')) {
       dispose()
       back()
     }
@@ -152,7 +153,7 @@ export function createCardPlacementEditor(options: PlacementOptions) {
     changed()
   }
   async function load() {
-    if (state.busy || (isDirty(state) && !window.confirm('Reload the published placement and discard your changes?'))) return
+    if (state.busy || (isDirty(state) && !await adminDialogs.confirm('Reload the published placement and discard your changes?', 'Reload placement'))) return
     state.busy = true
     view.render('Loading placement…')
     try {
@@ -170,7 +171,7 @@ export function createCardPlacementEditor(options: PlacementOptions) {
     const prompt = options.backgroundOnly
       ? 'Publish this season background for all players? Cards with their own backgrounds will keep them.'
       : 'Publish this card placement for all players?'
-    if (!draftOnly && !window.confirm(prompt)) return
+    if (!draftOnly && !await adminDialogs.confirm(prompt, 'Publish changes')) return
     state.busy = true
     view.render(draftOnly ? 'Saving…' : 'Publishing…')
     try {

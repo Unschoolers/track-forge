@@ -63,24 +63,33 @@ it('deduplicates known IDs across lookups without merging unrelated names', () =
   expect(recent.element.querySelectorAll('button')).toHaveLength(2)
 })
 
-it('reopens a recent profile with fresh gift authorization and never keeps a token in the shortcut', async () => {
+it('guards a recent profile against name reuse and obtains a fresh gift token', async () => {
   const recent = createRecentPlayers()
   const original = { mode: 'name' as const, value: 'Alex' }
-  const profile = { displayName: 'Alex', progress: {} }
-  const request = vi.fn().mockResolvedValueOnce({ ...profile, giftRecipientToken: 'old-binding' })
-    .mockResolvedValueOnce({ ...profile, giftRecipientToken: 'current-binding' })
+  const binding = 'b'.repeat(64)
+  const oldToken = 'a'.repeat(64)
+  const freshToken = 'c'.repeat(64)
+  const profile = { displayName: 'Alex', progress: {}, binding }
+  const request = vi.fn().mockResolvedValueOnce({ ...profile, giftRecipientToken: oldToken })
+    .mockResolvedValueOnce({ ...profile, giftRecipientToken: freshToken })
   const gifts = vi.fn().mockResolvedValue({ items: [] })
   const panel = createPlayersPanel(request, () => true, undefined, gifts, recent)
+  document.body.append(panel)
   const reopen = vi.fn(panel.openLookup)
   recent.onOpen(reopen)
   panel.openLookup(original)
   await vi.waitFor(() => expect(recent.element.textContent).toContain('Alex'))
-  expect(recent.element.outerHTML).not.toContain('old-binding')
+  expect(recent.element.outerHTML).not.toContain(oldToken)
+  expect(recent.element.outerHTML).not.toContain(binding)
   recent.element.querySelector('button')?.click()
-  expect(reopen).toHaveBeenCalledWith(original)
-  await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-gift-history"]')).not.toBeNull())
-  panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-history"]')?.click()
+  expect(reopen).toHaveBeenCalledWith({ ...original, binding })
+  await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-player-gifts"]')).not.toBeNull())
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-player-gifts"]')?.click()
+  const history = panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-history"]')
+  await vi.waitFor(() => expect(history?.disabled).toBe(false))
+  history?.click()
   await vi.waitFor(() => expect(gifts).toHaveBeenCalledWith('gifts?v=2', {
-    action: 'history', recipient: { ...original, token: 'current-binding' },
+    action: 'history', recipient: { ...original, token: freshToken },
   }))
+  panel.remove()
 })

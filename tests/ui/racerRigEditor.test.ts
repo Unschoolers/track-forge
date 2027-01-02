@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRacerRigEditor } from '@/ui/admin/contentStudio/racerRigEditor'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
@@ -133,7 +134,7 @@ it('opens a searchable artwork gallery and returns to the workspace after choosi
 
 it('keeps an unsaved rig when the artwork switch is cancelled', () => {
   slide('Movement intensity', '30')
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
   openGallery()
   artworkOption(yellowKey).click()
   expect(confirm).toHaveBeenCalled()

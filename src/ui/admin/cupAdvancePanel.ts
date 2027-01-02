@@ -49,7 +49,7 @@ export function createCupAdvancePanel(request: CupAdvanceRequest, current: () =>
     const commit = button('Confirm end & start next Cup', 'admin-cup-advance-confirm', () => { void apply() }, 'tf-menu-action button-danger')
     details.append(commit)
     async function apply() {
-      if (busy || !current() || !policy || !confirmCupRelease(policy,
+      if (busy || !current() || !policy || !await confirmCupRelease(policy,
         `End ${previousTitle} now and start ${nextTitle}? Normal rewards settle after the existing five-minute grace. This cannot be undone.`)) return
       busy = review.disabled = commit.disabled = true
       status.textContent = 'Closing the current Cup…'

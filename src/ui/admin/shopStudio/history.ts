@@ -32,6 +32,10 @@ function differences({ before, after }: ListingChange): string[] {
   ].flatMap(([label, previous, next]) => previous === next ? [] : [`${label} changed from ${previous} to ${next}.`])
 }
 
+export function listingImpact(before: ShopConfig, after: ShopConfig) {
+  return listingChanges(before, after).map(change => `${listingName(change.after)} · ${differences(change).join(' ')}`)
+}
+
 function historyEntry(entry: ShopConfigAudit): HTMLElement {
   const { config, previous } = entry
   const item = element('li')

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CUP_SEARCH_BUDGET } from '@/application/calibration/lineSearch'
 import { createCupDraftPanel } from '@/ui/admin/cupDraftPanel'
@@ -224,7 +225,7 @@ it('promotes only a confirmed new private revision and carries over its ordered 
     tracks: cup.tracks.map((track, index) => ({ ...track, revision: String(index).repeat(64) })) }
   const copy = { ...source, id: 'd'.repeat(64), definition: { ...source.definition, calibration: improved } }
   const files = ['race', 'drift']
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   const request = vi.fn(async (body?: Record<string, unknown>) => {
     if (!body) return { items: [source] }
     if (body.action === 'publication-preview') return { ...mixedPreview(true), draftId: body.id }

@@ -1,3 +1,4 @@
+import { adminDialogs } from '../adminDialog'
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { LayeredRigDraftStore } from '@/infrastructure/storage/layeredRigDraftStore'
 import { editPoint, layerEditPoints, findRigLayer, moveLayerEditPoint, resetRigLayer, setChestMotion, setLayerAnimation, type LayerEditMode, type LayerEditSelection } from '@/presentation/racerMotion/layeredRigEditing'
@@ -198,13 +199,13 @@ export class RacerLayeredRigWorkspace {
     this.saving = false
     this.render()
   }
-  private confirmLocalSave() {
-    return !this.replaceLocal || window.confirm('Replace the existing draft on this device?')
+  private async confirmLocalSave() {
+    return !this.replaceLocal || await adminDialogs.confirm('Replace the existing draft on this device?', 'Replace draft')
   }
   private async persist() {
     const pkg = this.pkg, manifest = this.manifest
     if (!pkg || !manifest || this.saving || !this.dirty()) return
-    if (!this.confirmLocalSave()) return
+    if (!await this.confirmLocalSave()) return
     this.saving = true
     this.status.textContent = 'Saving on this device…'
     this.render()
@@ -269,7 +270,7 @@ export class RacerLayeredRigWorkspace {
     if (!this.pkg || this.saving) return
     const backup = this.replaceLocal ? undefined : this.localBackup
     const what = backup ? 'the local draft and unsaved changes' : 'unsaved changes'
-    if (!window.confirm(`Discard ${what}? The database will stay unchanged.`)) return
+    if (!await adminDialogs.confirm(`Discard ${what}? The database will stay unchanged.`, 'Discard changes')) return
     const pkg = this.pkg
     this.saving = true
     this.render()

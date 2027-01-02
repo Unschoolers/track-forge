@@ -1,3 +1,5 @@
+import { cupDraftRecovery, type RecoveredCupDraft } from './cupDraftRecovery'
+import { adminDialogs, reviewButton } from './adminDialog'
 import { adminField } from './adminComponents'
 import { lineExport } from '@/application/calibration/cupOptimizationClient'
 import type { CupLineWitness } from '@/application/calibration/mixedLineSearch'
@@ -131,7 +133,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   const state: CupDraftState = { busy: false, prepared: undefined }
   const composer = createCupDraftComposer(state, status, review, {
     validate: () => validateCupDraft(context), save: () => saveCupDraft(context),
-  }, { request, schedule: createDraftSchedule(panel), ...(racerClient ? { racerClient } : {}) })
+  }, { request, current, schedule: createDraftSchedule(panel), ...(racerClient ? { racerClient } : {}) })
   const { form, title, car, date, lineup, resetReview, wizard, skins } = composer
   const historySection = createUiSurface('section', 'admin-cup-section', 'dense')
   const lines = createCupLineStudio({ request, current: options.sessionCurrent ?? current, download, publish: body => applyCupPublication(context, body),
@@ -142,8 +144,9 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
     if (lineup.hasFrozen()) lineup.reset()
     date.value = value
     date.dispatchEvent(new Event('input'))
-    composer.resetEventId()
+    composer.identity.reset()
     resetReview()
+    composer.recovery.save()
     navigation.show(0)
     wizard.show(0, false)
     navigation.element.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
@@ -151,7 +154,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   }, body => applyCupPublication(context, body), { skins, onCalendar: composer.schedule.sync, preview: request,
     artworkClient: cupArtworkClient(racerClient), ...(advanceRequest ? { advance: advanceRequest } : {}), ...(racerClient ? { racerClient } : {}) }) : undefined
   const create = element('div', 'admin-cup-view')
-  create.append(draftArtwork(title, car), form)
+  create.append(composer.recovery.notice, draftArtwork(title, car), form)
   const drift = element('div', 'admin-cup-view')
   const views = [create, ...(calendar ? [calendar.element] : []), historySection, drift]
   const labels = ['Create Cup', ...(calendar ? ['Schedule'] : []), 'Saved drafts', 'Drift Studio']
@@ -185,7 +188,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean, ca
   function showView(view: 'schedule' | 'create' | 'drafts') {
     navigation.show(view === 'create' ? 0 : view === 'drafts' ? views.indexOf(historySection) : calendar ? 1 : 0)
   }
-  return { element: panel, dispose() { composer.calibrator.dispose(); lines.dispose() }, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
+  return { element: panel, dispose() { composer.recovery.dispose(); composer.calibrator.dispose(); lines.dispose() }, showView, revealWeek: (week: number) => calendar?.revealWeek(week),
     refresh: async () => {
       await skins.refresh()
       if (!current()) return
@@ -300,7 +303,82 @@ function createRacerSelection(racerClient: Pick<RacerClient, 'listRacers' | 'rea
   return { racer, racerStatus, racerPreview, loadRacers, selectedRacer }
 }
 
-function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, dependencies: { request: Request; racerClient?: CupClient; schedule: ReturnType<typeof createDraftSchedule> }) {
+function createDraftIdentity(fields: ReturnType<typeof createCupDraftFields>, edited: () => void) {
+  const { title, date, eventId } = fields
+  let suffix = createCupEventIdSuffix()
+  let base: string | null = null
+  function sync() {
+    if (!base) eventId.value = cupEventId(title.value, date.value ? `${date.value}-${suffix}` : suffix)
+  }
+  title.addEventListener('input', () => { sync(); edited() })
+  date.addEventListener('change', () => { sync(); edited() })
+  return {
+    copy: () => ({ title: title.value, date: date.value, eventId: eventId.value, suffix, base }),
+    reuse(id: string, event: string) { base = id; eventId.value = event },
+    reset() { base = null; suffix = createCupEventIdSuffix(); sync() },
+    restore(copy: RecoveredCupDraft) {
+      base = copy.base
+      suffix = copy.suffix
+      title.value = copy.title
+      date.value = copy.date
+      eventId.value = copy.eventId
+    },
+  }
+}
+
+interface RecoverableCupComposer {
+  fields: ReturnType<typeof createCupDraftFields>
+  identity: ReturnType<typeof createDraftIdentity>
+  lineup: ReturnType<typeof createCupRoundEditor>
+  racer: HTMLSelectElement
+  skins: CupSkinChoices
+}
+
+function createComposerRecovery(composer: RecoverableCupComposer, request: Request, current: () => boolean, status: HTMLElement) {
+  const { fields: { title, date, car, skin, rank }, identity, lineup, racer } = composer
+  let restoring = false
+  const recovery = cupDraftRecovery({ current, failure: message => { status.textContent = message },
+    snapshot: async () => {
+      const selected = car.value
+      if (!isCarId(selected)) return
+      const fields = { ...identity.copy(), car: selected, skin: skin.value, rank: Number(rank.value), racer: racer.value }
+      return { ...fields, rounds: await lineup.snapshot() }
+    },
+    restore: async (copy, active) => {
+      if (copy.base && !await currentCupDraftBase(request, copy.base)) return false
+      if (!active() || !currentRewardSelection(composer, copy)) return false
+      restoring = true
+      try {
+        identity.restore(copy)
+        car.value = copy.car
+        car.dispatchEvent(new Event('change'))
+        skin.value = copy.skin
+        rank.value = String(copy.rank)
+        racer.value = copy.racer
+        lineup.restoreCopy(copy.rounds)
+        title.dispatchEvent(new Event('input'))
+        date.dispatchEvent(new Event('input'))
+        skin.dispatchEvent(new Event('change'))
+        racer.dispatchEvent(new Event('change'))
+        title.focus({ preventScroll: true })
+      } finally { restoring = false }
+      return true
+    },
+  })
+  return { ...recovery, save() { if (!restoring) recovery.save() } }
+}
+
+function currentRewardSelection({ racer, skins }: RecoverableCupComposer, copy: RecoveredCupDraft) {
+  return (!copy.racer || Array.from(racer.options).some(item => item.value === copy.racer)) &&
+    (!copy.skin || skins.forCar(copy.car).some(item => item.id === copy.skin))
+}
+
+async function currentCupDraftBase(request: Request, id: string) {
+  try { return decodeCupSummary(await request({ action: 'open', id })).id === id }
+  catch { return false }
+}
+
+function createCupDraftComposer(state: CupDraftState, status: HTMLElement, review: HTMLElement, actions: { validate: () => Promise<void>; save: () => Promise<void> }, dependencies: { request: Request; current: () => boolean; racerClient?: CupClient; schedule: ReturnType<typeof createDraftSchedule> }) {
   const { request, racerClient, schedule } = dependencies
   const fields = createCupDraftFields()
   const { form, title, eventId, date, car, skin, rank } = fields
@@ -317,22 +395,18 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
   const preview = button('Validate and review', 'admin-cup-preview', () => { void actions.validate() }, 'tf-menu-action')
   const save = button('Confirm & save private draft', 'admin-cup-save', () => { void actions.save() }, 'tf-menu-action tf-menu-action--primary')
   save.hidden = true
-  for (const control of controls) control.addEventListener('change', resetReview)
-  let suffix = createCupEventIdSuffix()
-  function syncEventId() {
-    if (eventId.dataset.reused !== 'true') eventId.value = cupEventId(title.value, date.value ? `${date.value}-${suffix}` : suffix)
+  function edited() {
+    resetReview()
+    if (!state.busy) recovery.save()
   }
-  function resetEventId() {
-    delete eventId.dataset.reused
-    suffix = createCupEventIdSuffix()
-    syncEventId()
-  }
-  title.addEventListener('input', () => { syncEventId(); resetReview() })
-  date.addEventListener('change', syncEventId)
+  const identity = createDraftIdentity(fields, edited)
   car.addEventListener('change', updateSkins)
   skin.addEventListener('change', () => { rank.disabled = !skin.value })
+  for (const control of [car, skin, rank, racer]) control.addEventListener('change', edited)
   updateSkins()
-  const lineup = createCupRoundEditor(resetReview, request)
+  const lineup = createCupRoundEditor(edited, request)
+  const recovery = createComposerRecovery({ fields, identity, lineup, racer, skins }, request,
+    () => dependencies.current() && !state.busy, status)
   const wizard = createCupWizard([
     { title: 'Define your Cup', description: 'Give the event an identity, schedule and featured vehicle.',
       content: [adminField('Cup title', title), adminField('Event ID (automatic)', eventId),
@@ -347,7 +421,7 @@ function createCupDraftComposer(state: CupDraftState, status: HTMLElement, revie
       content: [preview, review, save] },
   ])
   form.append(wizard.root)
-  return { ...fields, calibrator: createCupCalibration(review), skins, schedule, updateSkins, controls, preview, save, resetReview, resetEventId, lineup, wizard, racer, loadRacers, selectedRacer }
+  return { ...fields, calibrator: createCupCalibration(review), skins, schedule, updateSkins, controls, preview, save, resetReview, identity, recovery, lineup, wizard, racer, loadRacers, selectedRacer }
 }
 
 function setCupDraftBusy(composer: ReturnType<typeof createCupDraftComposer>, history: HTMLElement, value: boolean): void {
@@ -512,7 +586,7 @@ async function improveDraft(context: CupDraftContext, sourceId: string, calibrat
     if (!sameCalibration(preview, calibration, car) || !sameLineup(original, preview))
       throw new Error('The Cup changed during review. Refresh the draft list.')
     const changes = targetChanges(old, calibration)
-    if (!window.confirm(`Save a new private draft of ${title}?\n\n${changes}\n\nAll targets need fresh verification. The original Cup stays unchanged.`)) return
+    if (!await adminDialogs.confirm(`Save a new private draft of ${title}?\n\n${changes}\n\nAll targets need fresh verification. The original Cup stays unchanged.`, 'Save private copy')) return
     const witnesses = await strongerWitnesses(request, original)
     if (!current()) return
     const copy = decodeCupSummary(await request({ action: 'save', draft, confirmed: preview.id, sourceId }))
@@ -539,7 +613,7 @@ function loadDraftRewards(composer: CupDraftContext['composer'], source: Summary
 
 async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<void> {
   const { request, current, status, run, composer } = context
-  const { title, eventId, date, car, skin, rank, lineup, resetReview, form } = composer
+  const { title, date, car, skin, rank, lineup, resetReview, form } = composer
   await run(async () => {
     const value = await request({ action: 'open', id: row.id })
     if (!current()) return
@@ -548,8 +622,7 @@ async function reuseCupDraft(context: CupDraftContext, row: Summary): Promise<vo
       throw new Error('The source draft changed. Refresh the draft list.')
     lineup.loadFrozen(frozenExports(value, source.tracks.length), source.tracks.map(track => track.name), source.definition.roundSettings, source.definition.calibration)
     title.value = source.definition.title
-    eventId.dataset.reused = 'true'
-    eventId.value = source.definition.id
+    composer.identity.reuse(source.id, source.definition.id)
     date.value = source.definition.date
     date.dispatchEvent(new Event('input'))
     skin.value = ''
@@ -603,13 +676,14 @@ async function validateCupDraft(context: CupDraftContext): Promise<void> {
 }
 
 async function saveCupDraft(context: CupDraftContext): Promise<void> {
-  const { state, request, current, status, run, load, composer: { resetReview } } = context
+  const { state, request, current, status, run, load, composer: { resetReview, recovery } } = context
   const next = state.prepared
-  if (!next || state.busy || !current() || !window.confirm(`Save this private Cup draft: ${next.row.definition.title}? No player will see it.`)) return
+  if (!next || state.busy || !current() || !await adminDialogs.confirm(`Save this private Cup draft: ${next.row.definition.title}? No player will see it.`, 'Save draft')) return
   await run(async () => {
     const saved = decodeCupSummary(await request({ action: 'save', draft: next.draft, confirmed: next.row.id }))
     if (saved.id !== next.row.id) throw new Error('Saved draft revision changed. Refresh the draft list.')
     if (!current()) return
+    recovery.clear()
     resetReview()
     confirmStatus(status, 'Private draft saved.')
     context.startLines(saved, next.witnesses)
@@ -647,10 +721,10 @@ function draftMetadataEditor(context: CupDraftContext, row: Summary): HTMLElemen
   const date = element('input', 'admin-announcement-input')
   date.type = 'date'
   date.value = row.definition.date
-  const save = button('Save metadata copy', 'admin-cup-save-metadata', () => {
+  const save = reviewButton('Save metadata copy', 'admin-cup-save-metadata', async () => {
     const nextTitle = title.value.trim(), nextDate = date.value
     if (context.state.busy || !context.current() || !validCupDisplayTitle(nextTitle) || !nextDate) return
-    if (!window.confirm('Save a private copy with this title and date? Valid certification evidence is retained.')) return
+    if (!await adminDialogs.confirm('Save a private copy with this title and date? Valid certification evidence is retained.', 'Save copy')) return
     void context.run(async () => {
       const result = decodeCupSummary(await context.request({ action: 'edit-draft-metadata', id: row.id, confirmed: row.id,
         title: nextTitle, date: nextDate }))
@@ -692,8 +766,8 @@ function showCupDraft(context: CupDraftContext, row: Summary): HTMLElement {
     }) }, 'tf-menu-action'))
   }
   exports.append(exportActions)
-  actions.append(button('Delete draft', 'admin-cup-delete', () => {
-    if (state.busy || !current() || !window.confirm(`Permanently delete private draft ${row.definition.title}?`)) return
+  actions.append(reviewButton('Delete draft', 'admin-cup-delete', async () => {
+    if (state.busy || !current() || !await adminDialogs.confirm(`Permanently delete private draft ${row.definition.title}?`, 'Delete draft')) return
     void run(async () => {
       await request({ action: 'delete', id: row.id, confirmed: row.id })
       context.closeLines(row.id)

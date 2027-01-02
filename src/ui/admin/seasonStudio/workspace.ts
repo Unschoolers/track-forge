@@ -1,3 +1,4 @@
+import { adminDialogs } from '../adminDialog'
 import { winterSeason } from '@/domain/progression/seasonDefinition'
 import { SEASON_CHAMPIONSHIP } from '@/domain/progression/winterEdition'
 import type { AdminCupCalendar, AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
@@ -34,7 +35,7 @@ function seasonHeader(library: SeasonLibrary) {
   return header
 }
 
-function seasonSelection(library: SeasonLibrary, render: () => void) {
+function seasonSelection(library: SeasonLibrary, render: () => void, discardLocal: () => void) {
   const select = element('select', 'season-select')
   select.setAttribute('aria-label', 'Selected season')
   const current = () => library.current.definition
@@ -48,9 +49,10 @@ function seasonSelection(library: SeasonLibrary, render: () => void) {
     select.disabled = library.busy || !others.length
     select.hidden = !others.length
   }
-  select.addEventListener('change', () => {
+  select.addEventListener('change', async () => {
     const item = library.records.find(row => row.definition.id === select.value)
-    if (item && (!library.dirty || window.confirm('Discard unsaved changes?'))) {
+    if (item && (!library.dirty || await adminDialogs.confirm('Discard unsaved changes?', 'Discard changes'))) {
+      if (library.dirty) discardLocal()
       library.select(item)
       render()
     } else refresh()
@@ -124,7 +126,7 @@ export function createSeasonWorkspace(client: Client, read: () => Promise<AdminC
   openCup: (week: number) => void, onSchedule: (active: boolean) => void, request: SeasonRequest) {
   const root = element('div', 'admin-list admin-season-workspace')
   const library = createSeasonLibrary(request)
-  const selection = seasonSelection(library, activate)
+  const selection = seasonSelection(library, activate, () => editor.discardLocal())
   const message = statusText('season-hint')
   const schedule = createSeasonSchedule(client, read, openCup, library)
   const editor = createSeasonAuthor(library, client.framing, selection.refresh)

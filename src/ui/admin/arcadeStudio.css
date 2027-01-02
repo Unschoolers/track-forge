@@ -2,7 +2,6 @@
 .arcade-studio-slot { min-width: 0; padding-top: .6rem; border-top: 1px solid var(--color-line); overflow-wrap: anywhere; }
 .arcade-studio-slot h2 { font-size: 1.24rem; }
 .arcade-studio-current { color: var(--tf-accent); font-weight: 700; }
-.arcade-studio-live { color: #92edc4; }
 .arcade-studio-slot .admin-actions > button { flex: 1 0 auto; }
 .arcade-studio-slot .arcade-studio-confirm { flex: 1 1 100%; }
 .arcade-studio-preview .arcade-map { height: 9.5rem; min-height: 0; touch-action: auto; }
@@ -11,3 +10,16 @@
 .arcade-studio .admin-announcement-input { min-width: 0; max-width: 100%; }
 .arcade-studio .admin-announcement-field { grid-template-columns: minmax(0,1fr); }
 .arcade-studio-preview .track-preview-route { stroke: #ffd195; }
+.arcade-schedule { margin-block: .65rem; }
+.arcade-schedule summary { display: list-item; align-content: center; min-height: 44px; cursor: pointer; font-weight: 700; }
+.arcade-schedule-list { display: grid; gap: .7rem; list-style: none; padding: 0; }
+.arcade-schedule-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem .7rem; }
+.arcade-schedule-row time { display: block; }
+.admin .arcade-studio-slot { border-radius: var(--radius-lg); padding: 1rem; border-top: 0; }
+.admin .arcade-studio-slot :is(p, h2) { margin: 0; }
+.arcade-studio-slot .admin-section-heading { margin-bottom: .35rem; }
+.arcade-studio-slot .admin-actions:empty, .arcade-studio-slot .admin-actions:not(:has(> :not([hidden]))) { display: none; }
+.arcade-studio-slot .arcade-schedule { margin: .25rem 0 0; }
+.admin .arcade-studio-slot .arcade-studio-next { margin-top: .5rem; font-size: .85rem; color: var(--tf-muted); }
+.arcade-studio-help summary { cursor: pointer; min-height: 44px; align-content: center; color: var(--tf-muted); }
+.admin .arcade-studio > p:empty { display: none; }

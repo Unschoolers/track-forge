@@ -1,6 +1,8 @@
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
+import { playerRecordedBuilds } from './playerRecordedBuilds'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { CAR_IDS, type CarId } from '@/domain/carId'
-import { FACTORY_PAINT, isPaintColor, PAINT_COLORS, PAINT_IDS, type PaintColor } from '@/domain/progression/carPaint'
+import { FACTORY_PAINT, isPaintColor, PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { equippedShopAppearance } from '@/domain/progression/shopEquipmentAppearance'
 import { decodeShopWallet, type ShopWallet } from '@/domain/progression/shopWallet'
 import { VINTAGE_SKIN_ID, MONSTER_TRUCK_SKIN_ID, SLEIGH_SKIN_ID, VEHICLE_SKINS, type BundledVehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -13,7 +15,7 @@ import { playerRecord as record } from './playerData'
 type PlayerPaint = { owned: readonly PaintColor[]; equipped: string }
 
 /** Read-only presentation of the authoritative admin player progress response. */
-export function playerGarage(progress: Record<string, unknown>): HTMLElement {
+export function playerGarage(progress: Record<string, unknown>, recordedBuilds?: () => Promise<unknown>): HTMLElement {
   const root = element('div', 'admin-player-garage')
   const inventory = record(progress.inventory)
 
@@ -37,6 +39,7 @@ export function playerGarage(progress: Record<string, unknown>): HTMLElement {
   appendSkin(root, progress.monsterTruckSkin, MONSTER_TRUCK_SKIN_ID)
   appendSkin(root, progress.sleighSkin, SLEIGH_SKIN_ID)
   if (!root.childElementCount) root.append(element('p', 'admin-muted', 'No garage data available.'))
+  root.append(playerRecordedBuilds(recordedBuilds))
   return root
 }
 
@@ -51,8 +54,8 @@ function appendInventory(root: HTMLElement, inventory: Record<string, unknown>):
   const paints = element('ul', 'admin-player-garage__inventory')
   for (const item of items) {
     const row = record(item)
-    if (!row || typeof row.color !== 'string' || !PAINT_IDS.includes(row.color as PaintColor) || typeof row.quantity !== 'number' || row.quantity < 1) continue
-    const color = row.color as PaintColor
+    if (!row || !isPaintColor(row.color) || typeof row.quantity !== 'number' || row.quantity < 1) continue
+    const color = row.color
     const entry = PAINT_COLORS[color]
     const tile = element('li', 'admin-player-garage__paint')
     const swatch = element('span', 'admin-player-garage__swatch')
@@ -84,11 +87,11 @@ function carCard(car: CarId, paint: PlayerPaint, inventory: Record<string, unkno
     }, { once: true })
   }
   image.src = vehicleBitmapUrl(car)
-  image.alt = `${car[0]?.toUpperCase()}${car.slice(1)} car`
+  image.alt = vehicleBodyLabel(car)
   image.loading = 'lazy'
   art.append(image)
   const content = element('div', 'admin-player-garage__car-content')
-  content.append(element('h4', 'admin-player-garage__car-name', `${car[0]?.toUpperCase()}${car.slice(1)} car`))
+  content.append(element('h4', 'admin-player-garage__car-name', vehicleBodyLabel(car)))
   content.append(element('p', 'admin-player-garage__equipped', `Equipped paint · ${equipped}`),
     element('p', 'admin-player-garage__equipped', `Equipped finish · ${finish}`))
   const ownedPaints = element('ul', 'admin-player-garage__finishes')
@@ -131,8 +134,8 @@ function appendSkin(root: HTMLElement, value: unknown, id: BundledVehicleSkinId)
 
 export function readCarPaint(value: unknown): PlayerPaint | undefined {
   const data = record(value)
-  if (!data || !Array.isArray(data.owned) || !data.owned.every(color => typeof color === 'string' && PAINT_IDS.includes(color as PaintColor)) || typeof data.equipped !== 'string') return undefined
-  return { owned: data.owned as PaintColor[], equipped: data.equipped }
+  if (!data || !Array.isArray(data.owned) || !data.owned.every(isPaintColor) || typeof data.equipped !== 'string') return undefined
+  return { owned: data.owned, equipped: data.equipped }
 }
 
 function inventoryQuantity(inventory: Record<string, unknown> | undefined, color: PaintColor): number | undefined {
@@ -142,6 +145,6 @@ function inventoryQuantity(inventory: Record<string, unknown> | undefined, color
 }
 
 function paintName(value: string): string {
-  return PAINT_IDS.includes(value as PaintColor) ? PAINT_COLORS[value as PaintColor].label : value
+  return isPaintColor(value) ? PAINT_COLORS[value].label : value
 }
 

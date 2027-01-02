@@ -105,3 +105,30 @@ it('announces copy failure and success while keeping private fields out of race 
   expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(raceId))
   expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining('private-token'))
 })
+
+it('keeps the player binding while switching to grouped, dated verified evidence', async () => {
+  const binding = 'b'.repeat(64)
+  const category = { car: 'red', mode: 'time-trial', trackId: 'a'.repeat(64), revision: 'c'.repeat(64), build: 'stock' }
+  const request = vi.fn().mockResolvedValueOnce({ ...list, binding }).mockResolvedValueOnce({
+    version: 1, source: 'ranked', displayName: lookup.value, binding, limit: 25, more: false,
+    rows: [{ ...category, at: 1000, timeMicros: 8_000_000 }, { ...category, at: 2000, timeMicros: 7_000_000 }],
+  })
+  const panel = createRaceInspector(request, () => true, lookup)
+  document.body.append(panel)
+  await vi.waitFor(() => expect(panel.textContent).toContain('+120 XP'))
+  click(panel, 'race-change')
+  const source = panel.querySelector<HTMLSelectElement>('[aria-label="Race evidence source"]')
+  if (!source) throw new Error('Missing source selector')
+  source.value = 'ranked'
+  source.dispatchEvent(new Event('change'))
+  click(panel, 'race-search')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Current replay-verified personal bests'))
+  expect(request).toHaveBeenLastCalledWith('list', { ...lookup, binding, source: 'ranked' })
+  const identifiers = panel.querySelector<HTMLDetailsElement>('.admin-verified-keys')
+  expect(identifiers?.open).toBe(false)
+  expect(identifiers?.textContent).toContain(category.revision)
+  expect(panel.querySelector('.admin-verified-result')?.textContent).toContain('Muscle car')
+  expect(panel.querySelector('.admin-race-record-line time')?.getAttribute('datetime')).toBe(new Date(2000).toISOString())
+  expect(panel.querySelectorAll('.admin-race-record-line')[0]?.textContent).toContain('7.000 s')
+  expect(panel.querySelectorAll('.admin-race-record-line')[1]?.textContent).toContain('8.000 s')
+})

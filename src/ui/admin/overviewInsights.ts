@@ -16,8 +16,8 @@ function upcomingDraft(value: unknown, now: number) {
     .sort((a, b) => a.definition.date.localeCompare(b.definition.date))[0]
   if (!next) return element('p', 'admin-muted', 'No upcoming private draft.')
   const result = element('div')
-  result.append(element('strong', '', next.definition.title), element('p', 'admin-muted', `${next.definition.date} UTC · 3 tracks validated`),
-    adminStatus('Practice unverified', 'attention'))
+  result.append(element('strong', '', next.definition.title), element('p', 'admin-muted', `${next.definition.date} UTC · ${next.tracks.length} track${next.tracks.length === 1 ? '' : 's'}`),
+    adminStatus('Certification not checked', 'neutral'))
   return result
 }
 
@@ -42,7 +42,7 @@ export function overviewInsights(request: OverviewRequest, open: (id: string) =>
       return result
     } },
     { label: 'Next private draft', id: 'draft', read: async () => upcomingDraft(await request('cup-drafts'), Date.now()) },
-  ], id => open(id === 'draft' ? 'cups' : id))
+  ], id => open(id === 'draft' ? 'cup-drafts' : id))
   panel.append(metrics, overviewRecent(request, open))
   return panel
 }

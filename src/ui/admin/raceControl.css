@@ -67,3 +67,8 @@
   .admin[data-view='moderation'] .admin-summary { flex: 1 1 25rem; margin-bottom: 0; }
   .admin[data-view='moderation'] .admin-review-tools { margin-bottom: 0; }
 }
+.admin .admin-home-tools { gap: .15rem; }
+.admin .admin-home-tools h2 { margin: 0; font-size: 1rem; }
+#app .admin .admin-home-tools .admin-shortcuts-heading .tf-menu-action { min-height: 44px; gap: .35rem; padding: .4rem 0 .4rem .75rem; color: var(--tf-accent); font-size: .86rem; }
+#app .admin .admin-home-tools .admin-shortcuts-heading svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+.admin .admin-home-tools .admin-tool-grid .admin-shortcut span { overflow-wrap: anywhere; }

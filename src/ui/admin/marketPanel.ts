@@ -66,7 +66,9 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   nextButton.type = 'button'
   pagination.append(previous, pageLabel, nextButton)
   const status = statusText('admin-muted')
-  root.append(form, feedback, status, results, pagination)
+  const retry = button('Retry', 'admin-market-retry', () => { void retryLoad() }, 'tf-menu-action')
+  retry.hidden = true
+  root.append(form, feedback, status, retry, results, pagination)
   let cursor: string | undefined
   let pageCursor: string | undefined
   let pageHistory: (string | undefined)[] = []
@@ -88,20 +90,28 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
     pageLabel.textContent = `Page ${pageHistory.length + 1}`
     status.textContent = `${page.items.length} publication${page.items.length === 1 ? '' : 's'} shown.`
   }
+  let retryLoad: () => Promise<void>
   const load = async (next?: string, navigation: MarketNavigation = 'none', requestedQuery = query) => {
     const ticket = ++sequence
+    retry.hidden = true
+    results.hidden = pagination.hidden = true
+    retryLoad = () => load(next, navigation, requestedQuery)
     status.textContent = 'Loading marketplace…'
     try {
       const page = await request({ action: 'list', q: requestedQuery, ...(next ? { cursor: next } : {}) }) as MarketPage
       if (!isCurrent() || ticket !== sequence) return
       applyPage(page, next, navigation, requestedQuery)
+      results.hidden = false
     } catch (error) {
-      if (isCurrent() && ticket === sequence) status.textContent = error instanceof Error ? error.message : 'Marketplace unavailable.'
+      if (!isCurrent() || ticket !== sequence) return
+      results.replaceChildren()
+      retry.hidden = false
+      status.textContent = error instanceof Error ? error.message : 'Marketplace unavailable.'
     }
   }
   void load()
   const panel = root as MarketPanelElement
-  panel.refresh = () => load(pageCursor)
+  panel.refresh = () => retry.hidden ? load(pageCursor) : retryLoad()
   return panel
 }
 

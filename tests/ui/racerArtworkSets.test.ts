@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { webcrypto } from 'node:crypto'
 import { CAR_IDS } from '@/domain/carId'
@@ -68,7 +69,7 @@ function posts() {
 beforeEach(async () => {
   vi.stubGlobal('crypto', webcrypto)
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network request') }))
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
   document.body.innerHTML = '<div id="app"></div>'
@@ -107,7 +108,7 @@ it('shows each bundled racer once in All and Cup ready and preserves the Cup dra
   expect(panel.querySelectorAll('[data-action="racer-winter-legendary"]')).toHaveLength(1)
   action('racer-set-cup').click()
   await vi.waitFor(() => expect(panel.querySelector<HTMLInputElement>('[aria-label="Racer name"]')?.value).toBe('Edited Yellow Racer'))
-  vi.mocked(window.confirm).mockReturnValueOnce(false)
+  vi.mocked(adminDialogs.confirm).mockResolvedValueOnce(false)
   action('racer-back').click()
   expect(panel.querySelector<HTMLInputElement>('[aria-label="Racer name"]')?.value).toBe('Edited Yellow Racer')
   action('racer-back').click()
@@ -154,7 +155,7 @@ it.each(['draft', 'published'] as const)('opens the returned Cup %s only on conf
   const save = vi.spyOn(winterCup, 'createWinterCupDraft').mockResolvedValue(record)
   await openYellow()
   action('racer-set-winter').click()
-  vi.mocked(window.confirm).mockReturnValueOnce(false)
+  vi.mocked(adminDialogs.confirm).mockResolvedValueOnce(false)
   action('racer-winter-copy').click()
   expect(save).not.toHaveBeenCalled()
   action('racer-winter-copy').click()

@@ -2,6 +2,7 @@ import { browserAdminDeviceStore, type AdminDeviceStore, type RememberedAdminDev
 
 interface Access {
   id: string
+  ownerScope?: string | undefined
   accessToken: string
   accessExpiresAt: number
   expiresAt: number
@@ -12,15 +13,19 @@ export class AdminSessionError extends Error {
 export class AdminDeviceStorageError extends Error {
   constructor(cause: unknown) { super('Browser could not access the remembered device.', { cause }) }
 }
+function sessionDeadline(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value)
+}
+
 function decodeAccess(value: unknown): Access {
   if (!value || typeof value !== 'object') throw new Error('Invalid admin session response.')
   const row = value as Partial<Access>
   if (typeof row.id !== 'string' || !/^admin-[a-f0-9]{32}$/.test(row.id) ||
       typeof row.accessToken !== 'string' || !row.accessToken.startsWith(`tfa1.${row.id}.`) ||
-      typeof row.accessExpiresAt !== 'number' || !Number.isSafeInteger(row.accessExpiresAt) ||
-      typeof row.expiresAt !== 'number' || !Number.isSafeInteger(row.expiresAt) ||
+      !sessionDeadline(row.accessExpiresAt) || !sessionDeadline(row.expiresAt) ||
       row.accessExpiresAt > row.expiresAt) throw new Error('Invalid admin session response.')
-  return { id: row.id, accessToken: row.accessToken, accessExpiresAt: row.accessExpiresAt, expiresAt: row.expiresAt }
+  const ownerScope = typeof row.ownerScope === 'string' && /^[a-f0-9]{64}$/.test(row.ownerScope) ? row.ownerScope : undefined
+  return { id: row.id, ownerScope, accessToken: row.accessToken, accessExpiresAt: row.accessExpiresAt, expiresAt: row.expiresAt }
 }
 function base64url(buffer: ArrayBuffer) {
   return btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
@@ -87,6 +92,8 @@ export class AdminSessionClient {
     this.renewing ??= this.refresh().finally(() => { this.renewing = undefined })
     return this.renewing
   }
+  get ownerScope() { return this.access?.ownerScope }
+
   async token(): Promise<string> {
     if (this.access && this.access.accessExpiresAt > this.now() + 30_000) return this.access.accessToken
     return (await this.renew()).accessToken

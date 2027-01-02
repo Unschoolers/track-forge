@@ -1,3 +1,4 @@
+import { adminDialogs } from '../adminDialog'
 import { createStudioEditorControls, createStudioPublishConfirmation } from './studioEditorControls'
 import './studioPanel.css'
 import { CAR_IDS } from '@/domain/carId'
@@ -223,9 +224,9 @@ async function deleteStudioDraft(request: Request, record: StudioRecord, leave: 
   confirmDeleted(result, 'asset')
   leave()
 }
-function confirmDraftDelete(kind: StudioKind): boolean {
-  return window.confirm(kind === 'card-background' ? 'Hide this background draft from the library?'
-    : 'Hide this draft revision from the catalog? Linked racers retain its artwork.')
+function confirmDraftDelete(kind: StudioKind): Promise<boolean> {
+  return adminDialogs.confirm(kind === 'card-background' ? 'Hide this background draft from the library?'
+    : 'Hide this draft revision from the catalog? Linked racers retain its artwork.', 'Hide draft')
 }
 export interface ContentStudioPanelElement extends HTMLElement { refresh(): Promise<void>; resume(): void; suspend(): void; dispose(): void }
 
@@ -324,7 +325,7 @@ export function createContentStudioPanel(request: Request): ContentStudioPanelEl
     finish: () => { importing = false; actions() },
   })
   const controls = buildEditor({ editor, preview, heading, status, confirmation, discard, fields: f, callbacks: {
-    deleteDraft: () => { const record = selected; if (record?.state === 'draft' && confirmDraftDelete(record.content.kind)) void perform(() => deleteStudioDraft(request, record, leave)) },
+    deleteDraft: async () => { const record = selected; if (record?.state === 'draft' && await confirmDraftDelete(record.content.kind)) void perform(() => deleteStudioDraft(request, record, leave)) },
     save: () => { void perform(operations.save) }, confirm: () => { void perform(operations.publish) }, duplicate: duplicateItem,
     keep: () => { uploadError = false; status.textContent = ''; actions() }, back, leave,
     reset: () => { lightsOverride = false; defaults(); changed() }, selected: () => selected,

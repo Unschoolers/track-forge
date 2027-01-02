@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { expect, it, vi } from 'vitest'
 import { publicationPreview } from '@/ui/admin/cupPublicationPreview'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
@@ -23,34 +24,37 @@ it('rejects a preview for a different draft or an unsupported capability', () =>
   expect(() => publicationPreview({ ...response, publicationAvailable: true }, id)).toThrow('Invalid publication preview')
 })
 
-it('publishes only the confirmed ready draft and exact current policy', () => {
+it('publishes only the confirmed ready draft and exact current policy', async () => {
   const releasePolicy = { github: '4031.1', play: '1250600' }
   const publish = vi.fn()
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   try {
     const panel = publicationPreview({ ...response, target: { status: 'future' }, publicationAvailable: true,
       practiceRecorded: true, certification, releasePolicy }, id, publish)
     const action = panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')
     expect(action).not.toBeNull()
     action?.click()
+    await Promise.resolve()
     expect(publish).not.toHaveBeenCalled()
     action?.click()
+    await Promise.resolve()
     expect(publish).toHaveBeenCalledWith({ action: 'publish', id, confirmed: id, revision: response.configuration.revision,
       expectedRevision: null, releasePolicy, releaseVerified: true })
   } finally { confirmation.mockRestore() }
 })
 
-it('publishes a GitHub-only draft with explicit unreleased Play confirmation', () => {
+it('publishes a GitHub-only draft with explicit unreleased Play confirmation', async () => {
   const releasePolicy = { github: '4040.1', play: null }
   const publish = vi.fn()
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = publicationPreview({ ...response, target: { status: 'future' }, publicationAvailable: true,
       practiceRecorded: true, certification, releasePolicy }, id, publish)
     expect(panel.textContent).toContain('GitHub APK / EXE 4040.1')
     expect(panel.textContent).toContain('Google Play not released')
     panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')?.click()
-    expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Google Play not released'))
+    await Promise.resolve()
+    expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Google Play not released'), expect.any(String))
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ releasePolicy, releaseVerified: true }))
   } finally { confirmation.mockRestore() }
 })
@@ -80,12 +84,12 @@ it('shows and confirms the exact custom racer and rejects a mismatched preview',
   const racer = { id: 'nova', label: 'Nova', revision: 'd'.repeat(64), avatar: { car: 'blue' as const, rarity: 'Common' as const } }
   const ready = { ...response, racerReward: racer, target: { status: 'future' }, publicationAvailable: true,
     certification, releasePolicy: { github: '4031.1', play: '1250600' } }
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = publicationPreview(ready, id, vi.fn(), racer)
     expect(panel.textContent).toContain('Racer reward: Nova')
     panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-publish"]')?.click()
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Racer reward: Nova'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Racer reward: Nova'), expect.any(String))
     expect(() => publicationPreview({ ...ready, racerReward: undefined }, id, vi.fn(), racer)).toThrow('could not be verified')
   } finally { confirm.mockRestore() }
 })

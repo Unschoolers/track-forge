@@ -1,3 +1,4 @@
+import { adminDialogs, reviewButton } from './adminDialog'
 import { fieldWithError } from './adminComponents'
 import { confirmStatus } from './adminFeedback'
 import { adminDate, adminTime } from './adminTime'
@@ -248,9 +249,9 @@ function createAnnouncementComposer(state: AnnouncementPanelState, current: () =
     if (state.busy || !current()) return
     actions.show()
   }, 'tf-menu-action tf-menu-action--primary')
-  const closeComposer = button('Back to history', 'admin-announcements-close', () => {
+  const closeComposer = reviewButton('Back to history', 'admin-announcements-close', async () => {
     if (state.busy || state.draftId) return
-    if ((state.editing || title.value.trim() || body.value.trim() || cans.value !== '0' || liveChallenge.enabled) && !window.confirm('Discard this draft?')) return
+    if ((state.editing || title.value.trim() || body.value.trim() || cans.value !== '0' || liveChallenge.enabled) && !await adminDialogs.confirm('Discard this draft?', 'Discard draft')) return
     actions.reset()
     actions.hide()
   }, 'tf-menu-action')
@@ -364,7 +365,7 @@ async function startAnnouncement(context: AnnouncementContext): Promise<void> {
   state.validationAttempted = false
   const sprayCans = Number(cans.value)
   const challenge = liveChallenge.getValue()
-  if (!state.draftId && !window.confirm(`Send to approximately ${state.audience} players${sprayCans ? ` with ${sprayCans} cans each (${state.audience * sprayCans} total)` : ''}${challenge ? ' with a live challenge' : ''}?`)) return
+  if (!state.draftId && !await adminDialogs.confirm(`Send to approximately ${state.audience} players${sprayCans ? ` with ${sprayCans} cans each (${state.audience * sprayCans} total)` : ''}${challenge ? ' with a live challenge' : ''}?`, 'Send announcement')) return
   state.draftId ??= crypto.randomUUID()
   await publishAnnouncement(context, { id: state.draftId, title: title.value.trim(), body: body.value.trim(), sprayCans,
     createdAt: Date.now(), state: 'sending', audience: state.audience, delivered: 0, ...(challenge ? { challenge } : {}) })
@@ -413,12 +414,12 @@ function resetAnnouncementComposer(context: AnnouncementContext): void {
 }
 
 
-function beginAnnouncementEdit(context: AnnouncementContext, item: Announcement): void {
+async function beginAnnouncementEdit(context: AnnouncementContext, item: Announcement): Promise<void> {
   const { state, current, setStatus, setBusy, showComposer, composer } = context
   const { title, body, cans, liveChallenge, composerHeading, send, cancelEdit, closeComposer, updatePreview, validateFields } = composer
   if (state.busy || !current()) return
   if (state.draftId) { setStatus('Finish or delete the pending broadcast before editing.', true); return }
-  if ((state.editing || title.value.trim() || body.value.trim()) && !window.confirm('Replace your unsaved draft?')) return
+  if ((state.editing || title.value.trim() || body.value.trim()) && !await adminDialogs.confirm('Replace your unsaved draft?', 'Replace draft')) return
   state.editing = item
   state.validationAttempted = false
   title.value = item.title
@@ -463,7 +464,7 @@ async function saveAnnouncementEdit(context: AnnouncementContext, item: Announce
 
 async function retractAnnouncement(context: AnnouncementContext, item: Announcement): Promise<void> {
   const { state, current, request, setBusy, setStatus, hideComposer, update } = context
-  if (state.busy || !current() || !window.confirm('Delete this announcement for all recipients? Unclaimed gifts disappear. Already claimed cans stay in inventories.')) return
+  if (state.busy || !current() || !await adminDialogs.confirm('Delete this announcement for all recipients? Unclaimed gifts disappear. Already claimed cans stay in inventories.', 'Delete announcement')) return
   setBusy(true)
   try {
     await request({ action: 'retract', id: item.id })

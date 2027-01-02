@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { bindStudioOwner, clearStudioDevice } from '@/ui/admin/studioRecovery'
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { expect, it, vi } from 'vitest'
 import { createRacerEditor } from '@/ui/admin/contentStudio/racerEditor'
 import type { RacerClient } from '@/ui/admin/contentStudio/racerClient'
@@ -30,7 +32,7 @@ it('guards unsaved edits and saves before publishing', async () => {
   const { root, client, onBack } = setup(); const name = root.querySelector<HTMLInputElement>('[aria-label="Racer name"]')
   if (!name) throw new Error("Missing racer name")
   name.value = 'New name'; name.dispatchEvent(new Event('input')); expect(root.dirty()).toBe(true)
-  vi.spyOn(window, 'confirm').mockReturnValueOnce(false); click(root, 'racer-back'); expect(onBack).not.toHaveBeenCalled()
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false); click(root, 'racer-back'); expect(onBack).not.toHaveBeenCalled()
   click(root, 'racer-publish'); expect(client.saveRacer).not.toHaveBeenCalled()
   click(root, 'racer-save'); await tick()
   click(root, 'racer-publish'); expect(client.publishRacer).not.toHaveBeenCalled()
@@ -148,7 +150,7 @@ it('confirms draft deletion, reports failure, and returns after success', async 
   const current = { definition, revision: ref.revision, state: 'draft' as const, updatedAt: 1 }
   const client = { listAssets: vi.fn().mockResolvedValue([]), readAsset: vi.fn().mockResolvedValue(asset), deleteRacer: vi.fn().mockRejectedValueOnce(new Error('Delete failed')).mockResolvedValueOnce(undefined) } as unknown as RacerClient
   const onBack = vi.fn(); const root = createRacerEditor({ client, definition, record: current, portrait: 'avatar.png', onBack })
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValue(true)
   click(root, 'racer-delete'); expect(client.deleteRacer).not.toHaveBeenCalled()
   click(root, 'racer-delete'); await tick(); expect(root.textContent).toContain('Delete failed'); expect(onBack).not.toHaveBeenCalled()
   click(root, 'racer-delete'); await tick(); expect(client.deleteRacer).toHaveBeenCalledWith({ id: definition.id, revision: ref.revision }); expect(onBack).toHaveBeenCalledOnce()
@@ -171,4 +173,29 @@ it('publishes only a confirmed saved revision and invalidates confirmation on ed
   expect(root.querySelector<HTMLElement>('.studio-confirm')?.hidden).toBe(true)
   click(root, 'racer-confirm-publish'); await tick(); expect(client.publishRacer).not.toHaveBeenCalled()
   root.dispose()
+})
+
+it('offers an unpublished racer after reauthentication without restoring it to another owner or publishing', async ({ onTestFinished }) => {
+  onTestFinished(() => { clearStudioDevice() })
+  const scope = 'a'.repeat(64)
+  bindStudioOwner(scope)
+  const first = setup()
+  const name = first.root.querySelector<HTMLInputElement>('[aria-label="Racer name"]')
+  if (!name) throw new Error('Missing racer name')
+  name.value = 'Unpublished'
+  name.dispatchEvent(new Event('input'))
+  first.root.dispose()
+  bindStudioOwner()
+  bindStudioOwner('b'.repeat(64))
+  expect(setup().root.querySelector('[data-action="admin-restore-copy"]')).toBeNull()
+  bindStudioOwner(scope)
+  const second = setup()
+  click(second.root, 'admin-restore-copy')
+  await tick()
+  expect(second.root.querySelector<HTMLInputElement>('[aria-label="Racer name"]')?.value).toBe('Unpublished')
+  expect(second.client.saveRacer).not.toHaveBeenCalled()
+  expect(second.client.publishRacer).not.toHaveBeenCalled()
+  clearStudioDevice()
+  bindStudioOwner(scope)
+  expect(setup().root.querySelector('[data-action="admin-restore-copy"]')).toBeNull()
 })

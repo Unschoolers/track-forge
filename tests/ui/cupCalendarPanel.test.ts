@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { createCupSkinChoices } from '@/ui/admin/contentStudio/cupSkinChoices'
 import { studioSkinId } from '@/domain/progression/vehicleSkinId'
 import { requireFixture } from '../fixtures/requireFixture'
@@ -78,7 +79,7 @@ it('allows cancellation of a future override only with a confirmed release polic
   const request = vi.fn(async () => ({ ...initial, releasePolicy, slots: initial.slots.map((slot, index) =>
     index === 1 ? { ...slot, admission: 'open' as const, cancelAvailable: true } : slot) }))
   const cancel = vi.fn()
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   try {
     const panel = createCupCalendarPanel(request, () => true, vi.fn(), cancel)
     await panel.refresh()
@@ -88,8 +89,8 @@ it('allows cancellation of a future override only with a confirmed release polic
     expect(cancel).not.toHaveBeenCalled()
     action?.click()
     const revision = initial.slots[1]?.configuration.revision
-    expect(cancel).toHaveBeenCalledWith({ action: 'cancel-scheduled', week: week + 7, revision,
-      confirmed: revision, releasePolicy, releaseVerified: true })
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith({ action: 'cancel-scheduled', week: week + 7, revision,
+      confirmed: revision, releasePolicy, releaseVerified: true }))
   } finally { confirmation.mockRestore() }
 })
 
@@ -151,7 +152,7 @@ it('reviews the actual next Cup and confirms exactly its revisions before advanc
   const preview = { plan, previousTitle: previous.snapshot.title, nextTitle: next.snapshot.title,
     rewards: 'normal-podium', ready: true, releasePolicy }
   const advance = vi.fn(async (body?: Record<string, unknown>) => body ? plan : preview)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   const panel = createCupCalendarPanel(async () => ({ ...initial, releasePolicy, slots: initial.slots.map((slot, i) =>
     i === 1 ? { ...slot, admission: 'open' as const } : slot) }), () => true, vi.fn(), vi.fn(), { advance })
   document.body.append(panel.element)
@@ -171,7 +172,7 @@ it('allows a title correction even when published results are locked', async () 
   const initial = calendar()
   const slot = requireFixture(initial.slots[0])
   const apply = vi.fn()
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = createCupCalendarPanel(async () => initial, () => true, vi.fn(), apply)
     await panel.refresh()
@@ -183,8 +184,8 @@ it('allows a title correction even when published results are locked', async () 
     input.dispatchEvent(new Event('input'))
     expect(save.disabled).toBe(false)
     save.click()
-    expect(apply).toHaveBeenCalledWith({ action: 'rename-published', week, revision: slot.configuration.revision,
-      expectedTitle: slot.configuration.snapshot.title, title: 'Corrected Cup' })
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledWith({ action: 'rename-published', week, revision: slot.configuration.revision,
+      expectedTitle: slot.configuration.snapshot.title, title: 'Corrected Cup' }))
   } finally { confirmation.mockRestore() }
 })
 
@@ -197,7 +198,7 @@ it('offers the already advanced active Cup a new end date without another cancel
   const releasePolicy = { github: '4060.1', play: null }
   const next = requireFixture(initial.slots[1])
   const request = vi.fn(async () => ({ week, revision: active.revision, endsAt: active.snapshot.startsAt }))
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = createCupCalendarPanel(async () => ({ ...initial, endEditAvailable: true, endEditPolicy: releasePolicy,
       slots: [{ admission: 'locked', configuration: { ...active, effectiveWindow: { startsAt: start, endsAt: active.snapshot.endsAt } } },
@@ -250,7 +251,7 @@ it('edits a scheduled prize only after confirmation and preserves the revision',
   const snapshot = { ...next.configuration.snapshot, car: 'green' as const, reward: 'green:world-cup-racer', podiumReward: podiumOutfit('green'), extraReward: undefined }
   const configuration = { ...next.configuration, source: 'published' as const, snapshot }
   const mutate = vi.fn()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   try {
     const panel = createCupCalendarPanel(async () => ({ ...initial, slots: initial.slots.map((slot, index) =>
       index === 1 ? { ...slot, configuration, admission: 'open' as const, rewardEditAvailable: true } : slot) }), () => true, vi.fn(), mutate)
@@ -263,8 +264,8 @@ it('edits a scheduled prize only after confirmation and preserves the revision',
     save.click()
     expect(mutate).not.toHaveBeenCalled()
     save.click()
-    expect(mutate).toHaveBeenCalledWith({ action: 'edit-podium-reward', week: snapshot.week, revision: configuration.revision,
-      expectedReward: null, reward: { skinId: 'green:monster-truck', topRank: 3 }, confirmed: true })
+    await vi.waitFor(() => expect(mutate).toHaveBeenCalledWith({ action: 'edit-podium-reward', week: snapshot.week, revision: configuration.revision,
+      expectedReward: null, reward: { skinId: 'green:monster-truck', topRank: 3 }, confirmed: true }))
   } finally { confirm.mockRestore() }
 })
 
@@ -273,7 +274,7 @@ it('edits the racer only for an eligible future Cup with a confirmed revision', 
   const racer = { definition: { id: 'nova', label: 'Nova', avatar: { car: 'blue' as const, rarity: 'Common' as const }, cards: { Common: { id: 'card', revision } } }, revision, state: 'published' as const, updatedAt: 1 }
   const request = async () => ({ ...initial, slots: initial.slots.map((slot, index) => index === 1 ? { ...slot, admission: 'open' as const, racerEditAvailable: true, racerReward: { id: 'other', label: 'Other', revision, avatar: { car: 'red' as const, rarity: 'Common' as const } } } : slot) })
   const apply = vi.fn()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = createCupCalendarPanel(request, () => true, vi.fn(), apply, { racerClient: { listRacers: async () => [racer] } })
     await panel.refresh()
@@ -287,8 +288,8 @@ it('edits the racer only for an eligible future Cup with a confirmed revision', 
     const save = requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-racer"]'))
     await vi.waitFor(() => expect(save.disabled).toBe(false))
     save.click()
-    expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: { id: 'other', label: 'Other', revision, avatar: { car: 'red', rarity: 'Common' } },
-      racerReward: { id: 'nova', label: 'Nova', avatar: racer.definition.avatar, revision } })
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledWith({ action: 'edit-racer-reward', week: week + 7, revision: 'a'.repeat(64), confirmed: true, expectedRacer: { id: 'other', label: 'Other', revision, avatar: { car: 'red', rarity: 'Common' } },
+      racerReward: { id: 'nova', label: 'Nova', avatar: racer.definition.avatar, revision } }))
   } finally { confirm.mockRestore() }
 })
 
@@ -301,7 +302,7 @@ it('changes a scheduled Red Cup to the selected published skin revision', async 
   const skins = createCupSkinChoices({ listAssets: async () => [firebird] })
   await skins.refresh()
   const apply = vi.fn()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = createCupCalendarPanel(async () => ({ ...initial, slots: initial.slots.map((slot, index) =>
       index === 1 ? { ...slot, configuration, admission: 'open' as const, rewardEditAvailable: true } : slot) }), () => true, vi.fn(), apply, { skins })
@@ -311,7 +312,7 @@ it('changes a scheduled Red Cup to the selected published skin revision', async 
     skin.value = skinId
     skin.dispatchEvent(new Event('change'))
     requireFixture(panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-edit-reward"]')).click()
-    expect(apply).toHaveBeenCalledWith(expect.objectContaining({ expectedReward: null, reward: { skinId, topRank: 3 } }))
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledWith(expect.objectContaining({ expectedReward: null, reward: { skinId, topRank: 3 } })))
   } finally { confirm.mockRestore() }
 })
 

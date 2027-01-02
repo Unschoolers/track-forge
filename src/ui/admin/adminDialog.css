@@ -1,0 +1,14 @@
+.admin-review-dialog {
+  margin: auto; width: min(30rem, 100% - 1.5rem); max-height: 90dvh; border: 0;
+  border-radius: var(--radius-lg); background: var(--color-panel); color: var(--tf-ink); padding: 0;
+}
+.admin-review-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+.admin-review-surface { display: grid; gap: .8rem; grid-template-rows: auto minmax(0, 1fr) auto; max-height: 88dvh; padding: 1.1rem; box-sizing: border-box; }
+.admin .admin-review-surface :is(h2, p) { margin: 0; }
+.admin-review-surface h2 { font-size: 1.3rem; letter-spacing: -.025em; }
+.admin-review-body { overflow-y: auto; overflow-wrap: anywhere; white-space: pre-line; line-height: 1.45; }
+.admin-review-diff { font-size: .9rem; margin: .75rem 0 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.admin-review-diff li { border-top: 1px solid var(--color-line); padding-block: .6rem; }
+.admin-review-buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
+.admin-review-buttons .tf-menu-action { flex: 1 1 auto; min-height: 48px; padding-inline: .85rem; white-space: normal; }
+.admin-review-buttons .button-danger { color: #ffadb3; }

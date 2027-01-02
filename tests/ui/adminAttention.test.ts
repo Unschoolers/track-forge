@@ -22,8 +22,8 @@ it('links confirmed incident groups and pending Cup work to their tools', () => 
   expect(open.mock.calls).toEqual([['health'], ['cups', WEEKLY_CUP_START], ['cups', WEEKLY_CUP_START + 7]])
 })
 
-it('hides unknown and empty signals and refreshes badges without duplication', () => {
-  expect(adminAttention(undefined, { status: 'unavailable' }, vi.fn()).hidden).toBe(true)
+it('shows a monitoring outage, hides empty signals and refreshes badges without duplication', () => {
+  expect(adminAttention(undefined, { status: 'unavailable' }, vi.fn()).hidden).toBe(false)
   const nav = document.createElement('nav')
   nav.innerHTML = '<button data-destination-id="moderation"></button><button data-destination-id="cups"></button><button class="admin-nav-more"></button>'
   paintBadges(nav, 2, calendar(), undefined)
@@ -75,4 +75,21 @@ it('uses the full unchecked summary when the current page has no degraded groups
   const panel = adminAttention(undefined, incidents, vi.fn())
   expect(panel.hidden).toBe(false)
   expect(panel.textContent).toContain('Review reward request failures')
+})
+
+it('surfaces prior-week proofs, unconfirmed payments and urgent reports before shortcuts', () => {
+  const week = WEEKLY_CUP_START
+  const open = vi.fn()
+  const sample = calendar()
+  const previousSlot = { admission: 'closed' as const, verification: { pending: 3, closure: 'finalizing' as const },
+    configuration: { schemaVersion: 1 as const, source: 'published' as const, revision: 'b'.repeat(64), snapshot: weeklyCup(week) } }
+  const panel = adminAttention({ ...sample, currentWeek: week + 7, slots: sample.slots.slice(1), previousSlot }, undefined, open, { reports: 1, urgent: true, overdue: 2 })
+  expect(panel.textContent).toContain('2 overdue purchases')
+  const reports = panel.querySelector<HTMLButtonElement>('[data-action="admin-attention-moderation"]')
+  expect(reports?.textContent).toContain('Urgent · Review in moderation')
+  reports?.click()
+  expect(open).toHaveBeenCalledWith('moderation')
+  expect(panel.textContent).toContain('3 accepted proofs')
+  panel.querySelector<HTMLButtonElement>('[data-action="admin-attention-cups"]')?.click()
+  expect(open).toHaveBeenCalledWith('cups', week)
 })

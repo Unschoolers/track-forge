@@ -86,7 +86,7 @@ it('retains the query and current page while detached and refreshes that page', 
   expect(request).toHaveBeenLastCalledWith({ action: 'list', q: 'harbor' })
 })
 
-it('clears a search and preserves the displayed page when a page request fails', async () => {
+it('hides stale results when a search fails and lets the owner clear it', async () => {
   const request = vi.fn()
     .mockResolvedValueOnce({ items: [{ trackId: 'secret-id', revision: 'r1', name: 'Harbor', author: 'Driver', publishedAt: 1, score: 7, hidden: false }], cursor: 'next' })
     .mockRejectedValueOnce(new Error('Page unavailable.'))
@@ -98,7 +98,7 @@ it('clears a search and preserves the displayed page when a page request fails',
   requireFixture(root.querySelector<HTMLInputElement>('.admin-market-search')).value = 'harbor'
   root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }))
   await vi.waitFor(() => expect(root.textContent).toContain('Page unavailable.'))
-  expect(root.textContent).toContain('Harbor')
+  expect(root.textContent).not.toContain('Harbor')
   expect(request).toHaveBeenNthCalledWith(2, { action: 'list', q: 'harbor' })
   root.querySelector<HTMLButtonElement>('[data-action="admin-market-search-clear"]')?.click()
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
@@ -145,4 +145,17 @@ it('shows Clear while there is typed text or an applied search', async () => {
   await vi.waitFor(() => expect(clear.hidden).toBe(true))
   expect(request).toHaveBeenLastCalledWith({ action: 'list', q: '' })
   expect(document.activeElement).toBe(search)
+})
+
+it('retries exactly the failed page without advancing twice', async () => {
+  const request = vi.fn().mockResolvedValueOnce({ items: [], cursor: 'page2' })
+    .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue({ items: [] })
+  const root = createMarketPanel(request, () => true)
+  const control = (id: string) => requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="admin-market-${id}"]`))
+  await vi.waitFor(() => expect(control('next').disabled).toBe(false))
+  control('next').click()
+  await vi.waitFor(() => expect(control('retry').hidden).toBe(false))
+  control('retry').click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Page 2'))
+  expect(request.mock.calls[1]).toEqual(request.mock.calls[2])
 })

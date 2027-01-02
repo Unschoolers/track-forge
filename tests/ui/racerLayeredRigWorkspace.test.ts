@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RacerLayeredRigWorkspace } from '@/ui/admin/contentStudio/racerLayeredRigWorkspace'
 import type { RacerRigCloudClient, RacerRigCloudMetadata } from '@/ui/admin/contentStudio/racerRigCloudClient'
@@ -164,13 +165,13 @@ it('tunes either chest anchor directly from Animate and coalesces slider changes
 })
 
 it('confirms discard and leaves a different saved device draft intact when cancelling an import', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
   workspace.load(pkg, new Map(), { origin: 'import', localBackup: new Uint8Array([42]) })
   action('save').click()
   expect(storage.save).not.toHaveBeenCalled()
   action('remove').click()
   expect(remove).not.toHaveBeenCalled()
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   action('remove').click()
   await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(undefined))
   await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))

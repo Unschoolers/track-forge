@@ -62,3 +62,16 @@ describe('admin player garage', () => {
     expect(view.querySelector('[data-skin-id="yellow:vintage"] img')?.getAttribute('src')).toBe(vehicleBitmapUrl('yellow', true))
   })
 })
+
+it('displays a verified Race allocation and explains the missing Drift allocation', async () => {
+  const view = playerGarage({}, async () => ({ rows: [{ car: 'blue', at: 1000, source: 'cup',
+    tuning: { revision: 'garage-v5', allocation: { speed: 8, acceleration: 4, handling: 4, braking: 4, offroad: 5 } } }] }))
+  document.body.append(view)
+  const builds = view.querySelector('details')
+  if (!builds) throw new Error('Missing recorded builds')
+  builds.open = true
+  await vi.waitFor(() => expect(view.textContent).toContain('Top speed: 8 of 10 points'))
+  expect(view.textContent).toContain('Official Cup')
+  expect(view.textContent).toContain('Verified Solo Drift receipts do not include the saved allocation.')
+  view.remove()
+})

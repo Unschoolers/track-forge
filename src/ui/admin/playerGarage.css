@@ -142,6 +142,18 @@
 @media (max-width: 990px) {
   .admin-player-garage__cars { grid-template-columns: minmax(0, 1fr); }
 }
+.admin-player-builds > summary { min-height: 44px; align-content: center; color: var(--tf-accent); }
+.admin-player-builds :is(h4, p) { margin: 0; }
+.admin .admin-player-builds > p { margin-block: .5rem 1.25rem; }
+.admin-player-builds .admin-muted { font-size: .88rem; }
+.admin-player-builds .admin-list { margin-bottom: .8rem; gap: .5rem; }
+.admin-player-recorded-build { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; padding-block: .85rem; border-top: 1px solid var(--color-line); }
+.admin-player-recorded-build .admin-time { grid-column: 1 / -1; margin: 0; }
+.admin-player-recorded-build .car-choice-tuning { grid-column: 1 / -1; display: grid; gap: .4rem; }
+.admin-player-recorded-build .car-tuning-stat { display: grid; grid-template-columns: 6rem 1fr 2.8rem; align-items: center; gap: .6rem; font-size: .86rem; }
+.admin-player-recorded-build .car-tuning-stat strong { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-player-recorded-build .car-tuning-meter { display: block; height: .5rem; overflow: hidden; border-radius: .25rem; background: var(--color-panel-raised); }
+.admin-player-recorded-build .car-tuning-fill { display: block; height: 100%; width: var(--tuning-fill); background: var(--tf-accent); }
 .admin .admin-car-paints summary {
   padding-block: .35rem; font-size: .85rem; font-weight: 650; color: var(--tf-accent); align-content: center;
 }

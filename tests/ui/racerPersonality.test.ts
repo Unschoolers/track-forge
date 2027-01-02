@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUNDLED_RACERS } from '@/domain/dialogue/identity'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
@@ -66,7 +67,7 @@ describe('Racer personality editor', () => {
 			if (!body) return record()
 			return record(5, { voice: 'sunny', topic: 'garage' })
 		})
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+		const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
 		const { editor } = setup(request)
 		await tick()
 		const [voice, topic] = controls(editor.root)
@@ -85,15 +86,15 @@ describe('Racer personality editor', () => {
 		click(editor.root, 'racer-voice-publish')
 		await tick()
 		expect(confirm).toHaveBeenCalledWith(
-			'Publish this voice and topic for all outfits of this racer? Artwork will stay unchanged.',
+			'Publish this voice and topic for all outfits of this racer? Artwork will stay unchanged.', 'Publish personality',
 		)
 		expect(request).toHaveBeenLastCalledWith(
 			{ personality: { voice: 'sunny', topic: 'garage' }, expectedRevision: 4 },
 			`racer-personality/${racer}`,
 		)
-		expect(editor.root.textContent).toContain(
+		await vi.waitFor(() => expect(editor.root.textContent).toContain(
 			'Published for the next home conversation.',
-		)
+		))
 		expect(editor.dirty()).toBe(false)
 	})
 
@@ -101,7 +102,7 @@ describe('Racer personality editor', () => {
 		const request = vi.fn(async (body?: Record<string, unknown>) =>
 			body ? record(5, { voice: 'bold', topic: 'mixed' }) : record(),
 		)
-		vi.spyOn(window, 'confirm').mockReturnValue(false)
+		vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
 		const { editor } = setup(request)
 		await tick()
 		const [voice] = controls(editor.root)
@@ -132,7 +133,7 @@ describe('Racer personality editor', () => {
 			if (!body) return record()
 			return record(6, { voice: 'sunny', topic: 'garage' })
 		})
-		vi.spyOn(window, 'confirm').mockReturnValue(true)
+		vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
 		const { editor } = setup(request)
 		await tick()
 		const [voice] = controls(editor.root)
@@ -155,7 +156,7 @@ describe('Racer personality editor', () => {
 			if (!body) return record()
 			throw new Error('Personality revision is stale.')
 		})
-		vi.spyOn(window, 'confirm').mockReturnValue(true)
+		vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
 		const { editor } = setup(request)
 		await tick()
 		const [, topic] = controls(editor.root)

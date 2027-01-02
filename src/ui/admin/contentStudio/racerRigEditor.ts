@@ -1,3 +1,4 @@
+import { adminDialogs } from '../adminDialog'
 import './racerRigEditor.css'
 import { button, createUiSurface, element } from '@/ui/dom'
 import type { LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFormat'
@@ -18,7 +19,7 @@ class RacerRigEditorController {
   private readonly workspace: RacerRigWorkspaceHost
   private readonly workArea = element('div', 'racer-rig-work-area')
   private readonly artworkIdentity = element('div', 'racer-rig-editor-identity')
-  private readonly picker = createRigArtworkPicker(option => this.selectArtwork(option), open => {
+  private readonly picker = createRigArtworkPicker(option => { void this.selectArtwork(option) }, open => {
     this.workArea.hidden = open
     if (open) { this.workspace.stop(); void this.refreshStatuses() }
   })
@@ -48,18 +49,18 @@ class RacerRigEditorController {
     this.root.append(this.picker.root, this.importer.root, this.artworkExport.root, this.sourceStatus, this.retry, this.workArea)
     document.addEventListener('visibilitychange', this.visibilityChanged)
   }
-  private canSwitch() {
+  private async canSwitch() {
     if (this.workspace.busy()) return false
-    return !this.workspace.dirty() || window.confirm('Discard unsaved rig changes?')
+    return !this.workspace.dirty() || await adminDialogs.confirm('Discard unsaved rig changes?', 'Discard changes')
   }
   private showSelectedArtwork() {
     const active = this.options.find(option => option.key === this.selected)
     this.artworkIdentity.replaceChildren(...rigArtworkIdentityNodes(active))
     this.picker.populate(this.options, this.selected)
   }
-  private selectArtwork(option: RigArtworkOption) {
+  private async selectArtwork(option: RigArtworkOption) {
     if (option.key === this.selected && this.workspace.current === this.selected) { this.picker.setOpen(false); return }
-    if (!this.canSwitch()) return
+    if (!await this.canSwitch()) return
     this.selected = option.key
     this.showSelectedArtwork()
     this.picker.setOpen(false)
@@ -92,7 +93,7 @@ class RacerRigEditorController {
   private async importPackage(pkg: LayeredRigPackage) {
     const option = this.options.find(item => item.key === pkg.manifest.source.key)
     if (!option) throw new Error('Matching artwork revision is not in the gallery. Reload the artwork list and try again.')
-    if (!this.canSwitch()) return false
+    if (!await this.canSwitch()) return false
     const current = this.currentLoad()
     const artwork = await option.load()
     if (!current()) return false
@@ -142,7 +143,7 @@ class RacerRigEditorController {
       void this.refreshStatuses()
       this.sourceStatus.textContent = ''
       const target = this.options.find(item => item.key === key)
-      if (target) this.selectArtwork(target)
+      if (target) await this.selectArtwork(target)
       else if (key) this.sourceStatus.textContent = 'Artwork unavailable. Refresh the artwork list.'
       else if (previousKey !== this.selected) this.loadSelected()
     } catch (error) {

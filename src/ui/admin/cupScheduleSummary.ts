@@ -28,8 +28,8 @@ function dateRange(startsAt: number, endsAt: number): string {
 export function scheduleState(slot: AdminCupCalendarSlot, current: boolean) {
   if (slot.admission === 'unpublished') return 'Unpublished'
   if (slot.admission === 'automatic') return 'Automatic forecast'
-  if (slot.admission === 'closed' || slot.verification?.closure === 'frozen') return 'Closed'
   if (slot.verification?.closure === 'finalizing') return 'Finalizing'
+  if (slot.admission === 'closed' || slot.verification?.closure === 'frozen') return 'Closed'
   if (current) return 'Live'
   return slot.admission === 'locked' ? 'Results locked' : 'Scheduled'
 }

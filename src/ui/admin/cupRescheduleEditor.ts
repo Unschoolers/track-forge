@@ -27,7 +27,7 @@ export function createCupRescheduleEditor(slot: AdminCupCalendarSlot, previous: 
   async function apply() {
     const startsAt = Date.parse(`${input.value}T00:00:00Z`)
     if (!Number.isSafeInteger(startsAt) || startsAt <= priorStart || startsAt >= start || submit.disabled) return
-    if (!confirmCupRelease(policy, `Move ${cupDisplayTitle(selected)} to ${utcDate(startsAt)} UTC? All following dates shift earlier.`)) return
+    if (!await confirmCupRelease(policy, `Move ${cupDisplayTitle(selected)} to ${utcDate(startsAt)} UTC? All following dates shift earlier.`)) return
     submit.disabled = true
     try {
       await request({ action: 'reschedule-published', confirmed: true, week: selected.snapshot.week, revision: selected.revision,

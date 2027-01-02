@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { webcrypto } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { INBOX_RETENTION_MS } from '@/domain/progression/inbox'
@@ -38,9 +39,9 @@ describe('admin gift panel', () => {
     click('review')
     await vi.waitFor(() => expect(panel.textContent).toContain('Connection lost'))
     expect(panel.querySelector('[data-action="admin-gift-review"]')?.textContent).toContain('Retry sending Random spray can')
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
     click('cancel')
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('could duplicate'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('could duplicate'), expect.any(String))
     confirm.mockRestore()
     click('review')
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
@@ -146,7 +147,7 @@ describe('admin gift panel', () => {
       }
       throw new Error('Unexpected request')
     })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
     const panel = createAdminGiftPanel(request, { mode: 'name', value: 'Alex', token: 'token' }, 'Alex', () => true)
     document.createElement('div').append(panel)
     panel.querySelector<HTMLButtonElement>('[data-action="admin-gift-history"]')?.click()
@@ -272,13 +273,13 @@ describe('admin Shop gift recovery', () => {
     const request = vi.fn<GiftRequest>()
     const restored = mount(request)
     await vi.waitFor(() => expect(restored.action('review').textContent).toBe('Retry sending Shop coins'))
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     restored.action('cancel').click()
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('could duplicate'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('could duplicate'), expect.any(String))
     expect(window.sessionStorage.length).toBe(1)
     expect(restored.action('review').textContent).toBe('Retry sending Shop coins')
     restored.action('cancel').click()
-    expect(window.sessionStorage.length).toBe(0)
+    await vi.waitFor(() => expect(window.sessionStorage.length).toBe(0))
     expect(restored.action('load').disabled).toBe(false)
     expect(request).not.toHaveBeenCalled()
   })

@@ -1,4 +1,7 @@
 const iconPaths: Record<string, string> = {
+  payments: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h1m3 0h1m3 0h1m-9 3h1m3 0h1"/>',
+  pin: '<path d="m5 13 4-3 1-6h8l-1 6 2 4-14-1Zm7 1-1 7"/>',
   quick: '<path d="M14 2 4 14h7l-1 8 10-12h-7z"/>',
   overview: '<path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',
   refresh: '<path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6"/>',

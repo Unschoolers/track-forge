@@ -1,3 +1,4 @@
+import { adminDialogs } from '../adminDialog'
 import type { CarId } from '@/domain/carId'
 import type { RacerRecord } from '@/domain/contentStudio/racers'
 import { FORGE_PASS } from '@/domain/progression/forgePass'
@@ -19,10 +20,10 @@ function cupCopies(car: CarId, records: readonly RacerRecord[], open: (record?: 
   const actions = element('div', 'racer-copy-actions')
   if (draft) actions.append(createMenuAction('Edit Cup draft', 'racer-winter-draft', () => open(draft)))
   if (published) actions.append(createMenuAction('Open published Cup', 'racer-winter-published', () => open(published)))
-  const copy = createMenuAction('Use for Cup', 'racer-winter-copy', () => {
-    if (window.confirm('Copy both cards, portraits and backgrounds into a separate Cup draft? If an identical version exists, it will reopen.')) open()
-  }, 'primary')
-  actions.append(copy)
+  async function copyArtwork() {
+    if (await adminDialogs.confirm('Copy both cards, portraits and backgrounds into a separate Cup draft? If an identical version exists, it will reopen.', 'Create Cup copy')) open()
+  }
+  actions.append(createMenuAction('Use for Cup', 'racer-winter-copy', () => { void copyArtwork() }, 'primary'))
   return actions
 }
 

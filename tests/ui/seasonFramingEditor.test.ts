@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFramingClient } from '@/ui/admin/seasonStudio/cardFraming'
 import { createSeasonEditor } from '@/ui/admin/seasonStudio/editor'
@@ -67,7 +68,7 @@ beforeEach(() => {
   readFails = false
   postMode = 'ok'
   send.mockClear()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   vi.spyOn(Storage.prototype, 'setItem')
   vi.stubGlobal('fetch', vi.fn())
   studio = createSeasonEditor(createFramingClient(send))
@@ -101,7 +102,7 @@ describe('Season Studio card placement', () => {
     expect(Storage.prototype.setItem).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
 
-    vi.mocked(window.confirm).mockReturnValueOnce(false)
+    vi.mocked(adminDialogs.confirm).mockResolvedValueOnce(false)
     action('frame-publish').click()
     expect(posts()).toEqual([])
     action('frame-publish').click()
@@ -122,14 +123,14 @@ describe('Season Studio card placement', () => {
   it('confirms dirty discard from both Back and Escape', async () => {
     await openEditor()
     action('frame-in').click()
-    vi.mocked(window.confirm).mockReturnValueOnce(false)
+    vi.mocked(adminDialogs.confirm).mockResolvedValueOnce(false)
     action('close-dialog').click()
     expect(status()).toBe('Unpublished changes')
-    vi.mocked(window.confirm).mockReturnValueOnce(false)
+    vi.mocked(adminDialogs.confirm).mockResolvedValueOnce(false)
     document.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
     expect(status()).toBe('Unpublished changes')
     document.querySelector('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
-    expect(document.querySelector('.season-framing')).toBeNull()
+    await vi.waitFor(() => expect(document.querySelector('.season-framing')).toBeNull())
     expect(document.querySelector('dialog')).toBeNull()
     expect(action('season-edit-4-founder').isConnected).toBe(true)
     expect(posts()).toEqual([])
@@ -154,10 +155,11 @@ describe('Season Studio card placement', () => {
     expect(scene().style.getPropertyValue('--driver-scale')).toBe('1.25')
     postMode = 'wrong-source'
     action('frame-publish').click()
+    await vi.waitFor(() => expect(posts()).toHaveLength(3))
     await vi.waitFor(() => expect(status()).toContain('Could not confirm publication'))
     expect(scene().style.getPropertyValue('--driver-scale')).toBe('1.25')
     expect(posts()).toHaveLength(3)
-    vi.mocked(window.confirm).mockReturnValueOnce(false)
+    vi.mocked(adminDialogs.confirm).mockResolvedValueOnce(false)
     action('frame-reload').click()
     expect(scene().style.getPropertyValue('--driver-scale')).toBe('1.25')
     action('frame-reload').click()

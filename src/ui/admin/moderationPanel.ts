@@ -3,6 +3,7 @@ import { adminMetric, adminStatus } from './adminComponents'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import { adminIcon } from './adminIcons'
+import { createSuspensionDisclosure, creatorLabel } from './moderationSuspensions'
 import './moderation.css'
 
 export type Decision = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
@@ -22,21 +23,36 @@ export interface ModerationCase {
   evidenceCount: number
   lookup: { scope: 'creator'; creatorKey: string } | { scope: 'content'; trackId: string; revision: string; cupBoardId?: string }
 }
-export interface ModerationQueue { items: ModerationCase[]; total: number; needsReview: number }
+export interface ModerationQueue { items: ModerationCase[]; total: number; needsReview: number; hasUrgent?: boolean; page?: number; pageCount?: number }
 
 type ModerationActions = {
   inspect: (item: ModerationCase, evidenceIndex: number, target: HTMLElement) => void
   decide: (item: ModerationCase, action: Decision) => void
+  page?: (page: number) => void
+  suspensions?: (body: Record<string, unknown>) => Promise<unknown>
+  current?: () => boolean
 }
 
 export function createModerationPanel(queue: ModerationQueue, showMonitoring: boolean, actions: ModerationActions): HTMLElement {
   const panel = element('div', 'admin-list admin-moderation-list')
+  if (actions.suspensions && actions.current) panel.append(createSuspensionDisclosure(actions.suspensions, actions.current))
   const visible = queue.items.filter(item => showMonitoring || item.priority !== 'monitor')
   if (!visible.length) panel.append(element('p', 'admin-empty', showMonitoring ? 'No pending reports.' : 'Nothing needs your attention.'))
   const firstAttention = visible.find(item => item.priority !== 'monitor')
   for (const item of visible) panel.append(createModerationCase(item, actions, item === firstAttention || item.requested.length > 0))
-  if (queue.total > queue.items.length) panel.append(element('p', 'admin-muted', 'More cases are pending. Resolve cases and refresh to see more.'))
+  if (actions.page) panel.append(moderationPagination(queue, actions.page))
   return panel
+}
+
+function moderationPagination(queue: ModerationQueue, navigate: (page: number) => void): HTMLElement {
+  const pager = element('div', 'admin-actions')
+  const page = queue.page ?? 1
+  const total = queue.pageCount ?? 1
+  pager.hidden = total <= 1
+  if (page > 1) pager.append(button('Previous page', 'admin-moderation-prev', () => navigate(page - 1), 'tf-menu-action'))
+  pager.append(statusText('admin-muted', `Page ${page} of ${total}`))
+  if (page < total) pager.append(button('Next page', 'admin-moderation-next', () => navigate(page + 1), 'tf-menu-action'))
+  return pager
 }
 
 function createModerationCase(item: ModerationCase, actions: ModerationActions, expanded: boolean): HTMLElement {
@@ -95,6 +111,7 @@ function moderationDetails(item: ModerationCase, actions: ModerationActions): HT
     const retry = statusText('admin-moderation-retry', `Decision in progress · retry the original action: ${item.requested.join(', ')}`)
     details.append(retry)
   }
+  if (item.canSuspend) details.append(element('p', 'admin-muted admin-case-creator', creatorLabel(item.creatorKey)))
   details.append(element('span', 'admin-moderation-type', 'Distinct reporters'), metrics, oldest, evidenceTools, evidence, decisions)
   return details
 }

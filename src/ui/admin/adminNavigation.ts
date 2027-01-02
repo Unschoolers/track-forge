@@ -10,9 +10,11 @@ export interface AdminNavigationDestination {
 }
 
 const groups = [
-  { label: 'Operations', ids: ['overview', 'players', 'races', 'health', 'analytics', 'migrations'] },
-  { label: 'Community', ids: ['moderation', 'market', 'announcements'] },
-  { label: 'Studio', ids: ['content', 'seasons', 'cups', 'arcade', 'shop'] },
+  { label: 'Home', ids: ['overview'] },
+  { label: 'Players', ids: ['players', 'races', 'moderation'] },
+  { label: 'Live events', ids: ['calendar', 'cups', 'seasons', 'arcade', 'shop', 'announcements'] },
+  { label: 'Content', ids: ['content', 'market'] },
+  { label: 'Operations', ids: ['health', 'analytics', 'history', 'migrations'] },
 ] as const
 
 const dockLabels = new Map([['overview', 'Home'], ['players', 'Players'], ['moderation', 'Reports']])
@@ -24,7 +26,7 @@ function createNavigationGroup(
 ): HTMLElement {
   const section = createUiSurface('section', 'admin-nav-group', 'dense')
   section.setAttribute('aria-label', label)
-  section.append(element('h2', 'admin-nav-group-title', label))
+  if (label !== 'Home') section.append(element('h2', 'admin-nav-group-title', label))
   const list = createUiSurface('ul', 'admin-nav-list', 'dense')
   for (const destination of destinations) {
     const item = element('li')
@@ -39,13 +41,14 @@ export function createAdminNavigation(
   destinations: readonly AdminNavigationDestination[],
   open: (id: string) => void,
   quickAction?: (action: string) => void,
-): { element: HTMLElement; select(id: string): void } {
+  onPins?: () => void,
+): { element: HTMLElement; select(id: string): void; showShortcuts(trigger: HTMLElement): void } {
   const nav = createUiSurface('nav', 'admin-nav-shell')
   nav.setAttribute('aria-label', 'Admin navigation')
   const shortcuts = quickAction ? createAdminShortcuts(action => {
     setExpanded(false)
     quickAction(action)
-  }, destinations.map(destination => destination.id)) : undefined
+  }, destinations.map(destination => destination.id), onPins) : undefined
   const desktop = element('div', 'admin-nav-rail')
   const mobile = element('div', 'admin-nav-mobile')
   const mobilePanel = createUiSurface('div', 'admin-nav-mobile-panel', 'dense')
@@ -118,7 +121,7 @@ export function createAdminNavigation(
     more.toggleAttribute('data-current', !dockLabels.has(id) && destinationById.has(id))
   }
 
-  return { element: nav, select }
+  return { element: nav, select, showShortcuts: trigger => shortcuts?.show(undefined, trigger) }
 }
 
 function dismissMenu(nav: HTMLElement, mobilePanel: HTMLElement, close: () => void) {

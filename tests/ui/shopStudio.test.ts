@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { adminDialogs, dismissAdminDialog } from '@/ui/admin/adminDialog'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { createShopWorkspace, ShopConfigConflict } from '@/ui/admin/shopStudio/workspace'
+import { bindStudioOwner } from '@/ui/admin/studioRecovery'
+import { installTestDialogs } from '../fixtures/testDialogs'
+import { requireFixture } from '../fixtures/requireFixture'
 
 const { show } = vi.hoisted(() => ({ show: vi.fn() }))
 vi.mock('@/ui/admin/shopStudio/artwork', () => ({
@@ -57,14 +61,20 @@ function chooseColor(root: HTMLElement, color: string, item: string): HTMLButton
   return button
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  dismissAdminDialog()
+  bindStudioOwner()
+  localStorage.clear()
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+})
 
 it('confirms live publication and displays the actor and exchange-rate change', async () => {
   const request = vi.fn().mockResolvedValueOnce(live).mockResolvedValueOnce({
     config: published, history: [{ config: published, previous: DEFAULT_SHOP_CONFIG, actor: '1234', publishedAt: 100 }],
   })
   const workspace = createShopWorkspace(request, () => true)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   await workspace.refresh()
   editRate(workspace.element)
   action(workspace.element, 'publish').click()
@@ -79,7 +89,7 @@ it('confirms live publication and displays the actor and exchange-rate change', 
 it('leaves conflicting edits visible and offers an explicit discard', async () => {
   const request = vi.fn().mockResolvedValueOnce(live).mockRejectedValueOnce(new ShopConfigConflict()).mockResolvedValueOnce({ ...live, config: published })
   const workspace = createShopWorkspace(request, () => true)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   await workspace.refresh()
   const rate = editRate(workspace.element)
   rate.value = '7'
@@ -128,10 +138,10 @@ it('shows mixed all-color prices without changing them until a deliberate group 
   expect(workspace.element.querySelectorAll('select')).toHaveLength(0)
   const prices = workspace.element.querySelectorAll('.shop-studio-colors:not([hidden]) strong')
   expect([...prices].map(price => price.textContent)).toEqual(['200', '225', '200', '200'])
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   editRate(workspace.element)
   action(workspace.element, 'publish').click()
-  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings })
+  await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings }))
 })
 
 it('applies an all-color price edit to matching listings and preserves flags, schedules and other prices', async () => {
@@ -142,7 +152,7 @@ it('applies an all-color price edit to matching listings and preserves flags, sc
     : item.car === 'red' && item.item === 'metallic' ? { ...item, price: 225 } : item)
   const request = vi.fn().mockResolvedValueOnce({ config: { ...DEFAULT_SHOP_CONFIG, listings }, history: [] }).mockResolvedValueOnce({ config: published, history: [] })
   const workspace = createShopWorkspace(request, () => true)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   await workspace.refresh()
   const group = allPrice(workspace.element, 'Metallic')
   expect(group.value).toBe('')
@@ -158,7 +168,7 @@ it('applies an all-color price edit to matching listings and preserves flags, sc
 it('opens one color editor at a time, previews its selected listing, and keeps individual overrides', async () => {
   const request = vi.fn().mockResolvedValueOnce(live).mockResolvedValueOnce({ config: published, history: [] })
   const workspace = createShopWorkspace(request, () => true)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   await workspace.refresh()
 
   const group = allPrice(workspace.element, 'Metallic')
@@ -284,9 +294,94 @@ it('preserves millisecond UTC boundaries when editing the exchange rate', async 
   const listings = DEFAULT_SHOP_CONFIG.listings.map(item => ({ ...item, window: schedule }))
   const request = vi.fn().mockResolvedValue({ config: { ...DEFAULT_SHOP_CONFIG, listings }, history: [] })
   const workspace = createShopWorkspace(request, () => true)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   await workspace.refresh()
   editRate(workspace.element)
   action(workspace.element, 'publish').click()
-  expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings })
+  await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith({ expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings }))
+})
+
+
+const owner = 'a'.repeat(64)
+const recoveryKey = `wheeligans:studio:v1:${owner}:shop:new`
+
+function recoveryButton(root: HTMLElement, action: string) {
+  return requireFixture(root.querySelector<HTMLButtonElement>(`[data-action="admin-${action}"]`))
+}
+
+function editDate(root: HTMLElement, label: string, value: string) {
+  const date = field(root, label)
+  date.value = value
+  date.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+it('recovers the shop draft and its dates only on request, and clears it after confirmed publication', async () => {
+  bindStudioOwner(owner)
+  const original = createShopWorkspace(vi.fn().mockResolvedValue(live), () => true)
+  await original.refresh()
+  editRate(original.element)
+  openColors(original.element, 'Metallic')
+  chooseColor(original.element, 'Blue', 'Metallic')
+  const blue = listing(original.element, 'Blue · Metallic')
+  editDate(blue, 'Listing starts (UTC)', '2030-05-03T10:00')
+  editDate(blue, 'Listing ends (UTC)', '2030-05-04T09:00')
+  const copy = requireFixture(localStorage.getItem(recoveryKey))
+  expect(Object.keys(JSON.parse(copy).draft)).toEqual(['revision', 'rate', 'listings'])
+  original.dispose()
+  expect(localStorage.getItem(recoveryKey)).toBe(copy)
+
+  const request = vi.fn().mockResolvedValueOnce(live).mockResolvedValueOnce(live).mockResolvedValueOnce({ config: published, history: [] })
+  const workspace = createShopWorkspace(request, () => true)
+  await workspace.refresh()
+  expect(field(workspace.element, 'Coins per eligible SR can').value).toBe('5')
+  expect(recoveryButton(workspace.element, 'restore-copy').closest('.admin-recovery')?.nextElementSibling?.className).toBe('shop-studio-form')
+  recoveryButton(workspace.element, 'restore-copy').click()
+  await vi.waitFor(() => expect(field(workspace.element, 'Coins per eligible SR can').value).toBe('6'))
+  openColors(workspace.element, 'Metallic')
+  chooseColor(workspace.element, 'Blue', 'Metallic')
+  const restored = listing(workspace.element, 'Blue · Metallic')
+  expect(field(restored, 'Listing starts (UTC)').value).toMatch(/^2030-05-03T10:00/)
+  expect(field(restored, 'Listing ends (UTC)').value).toMatch(/^2030-05-04T09:00/)
+
+  onTestFinished(installTestDialogs())
+  document.body.append(workspace.element)
+  const publish = action(workspace.element, 'publish')
+  publish.focus()
+  publish.click()
+  const dialog = requireFixture(document.querySelector<HTMLDialogElement>('dialog[open]'))
+  expect(dialog.textContent).toContain('Exchange rate · 5 → 6 coins per SR can')
+  expect(dialog.textContent).not.toContain('0 listings')
+  dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+  expect(document.activeElement).toBe(publish)
+  expect(localStorage.getItem(recoveryKey)).toBe(copy)
+  expect(request).toHaveBeenCalledTimes(2)
+
+  publish.click()
+  recoveryButton(document.body, 'review-accept').click()
+  await vi.waitFor(() => expect(localStorage.getItem(recoveryKey)).toBeNull())
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: live.config.revision, rate: 6 }))
+})
+
+it('checks for a newer live revision before restoring and keeps the conflicting copy until discarded', async () => {
+  bindStudioOwner(owner)
+  const original = createShopWorkspace(vi.fn().mockResolvedValue(live), () => true)
+  await original.refresh()
+  const rate = editRate(original.element)
+  rate.value = '7'
+  rate.dispatchEvent(new Event('input', { bubbles: true }))
+  const copy = requireFixture(localStorage.getItem(recoveryKey))
+  original.dispose()
+
+  const request = vi.fn().mockResolvedValueOnce(live).mockResolvedValueOnce({ config: published, history: [] })
+  const workspace = createShopWorkspace(request, () => true)
+  await workspace.refresh()
+  recoveryButton(workspace.element, 'restore-copy').click()
+  await vi.waitFor(() => expect(workspace.element.textContent).toContain('This copy no longer matches the editor.'))
+  expect(field(workspace.element, 'Coins per eligible SR can').value).toBe('6')
+  expect(action(workspace.element, 'publish').disabled).toBe(true)
+  expect(localStorage.getItem(recoveryKey)).toBe(copy)
+
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
+  recoveryButton(workspace.element, 'discard-copy').click()
+  await vi.waitFor(() => expect(localStorage.getItem(recoveryKey)).toBeNull())
 })

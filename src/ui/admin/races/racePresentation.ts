@@ -1,4 +1,5 @@
 import { adminIcon } from '../adminIcons'
+import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from '../adminComponents'
@@ -6,7 +7,7 @@ import type { ConfirmedRace, RaceList } from './raceEvidence'
 import type { CarId } from '@/domain/carId'
 
 export function carLabel(car: CarId | undefined): string {
-  return car ? `${car.charAt(0).toUpperCase()}${car.slice(1)} car` : 'Car not recorded'
+  return car ? vehicleBodyLabel(car) : 'Car not recorded'
 }
 
 export function modeLabel(mode: string | undefined): string {
@@ -16,7 +17,7 @@ export function modeLabel(mode: string | undefined): string {
   return 'Mode not recorded'
 }
 
-function vehicleArt(car: CarId | undefined) {
+export function vehicleArt(car: CarId | undefined) {
   const art = element('span', 'admin-race-art')
   if (!car) return art
   const image = element('img')

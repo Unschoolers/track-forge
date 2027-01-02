@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { createAdminOverviewPanel, queueResponse, overviewTools, reportShortcut } from '@/ui/admin/overviewPanel'
+import { createAdminOverviewPanel, queueResponse, overviewTools } from '@/ui/admin/overviewPanel'
 
 describe('admin overview panel', () => {
   it('provides a shortcut for each supplied destination', () => {
@@ -25,14 +25,11 @@ it('distinguishes missing queue timing from a zero response', () => {
   expect(queueResponse(undefined)).toBe('—')
 })
 
-it('routes quick actions without writing data and distinguishes an empty review queue', () => {
+it('offers four direct shortcuts and opens the action picker separately', () => {
   const open = vi.fn()
-  const tools = overviewTools(open)
+  const edit = vi.fn()
+  const tools = overviewTools(open, edit)
   for (const button of tools.querySelectorAll('button')) button.click()
-  expect(open.mock.calls.flat()).toEqual(['players', 'races', 'market', 'announcements', 'content', 'seasons', 'shop'])
-  expect(reportShortcut({ total: 3, needsReview: 0 }, open).textContent).toContain('No reports to review')
-  const reports = reportShortcut({ total: 3, needsReview: 1 }, open)
-  expect(reports.textContent).toContain('1 report to review')
-  reports.click()
-  expect(open).toHaveBeenLastCalledWith('moderation')
+  expect(open.mock.calls.flat()).toEqual(['find-player', 'calendar', 'market-search', 'notifications'])
+  expect(edit).toHaveBeenCalledOnce()
 })
