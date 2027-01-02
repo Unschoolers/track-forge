@@ -12,6 +12,9 @@ import { watchRaceLayout } from './touchControlLayout'
 import { createRaceHudFps } from './raceHudFps'
 import { setDisabledIfChanged } from './raceHudDom'
 import { raceLoadProgress } from '@/presentation/raceLoadProgress'
+import { racePedalMode } from '@/application/race/pedalMode'
+
+const NO_PEERS = [] as const
 
 export interface RaceHudMount {
   readonly element: HTMLElement
@@ -37,7 +40,9 @@ function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, con
     input.update()
     raceSession.resetPlayer()
   }
-  const controlView = createRaceHudControls(state.preferences, recoverPlayer)
+  const pedalMode = racePedalMode(state.preferences.pedalMode, raceSession.snapshot().setup?.party?.state.mode)
+  const preferences = pedalMode === state.preferences.pedalMode ? state.preferences : { ...state.preferences, pedalMode }
+  const controlView = createRaceHudControls(preferences, recoverPlayer)
   if (state.arcade || raceSession.snapshot().setup?.party) controlView.recover.hidden = true
   const checkpoint = createRaceHudCheckpoint(() => {
     if (raceSession.snapshot().state?.missedCheckpoint) recoverPlayer()
@@ -47,7 +52,7 @@ function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, con
     checkpoint.element, checkpoint.announcement, controlView.element)
   const input = bindRaceHudControls(controlView, controls, () => state.preferences.steeringSensitivity)
   const fps = createRaceHudFps(header.fps, () => state.preferences.showFps === true)
-  return { screen, header, countdown, feedback, controlView, checkpoint, input, fps }
+  return { screen, header, countdown, feedback, controlView, checkpoint, input, fps, preferences }
 }
 
 export function createRaceHud(
@@ -56,7 +61,7 @@ export function createRaceHud(
   controls: RaceControlsPort,
   actions: RaceHudActions,
 ): RaceHudMount {
-  const { screen, header, countdown, feedback, controlView, checkpoint, input, fps } = createRaceHudView(state, raceSession, controls, actions)
+  const { screen, header, countdown, feedback, controlView, checkpoint, input, fps, preferences } = createRaceHudView(state, raceSession, controls, actions)
   const tools = actions.audio && drivingTools(raceSession, screen, () => controls.reset(), actions.audio)
   if (tools) header.element.append(tools.dock)
   const onBlur = (): void => { controls.reset(); input.update() }
@@ -73,9 +78,8 @@ export function createRaceHud(
   let previousPhase: RaceSessionSnapshot['telemetry']['phase'] | undefined
   function updateLayout(snapshot: RaceSessionSnapshot) {
     tools?.update(snapshot)
-    if (snapshot.setup?.party?.state.mode === 'hide') return
-    const peers = snapshot.setup?.mode === 'nearby' ? raceSession.nearbyGhosts?.() ?? [] : []
-    header.minimap.update(snapshot, peers)
+    const showPeers = snapshot.setup?.mode === 'nearby' && snapshot.setup.party?.state.mode !== 'hide'
+    header.minimap.update(snapshot, showPeers ? raceSession.nearbyGhosts?.() ?? NO_PEERS : NO_PEERS)
   }
   const update = (snapshot: RaceSessionSnapshot): void => {
     if (snapshot.runId !== lastRunId) {
@@ -89,7 +93,7 @@ export function createRaceHud(
       (previousPhase !== undefined && phase !== previousPhase && (phase === 'finished' || previousPhase === 'finished'))) controls.reset()
     previousPaused = paused
     previousPhase = phase
-    updateRaceHudControlAvailability(controlView, state.preferences, snapshot)
+    updateRaceHudControlAvailability(controlView, preferences, snapshot)
     input.update()
     setDisabledIfChanged(controlView.recover, !canRequestManualRecovery(snapshot))
     checkpoint.update(snapshot)
@@ -104,7 +108,7 @@ export function createRaceHud(
   }
   const stopProgress = progress.subscribe(() => countdown.update(raceSession.snapshot(), progress.current))
   update(raceSession.snapshot())
-  const stopLayout = watchRaceLayout(controlView, state.preferences, header.minimap.element)
+  const stopLayout = watchRaceLayout(controlView, preferences, header.minimap.element)
   let unsubscribe: Unsubscribe | undefined = raceSession.subscribe(update)
 
   return {

@@ -13,15 +13,14 @@ function role(icon: SVGSVGElement, name: string, instruction: string) {
 function roles() {
   const group = element('div', 'hide-roles')
   group.append(
-    role(paintIcon(), 'Hiders', 'Paint your car to blend in. If one of you stays hidden, you all win.'),
-    role(trackActionIcon('search'), 'Seekers', 'Tap a hider’s car to catch them. They join the hunt.'),
+    role(paintIcon(), 'Hiders', 'Paint your car to blend in. Honk to lure seekers closer. If one hider survives, you all win.'),
+    role(trackActionIcon('search'), 'Seekers', 'Tap a hider’s car or stay on top of it for one second. Caught hiders join the hunt.'),
   )
   return group
 }
 
 const points = [
   ['Park near a seeker', '1–2 per second'],
-  ['Honk near a seeker', 'Up to 10'],
   ['Catch a hider', '15'],
   ['Stay hidden until time runs out', '20'],
 ]

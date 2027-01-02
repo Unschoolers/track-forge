@@ -47,7 +47,7 @@ describe('spatial horn', () => {
     ['right', { right: 1, forward: 0 }, 1, 0, 9_000],
     ['front', { right: 0, forward: 1 }, 0, -1, 9_000],
     ['rear', { right: 0, forward: -1 }, 0, 1, 650],
-  ] as const)('plays a %s horn through a single positional effects path', (_name, direction, x, z, cutoff) => {
+  ] as const)('keeps the %s horn audible in stereo while its second voice uses HRTF', (_name, direction, x, z, cutoff) => {
     const { audio, context, panner, balance, filter, output, oscillators, gains } = spatialHornAudio()
     audio.unlock()
     audio.handle({ ...FRONT_HORN, direction })
@@ -57,21 +57,23 @@ describe('spatial horn', () => {
     expect(panner.positionX.value).toBe(x)
     expect(panner.positionZ.value).toBeCloseTo(z)
     expect(panner.rolloffFactor).toBe(0)
-    expect(panner.connect).toHaveBeenCalledExactlyOnceWith(balance)
-    expect(balance.pan.value).toBeCloseTo(x * .35)
+    expect(panner.connect).toHaveBeenCalledExactlyOnceWith(output)
+    expect(balance.pan.value).toBeCloseTo(x * .8)
     expect(balance.connect).toHaveBeenCalledExactlyOnceWith(output)
     expect(filter.type).toBe('lowpass')
     expect(filter.frequency.value).toBeCloseTo(cutoff)
-    expect(filter.connect).toHaveBeenCalledExactlyOnceWith(panner)
+    expect(filter.connect).toHaveBeenCalledExactlyOnceWith(balance)
     expect(oscillators.map(({ frequency, type }) => [frequency.value, type])).toEqual([[405, 'sawtooth'], [510, 'triangle']])
     for (const [index, oscillator] of oscillators.entries()) {
       expect(oscillator.connect).toHaveBeenCalledExactlyOnceWith(gains[index])
       expect(oscillator.start).toHaveBeenCalledExactlyOnceWith(2)
       expect(oscillator.stop).toHaveBeenCalledExactlyOnceWith(2.23)
     }
+    expect(gains[0].connect).toHaveBeenCalledExactlyOnceWith(filter)
+    expect(gains[1].connect).toHaveBeenCalledExactlyOnceWith(panner)
     for (const gain of gains) {
-      expect(gain.connect).toHaveBeenCalledExactlyOnceWith(filter)
-      expect(gain.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(.021, 2)
+      expect(gain.gain.setValueAtTime.mock.calls).toEqual([[.021, 2], [.021, 2.13]])
+      expect(gain.gain.exponentialRampToValueAtTime).toHaveBeenCalledExactlyOnceWith(.0001, 2.23)
     }
   })
 

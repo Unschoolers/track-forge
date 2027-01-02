@@ -1,7 +1,7 @@
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
 import { createPartyArena } from '@/domain/party/arena'
-import { DEFAULT_HIDE_SECONDS, type PartySetup } from '@/domain/party/rules'
+import { defaultPartyTimers, type PartyMode, type PartySetup } from '@/domain/party/timers'
 import type { CarId, Track } from '@/domain/model'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -93,8 +93,8 @@ function results(showStandings = false, course: Track = track): HTMLElement {
   return onDispose(modal.element, () => { modal.cleanup(); race.destroy() })
 }
 
-function hideRoom(view: 'host' | 'scores' | 'lobby') {
-  const setup = { mode: 'hide', seed: 0, players: racers.length, hideSeconds: DEFAULT_HIDE_SECONDS } as const
+function partyRoom(mode: PartyMode, view: 'host' | 'scores' | 'lobby') {
+  const setup = { mode, seed: 0, players: racers.length, ...defaultPartyTimers(mode) }
   const course = createPartyArena(setup.seed, setup.players).track
   if (view === 'lobby') return lobby(course, false, setup)
   const race = new FixtureNearbyRace('hosting', course, false, setup)
@@ -129,9 +129,11 @@ function driftHud() {
 export const nearbyMenus = {
   nearby,
   'nearby-lobby': () => lobby(),
-  'nearby-hide-host': () => hideRoom('host'),
-  'nearby-hide-scores': () => hideRoom('scores'),
-  'nearby-hide-lobby': () => hideRoom('lobby'),
+  'nearby-potato-host': () => partyRoom('potato', 'host'),
+  'nearby-potato-lobby': () => partyRoom('potato', 'lobby'),
+  'nearby-hide-host': () => partyRoom('hide', 'host'),
+  'nearby-hide-scores': () => partyRoom('hide', 'scores'),
+  'nearby-hide-lobby': () => partyRoom('hide', 'lobby'),
   'nearby-cup-lobby': () => lobby(track, true),
   'nearby-drift-host': driftHosting,
   'nearby-drift-hud': driftHud,

@@ -1,6 +1,6 @@
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import { createPartyArena } from '@/domain/party/arena'
-import { DEFAULT_HIDE_SECONDS, isHideSeconds, type HideSeconds, type PartyMode, type PartySetup } from '@/domain/party/rules'
+import { defaultPartyTimers, withPartyTimer, type PartyMode, type PartySetup, type PartyTimer } from '@/domain/party/timers'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, isWeatherId, type WeatherId } from '@/domain/race/weather'
 import type { Course } from './nearbyRaceContracts'
@@ -13,10 +13,12 @@ export function partyCourse(party: PartySetup, car: CarId): Course {
   return { track: createPartyArena(party.seed, party.players).track, party, car, laps: 1, lighting: 'day' }
 }
 
-export function freshPartyCourse(mode: PartyMode, car: CarId, players = MIN_PARTY_SIZE, hideSeconds: HideSeconds = DEFAULT_HIDE_SECONDS): Course {
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0
-  const setup = { mode, seed, players }
-  return partyCourse(mode === 'hide' ? { ...setup, hideSeconds } : setup, car)
+function partySeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0
+}
+
+export function freshPartyCourse(mode: PartyMode, car: CarId, players = MIN_PARTY_SIZE): Course {
+  return partyCourse({ mode, seed: partySeed(), players, ...defaultPartyTimers(mode) }, car)
 }
 
 /** Configuration is mutable only before round consent. Cup and Party own their next layout. */
@@ -68,8 +70,7 @@ export class NearbyCourseSettings {
   prepare(rematch: boolean, players: number): Course | null {
     if (!this.course) return null
     if (this.course.party) {
-      const { mode, hideSeconds } = this.course.party
-      const fresh = freshPartyCourse(mode, this.course.car, players, hideSeconds)
+      const fresh = partyCourse({ ...this.course.party, seed: partySeed(), players }, this.course.car)
       this.course = { ...this.course, ...fresh, lighting: this.course.lighting }
     }
     if (rematch && this.cup.total > 0) {
@@ -94,10 +95,10 @@ export class NearbyCourseSettings {
     return this.configure({ ...this.course, laps: this.course.track.routeKind === 'point-to-point' ? 1 : laps })
   }
 
-  setHideSeconds(hideSeconds: number): boolean {
-    const party = this.course?.party
-    if (!this.course || party?.mode !== 'hide' || !this.canConfigure() || !isHideSeconds(hideSeconds)) return false
-    return this.configure({ ...this.course, party: { ...party, hideSeconds } })
+  setPartyTimer(key: PartyTimer, value: unknown): boolean {
+    if (!this.course?.party || !this.canConfigure()) return false
+    const party = withPartyTimer(this.course.party, key, value)
+    return party !== undefined && this.configure({ ...this.course, party })
   }
 
   setLighting(lighting: LightingMode): boolean {

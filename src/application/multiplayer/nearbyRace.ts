@@ -18,7 +18,7 @@ import { NearbyRaceClock } from './nearbyRaceClock'
 import { NearbyCountdown } from './nearbyCountdown'
 import { NearbyRanking, nearbyStandings, rankNearby, validDriftProgress, validRoundResult } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
-import type { PartyMode } from '@/domain/party/rules'
+import type { PartyMode, PartyTimer } from '@/domain/party/timers'
 import { NearbyParty } from './nearbyParty'
 import { freshPartyCourse, NearbyCourseSettings, partyCourse } from './nearbyCourseSettings'
 import { NearbyPoseSync, type NearbyVehiclePose, type PoseRacer } from './nearbyPoseSync'
@@ -275,7 +275,8 @@ export class NearbyRace {
   }
 
   setLaps(laps: number) { return this.settings.setLaps(laps, this.canRematch()) }
-  setHideSeconds(seconds: number) { return this.settings.setHideSeconds(seconds) }
+  setPartyTimer(key: PartyTimer, value: unknown): boolean { return this.settings.setPartyTimer(key, value) }
+  setHideSeconds(seconds: number) { return this.setPartyTimer('hideSeconds', seconds) }
   setLighting(lighting: LightingMode) { return this.settings.setLighting(lighting) }
   setWeather(weather: WeatherId) { return this.settings.setWeather(weather) }
   setMatchHostCar(enabled: boolean) { return this.settings.setMatchHostCar(enabled) }

@@ -3,7 +3,10 @@ import type { RaceSessionSnapshot } from '@/application/race/raceSession'
 import { isCarId, type Vector2 } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import { element } from '@/ui/dom'
+import type { ArenaBounds } from '@/domain/party/arena'
+import { activeSceneryZones } from '@/domain/track/environmentAppearance'
+import { ZONE_CELL_SIZE, type SceneryZones } from '@/domain/track/sceneryZones'
+import { createUiSurface, element } from '@/ui/dom'
 import { setAttributeIfChanged, setHiddenIfChanged } from '@/ui/screens/raceHudDom'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -157,6 +160,66 @@ function updateMarkerColor(marker: Marker, kind: string, car: unknown): void {
 	else if (marker.node.hasAttribute('style')) marker.node.removeAttribute('style')
 }
 
+function minimapSvg(label: string) {
+	const nextSvg = svgElement('svg')
+	nextSvg.setAttribute('viewBox', `0 0 ${VIEW_SIZE} ${VIEW_SIZE}`)
+	nextSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+	nextSvg.setAttribute('role', 'img')
+	nextSvg.setAttribute('aria-label', label)
+	return nextSvg
+}
+
+// Group the generated cells by scenery type once, in the same coordinates as the road.
+function arenaZones(cells: SceneryZones, project: ReturnType<typeof mapProjection>) {
+	const layer = svgElement('g')
+	const origin = project({ x: 0, y: 0 })
+	const scale = project({ x: ZONE_CELL_SIZE, y: 0 }).x - origin.x
+	layer.setAttribute('transform', `translate(${origin.x} ${origin.y}) scale(${scale})`)
+	const paths = new Map<string, string>()
+	for (const { x, y, kind } of cells) {
+		paths.set(kind, `${paths.get(kind) ?? ''}M${x},${y}h1v1h-1Z`)
+	}
+	for (const [kind, commands] of paths) {
+		const path = svgElement('path')
+		path.setAttribute('data-zone', kind)
+		path.setAttribute('d', commands)
+		layer.append(path)
+	}
+	return layer
+}
+
+/** This map takes no peer positions. Only the local marker changes during play. */
+export function createHideMinimap(bounds: ArenaBounds) {
+	const root = createUiSurface('div', 'race-minimap hide-minimap hud-card', 'live')
+	const project = mapProjection([{ x: bounds.left, y: bounds.top }, { x: bounds.right, y: bounds.bottom }])
+	const svg = minimapSvg('Arena map with your car and direction')
+	const road = svgElement('path')
+	road.setAttribute('data-kind', 'route')
+	const player = svgElement('g')
+	const marker = createMinimapMarker('player', player, player)
+	let cachedPath: RoadPath | undefined
+	root.hidden = true
+	root.append(svg)
+
+	function update(snapshot: RaceSessionSnapshot) {
+		const { state, track } = snapshot
+		const car = state?.vehicles[0]
+		if (!state || !track || !car?.player || !finitePoint(car)) {
+			setHiddenIfChanged(root, true)
+			return
+		}
+		if (cachedPath !== state.path) {
+			cachedPath = state.path
+			drawMinimapRoute(road, cachedPath, samplePoints(cachedPath.points), undefined, project)
+			svg.replaceChildren(arenaZones(activeSceneryZones(track), project), road, player)
+		}
+		setHiddenIfChanged(root, false)
+		positionMinimapMarker(marker, project(car), car.angle)
+	}
+
+	return { element: root, update }
+}
+
 function createMinimapLayers(
 	path: RoadPath,
 	startIndex: number,
@@ -165,11 +228,7 @@ function createMinimapLayers(
 	const points = samplePoints(path.points)
 	const branches = path.splits?.map(arm => samplePoints(arm.path.points))
 	const projection = points.length > 0 ? mapProjection(branches ? points.concat(...branches) : points) : undefined
-	const nextSvg = svgElement('svg')
-	nextSvg.setAttribute('viewBox', `0 0 ${VIEW_SIZE} ${VIEW_SIZE}`)
-	nextSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-	nextSvg.setAttribute('role', 'img')
-	nextSvg.setAttribute('aria-label', 'Race minimap')
+	const nextSvg = minimapSvg('Race minimap')
 	const nextRoute = svgElement('path')
 	nextRoute.setAttribute('data-kind', 'route')
 	nextRoute.setAttribute('aria-hidden', 'true')

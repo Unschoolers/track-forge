@@ -13,7 +13,7 @@ const MIN_PLAYERS = 2
 const STARTUP_GRACE_SECONDS = 5
 const POSE_GRACE_SECONDS = 2
 
-/** One round, including temporary paint and horn cues. Never stored in the Garage. */
+/** One round, including temporary paint. Never stored in the Garage. */
 export class PartyRound {
   readonly layout: ReturnType<typeof partyLayout>
   readonly local: number
@@ -40,7 +40,6 @@ export class PartyRound {
     if (this.local === HOST_SLOT) this.referee = new PartyReferee(setup, slots)
     this.cleanups = [
       room.party.onState(state => { if (!this.referee && state.mode === setup.mode) this.current = state }),
-      room.party.onHorn(slot => this.referee?.honk(slot, this.pose, room.synchronizedElapsed() ?? this.time)),
       room.party.onTap(tap => this.referee?.tap(tap, this.pose, room.synchronizedElapsed() ?? this.time)),
       room.party.onPaint((slot, data) => { this.paints.set(slot, data) }),
     ]

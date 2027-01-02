@@ -1,4 +1,5 @@
-import { isHideSeconds, isPartyCoordinate, isPartyState, type PartyState, type PartySetup, type PartyTap } from '@/domain/party/rules'
+import { validPartyTimers } from '@/domain/party/timers'
+import { isPartyCoordinate, isPartyState, type PartyState, type PartySetup, type PartyTap } from '@/domain/party/rules'
 import { isPartyPaint } from '@/domain/party/paint'
 import { driftScore } from '@/domain/race/mixedCup'
 import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
@@ -22,7 +23,7 @@ export const NEARBY_DRIFT_PROTOCOL_VERSION = 12
 
 /** Seed-only arenas require peers to agree on scenery placement and traversable space. */
 export const NEARBY_PARTY_PROTOCOL_VERSION = 15
-const PARTY_FIELDS = { potatoSetup: 3, hideSetup: 4, horn: 4, payload: 5, tap: 7 }
+const PARTY_FIELDS = { setup: 5, horn: 4, payload: 5, tap: 7 }
 const MAX_SEED = 0xffffffff
 export const MAX_CONTROL_SEQUENCE = 65_535
 const MIN_PLAYERS = 2
@@ -208,9 +209,7 @@ function validPartySetup(message: ControlRecord) {
   if (message.round === undefined || message.cupTotal !== undefined || message.laps !== 1) return false
   if (!isControlRecord(party) || !isIntegerInRange(party.seed, 0, MAX_SEED) ||
       !isIntegerInRange(party.players, MIN_PLAYERS, MAX_PLAYERS)) return false
-  const count = Object.keys(party).length
-  if (party.mode === 'hide') return count === PARTY_FIELDS.hideSetup && isHideSeconds(party.hideSeconds)
-  return party.mode === 'potato' && count === PARTY_FIELDS.potatoSetup && party.hideSeconds === undefined
+  return Object.keys(party).length === PARTY_FIELDS.setup && validPartyTimers(party)
 }
 
 function validPartyTap(message: ControlRecord, count: number) {
