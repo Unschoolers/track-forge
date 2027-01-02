@@ -5,6 +5,7 @@ import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
 import { queueRaceLoad } from '@/phaser/rendering/raceLoad'
 import { prepareRacePresentation, raceGroundPreparation, releaseGroundPreparation } from '@/phaser/rendering/racePresentationPreparation'
 import { hideCoveredRacePresentation } from '@/phaser/rendering/raceResultsPresentation'
+import { PartyRenderer } from '@/phaser/rendering/partyRenderer'
 import { VehicleShadowRenderer } from '@/phaser/rendering/vehicleShadowRenderer'
 import { VehicleLightRenderer } from '@/phaser/rendering/vehicleLightRenderer'
 import { localLineupAppearance } from '@/application/multiplayer/nearbyRaceLineup'
@@ -35,7 +36,7 @@ import {
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
 import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
-import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
+import type { RaceSessionPort, RaceSessionSnapshot, RaceSetup } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
 import { advanceRaceCamera, createRaceCamera, raceCameraView, raceCameraRotation,
   RACE_CAMERA_TUNING, type RaceCameraState } from '@/phaser/camera/raceCamera'
@@ -72,7 +73,6 @@ import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { raceBoundsVisibility } from '@/phaser/rendering/raceTileVisibility'
 import { createRoadsideTurnSignBatches } from '@/phaser/rendering/roadsideTurnSignRenderer'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
-
 const MAX_RENDERED_SKIDS = 240
 const MAX_RENDERED_PARTICLES = 180
 const LOW_RENDERED_PARTICLES = 90
@@ -81,7 +81,7 @@ const MILLISECONDS_PER_SECOND = 1000
 const EMPTY_SCENERY = [] as const
 const DEFAULT_EFFECT_LAYERS: readonly [RaceEffectLayer, RaceEffectLayer] = [{}, { raised: true }]
 const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
-
+function prefersReducedMotion() { return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true }
 export class RaceScene extends Phaser.Scene {
   private editorApproach = false
   private courseCones: ReturnType<typeof createCourseCones>
@@ -105,6 +105,7 @@ export class RaceScene extends Phaser.Scene {
   private lampBatches = 0
   private terrainVisibilityBounds: WorldBounds | undefined
   private effectViewport: WorldBounds | undefined
+  private party: PartyRenderer | undefined
   private vehicleLayers: RaceVehicleLayers | undefined
   private roadVisibilityBounds: WorldBounds | undefined
   private updateRoadRibbonVisibility: RaceTrackVisibility | undefined
@@ -144,14 +145,12 @@ export class RaceScene extends Phaser.Scene {
   private readonly onLocalCountdownRender = (): void => {
     this.localCountdownFrame = 'presented'
   }
-
   private readonly geometry: TrackGeometryService
   private readonly racePerformance: RacePerformance | undefined
   private readonly frameDiagnostics: RaceFrameDiagnostics | undefined
   private readonly renderFrameSeconds: (() => number | undefined) | undefined
   private readonly renderPixelRatio: () => number
   private readonly editorCamera: (() => EditorCamera) | undefined
-
   constructor(
     private readonly controller: SceneControllerPort,
     private readonly raceSession: RaceSessionPort,
@@ -175,7 +174,6 @@ export class RaceScene extends Phaser.Scene {
     this.renderPixelRatio = renderPixelRatio
     this.editorCamera = editorCamera
   }
-
   preload(): void {
     preloadTopperAtlas(this)
     const snapshot = this.controller.snapshot()
@@ -209,11 +207,10 @@ export class RaceScene extends Phaser.Scene {
     })
     sun.preload()
   }
-
   create(): void {
     this.localCountdownFrame = 'waiting'
     this.snapshot = this.controller.snapshot()
-    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    this.reducedMotion = prefersReducedMotion()
     const track = this.snapshot.currentTrack
     const { state: initialRace, setup } = this.raceSession.snapshot()
     this.editorApproach = usesEditorApproach(setup)
@@ -245,19 +242,17 @@ export class RaceScene extends Phaser.Scene {
       this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
       this.createWeather(geometry, night, track)
     }
-    this.createCheckpointLayers(geometry, initialRace, initialPlayer)
+    if (!this.party) this.createCheckpointLayers(geometry, initialRace, initialPlayer)
     this.reserveVehicleEffects(initialRace.vehicles.length, night)
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
   }
-
   private reserveVehicleEffects(count: number, night: boolean): void {
     this.vehicleShadows?.reserveVehicles(count, night)
     this.vehicleLights?.reserveVehicles(count)
     this.nightBeamRenderer?.reserveVehicles(count,
       this.snapshot?.preferences.graphicsQuality !== 'low' && this.game.renderer.type === Phaser.WEBGL)
   }
-
   private initializeView(initialPlayer: RaceVehicle | undefined, snapshot: AppSnapshot) {
     this.recordRendererDimensions()
     if (snapshot.previewOrigin && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
@@ -265,7 +260,6 @@ export class RaceScene extends Phaser.Scene {
       comfortMode: snapshot.preferences.comfortCameraEnabled === true, viewport: this.logicalCameraViewport(),
     })
   }
-
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
     if (!this.driftCourse && (this.snapshot?.previewOrigin || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, {
       removeVehicle: () => {
@@ -281,7 +275,6 @@ export class RaceScene extends Phaser.Scene {
       ? createDriftCheckpointBatches(this, this.driftCourse, this.renderedNextCheckpoint)
       : createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }
-
   private createGroundLayers(geometry: TrackGeometry, night: boolean): void {
     this.raceSun = this.raceSun?.startIfReady(geometry.path.points)
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
@@ -289,7 +282,6 @@ export class RaceScene extends Phaser.Scene {
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = raceSceneryRenderer(this, surface)
   }
-
   private createDriftLayers(track: Track, geometry: TrackGeometry, night: boolean, course: DriftCourse): void {
     const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
     this.groundRenderer = createDriftRaceGround(this, track, geometry.path, course, { surface, placeCone: this.courseCones?.place })
@@ -303,7 +295,7 @@ export class RaceScene extends Phaser.Scene {
     this.effectGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.effect)
     this.lowerRaceEffects = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lowerRaceEffect)
     this.upperRaceEffects = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperRaceEffect)
-    if (this.raceSession.snapshot().setup?.mode === 'nearby')
+    if (!this.party && this.raceSession.snapshot().setup?.mode === 'nearby')
       this.nearbyTires = new NearbyTireEffects(snapshot.preferences.graphicsQuality ?? 'medium', this.reducedMotion)
     if (this.game.renderer && this.game.renderer.type === Phaser.WEBGL && typeof this.add.particles === 'function') {
       this.nativeParticles = new NativeRaceParticles(this, WORLD_RENDER_DEPTH.lowerRaceEffect + 0.01, this.desertParticles, snapshot.preferences.graphicsQuality === 'low', WORLD_RENDER_DEPTH.upperRaceEffect + 0.01)
@@ -329,10 +321,19 @@ export class RaceScene extends Phaser.Scene {
     this.vehicleShadows = new VehicleShadowRenderer(this)
     this.vehicleGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
     this.upperVehicleGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle)
-    const quality = snapshot.preferences.graphicsQuality ?? 'medium'
-    const { rarityEffects, reflectionLight } = this.vehicleLighting(quality, night)
     const race = this.raceSession.snapshot()
     const setup = race.setup
+    if (setup?.party) {
+      this.party = new PartyRenderer(this, setup.party)
+      if (setup.party.state.mode === 'hide') return undefined
+      this.vehicleGraphics.setDepth(WORLD_RENDER_DEPTH.upperVehicle)
+    }
+    return this.createRaceSprites(snapshot, night, playerId, race)
+  }
+  private createRaceSprites(snapshot: AppSnapshot, night: boolean, playerId: string | undefined, race: RaceSessionSnapshot) {
+    const setup = race.setup
+    const quality = snapshot.preferences.graphicsQuality ?? 'medium'
+    const { rarityEffects, reflectionLight } = this.vehicleLighting(quality, night)
     const garage = snapshot.quests?.ledger.paintGarage
     const nearbyPaints = this.raceSession.nearbyPaints?.()
     const lineup = setup?.mode === 'nearby' ? localLineupAppearance(nearbyPaints, setup.car) : undefined
@@ -515,6 +516,10 @@ export class RaceScene extends Phaser.Scene {
     this.frameDiagnostics?.beginSimulation()
   }
 
+  private endRaceUpdate(benchmark: RacePerformance | undefined) {
+    benchmark?.endUpdate()
+    this.frameDiagnostics?.endUpdate()
+  }
   override update(_time: number, _deltaMilliseconds: number): void {
     if (!this.layersReady()) return
     const benchmark = this.racePerformance?.beginUpdate()
@@ -529,25 +534,27 @@ export class RaceScene extends Phaser.Scene {
     const sessionAfterAdvance = this.raceSession.snapshot()
     const presentationSeconds = this.renderFrameSeconds ? this.renderFrameSeconds() : frameSeconds
     if (presentationSeconds === undefined || hideCoveredRacePresentation(this.cameras?.main, this.snapshot, sessionAfterAdvance)) {
-      benchmark?.endUpdate()
-      this.frameDiagnostics?.endUpdate()
+      this.endRaceUpdate(benchmark)
       return
     }
-    const race = this.raceSession.presentationState?.() ?? sessionAfterAdvance.state
+    this.presentRace(sessionAfterAdvance, presentationSeconds, boostPractice, _time)
+    this.endRaceUpdate(benchmark)
+  }
+
+  private presentRace(snapshot: RaceSessionSnapshot, presentationSeconds: number, boostPractice: boolean, time: number) {
+    const race = this.raceSession.presentationState?.() ?? snapshot.state
     if (!race) return
     this.vehicleLayers ??= new RaceVehicleLayers()
     const layers = this.vehicleLayers
     layers.update(race)
     this.updateNearbyFrames(race)
     const cameraRotation = this.renderCameraAndGround(race, layers.player, presentationSeconds)
-    this.renderRaceEffects(race, layers, cameraRotation, presentationSeconds, sessionAfterAdvance.playerRecoveryRevision)
-    this.renderVehicleLayers(race, layers, boostPractice, _time, cameraRotation)
+    this.renderRaceEffects(race, layers, cameraRotation, presentationSeconds, snapshot.playerRecoveryRevision)
+    if (!this.party?.render(race, this.nearbyFrames)) this.renderVehicleLayers(race, layers, boostPractice, time, cameraRotation)
     this.frameDiagnostics?.endVehicles()
     const lights = this.renderNightVehicleLights(race, layers)
     this.frameDiagnostics?.endLighting()
     this.updateWeather(race, cameraRotation, presentationSeconds, lights)
-    benchmark?.endUpdate()
-    this.frameDiagnostics?.endUpdate()
     this.recordFramePresentation(cameraRotation)
   }
 
@@ -940,6 +947,8 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private disposeVehicles(): void {
+    this.party?.destroy()
+    this.party = undefined
     this.lightTrails?.destroy()
     this.lightTrails = undefined
     this.topperSprites?.destroy()

@@ -1,3 +1,4 @@
+import type { PartySetup } from '@/domain/party/rules'
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { WeatherId } from '@/domain/race/weather'
 
@@ -26,6 +27,7 @@ export interface NearbyTransport {
 }
 
 export interface Course {
+  readonly party?: PartySetup
   readonly track: Track
   readonly laps: number
   readonly lighting: LightingMode

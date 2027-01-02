@@ -902,6 +902,52 @@ describe('AppController', () => {
     }
   })
 
+  it.each(['hide', 'potato'] as const)('restores %s results or a new lobby when the round ends during leave confirmation', async mode => {
+    const { host, guest, h, g, advanceClock } = appNearbyPair()
+    const input = { steering: 0, throttle: 0, braking: false }
+    try {
+      for (const client of [h, g]) client.controller.dispatch({ type: 'open-nearby' })
+      host.hostParty(mode, 'blue')
+      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
+      await readyAppNearbyPair(host, guest)
+      await waitForStaging(host, guest)
+      await releaseNearbyCountdown(guest, h.controller, g.controller)
+      advanceClock(5000)
+      for (const client of [g, h]) {
+        client.raceSession.advance(.05, input)
+        expect(client.raceSession.snapshot().setup?.party?.state.mode).toBe(mode)
+        client.controller.dispatch({ type: 'pause-race' })
+        client.controller.dispatch({ type: 'leave-nearby' })
+        expect(client.controller.snapshot().overlay).toMatchObject({ confirmLeave: true, leaveReturnTo: 'pause' })
+      }
+      // Let transport admission settle before jumping the shared clock to the terminal frame.
+      await waitForUpdate(() => expect(host.partyPose(guest.localSlot())).toBeDefined())
+      advanceClock(90_000)
+      g.raceSession.advance(.05, input)
+      await waitForUpdate(() => expect(host.partyPose(guest.localSlot())).toBeDefined())
+      h.raceSession.advance(.05, input)
+      await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
+      expect(guest.party.latest).toMatchObject({ slots: [0, 1], phase: 'finished' })
+      g.raceSession.advance(.05, input)
+      for (const client of [h, g]) {
+        expect(client.raceSession.snapshot().result).toMatchObject({ practiceOnly: true, mode: 'nearby' })
+        expect(client.controller.snapshot().overlay).toMatchObject({ type: 'nearby', confirmLeave: true })
+        expect(client.scoreStore.record).not.toHaveBeenCalled()
+      }
+      h.controller.dispatch({ type: 'close-overlay' })
+      expect(h.controller.snapshot().overlay.type).toBe('results')
+      h.controller.dispatch({ type: 'nearby-race-again' })
+      expect(h.controller.snapshot().overlay).toEqual({ type: 'nearby', rematch: true })
+      host.start()
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
+      g.controller.dispatch({ type: 'close-overlay' })
+      for (const client of [h, g]) expect(client.controller.snapshot().overlay).toEqual({ type: 'nearby' })
+    } finally {
+      h.controller.destroy()
+      g.controller.destroy()
+    }
+  })
+
   it('moves both clients from race results to a fresh lobby and synchronized retry', async () => {
     const track = createStarterTrack(asTrackId('starter'), 1)
     const scenario = appNearbyPair(track)

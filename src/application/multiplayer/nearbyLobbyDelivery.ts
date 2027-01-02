@@ -80,12 +80,13 @@ export class NearbyLobbyDelivery {
       await withLobbyDeliveryDeadline(this.ports.transport.lock())
     }
     if (!this.ports.currentLobby(active, round)) return
-    const chunks = await packTrack(course.track)
+    const chunks = course.party ? [] : await packTrack(course.track)
     if (!this.ports.currentLobby(active, round)) return
     this.ports.record('transfer', { stage: 'packed', chunks: chunks.length, bytes: chunks.reduce((sum, chunk) => sum + chunk.length, 0), recipients: this.ports.guests.size })
     await Promise.all([...this.ports.guests].map(([id, slot]) =>
       this.deliverLobbyPeer(id, encodeControl({ type: 'prepare', slot, laps: course.laps, lighting: course.lighting, weather: course.weather ?? 'clear', ...(course.hostCar ? { hostCar: course.hostCar } : {}), round,
-        protocolVersion: nearbyProtocol(!!course.track.drift),
+        protocolVersion: nearbyProtocol(!!course.track.drift, course.party),
+        ...(course.party ? { party: course.party } : {}),
         ...this.ports.cupMetadata() }), active, round, 'prepare')))
     for (const chunk of chunks) {
       if (!this.ports.currentLobby(active, round)) return

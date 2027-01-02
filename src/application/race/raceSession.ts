@@ -8,29 +8,20 @@ import type { NearbyVehiclePose } from '@/application/multiplayer/nearbyPoseSync
 import type { RaceVehicleFinish } from '@/application/multiplayer/nearbyRaceLineup'
 import { createPlayerTuning, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { alignNearbyDriftFrame, NEARBY_CLOCK_RESET_SECONDS, type NearbySessionRace, nearbyTimelineElapsed, updateNearbyRound } from './nearbyRaceSession'
-import { CAR_IDS, normalizeRouteKind, type RouteKind } from '@/domain/model'
+import { CAR_IDS, normalizeRouteKind, type RouteKind, type CarId, type CreatorGhostChallenge, type Track } from '@/domain/model'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type { RandomSource } from '@/application/ports/random'
 import type { ScoreStore } from '@/application/ports/storage'
-import type { CarId, CreatorGhostChallenge, Track } from '@/domain/model'
 import {
-  RACE_TICK_SECONDS,
-  isRivalRacing,
-  recoverRacePlayer,
-  stepFinishingRivals,
-  stepRace,
-  type RaceStep,
+  RACE_TICK_SECONDS, isRivalRacing, recoverRacePlayer, stepFinishingRivals, stepRace, type RaceStep,
 } from '@/domain/race/raceEngine'
 import { hardRivalProfiles } from '@/domain/race/ai/aiCarDrivingProfiles'
 import { createRace } from '@/domain/race/raceFactory'
 import { rankVehicles, raceProgress } from '@/domain/race/ranking'
-import { countdownCue, RACE_COUNTDOWN_SECONDS } from '@/domain/race/raceState'
-import type { DriverInput, RaceState } from '@/domain/race/raceState'
+import { countdownCue, RACE_COUNTDOWN_SECONDS, type DriverInput, type RaceState } from '@/domain/race/raceState'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import {
-  ghostPoseAt, type GhostAvailability, type GhostPose, type GhostRun, type GhostSetup, type GhostStore,
-} from '@/application/race/ghostReplay'
+import { ghostPoseAt, type GhostAvailability, type GhostPose, type GhostRun, type GhostSetup, type GhostStore } from './ghostReplay'
 import { ghostReference, raceCoaching, type RaceCoaching } from './raceCoaching'
 import { LapTiming } from '@/application/race/lapTiming'
 import { GhostRecording } from '@/application/race/ghostRecording'
@@ -38,7 +29,7 @@ import { captureSoloDriftFinish, recoverSoloDriftGhost, sampleSoloDriftGhost } f
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { interpolateRaceState } from '@/application/race/racePresentation'
 import { RaceDiagnosticsRecording, type RaceDiagnosticsReport } from '@/application/race/raceDiagnostics'
-import { createRaceResult, toRaceStanding, withoutPlayerFinish } from '@/application/race/raceResultRecorder'
+import { countsDrivingTime, createRaceResult, toRaceStanding, withoutPlayerFinish } from '@/application/race/raceResultRecorder'
 import { type DriftFeedbackCues, driftFeedbackForTick, routeRaceFeedback, routeFinishFeedback } from '@/application/race/raceFeedback'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
@@ -46,8 +37,8 @@ import type { ReplaySetup } from '@/domain/race/replayContract'
 import { ProofCapture, proofRaceSetup, type ProofCapturePurpose, type ProofCaptureResult } from '@/application/race/proofCapture'
 import { finishSector, placeSectorPlayer } from './sectorPractice'
 import { placeEditorTestDrivePlayer, previewStep } from './editorTestDrive'
-
 import { oneRunForOpenRoute, resolvedRaceSetup, externalTarget, showingGhost, usesEditorApproach, cupTrainingSetup, isTrainingOrTestDrive, isRaceTestDrive, isTransientPreview, type GhostOrigin, type RaceMode, type RaceSetup, type RaceSplit, type RaceTelemetry, type RaceResult, type RaceSessionSnapshot } from './raceSessionTypes'
+
 export type { RaceMode, RaceSetup, RaceSplit, RaceTelemetry, RaceStanding, RaceResult, RaceSessionSnapshot } from './raceSessionTypes'
 
 export interface RaceSessionPort {
@@ -96,14 +87,12 @@ export interface RaceSessionDependencies {
   readonly ghostStore?: GhostStore
   readonly captureAppearance?: (car: CarId) => GhostAppearance
 }
-
 interface RaceTickProgress extends Omit<RaceTickResult, 'events'> {
   events: ReturnType<RaceStep>['events'][number][]
   stepped: boolean
   peakShake: number
   drift?: DriftFeedbackCues | undefined
 }
-
 interface RaceTickResult {
   state: RaceState
   events: ReturnType<RaceStep>['events']
@@ -111,7 +100,6 @@ interface RaceTickResult {
   peakLanding: number
   nearbyFinishTime: number | undefined
 }
-
 interface CountdownAdvance {
   state: RaceState
   nearbyElapsed: number | undefined
@@ -129,13 +117,8 @@ interface RunStartOptions {
 }
 
 const EMPTY_TELEMETRY: RaceTelemetry = {
-  phase: 'countdown',
-  countdown: RACE_COUNTDOWN_SECONDS,
-  elapsed: 0,
-  position: 1,
-  vehicleCount: 0,
-  lap: 0,
-  totalLaps: 0,
+  phase: 'countdown', countdown: RACE_COUNTDOWN_SECONDS, elapsed: 0,
+  position: 1, vehicleCount: 0, lap: 0, totalLaps: 0,
 }
 
 // Limit running catch-up to 250 ms per frame after background stalls.
@@ -231,7 +214,8 @@ export class RaceSession implements RaceSessionPort {
     const state = this.createInitialState(track, setup, routeKind, {
       resolvedMode: resolved.mode, nearby, boostPractice, previousTiming: options.previousTraining?.timing,
     })
-    this.step = setup.driftTrial?.step ?? previewStep(setup, this.dependencies.step ?? stepRace)
+    const trial = setup.party ?? setup.driftTrial
+    this.step = trial ? trial.step : previewStep(setup, this.dependencies.step ?? stepRace)
     this.initializeRunRecordings(state, setup, nearby, boostPractice)
     this.runId += 1
     this.publish(this.buildSnapshot(track, resolved, state, null))
@@ -258,8 +242,9 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private resetRunState(setup: RaceSetup, options: RunStartOptions): void {
+    this.current.setup?.party?.destroy()
     this.rehearsalRun = Boolean(this.dependencies.rehearsalKey?.())
-    const noRecovery = setup.arcade || (setup.mixedCup && setup.driftTrial)
+    const noRecovery = setup.party || setup.arcade || (setup.mixedCup && setup.driftTrial)
     this.recoveryCooldownUntilTick = noRecovery ? Number.MAX_SAFE_INTEGER : 0
     this.playerRecoveryRevision = 0
     this.proofCapture = options.proofCapture ?? null
@@ -274,16 +259,15 @@ export class RaceSession implements RaceSessionPort {
   }
 
   private createInitialState(
-    track: Track,
-    setup: RaceSetup,
-    routeKind: RouteKind,
+    track: Track, setup: RaceSetup, routeKind: RouteKind,
     { resolvedMode, nearby, boostPractice, previousTiming }: {
       resolvedMode: RaceMode; nearby: boolean; boostPractice: boolean; previousTiming: LapTiming | undefined
     },
   ): RaceState {
     const base = this.createBaseRace(track, setup, routeKind)
+    const trial = setup.party ?? setup.driftTrial
     const created = setup.sectorPractice ? placeSectorPlayer(base, setup.sectorPractice.gate)
-      : setup.driftTrial?.initialize(base) ?? placeEditorTestDrivePlayer(base, setup)
+      : trial ? trial.initialize(base) : placeEditorTestDrivePlayer(base, setup)
     this.timing = this.createRunLapTiming(created, setup, previousTiming)
     if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) {
       return setup.difficulty === 'hard' ? { ...created, aiProfileOverrides: HARD_RIVAL_PROFILES } : created
@@ -477,6 +461,7 @@ export class RaceSession implements RaceSessionPort {
     this.trainingBestRace = null
     this.localCountdownCuePending = false
     this.step = this.dependencies.step ?? stepRace
+    this.current.setup?.party?.destroy()
     this.publish(EMPTY_RACE)
   }
 
@@ -563,7 +548,7 @@ export class RaceSession implements RaceSessionPort {
   private recordDrivingTicks(state: RaceState, progress: RaceTickProgress): void {
     const setup = this.current.setup
     if (!this.dependencies.drivingTicks || !progress.stepped || this.current.result || !setup) return
-    if (isRaceTestDrive(setup) || setup.mode === 'boost-practice' || this.privateProof || !this.canSaveRaceRecords()) return
+    if (!countsDrivingTime(setup) || this.privateProof || !this.canSaveRaceRecords()) return
     if (setup.cupPractice && !this.proofCapture) return
     if (state.vehicles.some(vehicle => vehicle.player && vehicle.finishedAt === null))
       this.dependencies.drivingTicks(progress.state.tick - state.tick)
@@ -606,18 +591,24 @@ export class RaceSession implements RaceSessionPort {
   ): void {
     const state = this.finalizeTickState(progress, previouslyMissedGate)
     if (state.phase === 'finished') this.remainder = 0
-    const terminalEvent = progress.events.find((event) => event.type === 'race-finished')
-    const resultState = terminalEvent?.reason === 'water' ? withoutPlayerFinish(state) : state
-    let result = this.createCurrentResult(resultState, terminalEvent?.reason)
-    if (nearby) result = updateNearbyRound(nearby, resultState, result, {
-      alreadyFinished: this.current.result !== null, finishTime: progress.nearbyFinishTime,
-      elapsedOffset: this.nearbyTimingOffset, banked: this.current.setup?.driftTrial?.read().score.banked,
-    })
+    const reason = progress.events.find((event) => event.type === 'race-finished')?.reason
+    const resultState = reason === 'water' ? withoutPlayerFinish(state) : state
+    let result = this.createCurrentResult(resultState, reason)
+    if (nearby) result = this.updateRoom(nearby, resultState, result, progress.nearbyFinishTime)
     if (progress.stepped) routeRaceFeedback(this.dependencies.feedback, resultState, input, progress)
     if (result && !this.current.result) result = this.finishPlayerRun(result, resultState)
     const nextSnapshot = this.buildSnapshot(this.current.track, this.current.setup, resultState, result)
     this.emitPositionChange(nextSnapshot)
     this.publish(nextSnapshot)
+  }
+
+  private updateRoom(nearby: NearbySessionRace, state: RaceState, result: RaceResult | null, finishTime: number | undefined) {
+    const { setup } = this.current
+    if (result && setup?.party) return result
+    return updateNearbyRound(nearby, state, result, {
+      alreadyFinished: this.current.result !== null, finishTime,
+      elapsedOffset: this.nearbyTimingOffset, banked: setup?.driftTrial?.read().score.banked,
+    })
   }
 
   private finalizeTickState({ state, stepped, peakShake }: RaceTickProgress, previousGate: number | undefined): RaceState {
@@ -858,7 +849,12 @@ export class RaceSession implements RaceSessionPort {
   }
 
   nearbyGhosts(): readonly NearbyVehiclePose[] {
-    return this.activeNearby()?.remotePoses() ?? []
+    const party = this.current.setup?.party
+    if (party?.waiting) return []
+    const poses = this.activeNearby()?.remotePoses() ?? []
+    if (!party) return poses
+    const active = (pose: NearbyVehiclePose) => pose.slot !== undefined && party.state.slots.includes(pose.slot)
+    return poses.every(active) ? poses : poses.filter(active)
   }
 
   private activeNearby(): NearbySessionRace | undefined {
@@ -903,6 +899,7 @@ export class RaceSession implements RaceSessionPort {
     if (this.destroyed) return
     this.flushDrivingTime()
     this.dependencies.feedback.silenceContinuous()
+    this.current.setup?.party?.destroy()
     this.destroyed = true
     this.previousPresentationTick = null
     this.presentationDiscontinuities.clear()

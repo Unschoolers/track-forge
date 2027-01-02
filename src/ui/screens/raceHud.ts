@@ -1,3 +1,4 @@
+import { drivingTools, type DrivingAudio } from '../party/drivingTools'
 import type { AppSnapshot } from '@/application/appState'
 import type { RaceControlsPort } from '@/application/ports/input'
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
@@ -18,6 +19,7 @@ export interface RaceHudMount {
 }
 
 interface RaceHudActions {
+  readonly audio?: DrivingAudio
   readonly header?: typeof createRaceHudHeader
   readonly pause: () => void
   readonly edit?: () => void
@@ -36,7 +38,7 @@ function createRaceHudView(state: AppSnapshot, raceSession: RaceSessionPort, con
     raceSession.resetPlayer()
   }
   const controlView = createRaceHudControls(state.preferences, recoverPlayer)
-  if (state.arcade) controlView.recover.hidden = true
+  if (state.arcade || raceSession.snapshot().setup?.party) controlView.recover.hidden = true
   const checkpoint = createRaceHudCheckpoint(() => {
     if (raceSession.snapshot().state?.missedCheckpoint) recoverPlayer()
   }, Boolean(state.arcade))
@@ -55,6 +57,8 @@ export function createRaceHud(
   actions: RaceHudActions,
 ): RaceHudMount {
   const { screen, header, countdown, feedback, controlView, checkpoint, input, fps } = createRaceHudView(state, raceSession, controls, actions)
+  const tools = actions.audio && drivingTools(raceSession, screen, () => controls.reset(), actions.audio)
+  if (tools) header.element.append(tools.dock)
   const onBlur = (): void => { controls.reset(); input.update() }
   const onVisibility = (): void => {
     if (document.hidden) onBlur()
@@ -67,6 +71,12 @@ export function createRaceHud(
   const progress = raceLoadProgress(raceSession)
   let previousPaused: boolean | undefined
   let previousPhase: RaceSessionSnapshot['telemetry']['phase'] | undefined
+  function updateLayout(snapshot: RaceSessionSnapshot) {
+    tools?.update(snapshot)
+    if (snapshot.setup?.party?.state.mode === 'hide') return
+    const peers = snapshot.setup?.mode === 'nearby' ? raceSession.nearbyGhosts?.() ?? [] : []
+    header.minimap.update(snapshot, peers)
+  }
   const update = (snapshot: RaceSessionSnapshot): void => {
     if (snapshot.runId !== lastRunId) {
       lastRunId = snapshot.runId
@@ -84,7 +94,7 @@ export function createRaceHud(
     setDisabledIfChanged(controlView.recover, !canRequestManualRecovery(snapshot))
     checkpoint.update(snapshot)
     const player = snapshot.state?.vehicles.find(vehicle => vehicle.player)
-    header.minimap.update(snapshot, snapshot.setup?.mode === 'nearby' ? raceSession.nearbyGhosts?.() ?? [] : [])
+    updateLayout(snapshot)
     updateRaceHudBoost(controlView, snapshot, player)
     feedback.updateDriftCue(snapshot, player)
     feedback.updateAnnouncement(snapshot, performance.now(), !checkpoint.element.hidden)
@@ -104,6 +114,7 @@ export function createRaceHud(
       stopProgress()
       unsubscribe?.()
       unsubscribe = undefined
+      tools?.destroy()
       fps.destroy()
       input.destroy()
       window.removeEventListener('blur', onBlur)

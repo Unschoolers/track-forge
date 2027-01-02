@@ -28,8 +28,8 @@ function restoreChassis(frame: RaceStepResult, previous: RaceState, recovered: b
   return { ...frame, state: { ...original, vehicles, cameraHints } }
 }
 
-/** Per-attempt gear selection, shared only by Playground and the Arcade verifier. */
-export function createPlaygroundDrive() {
+/** Per-attempt gear selection. Playground and the Arcade verifier keep their standard race step. */
+export function createPlaygroundDrive(advance: RaceStep = stepRace) {
   let held = 0
   let gear: PlayerPhysicsOverride | undefined
   function reset() {
@@ -52,10 +52,10 @@ export function createPlaygroundDrive() {
     if (state.paused || state.phase !== 'running' || dt <= 0) return { state, events: [] }
     const player = state.vehicles.find(car => car.player)
     if (player) selectGear(state, player, input.braking)
-    if (!player || !gear) return stepRace(state, input, dt, random, observe)
+    if (!player || !gear) return advance(state, input, dt, random, observe)
     const vehicles = state.vehicles.map(car => car === player ? { ...car, angle: car.angle + Math.PI } : car)
     const pedals = { steering: -input.steering, throttle: Number(input.braking), braking: !input.braking }
-    const frame = stepRace({ ...state, vehicles, playerPhysics: gear }, pedals, dt, random, observe)
+    const frame = advance({ ...state, vehicles, playerPhysics: gear }, pedals, dt, random, observe)
     const recovered = frame.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)
     if (recovered) reset()
     return restoreChassis(frame, state, recovered)

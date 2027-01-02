@@ -791,6 +791,7 @@ export class DomUiHost implements UiHost {
       ? this.flyover.get(track, geometry, lobby.localCar, { lighting: lobby.lighting ?? track.lighting, ghost: false, retainCanvas: true, ...flyoverAppearance(lobbyAppearances[lobby.localCar]) })
       : undefined
     return createNearbyRaceModal(nearby, {
+      hostParty: mode => nearby.hostParty(mode, state.preferences.car),
       close,
       ...(!overlay.shareReturnTo ? { garage: restoreTab => this.controller.dispatch({
         type: 'open-garage', returnTo: 'nearby', ...(restoreTab ? { restoreTab } : {}),

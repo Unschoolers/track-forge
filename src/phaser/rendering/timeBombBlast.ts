@@ -70,3 +70,15 @@ export function mountBlast(scene: Phaser.Scene, game: PlaygroundRun, removeVehic
   })
   scene.events.once('shutdown', unbind)
 }
+
+/** Repeated non-eliminating bursts release their emitters before the next fuse. */
+export function partyBlast(scene: Phaser.Scene, position: Vector2) {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const start = scene.children.length
+  smoke(scene, position, reduced)
+  if (!reduced) fragments(scene, position)
+  const burst = scene.children.list.slice(start)
+  scene.time.delayedCall(BLAST.duration, () => {
+    for (const item of burst) item.destroy()
+  })
+}

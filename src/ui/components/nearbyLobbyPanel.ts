@@ -1,3 +1,4 @@
+import { partyBrief } from '../party/partyCopy'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { weatherDefinition } from '@/domain/race/weather'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -31,11 +32,13 @@ function lobbyFeedback(snapshot: LobbySnapshot): string {
   if (snapshot.readyPending) return 'Confirming your readiness with the host…'
   if (snapshot.hostCar) return snapshot.localReady ? 'You’re ready. Waiting for the other players.' : 'Everyone races the host’s car and paint. Confirm when ready.'
   if (snapshot.localReady) return 'You’re ready. Waiting for the other players. Cancel Ready to change your car.'
+  if (snapshot.party) return partyBrief[snapshot.party.mode]
   if (snapshot.drift) return 'Highest score wins. Beat the clock.'
   return 'Choose your car. The race starts when everyone is ready.'
 }
 
 function lobbyMetadata(snapshot: LobbySnapshot): string[] {
+  if (snapshot.party) return ['Unranked', 'Stock cars', 'New arena each round']
   const laps = snapshot.laps ?? 1
   const routeKind = snapshot.lobbyTrack?.routeKind ?? 'circuit'
   const metadata = [
@@ -95,18 +98,22 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   rosterPanel.append(heading, roster)
   const locked = !nearbyGarageAvailable(snapshot)
   const picker = createPreparationCarPicker(snapshot.localCar, cars, {
-    discipline: nearbyGarageDiscipline(snapshot),
+    discipline: snapshot.party ? 'stock' : nearbyGarageDiscipline(snapshot),
     select: car => nearby.selectLobbyCar(car),
     carLocked: Boolean(snapshot.hostCar) || locked,
-    garage: garage && {
+    garage: !snapshot.party && garage ? {
       tune: { action: 'nearby-garage', activate: () => garage() },
       appearance: { action: 'nearby-appearance', activate: () => garage('paint') },
       disabled: locked,
-    },
+    } : undefined,
   })
   const details = element('p', 'modal-subtitle race-preparation-meta', metadata.join(' · '))
   mountRacePreparation(frame.body, picker.vehicles, [rosterPanel], preview, details)
 
+  appendLobbyActions(frame, nearby, snapshot)
+}
+
+function appendLobbyActions(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot) {
   const message = lobbyFeedback(snapshot)
   const feedback = statusText('nearby-lobby-feedback', message)
   feedback.dataset.ready = String(snapshot.localReady && !snapshot.readyPending && !snapshot.unlockPending)

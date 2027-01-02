@@ -1,0 +1,65 @@
+.party-entry { display: grid; gap: .5rem; min-width: 0; }
+.party-entry .setup-label { margin: .25rem 0 0; }
+.party-entry .button { min-height: 44px; }
+.party-board { padding: 0; margin: 0; list-style: none; min-width: 0; }
+.party-board li { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; gap: .75rem; padding: .7rem .25rem; border-bottom: 1px solid var(--color-line); font-variant-numeric: tabular-nums; }
+.party-board .player { color: var(--color-accent); }
+.party-board span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.party-position .race-position-value { font-size: clamp(19px, 5vw, 28px); }
+.party-notice { position: absolute; left: 50%; top: 100%; translate: -50% 0; font-size: 1.4rem; color: #ffe693; text-shadow: 0 2px 4px #000; }
+.drive-tools { grid-row: 2; grid-column: 1 / -1; align-self: start; justify-self: start; display: flex; gap: 6px; align-items: center; pointer-events: auto; }
+.drive-tools svg, .live-paint svg { width: 23px; height: 23px; }
+.drive-tools .race-pause { display: grid; place-items: center; padding: 0; touch-action: none; }
+.drive-tools .drive-park { min-height: 44px; padding: 0 .8rem; }
+.drive-horn:disabled { opacity: .56; }
+@media (orientation: portrait) {
+  .drive-tools { justify-self: end; }
+}
+.race-screen[data-painting] :is(.race-controls, .drive-tools, .race-pause) { visibility: hidden; }
+.live-paint {
+  position: fixed; inset: 0; z-index: 4; pointer-events: auto; touch-action: none;
+  display: grid; grid-template-areas: 'stage' 'tools' 'colors' 'recent' 'dock';
+  grid-template-rows: minmax(0, 1fr) auto auto 44px auto; gap: 5px; justify-items: center;
+  padding: calc(env(safe-area-inset-top) + 70px) max(.35rem, env(safe-area-inset-right)) max(.4rem, env(safe-area-inset-bottom)) max(.35rem, env(safe-area-inset-left));
+}
+.live-paint .hud-card, .live-paint .hud-card > * { transform: none; }
+.live-paint .hud-card { padding: 3px; margin: 0; gap: 2px; align-items: center; justify-content: center; }
+.live-paint .icon-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; display: grid; place-items: center; padding: 0; touch-action: manipulation; }
+.paint-tools { grid-area: tools; grid-template-columns: repeat(6, 44px); }
+.paint-tools [aria-pressed='true'] { color: var(--color-bg); background: var(--race-orange); }
+.paint-colors { grid-area: colors; grid-template-columns: repeat(6, 44px); }
+.paint-color::before { content: ''; width: 30px; height: 30px; border-radius: 50%; background: var(--swatch); border: 1px solid var(--color-line); }
+.paint-color[aria-pressed='true']::before { outline: 3px solid white; outline-offset: 2px; }
+.paint-stage { grid-area: stage; width: 100%; height: 100%; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+.paint-stage canvas { display: block; width: min(92%, 480px); height: auto; touch-action: none; filter: drop-shadow(0 4px 6px #0008); }
+.paint-recent { grid-area: recent; display: flex; gap: 2px; }
+.paint-dock { grid-area: dock; grid-template-columns: 165px 100px; }
+.paint-dock input { width: 90%; justify-self: center; height: 44px; accent-color: var(--race-orange); }
+.paint-dock .button { min-height: 44px; }
+.live-paint[data-picking] > :not(.paint-sample) { visibility: hidden; }
+.paint-sample { position: absolute; inset: 0; padding: 0 .75rem 2rem; display: grid; align-items: end; background: transparent; border: none; cursor: crosshair; color: white; font-weight: 800; text-shadow: 0 1px 4px black; }
+.live-paint[hidden], .paint-sample[hidden], .drive-tools [hidden], .party-notice[hidden] { display: none; }
+.party-reveal { position: relative; width: min(65%, 200px); margin: 12px auto; border: 2px solid #ffb957; }
+.party-island { position: absolute; background: #ffb95760; border: 1px solid #ffb957; }
+.party-pin { position: absolute; translate: -50% -50%; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #75e2ff; color: #121926; font-size: 13px; font-weight: 900; }
+.party-locations .setup-label { margin: 0; text-align: center; }
+@media (orientation: landscape) {
+  .live-paint {
+    grid-template-areas: 'tools stage colors' 'tools recent colors' 'tools dock colors';
+    grid-template-rows: minmax(0, 1fr) 44px auto; grid-template-columns: 100px minmax(0, 1fr) 100px; align-items: center;
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+  .paint-tools { grid-template-columns: repeat(2, 44px); }
+  .paint-colors { grid-template-columns: repeat(2, 44px); }
+  .paint-stage { padding-top: 52px; }
+  .paint-stage canvas { width: min(90%, 480px, calc((100svh - 174px) * 1.65)); }
+  .race-screen[data-painting] .race-timing { margin-right: 65px; }
+  .party-summary .modal-body { display: grid; grid-template-columns: 36% 1fr; gap: 8px; align-items: start; }
+  .party-summary .modal-subtitle { grid-column: 1 / -1; }
+  .party-summary .party-reveal { width: min(86%, 27svh, 145px); }
+}
+@media (orientation: landscape) and (max-height: 440px) {
+  .party-summary .modal-header, .party-summary .modal-footer { padding-block: 6px; }
+  .party-summary .modal-body { padding-block: 8px; }
+  .party-summary .party-board li { padding-block: 5px; }
+}

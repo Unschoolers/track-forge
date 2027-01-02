@@ -2,7 +2,38 @@ import { describe, expect, it, vi } from 'vitest'
 import { BrowserToneSink, WebAudioAdapter, type ToneSink } from '@/infrastructure/feedback/webAudioAdapter'
 import { HapticsAdapter } from '@/infrastructure/feedback/hapticsAdapter'
 
+function hornAudio() {
+  const sink = {
+    muted: false, unlock: vi.fn(), play: vi.fn(), playLanding: vi.fn(), setEngine: vi.fn(),
+    setSurface: vi.fn(), setSlip: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn(),
+  }
+  return { sink, audio: new WebAudioAdapter(() => sink, true) }
+}
+
 describe('feedback adapters', () => {
+  it('sounds both horn tones at the distance-scaled volume and stops on teardown', () => {
+    const { audio, sink } = hornAudio()
+    audio.unlock()
+    audio.handle({ type: 'horn', volume: .5 })
+    expect(sink.play.mock.calls).toEqual([[405, .23, .021, 'sawtooth'], [510, .23, .021, 'triangle']])
+    audio.destroy()
+    audio.handle({ type: 'horn', volume: 1 })
+    expect(sink.destroy).toHaveBeenCalledOnce()
+    expect(sink.play).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the horn silent when locked, muted, disabled or at zero volume', () => {
+    const { audio, sink } = hornAudio()
+    audio.handle({ type: 'horn', volume: 1 })
+    audio.unlock()
+    audio.handle({ type: 'horn', volume: 0 })
+    sink.muted = true
+    audio.handle({ type: 'horn', volume: 1 })
+    sink.muted = false
+    audio.setEnabled(false)
+    audio.handle({ type: 'horn', volume: 1 })
+    expect(sink.play).not.toHaveBeenCalled()
+  })
 
   it('plays gentle countdown tones through the enabled audio channel', () => {
     const sink: ToneSink = {

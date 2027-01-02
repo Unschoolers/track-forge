@@ -24,6 +24,7 @@ export interface RaceSetup {
   readonly shopTrial?: ShopAppearance
   /** Editor draft preview. Never contributes to records or progression. */
   readonly editorTestDrive?: true
+  readonly party?: import('../party/partyRound').PartyRound
   readonly driftTrial?: import('@/domain/race/driftTrial').DriftTrial
   readonly soloDriftGhost?: DriftGhost
   /** Published Arcade attempt. Practice only and never manually recoverable. */

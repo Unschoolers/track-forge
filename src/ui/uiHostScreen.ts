@@ -1,4 +1,5 @@
 import { usesEditorApproach } from '@/application/race/raceSessionTypes'
+import { createPartyHeader } from './party/partyHud'
 import { createDriftHeader } from './screens/driftHud'
 import { createPlaygroundHeader } from './playground/hud'
 import { showForgeShortcut } from './forgePassPresenter'
@@ -24,7 +25,7 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch' | 'selectSeasonBackground'>
-  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls' | 'editorViewport' | 'readPoster' | 'homeDialogue'>
+  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'feedback' | 'geometry' | 'raceSession' | 'raceControls' | 'editorViewport' | 'readPoster' | 'homeDialogue'>
   lobby: { mode?: HomeMode }
   unreadInbox: InboxIndicator['unread']
   pendingFriends: InboxIndicator['pendingFriends']
@@ -74,7 +75,10 @@ function bindHomeIndicators(
 
 function raceActions(context: ScreenContext, state: AppSnapshot) {
   const setup = context.runtime.raceSession.snapshot().setup
-  if (setup?.driftTrial) return { header: createDriftHeader }
+  if (setup) {
+    if (setup.party) return { header: createPartyHeader }
+    if (setup.driftTrial) return { header: createDriftHeader }
+  }
   if (!state.previewOrigin && !state.arcade) return {}
   if (setup?.arcade && context.arcade?.panel) return { header: context.arcade.panel.header }
   const edit = () => context.controller.dispatch({ type: 'exit-editor-test-drive' })
@@ -100,6 +104,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
       context.runtime.raceControls,
       {
         ...raceActions(context, state),
+        audio: context.runtime,
         pause: () =>
           context.controller.dispatch({
             type: state.paused ? 'resume-race' : 'pause-race',

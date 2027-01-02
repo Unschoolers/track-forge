@@ -1,3 +1,6 @@
+import type { PartyMode } from '@/domain/party/rules'
+import { partyTitles, partyBrief } from '../party/partyCopy'
+import { partyEntry } from '../party/partyMenu'
 import type { PreparationCars } from '@/ui/components/racePreparationLayout'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
@@ -17,6 +20,7 @@ import { addResultSheet } from './resultSheet'
 import { createNearbyStandings, nearbyRacerLabel } from '@/ui/components/nearbyStandings'
 
 type NearbyModalActions = {
+  hostParty?: (mode: PartyMode) => void
   close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void;
   saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
   downloadDiagnostics: () => Promise<boolean>;
@@ -90,7 +94,8 @@ export function createNearbyRaceModal(
   return frame.overlay
 }
 
-function nearbyModalTitle({ phase, cup, canRematch, drift }: NearbyModalSnapshot): string {
+function nearbyModalTitle({ phase, cup, canRematch, drift, party }: NearbyModalSnapshot): string {
+  if (party) return partyTitles[party.mode]
   if (canRematch) return 'Next race'
   if (phase === 'idle') return 'Multiplayer'
   if (phase === 'lobby') return drift ? 'Drift Lobby' : 'Race Lobby'
@@ -141,6 +146,7 @@ function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): 
   )
   race.append(button('HOST RACE', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'), secondary)
   frame.body.append(race)
+  if (actions.hostParty) frame.body.append(partyEntry(actions.hostParty, actions.scan))
   if (!connections) return
   const section = element('div', 'nearby-entry-connection')
   section.append(element('h4', 'setup-label', 'Transport'))
@@ -199,8 +205,9 @@ function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyMod
     frame.body.append(element('p', 'modal-subtitle',
       `${sharedCount} friend${sharedCount === 1 ? '' : 's'} saved the track. Keep this screen open to share with more devices.`))
   } else {
-    frame.body.append(createNearbyRaceSettings(nearby, snapshot))
-    const start = button('PREPARE RACE', 'nearby-start', () => nearby.start(), 'button button-primary')
+    if (snapshot.party) frame.body.append(element('p', 'modal-subtitle', partyBrief[snapshot.party.mode]))
+    else frame.body.append(createNearbyRaceSettings(nearby, snapshot))
+    const start = button(snapshot.party ? 'OPEN LOBBY' : 'PREPARE RACE', 'nearby-start', () => nearby.start(), 'button button-primary')
     start.disabled = !canStart && !snapshot.canRematch
     if (start.disabled) frame.body.append(element('p', 'modal-subtitle',
       players > 1 ? 'Connecting players…' : 'Waiting for at least one nearby player to join.'))
@@ -210,7 +217,7 @@ function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyMod
 
 function renderNearbyScanning({ frame, nearby, actions, connections, snapshot }: NearbyModalContext): void {
   const { rooms, purpose } = snapshot
-      frame.body.append(element('p', 'modal-subtitle', rooms.length ? 'Choose a room to join.' : purpose === 'share' ? 'Looking for nearby track senders…' : 'Looking for races…'))
+      frame.body.append(element('p', 'modal-subtitle', rooms.length ? 'Choose a room to join.' : purpose === 'share' ? 'Looking for nearby track senders…' : 'Looking for nearby games…'))
       for (const [id, name] of rooms) frame.body.append(button(name, `nearby-room-${id}`, () => nearby.connect(id), 'button'))
       if (connections?.current() === 'lan') frame.body.append(createIpJoinSection(actions.connectByIp))
 }

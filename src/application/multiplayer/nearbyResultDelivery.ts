@@ -8,10 +8,10 @@ interface ResultDeliveryTask {
   readonly id: number
   readonly generation: number
   readonly round: number
-  readonly type: 'finish' | 'left'
+  readonly type: 'finish' | 'left' | 'party-state'
   readonly slot: number
   readonly peer: string
-  readonly message: Extract<Control, { type: 'finish' | 'left' }>
+  readonly message: Extract<Control, { type: 'finish' | 'left' | 'party-state' }>
   deferredLeave?: Extract<Control, { type: 'left' }>
   failed?: true
   attempt: number
@@ -51,7 +51,7 @@ export class NearbyResultDelivery {
     return ![...this.resultDeliveries.values()].some(task => task.failed)
   }
 
-  deliver(id: string, message: Extract<Control, { type: 'finish' | 'left' }>, attempt: number): void {
+  deliver(id: string, message: Extract<Control, { type: 'finish' | 'left' | 'party-state' }>, attempt: number): void {
     const round = message.round ?? this.ports.round()
     // A departure is terminal on the receiver. Keep it behind this racer's
     // finish retries for this peer, without delaying anyone else's results.
