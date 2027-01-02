@@ -1,3 +1,4 @@
+import { adminDialogs, reviewButton } from './adminDialog'
 import { cardAsset, racerRef, type AssetRef, type RacerCardSource, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
 import type { AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
 import { button, element, statusText } from '@/ui/dom'
@@ -73,14 +74,14 @@ function racerRewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<stri
   let expectedKey = ''
   let racers: readonly RacerRecord[] = []
   let loading = false
-  const save = button('Save racer reward', 'admin-cup-edit-racer', () => {
+  const save = reviewButton('Save racer reward', 'admin-cup-edit-racer', async () => {
     const option = select.selectedOptions[0]
     if (!current() || save.disabled || !option) return
     const selected = selectedRacer()
     if (select.value && !selected) return
     const racerReward = selected ? racerRef(selected) : null
     const label = selected ? option.text : 'the featured vehicle racer'
-    if (!window.confirm(`Use ${label} for every reward tier in this Cup? ${impact}`)) return
+    if (!await adminDialogs.confirm(`Use ${label} for every reward tier in this Cup? ${impact}`, 'Update racer')) return
     apply({ action: 'edit-racer-reward', week: slot.configuration.snapshot.week, revision: slot.configuration.revision,
       confirmed: true, expectedRacer, racerReward })
   }, 'tf-menu-action tf-menu-action--primary')

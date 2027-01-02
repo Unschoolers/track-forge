@@ -64,14 +64,14 @@ describe('owner announcements', () => {
     await sendAnnouncement(config, id, { title: 'Hi', body: 'News', sprayCans: 5 }, now)
     const before = [...store.deliveries.entries()]
     const expiresAt = store.row()?.expiresAt
-    const edited = await editAnnouncement(config, id, { title: 'Corrected', body: 'Updated news' }, { title: 'Hi', body: 'News' }, now + 1000)
+    const edited = await editAnnouncement(config, id, { copy: { title: 'Corrected', body: 'Updated news' }, previous: { title: 'Hi', body: 'News' } }, now + 1000)
     expect(edited).toMatchObject({ title: 'Corrected', body: 'Updated news', sprayCans: 5, audience: 2, delivered: 0 })
     expect([...store.deliveries.entries()]).toEqual(before)
     expect(store.row()?.expiresAt).toBe(expiresAt)
     expect(store.row()?.ttl).toBe(7_775_999)
-    await expect(editAnnouncement(config, id, { title: 'Stale', body: 'Old' }, { title: 'Hi', body: 'News' }, now + 2000)).rejects.toThrow('Announcement text changed')
+    await expect(editAnnouncement(config, id, { copy: { title: 'Stale', body: 'Old' }, previous: { title: 'Hi', body: 'News' } }, now + 2000)).rejects.toThrow('Announcement text changed')
     await retractAnnouncement(config, id, now + 3000)
-    await expect(editAnnouncement(config, id, { title: 'Again', body: 'Again' }, { title: 'Corrected', body: 'Updated news' }, now + 4000)).rejects.toThrow()
+    await expect(editAnnouncement(config, id, { copy: { title: 'Again', body: 'Again' }, previous: { title: 'Corrected', body: 'Updated news' } }, now + 4000)).rejects.toThrow()
   })
   it('freezes the eligible audience without individual delivery writes, even on retry', async () => {
     const store = setup()

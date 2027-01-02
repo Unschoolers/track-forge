@@ -1,7 +1,7 @@
 import type { CloudAccountAccess, CloudAccountIdentity } from '../progression/cloudAccountAccess'
 import type { SavedPlayground } from '../ports/playgroundStore'
 import { isArcadeDraftKey, type ArcadeCard } from '@/domain/playground/arcade'
-import { decodeArcadeBoard, decodeArcadeCatalog, decodeArcadeDraft, decodeArcadeLevel, decodeArcadeOpening } from '@/domain/playground/arcadeWire'
+import { decodeArcadeBoard, decodeArcadeCatalog, decodeArcadeDiscovery, decodeArcadeDraft, decodeArcadeLevel, decodeArcadeOpening } from '@/domain/playground/arcadeWire'
 import { encodeStoredCourse } from '@/domain/track/splitStorage'
 import { playgroundAuthor } from './access'
 
@@ -44,6 +44,7 @@ export function createArcadeClient(access: CloudAccountAccess, account: () => Cl
       return send('arcade?drafts=published', undefined, decodePublishedDrafts)
     },
     catalog: (signal?: AbortSignal) => send('arcade', undefined, decodeArcadeCatalog, signal),
+    discovery: (signal?: AbortSignal) => send('arcade', undefined, decodeArcadeDiscovery, signal),
     opening: (card: ArcadeCard, signal?: AbortSignal) => send(`${route(card)}&board=with-course`, undefined, value => decodeArcadeOpening(value, card), signal),
     course: (card: ArcadeCard, signal?: AbortSignal) => send(route(card), undefined, value => decodeArcadeLevel(value, card), signal),
     board: (card: ArcadeCard, signal?: AbortSignal) => send(`${route(card)}&board=1`, undefined, value => decodeArcadeBoard(value, card.revision), signal),

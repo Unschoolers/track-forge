@@ -1,3 +1,4 @@
+import { decodeRecoveryTrack, type CupRoundCopy, type RecoveredCupDraft } from './cupDraftRecovery'
 import { adminField } from './adminComponents'
 import { createCupDriftRound } from './cupDriftRound'
 import { cupDriftSeconds, type MixedCupCalibration } from '@/domain/race/mixedCup'
@@ -22,6 +23,8 @@ interface Round {
   weather: HTMLSelectElement
   frozen?: string
   name?: string
+  recovered?: { content: string; name: string; timer: number | null }
+  recoveryCheck?: { content: string; valid: Promise<boolean> }
 }
 function select(label: string, options: readonly (readonly [string, string])[], changed: () => void) {
   const control = selectWithOptions('admin-announcement-input', options, label)
@@ -37,6 +40,7 @@ function createRound(notify: () => void, request: CupTrackRequest, settings?: Cu
   const importSummary = element('summary', 'admin-muted', 'Import a track file instead')
   importDetails.append(importSummary, adminField(`${GAME_NAME} export`, file))
   const drift = createCupDriftRound(() => {
+    delete round.recovered
     picker.clear()
     if (drift.selected()) picker.root.open = false
     file.value = ''
@@ -44,6 +48,7 @@ function createRound(notify: () => void, request: CupTrackRequest, settings?: Cu
     changed()
   })
   const picker = createCupTrackPicker(request, changed, () => {
+    delete round.recovered
     drift.reset()
     file.value = ''
     importSummary.textContent = 'Import a track file instead'
@@ -51,7 +56,7 @@ function createRound(notify: () => void, request: CupTrackRequest, settings?: Cu
   })
   file.addEventListener('change', () => {
     const selected = file.files?.[0]
-    if (selected) { picker.clear(); drift.reset(); picker.root.open = false }
+    if (selected) { delete round.recovered; picker.clear(); drift.reset(); picker.root.open = false }
     importSummary.textContent = selected?.name ?? 'Import a track file instead'
     changed()
   })
@@ -65,9 +70,11 @@ function createRound(notify: () => void, request: CupTrackRequest, settings?: Cu
   return round
 }
 const MAX_DRAFT_BYTES = 1_500_000
+const recoveryFiles = new WeakMap<File, Promise<string>>()
 
 function driftRules(round: Round) {
-  if (round.timer !== undefined) return { seconds: round.timer, laps: Number(round.laps.value) }
+  const timer = round.timer ?? round.recovered?.timer
+  if (typeof timer === 'number') return { seconds: timer, laps: Number(round.laps.value) }
   const preset = round.drift.selected()
   return preset ? { seconds: preset.seconds, laps: preset.laps } : round.picker.drift()
 }
@@ -100,7 +107,8 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
     const rules = driftRules(round)
     const type = rules ? ' · DRIFT' : hasTrack(round) ? ' · RACE' : ''
     const preset = round.drift.selected()
-    if (preset) round.picker.summary.textContent = preset.name
+    if (round.recovered) round.picker.summary.textContent = round.recovered.name
+    else if (preset) round.picker.summary.textContent = preset.name
     else if (round.file.files?.[0]) round.picker.summary.textContent = round.file.files[0].name
     heading.textContent = `ROUND ${index + 1}${type}`
     lapsField.hidden = Boolean(rules)
@@ -115,7 +123,7 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
 }
 
 function hasTrack(round: Round) {
-  return Boolean(round.frozen || round.picker.content() || round.file.files?.[0] || round.drift.selected())
+  return Boolean(round.frozen || round.recovered || round.picker.content() || round.file.files?.[0] || round.drift.selected())
 }
 function validateRounds(rounds: readonly Round[]): string | undefined {
   if (rounds.some(round => round.picker.pending() || round.drift.pending())) return 'Wait for the selected track to finish validating.'
@@ -123,7 +131,7 @@ function validateRounds(rounds: readonly Round[]): string | undefined {
   if (rounds.some(round => !round.laps.value || Number(round.laps.value) > MAX_CUP_ROUND_LAPS)) return 'Select 1–5 laps for every round.'
 }
 async function readTrack(round: Round) {
-  const content = round.frozen ?? round.picker.content() ?? round.drift.selected()?.content
+  const content = round.frozen ?? round.recovered?.content ?? round.picker.content() ?? round.drift.selected()?.content
   if (content !== undefined) return content
   const file = round.file.files?.[0]
   if (!file || file.size > MAX_DRAFT_BYTES) throw new Error('Track export exceeds the upload limit.')
@@ -141,6 +149,42 @@ async function readRounds(rounds: readonly Round[]) {
   if (new TextEncoder().encode(JSON.stringify({ tracks, roundSettings: settings })).length > MAX_DRAFT_BYTES)
     throw new Error('The combined track exports exceed 1.5 MB.')
   return { tracks, roundSettings: [...settings], roundTimers: rules.map(rule => rule?.seconds ?? null) }
+}
+
+async function snapshotRound(round: Round): Promise<CupRoundCopy> {
+  const rules = driftRules(round)
+  const settings = decodeCupRoundSettings([{ laps: rules?.laps ?? Number(round.laps.value),
+    lighting: round.lighting.value, weather: round.weather.value }], 1)?.[0]
+  if (!settings) throw new Error('Invalid Cup round settings.')
+  if (!hasTrack(round)) return { settings, track: null, timer: null }
+  const track = await recoverableTrack(round)
+  return track === undefined ? { settings, track: null, timer: null, incomplete: true }
+    : { settings, track, timer: rules?.seconds ?? null }
+}
+
+function readRecoveryTrack(round: Round) {
+  const file = round.file.files?.[0]
+  if (!file) return readTrack(round)
+  const content = recoveryFiles.get(file)
+  if (content !== undefined) return content
+  const pending = readTrack(round).catch((error: unknown) => { recoveryFiles.delete(file); throw error })
+  recoveryFiles.set(file, pending)
+  return pending
+}
+
+async function recoverableTrack(round: Round) {
+  try {
+    const content = await readRecoveryTrack(round)
+    if (round.recoveryCheck?.content !== content)
+      round.recoveryCheck = { content, valid: decodeRecoveryTrack(content).then(Boolean) }
+    if (await round.recoveryCheck.valid) return content
+  } catch { return undefined }
+}
+
+function recoveredRound(copy: RecoveredCupDraft['rounds'][number], changed: () => void, request: CupTrackRequest) {
+  const round = createRound(changed, request, copy.settings)
+  if (copy.track && copy.name) round.recovered = { content: copy.track, name: copy.name, timer: copy.timer }
+  return round
 }
 
 export function createCupRoundEditor(changed: () => void, request: CupTrackRequest) {
@@ -191,8 +235,15 @@ export function createCupRoundEditor(changed: () => void, request: CupTrackReque
     status.textContent = `Reusing frozen rounds: ${names.join(' · ')}${settings ? '' : '. Review race conditions: legacy rounds used their original track lighting.'}`
     update()
   }
+  function restoreCopy(copy: RecoveredCupDraft['rounds']) {
+    for (const round of rounds) round.picker.dispose()
+    rounds = copy.map(item => recoveredRound(item, changed, request))
+    status.textContent = copy.some(item => item.incomplete) ? 'Reselect any track that could not be included in the device copy.' : ''
+    render()
+  }
   render()
-  return { root, validate: () => validateRounds(rounds), read: () => readRounds(rounds), loadFrozen, reset,
+  return { root, validate: () => validateRounds(rounds), read: () => readRounds(rounds), loadFrozen, reset, restoreCopy,
+    snapshot: () => Promise.all(rounds.map(snapshotRound)),
     hasFrozen: () => rounds.some(round => round.frozen !== undefined),
     setBusy(value: boolean) { busy = value; render() } }
 }

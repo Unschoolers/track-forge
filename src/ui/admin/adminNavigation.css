@@ -141,3 +141,25 @@
   justify-content: flex-start; text-align: left; border-radius: 0;
   width: 100%; border-bottom: 1px solid var(--color-line); padding: .6rem .3rem;
 }
+.admin-shortcuts-content { display: grid; gap: .55rem; grid-template-rows: auto auto auto minmax(0, 1fr); max-height: min(78dvh, 35rem); box-sizing: border-box; }
+.admin-shortcuts-content:has(input[hidden]) { grid-template-rows: auto auto minmax(0, 1fr); }
+.admin-shortcuts-list { overflow-y: auto; overscroll-behavior: contain; }
+.admin-shortcut-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; }
+.admin-pin[aria-pressed='true'] svg { fill: var(--tf-accent); }
+.admin-pin[aria-pressed='false'] svg { stroke: var(--tf-muted); }
+.admin .admin-nav-rail { gap: .65rem; }
+.admin .admin-nav-rail .admin-nav-list { gap: 0; }
+.admin .admin-nav-rail .admin-nav-group-title { margin: 0 0 .18rem; }
+@media (min-width: 960px) and (min-height: 500px) {
+  .admin .admin-nav-rail { gap: .4rem; }
+  .admin .admin-nav-shell { padding: .4rem .55rem; }
+}
+@media (min-width: 960px) and (min-height: 500px) and (pointer: fine) {
+  #app .admin .admin-nav-rail .admin-nav-link { min-height: 34px; padding: .28rem .65rem; font-size: .9rem; }
+  #app .admin .admin-nav-rail .admin-nav-quick-actions { min-height: 38px; padding-block: .35rem; }
+}
+@media (width < 960px) {
+  .admin .admin-nav-mobile-panel { gap: .45rem; padding: .65rem; max-height: min(76dvh, 39rem); }
+  .admin .admin-nav-mobile-panel .admin-nav-group + .admin-nav-group { padding-top: .5rem; }
+  .admin .admin-nav-mobile-panel .admin-nav-list { gap: 0; }
+}

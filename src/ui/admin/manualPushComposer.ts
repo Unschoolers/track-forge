@@ -1,3 +1,4 @@
+import { adminDialogs } from './adminDialog'
 import { adminField } from './adminComponents'
 import {
   PUSH_NOTIFICATION_MAX_SCHEDULE_MS, type PushNotificationCommand, type PushNotificationRecent,
@@ -35,7 +36,7 @@ export function createManualPushComposer(submit: SubmitPushCommand) {
   const preview = createPushPreview(fields)
   const { status, report } = pushStatus()
   const send = button('Queue broadcast', 'admin-push-schedule', () => { void apply() }, 'tf-menu-action tf-menu-action--primary')
-  const discard = button('Discard local retry', 'admin-push-discard', discardRetry, 'tf-menu-action')
+  const discard = button('Discard local retry', 'admin-push-discard', () => { void discardRetry() }, 'tf-menu-action')
   const actions = element('div', 'admin-actions')
   actions.append(send, discard)
   const form = element('div', 'admin-push-form')
@@ -64,8 +65,8 @@ export function createManualPushComposer(submit: SubmitPushCommand) {
     update()
   }
 
-  function discardRetry() {
-    if (!pending || !window.confirm('Discard this local retry? This does not cancel a broadcast that may already have been queued. Check Recent push jobs before queueing another.')) return
+  async function discardRetry() {
+    if (!pending || !await adminDialogs.confirm('Discard this local retry? This does not cancel a broadcast that may already have been queued. Check Recent push jobs before queueing another.', 'Discard retry')) return
     clear()
     report('Local retry discarded. Check Recent push jobs for accepted requests.')
   }
@@ -77,7 +78,7 @@ export function createManualPushComposer(submit: SubmitPushCommand) {
       const scheduledAt = schedule.time(Date.now())
       if (error || scheduledAt === undefined) { report(error || 'Choose a future time within 90 days, or leave the schedule blank.', true); return }
       const time = schedule.input.value ? ` at ${new Date(scheduledAt).toISOString()}` : ' as soon as possible'
-      if (!window.confirm(`Queue this push broadcast to opted-in devices${time}?`)) return
+      if (!await adminDialogs.confirm(`Queue this push broadcast to opted-in devices${time}?`, 'Queue broadcast')) return
       pending = { action: 'schedule', id: crypto.randomUUID(), title: fields.title.value.trim(), body: fields.body.value.trim(), scheduledAt }
     }
     await submit(pending, report)

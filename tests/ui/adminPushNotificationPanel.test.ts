@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   PUSH_NOTIFICATION_EVENT_TYPES, type PushNotificationCommand, type PushNotificationOverview,
@@ -138,7 +139,7 @@ describe('automated notification rules', () => {
 describe('manual push broadcasts', () => {
   it('queues only after confirmation and retries an uncertain request with the identical ID and schedule', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
     const request = vi.fn<(command?: PushNotificationCommand) => Promise<unknown>>().mockResolvedValueOnce(overview()).mockRejectedValueOnce(new Error('network lost'))
     request.mockImplementationOnce(async command => {
       if (command?.action !== 'schedule') throw new Error('Expected manual broadcast')
@@ -156,7 +157,7 @@ describe('manual push broadcasts', () => {
     const send = control<HTMLButtonElement>(card, '[data-action="admin-push-schedule"]')
     send.click()
     expect(request).toHaveBeenCalledTimes(1)
-    confirm.mockReturnValue(true)
+    confirm.mockResolvedValue(true)
     send.click()
     await vi.waitFor(() => expect(card.textContent).toContain('Unable to confirm broadcast.'))
     expect(title.disabled).toBe(true)
@@ -175,14 +176,14 @@ describe('manual push broadcasts', () => {
     const request = vi.fn().mockResolvedValueOnce({ ...overview(), recent }).mockResolvedValueOnce({
       ...overview(), recent: [{ ...pending, status: 'cancelled' }, ...recent.slice(1)],
     })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
     const panel = createPushNotificationPanel(request, () => true)
     await panel.refresh()
     expect(panel.element.querySelectorAll('[data-action="admin-push-cancel"]')).toHaveLength(1)
     const cancel = control<HTMLButtonElement>(panel.element, '[data-action="admin-push-cancel"]')
     cancel.click()
     expect(request).toHaveBeenCalledTimes(1)
-    confirm.mockReturnValue(true)
+    confirm.mockResolvedValue(true)
     cancel.click()
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Queued broadcast cancelled.'))
     expect(request).toHaveBeenLastCalledWith({ action: 'cancel', id: pending.id })

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { expect, it, vi } from 'vitest'
 import { createCupDraftPanel } from '@/ui/admin/cupDraftPanel'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
@@ -11,7 +12,7 @@ it('starts private and never exposes a publish action; rejects deletion without 
   const row = { id, definition: { title: 'Winter Cup', id: 'winter', date: '2027-01-04', car: 'green' },
     tracks: ['one', 'two', 'three'].map(name => ({ name, revision: id })) }
   const request = vi.fn(async () => ({ items: [row] }))
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
   try {
     const panel = createCupDraftPanel(request, () => true)
     await panel.refresh()
@@ -249,7 +250,7 @@ it('copies draft metadata with explicit confirmation and refreshes the saved dra
     tracks: ['one', 'two', 'three'].map(name => ({ name, revision: id })) }
   const next = { ...row, id: 'b'.repeat(64), definition: { ...row.definition, title: 'Winter Sprint', date: '2027-01-11' } }
   const request = vi.fn(async (body?: Record<string, unknown>) => body?.action === 'edit-draft-metadata' ? next : { items: [row] })
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     const panel = createCupDraftPanel(request, () => true)
     await panel.refresh()
@@ -358,7 +359,7 @@ it('launches verification only after the confirmed draft is saved and opens its 
     return { items: [row] }
   })
   const panel = createCupDraftPanel(request, () => true)
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     panel.element.querySelector<HTMLButtonElement>('[data-action=admin-cup-round-remove-2]')?.click()
     for (const field of panel.element.querySelectorAll(RACE_FILE_INPUT)) {

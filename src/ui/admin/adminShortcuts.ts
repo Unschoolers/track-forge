@@ -3,6 +3,10 @@ import { button, createUiSurface, element } from '@/ui/dom'
 
 const actions = [
   { destination: 'players', id: 'find-player', label: 'Find a player' },
+  { destination: 'calendar', id: 'calendar', label: 'View event calendar' },
+  { destination: 'history', id: 'history', label: 'Search action history' },
+  { destination: 'arcade', id: 'arcade', label: 'Plan Arcade rotations' },
+  { destination: 'analytics', id: 'payments', label: 'Check payments' },
   { destination: 'races', id: 'inspect-race', label: 'Inspect a race' },
   { destination: 'cups', id: 'cup-schedule', label: 'View Cup schedule' },
   { destination: 'cups', id: 'cup-create', label: 'Create a private Cup' },
@@ -22,7 +26,50 @@ export function shortcutDestination(id: string) {
   return actions.find(item => item.id === id)?.destination
 }
 
-export function createAdminShortcuts(run: (action: string) => void, destinations: readonly string[]) {
+const pinKey = 'wheeligans:admin:shortcuts'
+const maxPins = 4
+type Action = typeof actions[number]
+
+function readPins(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(pinKey) ?? '[]')
+    if (Array.isArray(value)) return [...new Set(value.filter(id => typeof id === 'string' && shortcutDestination(id)))].slice(0, maxPins)
+  } catch { return [] }
+  return []
+}
+
+export function homeActions() {
+  const defaults = ['find-player', 'calendar', 'market-search', 'notifications']
+  const ids = [...new Set([...readPins(), ...defaults])].slice(0, maxPins)
+  return ids.flatMap(id => actions.filter(item => item.id === id))
+}
+
+function pinButton(action: Action, feedback: HTMLElement, changed?: () => void) {
+  const control = button('', `admin-pin-${action.id}`, () => {
+    const pins = readPins()
+    const pinned = pins.includes(action.id)
+    if (!pinned && pins.length >= maxPins) {
+      feedback.textContent = 'Four pins saved. Unpin one to add another.'
+      return
+    }
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(pinned ? pins.filter(id => id !== action.id) : [...pins, action.id]))
+      update()
+      feedback.textContent = pinned ? 'Removed from pins.' : 'Pinned on Home.'
+      changed?.()
+    } catch { feedback.textContent = 'Browser storage is unavailable.' }
+  }, 'tf-menu-action admin-pin')
+  function update() {
+    const pinned = readPins().includes(action.id)
+    control.setAttribute('aria-pressed', String(pinned))
+    control.setAttribute('aria-label', `${pinned ? 'Unpin' : 'Pin'} ${action.label}`)
+  }
+  control.append(adminIcon('pin'))
+  update()
+  return control
+}
+
+export function createAdminShortcuts(run: (action: string) => void, destinations: readonly string[], changed?: () => void) {
   const dialog = element('dialog', 'admin-shortcuts-dialog')
   const surface = createUiSurface('div', 'admin-shortcuts-content', 'dense')
   dialog.setAttribute('aria-labelledby', 'admin-shortcuts-title')
@@ -32,7 +79,15 @@ export function createAdminShortcuts(run: (action: string) => void, destinations
   const close = button('Close', 'admin-shortcuts-close', () => dialog.close(), 'tf-menu-action')
   const heading = element('div', 'admin-shortcuts-heading')
   heading.append(title, close)
-  surface.append(heading, list)
+  const search = element('input', 'admin-announcement-input')
+  search.type = 'search'
+  search.placeholder = 'Find an action'
+  search.setAttribute('aria-label', 'Find an action')
+  const feedback = element('small', 'admin-muted')
+  feedback.setAttribute('role', 'status')
+  let available: readonly Action[] = []
+  search.addEventListener('input', render)
+  surface.append(heading, search, feedback, list)
   dialog.append(surface)
   let returnFocus: HTMLElement | undefined
   dialog.addEventListener('close', () => { returnFocus?.focus(); returnFocus = undefined })
@@ -49,23 +104,34 @@ export function createAdminShortcuts(run: (action: string) => void, destinations
 
   function show(destination: string | undefined, trigger: HTMLElement) {
     if (dialog.open) return
-    const available = actions.filter(action => destinations.includes(action.destination) && (!destination || action.destination === destination))
+    available = actions.filter(action => destinations.includes(action.destination) && (!destination || action.destination === destination))
     if (!available.length) return
     pressedInside = false
     returnFocus = trigger
     title.textContent = destination === 'cups' ? 'Cup Studio shortcuts' : 'Quick actions'
-    list.replaceChildren(...available.map(action => {
+    search.value = ''
+    search.hidden = destination !== undefined
+    render()
+    dialog.showModal()
+    if (search.hidden) close.focus()
+    else search.focus()
+    list.scrollTop = 0
+  }
+  function render() {
+    const query = search.value.toLowerCase().trim()
+    const matches = available.filter(item => `${item.label} ${item.destination}`.toLowerCase().includes(query))
+    feedback.textContent = matches.length ? 'Pin up to four actions on Home.' : 'No matching actions.'
+    list.replaceChildren(...matches.map(action => {
+      const row = element('div', 'admin-shortcut-row')
       const control = button(action.label, `admin-shortcut-${action.id}`, () => {
         returnFocus = undefined
         dialog.close()
         run(action.id)
       }, 'tf-menu-action')
       control.prepend(adminIcon(action.destination))
-      return control
+      row.append(control, pinButton(action, feedback, changed))
+      return row
     }))
-    dialog.showModal()
-    close.focus()
-    dialog.scrollTop = 0
   }
   return { element: dialog, show }
 }

@@ -6,6 +6,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { playerGarage } from './playerGarage'
 import { playerProgress } from './playerProgress'
 import './playerProfile.css'
+import type { playerSupportActions } from './playerSupportActions'
 
 type Progress = Record<string, unknown>
 
@@ -51,9 +52,17 @@ function paintHistory(progress: Progress) {
   return section
 }
 
-export function playerProfile(name: string, id: string | undefined, progress: Progress, details: HTMLElement) {
+interface PlayerProfileOptions {
+  name: string
+  id: string | undefined
+  progress: Progress
+  details: HTMLElement
+  support: ReturnType<typeof playerSupportActions>
+}
+
+export function playerProfile({ name, id, progress, details, support }: PlayerProfileOptions) {
   const profile = element('div', 'admin-profile')
-  const panes = [playerGarage(progress), playerProgress(progress), paintHistory(progress), details]
+  const panes = [playerGarage(progress, support.builds), playerProgress(progress), paintHistory(progress), details]
   const nav = createUiSurface('nav', 'admin-profile-nav')
   nav.setAttribute('aria-label', 'Player details')
   const controls = ['Garage', 'Progress', 'History', 'Diagnostics'].map((label, index) =>
@@ -64,6 +73,6 @@ export function playerProfile(name: string, id: string | undefined, progress: Pr
   }
   nav.append(...controls)
   show(0)
-  profile.append(identity(name, id, progress), nav, ...panes)
+  profile.append(identity(name, id, progress), ...support.elements, nav, ...panes)
   return profile
 }

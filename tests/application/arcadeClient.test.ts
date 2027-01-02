@@ -88,6 +88,16 @@ describe('Arcade account boundary', () => {
     expect(posted).toEqual([{ action: 'submit', revision: card.revision, kind: card.kind, proof }])
   })
 
+  it('decodes live cards and the schedule expiry without changing the legacy catalog reader', async () => {
+    const { answer, client, routes } = connection(driver)
+    answer({ live: [card], refreshAfterMs: 3000, scheduled: [{ ...card, name: 'Hidden draft' }] })
+    await expect(client.discovery()).resolves.toEqual({ live: [card], refreshAfterMs: 3000 })
+    await expect(client.catalog()).resolves.toEqual([card])
+    expect(routes).toEqual(['arcade', 'arcade'])
+    answer({ live: [], refreshAfterMs: -1 })
+    await expect(client.discovery()).resolves.toEqual({ live: [] })
+  })
+
   it('loads the selected course and board from one account-bound GET', async () => {
     const { answer, client, posted, routes, rotate } = connection(driver)
     const board = { revision: card.revision, entries: [] }

@@ -94,22 +94,38 @@ describe('reward provenance panel', () => {
     await vi.waitFor(() => expect(panel.textContent).toContain('No matching recorded grants.'))
   })
 
-  it('only offers provenance for a verified ID lookup', async () => {
-    const lookup = vi.fn().mockResolvedValue({ id: userId, displayName: 'Driver', progress: {} })
+  it('offers provenance by name without a second lookup or an account ID', async () => {
+    const binding = 'b'.repeat(64)
+    const lookup = vi.fn().mockResolvedValue({ displayName: 'Driver', progress: {}, binding })
     const route = vi.fn().mockResolvedValue({ items: [], includeTest: false, coverage })
     const panel = createPlayersPanel(lookup, () => true, undefined, route)
+    document.body.append(panel)
     const field = panel.querySelector<HTMLInputElement>('input')
     if (!field) throw new Error('Missing lookup controls')
     field.value = 'Driver'
     click(panel, 'admin-player-lookup')
-    await vi.waitFor(() => expect(panel.textContent).toContain('Look up the account ID'))
-    expect(panel.querySelector('[data-action="admin-provenance-toggle"]')).toBeNull()
-    click(panel, 'admin-player-change')
-    click(panel, 'admin-lookup-id')
-    field.value = userId
-    click(panel, 'admin-player-lookup')
-    await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-provenance-toggle"]')).not.toBeNull())
-    click(panel, 'admin-provenance-toggle')
-    await vi.waitFor(() => expect(route).toHaveBeenCalledWith('reward-provenance?v=2', { userId, includeTest: false }))
+    await vi.waitFor(() => expect(panel.querySelector('[data-action="admin-player-rewards"]')).not.toBeNull())
+    expect(route).not.toHaveBeenCalled()
+    click(panel, 'admin-player-rewards')
+    await vi.waitFor(() => expect(route).toHaveBeenCalledWith('players/support', {
+      mode: 'name', value: 'Driver', binding, action: 'rewards', includeTest: false,
+    }))
+    expect(panel.textContent).toContain('No matching recorded grants.')
+    panel.remove()
   })
+})
+
+it('restarts a changed result set instead of retrying a repeated page forever', async () => {
+  const request = vi.fn().mockResolvedValueOnce({ items: [grant], includeTest: false, coverage, nextCursor: 'next_1' })
+    .mockResolvedValueOnce({ items: [grant], includeTest: false, coverage })
+    .mockResolvedValueOnce({ items: [second], includeTest: false, coverage })
+  const panel = createRewardProvenancePanel(request, userId, () => true)
+  click(panel, 'admin-provenance-toggle')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Source · level:1'))
+  click(panel, 'admin-provenance-more')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Reload history'))
+  click(panel, 'admin-provenance-more')
+  await vi.waitFor(() => expect(panel.textContent).toContain('Source · level:2'))
+  expect(request).toHaveBeenLastCalledWith({ userId, includeTest: false })
+  expect(panel.textContent).not.toContain('Source · level:1')
 })

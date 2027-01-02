@@ -23,7 +23,7 @@ describe('admin navigation', () => {
 
     expect(navigation.element.getAttribute('aria-label')).toBe('Admin navigation')
     expect([...navigation.element.querySelectorAll('.admin-nav-group-title')].map(node => node.textContent)).toEqual([
-      'Operations', 'Community', 'Studio', 'Operations', 'Community', 'Studio',
+      'Players', 'Live events', 'Content', 'Operations', 'Players', 'Live events', 'Content', 'Operations',
     ])
     for (const destination of destinations) {
       expect(navigation.element.querySelector(`[data-action="${destination.action}"]`)).not.toBeNull()

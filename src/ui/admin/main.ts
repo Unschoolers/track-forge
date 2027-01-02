@@ -1,3 +1,7 @@
+import { createHistoryPanel } from './historyPanel'
+import { createEventCalendar } from './eventCalendar'
+import { bindStudioOwner, clearStudioDevice, signoutKey } from './studioRecovery'
+import { adminDialogs, dismissAdminDialog, reviewingAdminChange } from './adminDialog'
 import { createArcadeStudio } from './arcadeStudio'
 import { GAME_NAME } from '@/domain/gameBrand'
 import { createRacerClient } from './contentStudio/racerClient'
@@ -32,7 +36,7 @@ import { createContentStudioPanel, type ContentStudioPanelElement } from './cont
 import { createSeasonWorkspace } from './seasonStudio/workspace'
 import { createShopWorkspace, ShopConfigConflict } from './shopStudio/workspace'
 import { createLiveOverview } from './liveOverview'
-import { queueResponse, overviewTools, reportShortcut } from './overviewPanel'
+import { queueResponse, overviewTools } from './overviewPanel'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuLayout } from '@/ui/menu/menuLayout'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -74,9 +78,11 @@ const outcome = element('div', 'admin-outcome')
 const toolbar = element('div', 'admin-review-tools')
 const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab(true) }, 'tf-menu-action')
-const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
+const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; reviewPage = 1; void loadQueue() }, 'tf-menu-action')
 const destinations = [
   { id: 'overview', label: 'Home', action: 'admin-overview' },
+  { id: 'calendar', label: 'Event calendar', action: 'admin-calendar' },
+  { id: 'history', label: 'Action history', action: 'admin-history' },
   { id: 'players', label: 'Players', action: 'admin-players' },
   { id: 'races', label: 'Race Inspector', action: 'admin-races' },
   { id: 'health', label: 'Incidents & Health', action: 'admin-health' },
@@ -97,14 +103,19 @@ function openDestination(id: string) {
 }
 const places = new AdminPlaces(layout.content)
 const recent = createRecentPlayers()
-const navigation = createAdminNavigation(destinations, openDestination, routeShortcut)
+const navigation = createAdminNavigation(destinations, openDestination, routeShortcut, () => {
+  const tools = overviewPanel?.querySelector('.admin-home-tools .admin-tool-grid')
+  const updated = overviewTools(routeShortcut, navigation.showShortcuts).querySelector('.admin-tool-grid')
+  if (updated) tools?.replaceWith(updated)
+})
 const live = createLiveOverview(navigation.element, request, (id, week) => {
   if (id === 'cups') void openCupStudio('schedule', week)
-  else {
+  else if (id === 'payments') routeShortcut('payments')
+  else if (id === 'health') {
     incidentFilters = { window: '24h', severity: 'degraded', service: live.rewardFailures() ? 'rewards' : 'all' }
     places.forget('health')
     openDestination(id)
-  }
+  } else openDestination(id)
 })
 const account = element('details', 'admin-account')
 const accountLabel = element('summary', 'admin-account-label', 'Account')
@@ -139,14 +150,29 @@ let rememberWarning = ''
 let queueMs: number | undefined
 let queue: ModerationQueue | undefined
 let showMonitoring = false
+let reviewPage = 1
+let analyticsView: 'payments' | 'players' = 'players'
 let tab: typeof destinations[number]['id'] = 'overview'
 let incidentFilters: IncidentFilters = {}
 let playersPanel: ReturnType<typeof createPlayersPanel> | undefined
-const tools = { migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
+function openEvent(id: 'cups' | 'seasons' | 'shop' | 'push' | 'arcade') {
+  if (id === 'cups') return void openCupStudio('schedule')
+  if (id === 'push') {
+    void switchTab('announcements')
+    notificationsWorkspace?.showPush()
+    return
+  }
+  if (id === 'seasons') seasonStudio?.showSchedule()
+  openDestination(id)
+}
+const tools = { history: createHistoryPanel, calendar: createCalendarTool, migrations: (send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) => {
   return createMigrationsPanel((route, body) => route === 'migrations' ? send() : request(body, route), valid)
 }, players: createPlayersPanel, health: createHealthTool, analytics: createAnalyticsTool, market: createMarketPanel }
+function createCalendarTool(_send: () => Promise<unknown>, valid: () => boolean) {
+  return createEventCalendar(route => request(undefined, route), valid, openEvent)
+}
 function createAnalyticsTool(_send: () => Promise<unknown>, valid: () => boolean) {
-  return createDataAnalytics(route => request(undefined, route), valid, () => request({}, 'operations/metrics'), 'players',
+  return createDataAnalytics(route => request(undefined, route), valid, () => request({}, 'operations/metrics'), analyticsView,
     body => request(body, 'billing'))
 }
 function createHealthTool(send: (body?: Record<string, unknown>) => Promise<unknown>, valid: () => boolean) {
@@ -164,7 +190,7 @@ const decisionFeedback = new AdminDecisionFeedback()
 let marketPanel: MarketPanelElement | undefined
 function mountTool(id: keyof typeof tools): void {
   const session = epoch
-  const send = (body?: Record<string, unknown>) => request(body, id)
+  const send = (body?: Record<string, unknown>) => request(body, id === 'history' ? 'action-history' : id)
   const validSession = () => authenticated && session === epoch && !authBusy
   if (id === 'market') {
     marketPanel ??= createMarketPanel(send, validSession, (content, target) => renderEvidence({ content }, session, target))
@@ -204,10 +230,6 @@ const navigationCoordinator = new AdminNavigationCoordinator<typeof destinations
 function renderModerationSummary(): void {
   summary.replaceChildren()
   if (!queue) return
-  if (tab === 'overview') {
-    summary.append(reportShortcut(queue, openDestination))
-    return
-  }
   if (tab !== 'moderation') return
   const stats = element('div', 'admin-stats')
   stats.append(adminMetric('Needs review', queue.needsReview), adminMetric('Pending cases', queue.total))
@@ -236,7 +258,7 @@ function render(): void {
   toolbar.hidden = !authenticated || tab !== 'moderation'
   layout.root.dataset.view = authenticated ? tab : 'signin'
   navigation.select(tab)
-  summary.hidden = !authenticated || (tab !== 'moderation' && tab !== 'overview') || !queue
+  summary.hidden = !authenticated || tab !== 'moderation' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
   renderModerationSummary()
@@ -280,26 +302,35 @@ function overviewView(): HTMLElement {
   if (overviewPanel) return overviewPanel
   overviewLoadedAt = Date.now()
   overviewPanel = createUiSurface('section', 'admin-overview', 'dense')
-  overviewPanel.append(live.notices, live.banner)
+  overviewPanel.append(live.notices)
   const activity = element('details', 'admin-home-activity')
-  activity.append(element('summary', '', 'Activity, health & recent updates'), live.monitoring,
-    overviewInsights((route, body) => request(body, route), openDestination))
-  overviewPanel.prepend(overviewTools(id => {
-    if (id === 'players') routeShortcut('find-player')
-    else openDestination(id)
-  }))
-  overviewPanel.append(recent.element, activity)
+  activity.append(element('summary', '', 'Activity, health & recent updates'))
+  const session = epoch
+  activity.addEventListener('toggle', () => {
+    if (!activity.open || session !== epoch || !authenticated || activity.childElementCount > 1) return
+    activity.append(overviewInsights((route, body) => request(body, route),
+      id => id === 'cup-drafts' ? routeShortcut(id) : openDestination(id)))
+  })
+  overviewPanel.append(overviewTools(routeShortcut, navigation.showShortcuts), live.banner, recent.element, activity)
   return overviewPanel
 }
 
 function moderationActions() {
+  const session = epoch
   return {
+    page: (page: number) => { reviewPage = page; void loadQueue() },
+    suspensions: (body: Record<string, unknown>) => request(body, 'review'),
+    current: () => authenticated && session === epoch && !authBusy && tab === 'moderation',
     inspect: (item: ModerationCase, index: number, target: HTMLElement) => { void inspect(item, index, target) },
     decide: (item: ModerationCase, action: Decision) => { void decide(item, action) },
   }
 }
 
 function clearOwnerViews() {
+  bindStudioOwner()
+  dismissAdminDialog()
+  analyticsView = 'players'
+  reviewPage = 1
   outcome.replaceChildren()
   live.reset()
   places.reset()
@@ -348,10 +379,11 @@ async function logout(): Promise<void> {
   signout.disabled = true
   try {
     await sessionClient.logout()
-    resetDashboard('Signed out.')
+    resetDashboard(clearStudioDevice() ? 'Signed out.' : 'Signed out. Browser storage could not be cleared.')
     googleSlot.hidden = false
   } catch (error) {
     if (error instanceof AdminDeviceStorageError) {
+      clearStudioDevice()
       resetDashboard('Signed out on the server. Browser storage could not be cleared; reload before signing in again.')
       googleSlot.hidden = true
       authRetry.hidden = false
@@ -413,11 +445,21 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
   }
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
+function cupView(action: string) {
+  if (action === 'cup-create') return 'create'
+  if (action === 'cup-schedule') return 'schedule'
+  if (action === 'cup-drafts') return 'drafts'
+  return undefined
+}
+
 function routeShortcut(action: string) {
   if (!authenticated || authBusy) return
-  if (action === 'cup-create') return void openCupStudio('create')
-  if (action === 'cup-schedule') return void openCupStudio('schedule')
-  if (action === 'cup-drafts') return void openCupStudio('drafts')
+  const view = cupView(action)
+  if (view) return void openCupStudio(view)
+  if (action === 'payments' || action === 'activity') {
+    analyticsView = action === 'payments' ? 'payments' : 'players'
+    if (tab === 'analytics') return mountTool('analytics')
+  }
   const destination = shortcutDestination(action)
   if (!destination) return
   places.forget(destination)
@@ -441,6 +483,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   outcome.replaceChildren()
   account.open = false
   tab = next
+  if (next === 'moderation') { queue = undefined; reviewPage = 1 }
   navigationCoordinator.select(next)
   decisionFeedback.clear()
   refresh.disabled = false
@@ -510,24 +553,39 @@ async function refreshHome(explicit = false) {
   }
   await Promise.all([loadQueue(), live.refresh(explicit)])
 }
+function applyQueue(next: ModerationQueue, paginated: boolean) {
+  queue = next
+  if (paginated) reviewPage = next.page ?? 1
+  const urgent = next.hasUrgent ?? next.items.some(item => item.priority === 'urgent')
+  live.setReports(next.needsReview, urgent)
+  status.textContent = decisionFeedback.current || rememberWarning || `Updated ${new Date().toLocaleTimeString()}`
+  render()
+}
+
+function queueRoute(paginated: boolean) {
+  return paginated ? `review?page=${reviewPage}&monitoring=${showMonitoring ? 1 : 0}` : 'review'
+}
+
 async function loadQueue(): Promise<void> {
   if (authBusy || !authenticated) return
   const session = epoch
   const destination = tab === 'moderation' ? 'moderation' : 'overview'
   const ticket = navigationCoordinator.begin()
+  const current = () => session === epoch && navigationCoordinator.isCurrent(destination, ticket)
   refresh.disabled = true
   status.textContent = decisionFeedback.current || 'Refreshing…'
   try {
     const started = performance.now()
-    const next = await request() as ModerationQueue
-    if (session !== epoch || !navigationCoordinator.isCurrent(destination, ticket)) return
+    const paginated = destination === 'moderation'
+    const next = await request(undefined, queueRoute(paginated)) as ModerationQueue
+    if (!current()) return
     queueMs = performance.now() - started
-    queue = next
-    live.setReports(next.needsReview)
-    status.textContent = decisionFeedback.current || rememberWarning || `Updated ${new Date().toLocaleTimeString()}`
-    render()
-  } catch (error) { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) status.textContent = decisionFeedback.queueRefreshFailure(error instanceof Error ? error.message : 'Request failed.') }
-  finally { if (session === epoch && navigationCoordinator.isCurrent(destination, ticket)) refresh.disabled = false }
+    applyQueue(next, paginated)
+  } catch (error) {
+    if (current()) status.textContent = decisionFeedback.queueRefreshFailure(error instanceof Error ? error.message : 'Request failed.')
+  } finally {
+    if (current()) refresh.disabled = false
+  }
 }
 type ModerationEvidence = { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
 
@@ -585,7 +643,9 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
   }
 }
 async function decide(item: ModerationCase, action: Decision): Promise<void> {
-  if (busy || !window.confirm(`${action.replaceAll('-', ' ')} — ${item.title}? This applies to the reports in this case.`)) return
+  const labels = { dismissed: 'Dismiss all reports', 'track-hidden': 'Hide track', 'cup-entry-hidden': 'Hide racer identity', 'creator-suspended': 'Suspend creator' }
+  const decision = labels[action]
+  if (busy || !await adminDialogs.confirm(`${item.title} · This applies to every report in this case.`, decision)) return
   busy = true
   outcome.replaceChildren()
   decisionFeedback.clear()
@@ -613,6 +673,7 @@ async function startDashboard(): Promise<void> {
   busy = false
   queue = undefined
   clearOwnerViews()
+  bindStudioOwner(sessionClient?.ownerScope)
   tab = 'overview'
   overviewPanel = undefined
   authBusy = false
@@ -663,4 +724,11 @@ render()
 attachMenuGlass(app, layout.root)
 if (document.readyState === 'complete') initialize()
 else window.addEventListener('load', initialize, { once: true })
-document.addEventListener('visibilitychange', () => { if (!document.hidden && tab !== 'market') void refreshTab() })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || reviewingAdminChange() || busy) return
+  if (tab === 'overview' || tab === 'moderation') void refreshTab()
+})
+
+window.addEventListener('storage', event => {
+  if (event.key === signoutKey && authenticated && !authBusy) void invalidateSession('Signed out in another tab.')
+})

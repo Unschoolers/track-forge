@@ -67,3 +67,11 @@ it('denies non-owner and foreign origin before storage and validates input', asy
   expect(await list(request({ ...lookup, cursor: 'bad' }), context)).toMatchObject({ status: 400 })
   expect(readProgress).not.toHaveBeenCalled()
 })
+
+it('rejects a previously selected name when it resolves to a different player', async () => {
+  const first = await list(request(lookup), context)
+  vi.mocked(readProgress).mockClear()
+  vi.mocked(resolveChallengeRecipient).mockResolvedValueOnce('67890')
+  expect(await detail(request({ ...lookup, raceId, binding: first.jsonBody.binding }), context)).toMatchObject({ status: 409 })
+  expect(readProgress).not.toHaveBeenCalled()
+})

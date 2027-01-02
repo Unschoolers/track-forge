@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { expect, it, vi } from 'vitest'
 import { createCupVerificationRecovery } from '@/ui/admin/operations/cupVerificationRecovery'
 
@@ -28,7 +29,7 @@ it('requires explicit confirmation to retire an obsolete private proof', async (
   const request = vi.fn().mockResolvedValueOnce(reply(obsolete)).mockResolvedValueOnce(reply({
     ...obsolete, status: 'retired', canRetire: false, retiredAt: 2000,
   }))
-  const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirmation = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   try {
     const panel = createCupVerificationRecovery(request, () => true)
     await vi.waitFor(() => expect(panel.textContent).toContain('Verifier version mismatch'))

@@ -23,7 +23,7 @@ function musicChange(registry: SeasonRegistry, id: string, body: Record<string, 
   if (current !== expectedTrack && current !== track) return seasonConflict()
   const music = rows.filter(row => row.id !== id)
   if (track) music.push({ id, track })
-  return { update: { music }, result: { id, track } }
+  return { update: { music }, result: { id, track }, changed: current !== track }
 }
 
 async function posterChange(registry: SeasonRegistry, id: string, body: Record<string, unknown>) {
@@ -37,21 +37,32 @@ async function posterChange(registry: SeasonRegistry, id: string, body: Record<s
     await requirePublishedBackground(poster)
     posters.push({ id, poster })
   }
-  return { update: { posters }, result: { id, poster: poster ?? null } }
+  return { update: { posters }, result: { id, poster: poster ?? null }, changed: !sameBackground(current, poster) }
 }
 
-/** Presentation changes share the registry ETag but never change a pass revision. */
-export async function changeMedia(config: ApiConfig, body: Record<string, unknown>) {
+function mediaCommand(body: Record<string, unknown>) {
   const { id, action } = body
-  if (typeof id !== 'string' || Object.keys(body).length !== MEDIA_COMMAND_FIELDS || (action !== 'music' && action !== 'poster')) return invalidCommand()
-  const previous = await readSeasonRegistry(config, 'current')
-  const registry = previous ?? { id: SEASON_REGISTRY_ID, userId: SEASON_PARTITION, kind: SEASON_REGISTRY_KIND,
-    ttl: -1, records: [], audit: [] }
+  if (typeof id !== 'string' || Object.keys(body).length !== MEDIA_COMMAND_FIELDS || (action !== 'music' && action !== 'poster'))
+    return invalidCommand()
+  return { id, action }
+}
+
+function requireEditableMedia(registry: SeasonRegistry, id: string) {
   const record = registry.records.find(row => row.definition.id === id)
   const season = id === winterSeason.id ? winterSeason : record?.definition
   if (!season || record?.state === 'cancelled' || (record?.state !== 'draft' && season.endsAt <= Date.now())) return seasonConflict()
+}
+
+/** Presentation changes share the registry ETag but never change a pass revision. */
+export async function changeMedia(config: ApiConfig, body: Record<string, unknown>, committed: (revision: string) => Promise<void>) {
+  const { id, action } = mediaCommand(body)
+  const previous = await readSeasonRegistry(config, 'current')
+  const registry = previous ?? { id: SEASON_REGISTRY_ID, userId: SEASON_PARTITION, kind: SEASON_REGISTRY_KIND,
+    ttl: -1, records: [], audit: [] }
+  requireEditableMedia(registry, id)
   const change = action === 'music' ? musicChange(registry, id, body) : await posterChange(registry, id, body)
   await writeRegistry(config, previous, { ...registry, ...change.update })
+  if (change.changed) await committed(previous?._etag ?? 'initial')
   return change.result
 }
 

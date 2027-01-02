@@ -4,12 +4,16 @@ import { isGhostMasteryReason, validDriverCourse } from '@/domain/progression/dr
 import { decodeCareerRaceId, decodeCareerReceipt, decodeCareerXpBreakdown } from '@/application/progression/driverRaceTransport'
 import { playerRecord, validCount, type AdminPlayerData } from '../playerData'
 
-export interface RaceLookup { readonly mode: 'name' | 'id'; readonly value: string }
+export interface RaceLookup { readonly mode: 'name' | 'id'; readonly value: string; readonly binding?: string }
 export type RaceRequest = (action: 'list' | 'detail', body: Record<string, unknown>) => Promise<unknown>
 type Data = AdminPlayerData
 const PAGE_SIZE = 25
 const RETENTION_LIMIT = 32
 const CURSOR = /^[0-9a-f]{64}$/
+
+export function raceBinding(value: unknown): string | undefined {
+  return typeof value === 'string' && CURSOR.test(value) ? value : undefined
+}
 
 function invalid(): never { throw new Error('Invalid Race Inspector response.') }
 function record(value: unknown): Data { return playerRecord(value) ?? invalid() }
@@ -81,7 +85,7 @@ export function decodeRaceList(value: unknown) {
     data.receipts.length > matchingCount) invalid()
   const cursor = data.nextCursor
   if (cursor !== null && (typeof cursor !== 'string' || !CURSOR.test(cursor))) invalid()
-  return { displayName: displayName(data), retainedCount, matchingCount, retentionLimit: RETENTION_LIMIT,
+  return { displayName: displayName(data), binding: raceBinding(data.binding), retainedCount, matchingCount, retentionLimit: RETENTION_LIMIT,
     receipts: data.receipts.map(item => summary(record(item))), nextCursor: cursor,
     authorization: data.authorization === null ? null : authorization(data.authorization) }
 }

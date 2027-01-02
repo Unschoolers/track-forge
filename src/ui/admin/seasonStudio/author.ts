@@ -1,3 +1,5 @@
+import { seasonDraftRecovery } from './recovery'
+import { adminDialogs } from '../adminDialog'
 import { canScheduleSeason } from '@/domain/race/cupCalendarAdjustment'
 import { winterSeason, type SeasonCommand, type SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { createUiSurface, element, statusText } from '@/ui/dom'
@@ -76,9 +78,9 @@ function confirmChange(action: SeasonCommand['action'], library: SeasonLibrary) 
   if (action === 'save') return true
   const { definition, state } = library.current
   const name = definition.title || 'Untitled season'
-  if (action === 'cancel') return window.confirm(state === 'draft' ? `Discard the saved draft “${name}”?` : `Cancel “${name}” before it starts?`)
+  if (action === 'cancel') return adminDialogs.confirm(state === 'draft' ? `Discard the saved draft “${name}”?` : `Cancel “${name}” before it starts?`, state === 'draft' ? 'Discard draft' : 'Cancel season')
   const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  return window.confirm(`Publish “${name}” for ${definition.weeks.length} Cups?\n${dates.formatRange(definition.startsAt, definition.endsAt)} (local).\nRewards lock on publication. You can cancel until five minutes before it starts.`)
+  return adminDialogs.confirm(`Publish “${name}” for ${definition.weeks.length} Cups?\n${dates.formatRange(definition.startsAt, definition.endsAt)} (local).\nRewards lock on publication. You can cancel until five minutes before it starts.`, 'Publish season')
 }
 
 function publicationControls(library: SeasonLibrary, write: (action: SeasonCommand['action']) => void) {
@@ -115,6 +117,31 @@ function mediaEditors(library: SeasonLibrary, client: FramingClient, changed: ()
   return [createMusicEditor(library, changed), createPromoEditor(library, changed, client.listBackgrounds)]
 }
 
+function renderDraftForm(library: SeasonLibrary, change: (definition: SeasonDefinition) => void, input: (title: string) => void,
+  lineup: ReturnType<typeof createSeasonLineup>, publication: ReturnType<typeof publicationControls>) {
+  lineup.refresh()
+  return [draftForm(library, change, input), lineup.welcome, publication.area, lineup.details]
+}
+
+async function writeSeasonDraft(action: SeasonCommand['action'], library: SeasonLibrary, controls: HTMLFieldSetElement,
+  status: HTMLElement, events: { saved: () => void; changed: () => void }) {
+  if (action !== 'save' && !await confirmChange(action, library)) return
+  controls.disabled = true
+  status.textContent = 'Saving…'
+  const saved = library.write(action)
+  events.changed()
+  try {
+    await saved
+    events.saved()
+    status.textContent = { save: 'Private draft saved.', publish: 'Season scheduled.', cancel: 'Season cancelled.' }[action]
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : 'Season change failed.'
+  } finally {
+    controls.disabled = false
+    events.changed()
+  }
+}
+
 export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient, changed: () => void) {
   const root = createUiSurface('section', 'season-author', 'dense')
   const actions = element('div', 'season-create')
@@ -123,38 +150,31 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
   const artwork = createSeasonEditor(client)
   const lineup = createSeasonLineup(client.read, () => library.current.definition, update, client.listBackgrounds)
   const controls = element('fieldset')
-  controls.append(actions, status, body)
+  const recovery = seasonDraftRecovery(library, () => {
+    changed()
+    render()
+    body.querySelector<HTMLInputElement>('[aria-label="Season title"]')?.focus({ preventScroll: true })
+  })
+  controls.append(recovery.notice, actions, status, body)
   root.append(controls)
   function update(definition: SeasonDefinition) {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.action : undefined
     library.update(definition)
+    recovery.save()
     changed()
     render()
     if (focused) root.querySelector<HTMLElement>(`[data-action="${focused}"]`)?.focus({ preventScroll: true })
   }
-  function create(copy: boolean) {
-    if (library.dirty && !window.confirm('Discard unsaved changes?')) return
+  async function create(copy: boolean) {
+    if (library.dirty) {
+      if (!await adminDialogs.confirm('Discard unsaved changes?', 'Discard changes')) return
+      recovery.clear()
+    }
     library.create(copy)
+    recovery.save()
     changed()
     render()
     body.querySelector('input')?.focus({ preventScroll: true })
-  }
-  async function write(action: SeasonCommand['action']) {
-    if (!confirmChange(action, library)) return
-    controls.disabled = true
-    status.textContent = 'Saving…'
-    const saved = library.write(action)
-    changed()
-    try {
-      await saved
-      render()
-      status.textContent = { save: 'Private draft saved.', publish: 'Season scheduled.', cancel: 'Season cancelled.' }[action]
-    } catch (error) {
-      status.textContent = error instanceof Error ? error.message : 'Season change failed.'
-    } finally {
-      controls.disabled = false
-      changed()
-    }
   }
   function stopPreview() {
     const audio = body.querySelector('audio')
@@ -166,22 +186,25 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
   }
   function render() {
     if (library.busy) return
+    recovery.offer()
     stopPreview()
     status.textContent = ''
     const record = library.current
-    const publication = publicationControls(library, action => { void write(action) })
-    actions.replaceChildren(createMenuAction('New season', 'season-new', () => create(false), 'primary'),
-      createMenuAction('Duplicate', 'season-duplicate', () => create(true)))
+    const publication = publicationControls(library, action => { void writeSeasonDraft(action, library, controls, status, {
+      changed, saved: () => { recovery.clear(); render() },
+    }) })
+    actions.replaceChildren(createMenuAction('New season', 'season-new', () => { void create(false) }, 'primary'),
+      createMenuAction('Duplicate', 'season-duplicate', () => { void create(true) }))
     for (const button of actions.querySelectorAll('button')) button.disabled = !library.loaded
     body.replaceChildren(...mediaEditors(library, client, mediaChanged))
     actions.hidden = record.state === 'draft'
     if (record.state === 'draft') {
-      lineup.refresh()
-      body.append(draftForm(library, update, title => {
+      body.append(...renderDraftForm(library, update, title => {
         library.update({ ...library.current.definition, title })
+        recovery.save()
         publication.refresh()
         changed()
-      }), lineup.welcome, publication.area, lineup.details)
+      }, lineup, publication))
       return
     }
     if (record.definition.id === winterSeason.id) {
@@ -190,5 +213,5 @@ export function createSeasonAuthor(library: SeasonLibrary, client: FramingClient
     } else body.append(element('p', 'season-hint', 'Rewards are locked. Open Simulator to review them or duplicate this season to make changes.'))
     body.append(publication.area)
   }
-  return { element: root, render, suspend() { stopPreview(); lineup.suspend(); artwork.suspend() } }
+  return { element: root, render, discardLocal: recovery.clear, suspend() { stopPreview(); lineup.suspend(); artwork.suspend() } }
 }

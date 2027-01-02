@@ -12,6 +12,9 @@ import { cosmosTrackMarketplace } from '../marketplace/trackMarketplace.js'
 import { cupRevision } from '../cups/cupContentSafety.js'
 import { readReportedCupReviewMetadata } from '../cups/cupReportedContent.js'
 import type { Report } from '../moderation/publicContentSafety.js'
+import type { ReviewAction } from '../moderation/moderationContracts.js'
+import { listCreatorSuspensions, reverseCreatorSuspension } from '../moderation/creatorSuspensions.js'
+import { recordAdminAction } from './adminActionHistory.js'
 
 import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 export { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
@@ -56,11 +59,8 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
     const safety = cosmosPublicContentSafety(config)
     if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
     const body = request.method === 'POST' ? await readBody(request, 512) : undefined
-    if (body?.action === 'unsuspend-creator') {
-      const result = await reviewCommunityReport(config, body)
-      return response(result.status ?? 204, result.jsonBody, origin)
-    }
-    return await (body ? reviewModerationCase(config, safety, body, origin) : listModerationCases(config, safety, origin))
+    if (!body) return await listModerationCases(config, safety, request.query, origin)
+    return await reviewCommand(config, safety, body, origin, context)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     logBackendException(context, 'Admin moderation operation failed', error)
@@ -71,13 +71,47 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
 type ModerationCase = ReturnType<typeof moderationCases>[number]
 type ReviewSafety = ReturnType<typeof cosmosPublicContentSafety>
 
-async function listModerationCases(config: ReturnType<typeof getConfig>, safety: ReviewSafety, origin: string | undefined) {
+const CASES_PER_PAGE = 50
+const CASE_LOOKUP_CONCURRENCY = 5
+
+function queueFilters(query: URLSearchParams | undefined) {
+  const rawPage = query?.get('page') ?? '1'
+  const page = Number(rawPage)
+  const monitoring = query?.get('monitoring')
+  if (!/^\d+$/.test(rawPage) || !Number.isSafeInteger(page) || page < 1 ||
+      (monitoring != null && monitoring !== '0' && monitoring !== '1'))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid moderation page.')
+  return { page, monitoring: monitoring !== '0' }
+}
+
+async function listModerationCases(config: ReturnType<typeof getConfig>, safety: ReviewSafety,
+  query: URLSearchParams | undefined, origin: string | undefined) {
+  const filter = queueFilters(query)
   const cases = moderationCases(await safety.pendingAll(), Date.now())
-  // No reporter identity, Google subject, report ID or unreviewed payload is sent in the list.
+  const needsReview = cases.filter(item => item.priority !== 'monitor').length
+  const visibleCount = filter.monitoring ? cases.length : needsReview
+  const pageCount = Math.max(1, Math.ceil(visibleCount / CASES_PER_PAGE))
+  const page = Math.min(filter.page, pageCount)
+  const first = (page - 1) * CASES_PER_PAGE
+  // Triage already sorts monitored cases after every case requiring attention.
+  const visible = cases.slice(first, Math.min(first + CASES_PER_PAGE, visibleCount))
   const market = cosmosTrackMarketplace(config)
   const titleCache = new Map<string, Promise<{ revision: string; title: string; author?: string } | undefined>>()
-  const items = await limitedMap(cases.slice(0, 50), 5, item => presentModerationCase(config, market, titleCache, item))
-  return response(HTTP_STATUS.ok, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
+  const items = await limitedMap(visible, CASE_LOOKUP_CONCURRENCY, item => presentModerationCase(config, market, titleCache, item))
+  return response(HTTP_STATUS.ok, { items, total: cases.length, needsReview, hasUrgent: cases[0]?.priority === 'urgent', page, pageCount }, origin)
+}
+
+async function reviewCommand(config: ReturnType<typeof getConfig>, safety: ReviewSafety,
+  body: Record<string, unknown>, origin: string, context: InvocationContext) {
+  if (body.action === 'list-suspensions') {
+    return response(HTTP_STATUS.ok, await listCreatorSuspensions(config, body.cursor), origin)
+  }
+  if (body.action === 'unsuspend-creator') {
+    const operation = await reverseCreatorSuspension(config, body.creatorKey, body.revision)
+    await recordAdminAction(context, 'creator-unsuspended', operation)
+    return response(HTTP_STATUS.noContent, undefined, origin)
+  }
+  return reviewModerationCase(config, safety, body, origin, context)
 }
 
 async function presentModerationCase(config: ReturnType<typeof getConfig>,
@@ -108,7 +142,7 @@ async function readTrackReviewTitle(market: ReturnType<typeof cosmosTrackMarketp
 }
 
 async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety: ReviewSafety,
-  body: Record<string, unknown>, origin: string | undefined) {
+  body: Record<string, unknown>, origin: string | undefined, context: InvocationContext) {
   if (!isDigest(body.caseId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid case.')
   const lookup = readLookup(body.lookup)
   if (body.lookup !== undefined && !lookup) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid case lookup.')
@@ -116,7 +150,7 @@ async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety
   const item = cases.find(row => row.id === body.caseId)
   if (!item) throw new HttpError(HTTP_STATUS.conflict, 'Case is already resolved. Refresh.')
   if (body.action === 'inspect') return inspectModerationEvidence(config, item, body.evidenceIndex, origin)
-  return applyModerationDecision(config, item, body.action, origin)
+  return applyModerationDecision(config, item, body.action, origin, context)
 }
 
 async function inspectModerationEvidence(config: ReturnType<typeof getConfig>, item: ModerationCase,
@@ -129,17 +163,26 @@ async function inspectModerationEvidence(config: ReturnType<typeof getConfig>, i
   return response(result.status ?? 200, result.jsonBody, origin)
 }
 
-async function applyModerationDecision(config: ReturnType<typeof getConfig>, item: ModerationCase,
-  action: unknown, origin: string | undefined) {
+function caseDecision(item: ModerationCase, action: unknown): ReviewAction {
   if (action !== 'dismissed' && action !== 'creator-suspended' && action !== 'track-hidden' && action !== 'cup-entry-hidden')
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid review action.')
   if ((action === 'track-hidden' && item.scope !== 'track') || (action === 'cup-entry-hidden' && item.scope !== 'cup-entry') ||
       (action === 'creator-suspended' && item.members.some(row => row.cupLegacy)))
     throw new HttpError(HTTP_STATUS.badRequest, 'Decision does not match this case.')
   if (item.requested.some(previous => previous !== action)) throw new HttpError(HTTP_STATUS.conflict, 'Retry the existing decision first.')
+  return action
+}
+
+async function applyModerationDecision(config: ReturnType<typeof getConfig>, item: ModerationCase,
+  command: unknown, origin: string | undefined, context: InvocationContext) {
+  const action = caseDecision(item, command)
   // Reuse the existing concurrency-checked, retryable decision for each member.
   // Partial progress is safe: the next refresh shows the remaining pending reports.
   for (const report of item.members) await reviewCommunityReport(config, { action, reporter: report.userId, reportId: report.id })
+  // Decisions consume members in this order. The last member still identifies
+  // the same decision if the operator completes a partially processed case.
+  const last = item.members.at(-1)
+  if (last) await recordAdminAction(context, action, [item.id, last.id, last.userId, last.createdAt])
   return response(HTTP_STATUS.noContent, undefined, origin)
 }
 registerHttp('trackForgeAdminReview', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/review', handler: adminReviewHandler })

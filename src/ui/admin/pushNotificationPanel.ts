@@ -1,7 +1,8 @@
+import { adminDialogs, reviewButton } from './adminDialog'
 import {
   PUSH_NOTIFICATION_EVENT_TYPES, type PushNotificationCommand, type PushNotificationOverview, type PushNotificationRecent, type PushNotificationStatus,
 } from '@/domain/notifications/pushNotificationContract'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { adminStatus } from './adminComponents'
 import { adminTime } from './adminTime'
 import { createManualPushComposer } from './manualPushComposer'
@@ -31,8 +32,8 @@ function pushRow(item: PushNotificationRecent, submit: SubmitPushCommand, report
   if (item.failureCodes?.length)
     row.append(element('p', 'admin-muted', `Delivery issue: ${item.failureCodes.join(', ')}`))
   if (item.type === 'manual' && item.status === 'pending') {
-    row.append(button('Cancel broadcast', 'admin-push-cancel', () => {
-      if (window.confirm('Cancel this queued push? Notifications already handed to the delivery provider cannot be recalled.'))
+    row.append(reviewButton('Cancel broadcast', 'admin-push-cancel', async () => {
+      if (await adminDialogs.confirm('Cancel this queued push? Notifications already handed to the delivery provider cannot be recalled.', 'Cancel broadcast'))
         void submit({ action: 'cancel', id: item.id }, report)
     }, 'tf-menu-action button-danger'))
   }

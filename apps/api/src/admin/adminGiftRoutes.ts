@@ -1,3 +1,4 @@
+import { recordAdminAction } from './adminActionHistory.js'
 import { isGiftKey } from '../../../../src/domain/progression/gifting.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -53,7 +54,7 @@ function parseAction(body: Record<string, unknown>): GiftAction {
 export const adminGiftsHandler = createAdminRouteHandler({
   methods: ['POST'],
   errorMessage: 'Gift service unavailable.',
-  handle: async (request, _context, origin) => {
+  handle: async (request, context, origin) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true')
       throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
     const version = giftProtocolVersion(request.query, true)
@@ -72,6 +73,8 @@ export const adminGiftsHandler = createAdminRouteHandler({
     const record = action.action === 'issue'
       ? await issueGift(config, id, action.gift, now, ...protocols)
       : await revokeGift(config, id, action.key, now, ...protocols)
+    const issued = action.action === 'issue'
+    await recordAdminAction(context, issued ? 'gift-issued' : 'gift-revoked', [record.key, id], issued ? record.issuedAt : record.revokedAt)
     return response(HTTP_STATUS.ok, { gift: publicGift(record, now, ...protocols) }, origin)
   },
 })

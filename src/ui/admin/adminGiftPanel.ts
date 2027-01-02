@@ -1,3 +1,4 @@
+import { adminDialogs, reviewButton } from './adminDialog'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { decodeGiftHistoryPage, decodeGiftView, type GiftIssueCommand, type GiftView } from '@/domain/progression/giftWire'
 import { MAX_GIFT_MESSAGE_LENGTH, MAX_PAINT_GIFT_QUANTITY, MAX_SHOP_COIN_GIFT_QUANTITY, type GiftCatalogPage } from '@/domain/progression/gifting'
@@ -120,8 +121,8 @@ async function readGiftHistory(context: GiftHistoryContext, cursor?: string): Pr
     row.append(title, element('p', '', gift.message ?? ''), element('p', 'admin-muted', new Date(gift.issuedAt).toLocaleString()))
     const artwork = giftReceiptArtwork(gift)
     if (artwork) row.prepend(artwork)
-    if (gift.status === 'issued') row.append(button('Revoke gift', 'admin-gift-revoke', () => {
-      if (!valid() || blocked() || !window.confirm(`Revoke ${historyLabel(gift)} for ${name}?`)) return
+    if (gift.status === 'issued') row.append(reviewButton('Revoke gift', 'admin-gift-revoke', async () => {
+      if (!valid() || blocked() || !await adminDialogs.confirm(`Revoke ${historyLabel(gift)} for ${name}?`, 'Revoke gift')) return
       void run(async () => {
         const response = await request('gifts?v=2', { recipient, action: 'revoke', key: gift.key }) as { gift?: unknown }
         if (!valid()) return
@@ -189,8 +190,8 @@ function availableGiftOption(select: HTMLSelectElement, options: GiftOption[], o
   return option && !giftAlreadyOwned(option, ownership) ? option : undefined
 }
 
-function canCancelGiftReview(uncertain: boolean): boolean {
-  return !uncertain || window.confirm('The send may have succeeded. Retry the same gift to verify it. Canceling and sending again could duplicate it. Cancel review?')
+function canCancelGiftReview(): Promise<boolean> {
+  return adminDialogs.confirm('The send may have succeeded. Retry the same gift to verify it. Canceling and sending again could duplicate it. Cancel review?', 'Cancel review')
 }
 
 function giftActionLabel(pending: GiftIssueCommand | undefined, title: string | undefined, retry: boolean): string {
@@ -345,8 +346,8 @@ function createGiftReview(context: GiftReviewContext) {
       if (valid()) status.textContent = 'Could not open Shop gift recovery. Check gift history before sending.'
     }
   }
-  function cancelReview(): void {
-    if (!valid() || busy() || !pending || !canCancelGiftReview(retry)) return
+  async function cancelReview(): Promise<void> {
+    if (!valid() || busy() || !pending || (retry && !await canCancelGiftReview())) return
     try {
       if (isPendingShopGift(pending)) {
         if (retry) journal?.forget(pending)

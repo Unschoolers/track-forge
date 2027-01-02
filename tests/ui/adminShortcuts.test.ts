@@ -62,3 +62,22 @@ it('offers a keyboard-accessible action picker and restores focus on close', () 
   dialog.querySelector<HTMLButtonElement>('[data-action="admin-shortcuts-close"]')?.click()
   expect(document.activeElement).toBe(quick)
 })
+
+it('searches available actions and stores only the chosen action id', () => {
+  localStorage.clear()
+  const changed = vi.fn()
+  const navigation = createAdminNavigation([{ id: 'analytics', label: 'Analytics', action: 'admin-analytics' }], vi.fn(), vi.fn(), changed)
+  const dialog = navigation.element.querySelector('dialog')
+  if (!dialog) throw new Error('Missing dialog')
+  dialog.showModal = () => { dialog.open = true }
+  navigation.element.querySelector<HTMLButtonElement>('[data-action="admin-nav-desktop-quick-actions"]')?.click()
+  const input = dialog.querySelector('input')
+  if (!input) throw new Error('Missing search')
+  input.value = 'pay'
+  input.dispatchEvent(new Event('input'))
+  expect(dialog.textContent).not.toContain('View analytics')
+  dialog.querySelector<HTMLButtonElement>('[data-action="admin-pin-payments"]')?.click()
+  expect(localStorage.getItem('wheeligans:admin:shortcuts')).toBe('["payments"]')
+  expect(changed).toHaveBeenCalledOnce()
+  localStorage.clear()
+})

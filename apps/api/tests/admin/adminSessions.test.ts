@@ -74,3 +74,20 @@ it('allows separate browser tabs to renew at the same timestamp without acceptin
   }
   await expect(useAdminProof(store, owner, 'refresh', first, 1001)).rejects.toMatchObject({ status: 401 })
 })
+
+it('keeps the verified owner scope stable across enrollments and refresh, and separates accounts and audiences', async () => {
+  const { store } = memoryStore()
+  const initial = await createAdminSession(store, owner, key.publicKey.export({ format: 'jwk' }), 1000)
+  const refreshed = await useAdminProof(store, owner, 'refresh', proof(initial.id, 1001), 1001)
+  const anotherDevice = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'jwk' })
+  const sameOwner = await createAdminSession(memoryStore().store, owner, anotherDevice, 2000)
+  const otherOwner = await createAdminSession(memoryStore().store, { ...owner, subject: '456' }, anotherDevice, 2000)
+  const otherAudience = await createAdminSession(memoryStore().store, { ...owner, audience: 'another-admin-client' }, anotherDevice, 2000)
+
+  expect(initial.ownerScope).toMatch(/^[a-f0-9]{64}$/)
+  expect(refreshed?.ownerScope).toBe(initial.ownerScope)
+  expect(sameOwner.id).not.toBe(initial.id)
+  expect(sameOwner.ownerScope).toBe(initial.ownerScope)
+  expect(otherOwner.ownerScope).not.toBe(initial.ownerScope)
+  expect(otherAudience.ownerScope).not.toBe(initial.ownerScope)
+})

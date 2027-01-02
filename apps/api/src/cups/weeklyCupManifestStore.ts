@@ -12,7 +12,7 @@ import { requireLegacyCupCompetition, usesCupPartition } from './cupStorageLocat
 import { withCupScheduleWriter } from './cupScoreWriter.js'
 import { readPartitionedCupManifest, renamePartitionedCup } from './cupPartitionSchedule.js'
 
-import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type StoredManifest, type RevisionRecord } from './cupManifestRecord.js'
+import { cupRevisionRecord, decodeStoredCupManifest, openManifest, type CupManifest, type CupEditCommitted, type StoredManifest, type RevisionRecord } from './cupManifestRecord.js'
 export type { CupManifest } from './cupManifestRecord.js'
 
 function manifestItem(config: ApiConfig, week: number) {
@@ -131,17 +131,19 @@ export async function lockCupForResult(config: ApiConfig, week: number, revision
 
 /** A display-only correction is permitted even after results lock. CAS protects
  * a concurrent replacement or score admission without rewriting the revision. */
-export async function renamePublishedCup(config: ApiConfig, body: Record<string, unknown>, now = Date.now()): Promise<CupManifest> {
+export async function renamePublishedCup(config: ApiConfig, body: Record<string, unknown>, now = Date.now(),
+  committed?: CupEditCommitted): Promise<CupManifest> {
   const { week, revision, expectedTitle, title } = body
   if (!isWeeklyCupId(week) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
       typeof expectedTitle !== 'string' || !validCupDisplayTitle(title))
     throw new HttpError(HTTP_STATUS.badRequest, 'Confirm the existing title, exact Cup revision and new title (1–80 characters).')
-  if (usesCupPartition(week)) return renamePartitionedCup(config, { week, revision, expectedTitle, title }, now)
+  if (usesCupPartition(week)) return renamePartitionedCup(config, { week, revision, expectedTitle, title }, now, committed)
   const previous = await requireRevision(config, week, revision)
   if (cupDisplayTitle(previous) !== expectedTitle) throw new HttpError(HTTP_STATUS.conflict, 'Cup title changed. Refresh the calendar.')
   if (title === expectedTitle) return previous
   const { _etag: _, ...manifest } = previous
   const next = { ...manifest, displayTitle: title }
   await compareAndSet(config, previous, next)
+  await committed?.(week, previous._etag)
   return next
 }

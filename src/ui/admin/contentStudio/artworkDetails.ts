@@ -1,3 +1,4 @@
+import { adminDialogs } from '../adminDialog'
 import { racerIdentity } from './racerIdentity'
 import { CUP_CALENDAR_DAY_MS } from '@/domain/race/cupEarlyAdvance'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
@@ -32,7 +33,7 @@ function confirmChange(row: ArtworkRow, target: Target, action: StudioLifecycleA
     restore: 'Returns this version to the library.',
     trash: 'Moves this version to Trash. You can restore it later.',
   }
-  return window.confirm(`${verbs[action]} ${subject} for ${row.racer} · ${target.revision.slice(0, REVISION_PREFIX)}?\n${result[action]}`)
+  return adminDialogs.confirm(`${verbs[action]} ${subject} for ${row.racer} · ${target.revision.slice(0, REVISION_PREFIX)}?\n${result[action]}`, verbs[action])
 }
 
 function lifecycleSubject(target: Target, usage: StudioArtworkUsage) {
@@ -57,7 +58,7 @@ async function discardDevice(key: string) {
   const store = createLayeredRigDraftStore()
   const bytes = await store.load(key)
   if (!bytes) throw new Error('Device draft no longer available.')
-  if (!window.confirm('Delete only this device’s rig draft? This cannot be undone.')) return
+  if (!await adminDialogs.confirm('Delete only this device’s rig draft? This cannot be undone.', 'Delete rig draft')) return
   if (!await store.removeMatching(key, bytes)) throw new Error('Draft changed. Reload before deleting.')
 }
 
@@ -73,7 +74,7 @@ export function artworkDetails(row: ArtworkRow, controls: Controls) {
   }
   async function change(target: Target, action: StudioLifecycleAction) {
     if (controls.dirty()) throw new Error('Save or discard changes in the rig editor first.')
-    if (!confirmChange(row, target, action)) return
+    if (!await confirmChange(row, target, action)) return
     await controls.client.artwork.change(target, action)
     await controls.refresh()
   }

@@ -19,5 +19,11 @@ export function createNotificationsWorkspace(inboxRequest: Parameters<typeof cre
   function refresh(): Promise<void> {
     return selected === 0 ? inbox.refresh() : push.refresh()
   }
-  return { element: panel, refresh }
+  function showPush() {
+    if (selected === 1) return
+    selected = 1
+    navigation.show(selected)
+    void refresh()
+  }
+  return { element: panel, refresh, showPush }
 }

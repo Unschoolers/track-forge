@@ -1,3 +1,4 @@
+import { recordAdminAction } from './adminActionHistory.js'
 import { studioCursor } from './contentStudioCursor.js'
 import { STUDIO_KINDS } from '../../../../src/domain/contentStudio/catalog.js'
 import type { StudioLifecycleFilter } from '../../../../src/domain/contentStudio/catalogLifecycle.js'
@@ -61,10 +62,13 @@ async function post(body: Record<string, unknown>) {
 
 export const adminContentStudioHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: 'Content Studio unavailable.',
-  async handle(request, _context, origin) {
+  async handle(request, context, origin) {
     if (request.method === 'GET') return response(HTTP_STATUS.ok, await list(request.query), origin)
     const body = await readBody(request, 1_250_000)
-    return response(HTTP_STATUS.ok, await post(body), origin)
+    const result = await post(body)
+    if (body.action === 'publish' && result.record)
+      await recordAdminAction(context, 'content-published', [result.record.content.id, result.record.revision], result.record.publishedAt)
+    return response(HTTP_STATUS.ok, result, origin)
   },
 })
 registerHttp('trackForgeAdminContentStudio', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/content-studio', handler: adminContentStudioHandler })

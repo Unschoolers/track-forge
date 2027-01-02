@@ -1,3 +1,4 @@
+import { adminDialogs, reviewButton } from '../adminDialog'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { adminStatus } from '../adminComponents'
 import { playerRecord, validCount } from '../playerData'
@@ -80,8 +81,8 @@ export function createCupVerificationRecovery(request: DetailRequest, isCurrent:
       () => { void load({ action: 'retry', ...reference }) }, 'tf-menu-action tf-menu-action--primary'))
     if (job.status === 'version-mismatch') {
       content.append(element('p', '', 'The original verifier build is required to recover this proof. Restore that build or retire this private run and certify again.'),
-        button('Retire obsolete private run', 'admin-cup-verification-retire', () => {
-          if (window.confirm('Retire this obsolete private proof? It cannot certify the round. You will need to race again.'))
+        reviewButton('Retire obsolete private run', 'admin-cup-verification-retire', async () => {
+          if (await adminDialogs.confirm('Retire this obsolete private proof? It cannot certify the round. You will need to race again.', 'Retire proof'))
             void load({ action: 'retire', ...reference })
         }, 'tf-menu-action button-danger'))
     }

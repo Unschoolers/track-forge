@@ -18,7 +18,7 @@ export function createCompactTuningMeter(allocation: PlayerStatAllocation | Drif
 }
 
 export function createAllocationMeter<Key extends string>(attributes: readonly Key[], allocation: Readonly<Record<Key, number>>,
-  names: Readonly<Record<Key, string>>, maximum: number) {
+  names: Readonly<Record<Key, string>>, maximum: number, presentation: 'compact' | 'labelled' = 'compact') {
   const meter = element('span', 'car-choice-tuning')
   meter.setAttribute('aria-hidden', 'true')
   const labels: string[] = []
@@ -32,7 +32,8 @@ export function createAllocationMeter<Key extends string>(attributes: readonly K
     const fill = element('span', 'car-tuning-fill')
     fill.style.setProperty('--tuning-fill', `${points * PERCENT / maximum}%`)
     bar.append(fill)
-    stat.append(bar, element('span', 'car-tuning-letter', label.charAt(0)))
+    if (presentation === 'labelled') stat.append(element('span', '', label), bar, element('strong', '', `${points}/${maximum}`))
+    else stat.append(bar, element('span', 'car-tuning-letter', label.charAt(0)))
     meter.append(stat)
     labels.push(`${label}: ${points} of ${maximum} points`)
   }

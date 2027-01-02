@@ -12,30 +12,34 @@ const ROLLOVER_BUFFER_MS = 5 * 60_000
 
 /** Create only: a competing owner or scheduler may win, but its selection
  * must never be overwritten. Storage and validation failures propagate. */
-async function ensureFutureCup(config: ApiConfig, week: number, now: number): Promise<CupManifest> {
+async function ensureFutureCup(config: ApiConfig, week: number, now: number, created?: (row: CupManifest) => Promise<void>): Promise<CupManifest> {
   requireLegacyCupCompetition(week)
   const existing = await readCupManifest(config, week)
   if (existing) return existing
   const snapshot = weeklyCup(week)
   if (snapshot.startsAt <= now + ROLLOVER_BUFFER_MS) throw new HttpError(HTTP_STATUS.conflict, 'Too close to Cup rollover.')
-  try { return await createFutureCupManifest(config, snapshot, now) }
+  let createdManifest: CupManifest
+  try { createdManifest = await createFutureCupManifest(config, snapshot, now) }
   catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error
     const winner = await readCupManifest(config, week)
     if (!winner) throw error
     return winner
   }
+  await created?.(createdManifest)
+  return createdManifest
 }
 
 /** The first managed week is an explicit owner data operation, not a feature
  * flag. It freezes only the next automatic forecast; active legacy weeks
  * may already have admitted scores and must never be initialized here. */
-export async function initializeAutomaticCup(config: ApiConfig, body: Record<string, unknown>, now = Date.now()) {
+export async function initializeAutomaticCup(config: ApiConfig, body: Record<string, unknown>, now = Date.now(),
+  created?: (row: CupManifest) => Promise<void>) {
   requireCupPublicationRelease(body)
   const week = await activeCupWeek(config, now) + 7
   if (!isWeeklyCupId(week) || body.week !== week || body.confirmed !== cupSnapshotRevision(weeklyCup(week)))
     throw new HttpError(HTTP_STATUS.conflict, 'Confirm the exact next automatic Cup forecast.')
-  const manifest = await ensureFutureCup(config, week, now)
+  const manifest = await ensureFutureCup(config, week, now, created)
   if (manifest.revision !== body.confirmed) throw new HttpError(HTTP_STATUS.conflict, 'The next Cup has already been scheduled. Refresh the calendar.')
   return manifest
 }

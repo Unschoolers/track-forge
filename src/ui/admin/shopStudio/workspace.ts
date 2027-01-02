@@ -1,10 +1,12 @@
+import { adminDialogs, reviewButton } from '../adminDialog'
+import { studioRecovery } from '../studioRecovery'
 import { sameShopKey, type ShopKey } from '@/domain/progression/shopCatalog'
 import {
   decodeShopConfig, decodeShopConfigWorkspace, MAX_SHOP_RATE, resolveOffer, type ShopConfig, type ShopConfigWorkspace,
 } from '@/domain/progression/shopOffers'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createShopStudioArtwork } from './artwork'
-import { createHistory, listingChanges } from './history'
+import { createHistory, listingImpact } from './history'
 import { createPriceList } from './prices'
 import { amountInput, createListingEditor, datetime, labeledInput, listingName, previewInstant, utcLabel } from './schedule'
 import './shopStudio.css'
@@ -120,98 +122,152 @@ function createWorkspaceView(publish: () => Promise<void>, discard: () => Promis
   const history = element('div')
   const preview = createPreview()
   const save = button('Publish changes', 'shop-studio-publish', () => { void publish() }, 'tf-menu-action tf-menu-action--primary')
-  const reload = button('Discard draft', 'shop-studio-discard', () => {
-    if (window.confirm('Discard your unsaved changes and reload live shop terms?')) void discard()
+  const reload = reviewButton('Discard draft', 'shop-studio-discard', async () => {
+    if (await adminDialogs.confirm('Discard your unsaved changes and reload live shop terms?', 'Discard draft')) void discard()
   }, 'tf-menu-action')
   actions.append(reload, save)
   root.append(form, status, actions, history)
   return { root, status, actions, form, history, preview, save, reload }
 }
 
-function confirmPublication(base: ShopConfig, draft: ShopConfig): boolean {
-  const changes = listingChanges(base, draft).length
-  const rate = base.rate !== draft.rate ? ` The exchange rate will be ${draft.rate} coins per SR can.` : ''
-  return window.confirm(`Publish revision ${base.revision + 1} with changes to ${changes} listings?${rate}`)
+function confirmPublication(base: ShopConfig, draft: ShopConfig): Promise<boolean> {
+  const changes = listingImpact(base, draft)
+  if (base.rate !== draft.rate) changes.unshift(`Exchange rate · ${base.rate} → ${draft.rate} coins per SR can`)
+  return adminDialogs.confirm(`Revision ${base.revision + 1} will update the live shop immediately.`, 'Publish changes', changes)
+}
+
+function matchesLive(draft: ShopConfig, live: ShopConfig): boolean {
+  return draft.revision === live.revision && draft.listings.length === live.listings.length &&
+    draft.listings.every(item => live.listings.some(listing => sameShopKey(item, listing)))
+}
+
+class ShopWorkspace {
+  private readonly local = studioRecovery('shop')
+  private readonly view = createWorkspaceView(() => this.publish(), () => this.discard())
+  private base: ShopConfig | undefined
+  private editor: ReturnType<typeof createEditor> | undefined
+  private busy = false
+  private stale = false
+  private dirty = false
+  private disposed = false
+
+  constructor(private readonly request: Request, private readonly validSession: () => boolean) {
+    this.view.form.before(this.local.notice)
+    this.syncControls()
+  }
+
+  get element() { return this.view.root }
+
+  private active() { return this.validSession() && !this.disposed }
+
+  private syncControls() {
+    const { actions, save, reload } = this.view
+    actions.hidden = !this.base
+    save.disabled = this.busy || this.stale || !this.dirty
+    reload.hidden = !this.dirty
+    reload.disabled = this.busy
+    if (this.editor) this.editor.fields.disabled = this.busy
+  }
+
+  private edit() {
+    this.dirty = true
+    const draft = this.editor?.read()
+    if (draft) this.local.save({ revision: draft.revision, rate: draft.rate, listings: draft.listings })
+    if (!this.stale) this.view.status.textContent = 'Unpublished changes'
+    this.syncControls()
+  }
+
+  private apply(workspace: ShopConfigWorkspace, draft?: ShopConfig) {
+    const { form, history, preview, status } = this.view
+    this.base = workspace.config
+    this.dirty = Boolean(draft)
+    this.stale = false
+    const previous = this.editor?.current()?.key
+    this.editor = createEditor(draft ?? this.base, preview, () => this.edit())
+    form.replaceChildren(this.editor.fields)
+    history.replaceChildren(createHistory(workspace.history))
+    this.editor.restore(previous)
+    status.textContent = draft ? 'Unpublished changes' : `Live revision ${this.base.revision}`
+  }
+
+  private async restoreCopy(value: unknown) {
+    const draft = decodeShopConfig(value)
+    if (!draft || draft.nextTransitionAt !== undefined || !this.active() || this.busy || this.dirty ||
+        this.base?.revision !== draft.revision) return false
+    let restored = false
+    await this.updateWorkspace(this.request, workspace => {
+      restored = matchesLive(draft, workspace.config)
+      this.apply(workspace, restored ? draft : undefined)
+    })
+    return restored
+  }
+
+  private considerLive(workspace: ShopConfigWorkspace) {
+    if (!this.dirty) {
+      this.apply(workspace)
+      this.local.offer(value => this.restoreCopy(value))
+      return
+    }
+    this.view.history.replaceChildren(createHistory(workspace.history))
+    if (this.base?.revision !== workspace.config.revision) {
+      this.stale = true
+      this.view.status.textContent = new ShopConfigConflict().message
+    }
+  }
+
+  private async updateWorkspace(load: () => Promise<unknown>, accept: (workspace: ShopConfigWorkspace) => void): Promise<void> {
+    this.busy = true
+    this.syncControls()
+    try {
+      const workspace = readWorkspace(await load())
+      if (this.active()) accept(workspace)
+    } catch (error) {
+      if (!this.active()) return
+      if (error instanceof ShopConfigConflict) this.stale = true
+      this.view.status.textContent = errorMessage(error)
+    } finally {
+      this.busy = false
+      this.syncControls()
+    }
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.active() || this.busy) return
+    return this.updateWorkspace(this.request, workspace => this.considerLive(workspace))
+  }
+
+  private async discard(): Promise<void> {
+    if (!this.active() || this.busy) return
+    this.local.clear()
+    return this.updateWorkspace(this.request, workspace => this.apply(workspace))
+  }
+
+  private canPublish() {
+    return this.active() && !this.busy && !this.stale && this.dirty
+  }
+
+  private async publish(): Promise<void> {
+    const { base, editor } = this
+    if (!this.canPublish() || !base || !editor) return
+    const draft = editor.read()
+    if (!draft) {
+      this.view.status.textContent = editor.revealInvalid()
+      return
+    }
+    if (!await confirmPublication(base, draft) || !this.canPublish() || this.base !== base) return
+    const payload = { expectedRevision: base.revision, rate: draft.rate, listings: draft.listings }
+    return this.updateWorkspace(() => this.request(payload), workspace => {
+      this.local.clear()
+      this.apply(workspace)
+    })
+  }
+
+  dispose() {
+    this.disposed = true
+    this.view.preview.dispose()
+  }
 }
 
 export function createShopWorkspace(request: Request, validSession: () => boolean) {
-  const { root, status, actions, form, history, preview, save, reload } = createWorkspaceView(publish, () => refresh(true))
-  let base: ShopConfig | undefined
-  let editor: ReturnType<typeof createEditor> | undefined
-  let busy = false
-  let stale = false
-  let dirty = false
-  let disposed = false
-  syncControls()
-
-  function active() { return validSession() && !disposed }
-  function syncControls() {
-    actions.hidden = !base
-    save.disabled = busy || stale || !dirty
-    reload.hidden = !dirty
-    reload.disabled = busy
-    if (editor) editor.fields.disabled = busy
-  }
-
-  function edit() {
-    dirty = true
-    if (!stale) status.textContent = 'Unpublished changes'
-    syncControls()
-  }
-
-  function apply(workspace: ShopConfigWorkspace) {
-    base = workspace.config
-    dirty = false
-    stale = false
-    const previous = editor?.current()?.key
-    editor = createEditor(base, preview, edit)
-    form.replaceChildren(editor.fields)
-    history.replaceChildren(createHistory(workspace.history))
-    editor.restore(previous)
-    status.textContent = `Live revision ${base.revision}`
-  }
-
-  function considerLive(workspace: ShopConfigWorkspace) {
-    if (!dirty) { apply(workspace); return }
-    history.replaceChildren(createHistory(workspace.history))
-    if (base?.revision !== workspace.config.revision) {
-      stale = true
-      status.textContent = new ShopConfigConflict().message
-    }
-  }
-
-  async function updateWorkspace(load: () => Promise<unknown>, accept: (workspace: ShopConfigWorkspace) => void): Promise<void> {
-    busy = true
-    syncControls()
-    try {
-      const workspace = readWorkspace(await load())
-      if (active()) accept(workspace)
-    } catch (error) {
-      if (!active()) return
-      if (error instanceof ShopConfigConflict) stale = true
-      status.textContent = errorMessage(error)
-    } finally {
-      busy = false
-      syncControls()
-    }
-  }
-
-  async function refresh(discard = false): Promise<void> {
-    if (!active() || busy) return
-    return updateWorkspace(request, discard ? apply : considerLive)
-  }
-
-  async function publish(): Promise<void> {
-    if (!active() || busy || stale || !dirty || !base || !editor) return
-    const draft = editor.read()
-    if (!draft) {
-      status.textContent = editor.revealInvalid()
-      return
-    }
-    if (!confirmPublication(base, draft)) return
-    const payload = { expectedRevision: base.revision, rate: draft.rate, listings: draft.listings }
-    return updateWorkspace(() => request(payload), apply)
-  }
-
-  return { element: root, refresh, dispose: () => { disposed = true; preview.dispose() } }
+  return new ShopWorkspace(request, validSession)
 }

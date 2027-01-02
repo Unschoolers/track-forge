@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LayeredRigPackage, LayeredRigLayer } from '@/presentation/racerMotion/layeredRigFormat'
 import type { RacerRigCloudClient, RacerRigCloudRecord } from '@/ui/admin/contentStudio/racerRigCloudClient'
@@ -136,7 +137,7 @@ it('falls back to the good database copy without deleting an invalid device draf
 it('discards only the device copy and reloads the existing database rig', async () => {
   storage.load.mockResolvedValueOnce(localBytes)
   await host.load(artwork, () => true)
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   action('remove').click()
   await vi.waitFor(() => expect(cloud.read).toHaveBeenCalledTimes(2))
   expect(storage.removeMatching).toHaveBeenCalledWith(artwork.key, localBytes, expect.any(Function))

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { expect, it, vi } from 'vitest'
 import type { StudioRecord } from '@/domain/contentStudio/catalog'
 import { racerRef, type AssetRef, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
@@ -72,7 +73,7 @@ it('replaces the active full reward after comparing the pinned and selected Lege
   expect(save.disabled).toBe(true)
   await vi.waitFor(() => expect(editor.textContent).toContain('Original · Art ID dddddddd'))
   expect(racerClient.readRacer).toHaveBeenCalledExactlyOnceWith(pinned)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   try {
     choose(select, `${latest.definition.id}:${latest.revision}`)
     await vi.waitFor(() => expect(editor.textContent).toContain('Blue Santa · Art ID cccccccc'))
@@ -80,15 +81,15 @@ it('replaces the active full reward after comparing the pinned and selected Lege
     expect(editor.textContent).toContain('Selected: Racer ID champion · Version eeeeeeee')
     expect(editor.textContent).toContain('Current: Racer ID champion · Version bbbbbbbb · Art ID dddddddd')
     save.click()
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Art ID cccccccc'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Art ID cccccccc'), expect.any(String))
     expect(apply).not.toHaveBeenCalled()
     choose(select, `${pinned.id}:${pinned.revision}`)
     expect(save.disabled).toBe(true)
     choose(select, `${latest.definition.id}:${latest.revision}`)
     await vi.waitFor(() => expect(save.disabled).toBe(false))
     save.click()
-    expect(apply).toHaveBeenCalledExactlyOnceWith({ action: 'edit-racer-reward', week, revision, expectedRacer: pinned,
-      racerReward: racerRef(latest), confirmed: true })
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith({ action: 'edit-racer-reward', week, revision, expectedRacer: pinned,
+      racerReward: racerRef(latest), confirmed: true }))
   } finally { confirm.mockRestore() }
 })
 
@@ -103,13 +104,13 @@ it('assigns a published racer on the most recently finished Cup with a default r
   const { editor, select, save } = await openEditor(card)
   expect(select.selectedOptions[0]?.text).toBe('Use featured vehicle racer')
   await vi.waitFor(() => expect(editor.querySelector('img[alt="Bundled Legendary"]')).not.toBeNull())
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     choose(select, `${latest.definition.id}:${latest.revision}`)
     await vi.waitFor(() => expect(save.disabled).toBe(false))
     save.click()
-    expect(apply).toHaveBeenCalledExactlyOnceWith({ action: 'edit-racer-reward', week: week - 7, revision,
-      expectedRacer: null, racerReward: racerRef(latest), confirmed: true })
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith({ action: 'edit-racer-reward', week: week - 7, revision,
+      expectedRacer: null, racerReward: racerRef(latest), confirmed: true }))
   } finally { confirm.mockRestore() }
 })
 
@@ -119,7 +120,7 @@ it('clears the full racer reward back to default and verifies a null server ackn
   const panel = createCupDraftPanel(request, () => true, readCalendar, undefined, { racerClient: client() })
   await panel.refresh()
   const { select, save } = await openEditor(panel.element)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   try {
     choose(select, '')
     await vi.waitFor(() => expect(save.disabled).toBe(false))

@@ -1,3 +1,4 @@
+import { homeActions } from './adminShortcuts'
 import { adminIcon } from './adminIcons'
 import { adminStatus } from './adminComponents'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -43,31 +44,28 @@ export function queueResponse(queueMs: number | undefined) {
   return queueMs === undefined ? '—' : `${Math.round(queueMs)} ms`
 }
 
-function shortcut(id: string, label: string, open: (id: string) => void) {
-  const control = button(label, `admin-overview-${id}`, () => open(id), 'tf-menu-action admin-shortcut')
-  control.dataset.tool = id
-  control.replaceChildren(adminIcon(id), element('span', '', label), adminIcon('next'))
-  return control
+const captions: Record<string, string> = {
+  'find-player': 'Player', 'market-search': 'Tracks', 'inspect-race': 'Races', notifications: 'Notify',
+  'cup-create': 'New Cup', 'cup-schedule': 'Cups', 'cup-drafts': 'Drafts', 'review-reports': 'Reports',
+  calendar: 'Calendar', content: 'Content', history: 'History', seasons: 'Seasons', activity: 'Analytics',
+  shop: 'Shop', arcade: 'Arcade', migrations: 'Migrations', health: 'Health', payments: 'Payments',
 }
 
-export function reportShortcut(queue: { needsReview: number; total: number }, open: (id: string) => void) {
-  const count = queue.needsReview
-  const label = count ? `${count} report${count === 1 ? '' : 's'} to review` : 'No reports to review'
-  const control = shortcut('moderation', label, open)
-  control.toggleAttribute('data-attention', count > 0)
-  control.querySelector('span')?.append(element('small', '', `${queue.total} pending · Open moderation`))
-  return control
-}
-
-export function overviewTools(open: (id: string) => void) {
+export function overviewTools(open: (id: string) => void, edit: (trigger: HTMLElement) => void) {
   const tools = createUiSurface('section', 'admin-home-tools', 'dense')
   tools.setAttribute('aria-label', 'Quick actions')
+  const heading = element('div', 'admin-shortcuts-heading')
+  const all = button('All actions', 'admin-all-actions', () => edit(all), 'tf-menu-action')
+  all.append(adminIcon('next'))
+  heading.append(element('h2', '', 'Shortcuts'), all)
   const tasks = createUiSurface('div', 'admin-tool-grid')
-  tasks.append(shortcut('players', 'Find player', open), shortcut('races', 'Races', open),
-    shortcut('market', 'Tracks', open), shortcut('announcements', 'Notify', open))
-  const studios = createUiSurface('div', 'admin-tool-grid')
-  studios.append(shortcut('content', 'Content', open), shortcut('seasons', 'Season', open),
-    shortcut('shop', 'Shop', open))
-  tools.append(tasks, studios)
+  for (const action of homeActions()) {
+    const control = button('', `admin-overview-${action.id}`, () => open(action.id), 'tf-menu-action admin-shortcut')
+    control.dataset.tool = action.destination
+    control.setAttribute('aria-label', action.label)
+    control.append(adminIcon(action.destination), element('span', '', captions[action.id] ?? action.label))
+    tasks.append(control)
+  }
+  tools.append(heading, tasks)
   return tools
 }

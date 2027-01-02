@@ -49,3 +49,13 @@
   .admin-receipts > :not(.admin-race-row) { grid-column: 1 / -1; }
   .admin [data-action='admin-race-change'] { justify-self: start; }
 }
+.admin-race-record-line { display: grid; gap: .2rem; overflow-wrap: anywhere; padding-block: .65rem; border-top: 1px solid var(--color-line); }
+.admin-race-record-line p { margin: 0; }
+.admin-verified-group h4 { margin-block: .25rem .75rem; }
+.admin-verified-result { display: grid; align-items: center; gap: .6rem; grid-template-columns: 2.6rem minmax(0, 1fr) auto; }
+.admin-verified-result .admin-race-art { width: 100%; height: 2.75rem; }
+.admin-verified-score { color: var(--tf-accent); font-variant-numeric: tabular-nums; }
+.admin-race-record-line .admin-time { margin-block: 0; }
+.admin-verified-keys { font-size: .86rem; }
+.admin-verified-keys summary { min-height: 44px; align-content: center; color: var(--tf-accent); cursor: pointer; }
+.admin-verified-keys p { font-family: monospace; padding-bottom: .65rem; user-select: all; }

@@ -58,7 +58,7 @@ export function arcadePreview(mode: Preview = 'scores') {
   const board = (item: ArcadeCard) => mode === 'empty' ? { revision: item.revision, entries: [] } : results(item)
   const panel = new ArcadePanel({
     active: () => true, ranked: () => true,
-    catalog: async () => live,
+    catalog: async () => live, discovery: async () => ({ live }),
     opening: async item => mode === 'loading' ? new Promise<never>(noop) : { level: previewCourse(item), board: board(item) },
     course: async item => previewCourse(item),
     board: async item => board(item),

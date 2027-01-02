@@ -1,7 +1,7 @@
 import { button, createUiSurface, element } from '@/ui/dom'
 import { adminMetric, adminStatus } from './adminComponents'
 import { adminTime } from './adminTime'
-import { readOrder, readPaymentReport, readQueue, type OrderRow, type PaymentReport } from './paymentData'
+import { readOrder, readPaymentReport, readPlayerOrderHistory, readQueue, type OrderRow, type PaymentReport } from './paymentData'
 import { isPlayerId } from '@/domain/progression/playerIdentity'
 import './payments.css'
 
@@ -67,15 +67,18 @@ function coinFlow(report: PaymentReport) {
   return card
 }
 
-function orderCard(order: OrderRow, controls: Controls) {
+type DisplayOrder = Omit<OrderRow, 'userId'> & { userId?: string }
+
+function orderCard(order: DisplayOrder, controls: Controls) {
   const block = section(`${order.product} · ${order.provider}`)
   const status = order.overdue ? 'Delivery overdue' : order.status.replaceAll('-', ' ')
   const title = order.credited ? 'Credited' : 'No confirmed credit'
   const reference = order.reference.slice(-REF_SUFFIX).toUpperCase()
   block.append(adminStatus(status, order.overdue ? 'critical' : 'neutral'),
     element('p', '', [title, order.failure.replaceAll('-', ' ')].filter(Boolean).join(' · ')),
-    element('p', 'admin-muted', `Player ${order.userId} · Ref ${reference} · Attempts ${order.attempts}`), adminTime(order.updated))
-  if (order.retryable && controls.send) retryControl(block, order, controls.send, controls.current)
+    element('p', 'admin-muted', [order.userId && `Player ${order.userId}`, `Ref ${reference}`, `Attempts ${order.attempts}`].filter(Boolean).join(' · ')), adminTime(order.updated))
+  if (order.retryable && controls.send && order.userId)
+    retryControl(block, { ...order, userId: order.userId }, controls.send, controls.current)
   return block
 }
 
@@ -101,6 +104,35 @@ function lookupReference(input: string) {
   return /^#[a-fA-F0-9]{12}$/.test(input) ? input.slice(1) : undefined
 }
 
+function showOrders(list: HTMLElement, data: { more: boolean; orders: readonly DisplayOrder[] }, title: string, controls: Controls) {
+  list.replaceChildren(element('p', 'admin-muted', title + (data.more ? ' · Latest 50 shown' : '')))
+  if (!data.orders.length) list.append(element('p', '', 'No matching orders.'))
+  for (const order of data.orders) list.append(orderCard(order, controls))
+}
+
+export function createPlayerOrderPanel(request: () => Promise<unknown>, current: () => boolean) {
+  const root = section('Order history')
+  const list = element('div', 'data-side')
+  let started = false
+  const refresh = button('Refresh orders', 'admin-player-orders-refresh', () => { void load() }, 'tf-menu-action')
+  async function load() {
+    if (!current() || refresh.disabled) return
+    started = true
+    refresh.disabled = true
+    list.replaceChildren(element('p', 'admin-muted', 'Checking orders…'))
+    try {
+      const data = readPlayerOrderHistory(await request())
+      if (current()) showOrders(list, data, 'Player orders', { current })
+    } catch (error) {
+      if (current()) list.replaceChildren(element('p', 'data-warning', error instanceof Error ? error.message : 'Orders unavailable.'))
+    } finally {
+      refresh.disabled = false
+    }
+  }
+  root.append(refresh, list)
+  return { root, open: () => { if (!started) void load() } }
+}
+
 function queue(report: PaymentReport, controls: Controls) {
   const root = section('Orders needing attention')
   const list = element('div', 'data-side')
@@ -111,9 +143,7 @@ function queue(report: PaymentReport, controls: Controls) {
   function show(result: ReturnType<typeof readQueue>, title: string) {
     const serial = ++version
     const current = () => serial === version && controls.current()
-    list.replaceChildren(element('p', 'admin-muted', title + (result.more ? ' · Latest 50 shown' : '')))
-    if (!result.orders.length) list.append(element('p', '', 'No matching orders.'))
-    for (const order of result.orders) list.append(orderCard(order, { ...controls, current }))
+    showOrders(list, result, title, { ...controls, current })
   }
   async function history() {
     const userId = input.value.trim()

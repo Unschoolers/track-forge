@@ -59,7 +59,10 @@ it('does not start managing the calendar before an explicit owner initialization
   await expect(initializeAutomaticCup(config, { ...confirmation, week: current }, now)).rejects.toMatchObject({ status: 409 })
   await expect(initializeAutomaticCup(config, { ...confirmation, confirmed: 'a'.repeat(64) }, now)).rejects.toMatchObject({ status: 409 })
   expect(rows.size).toBe(0)
-  expect(await initializeAutomaticCup(config, confirmation, now)).toMatchObject({ snapshot: forecast, admission: 'open' })
+  const created = vi.fn()
+  expect(await initializeAutomaticCup(config, confirmation, now, created)).toMatchObject({ snapshot: forecast, admission: 'open' })
+  await initializeAutomaticCup(config, confirmation, now, created)
+  expect(created).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ snapshot: forecast, admission: 'open' }))
   expect(rows.has(current)).toBe(false)
 })
 

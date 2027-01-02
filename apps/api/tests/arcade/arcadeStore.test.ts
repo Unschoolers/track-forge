@@ -1,8 +1,9 @@
 import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { ArcadeKind, ArcadeScheduled } from '../../../../src/domain/playground/arcade.js'
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '../../../../src/domain/race/playerTuning.js'
-import { ARCADE_PARTITION, changeArcadePublication, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeDraft, readArcadeStudio, readPublishedArcadeDrafts, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
+import { ARCADE_PARTITION, changeArcadePublication as mutateCatalog, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeDraft, readArcadeStudio, readPublishedArcadeDrafts, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_config: ApiConfig, name: ContainerName) => container(name) }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => config }))
@@ -12,20 +13,57 @@ vi.mock('../../src/arcade/verifier.js', () => ({ validateArcadeLevel: vi.fn(asyn
 const config: ApiConfig = { cosmosEndpoint: 'https://example.com/', databaseId: 'test', googleClientId: 'test-client' }
 type Row = Record<string, unknown> & { id: string; _etag?: string; draft?: { revision: string; createdAt: number; name: string; kind: string } }
 type ContainerName = 'inbox' | 'records'
-type BatchWrite = { operationType: 'Create' | 'Upsert' | 'Replace'; resourceBody: Row; ifMatch?: string }
+type BatchWrite =
+  | { operationType: 'Create'; resourceBody: Row }
+  | { operationType: 'Replace'; id: string; resourceBody: Row; ifMatch: string }
+  | { operationType: 'Delete'; id: string }
+  | { operationType: 'Patch'; id: string; ifMatch: string; resourceBody: { condition: string; operations: { path: string; value: unknown }[] } }
 const rows: Record<ContainerName, Map<string, Row>> = { inbox: new Map(), records: new Map() }
 const pointRead = vi.fn<(name: ContainerName, id: string, partition: string) => void>()
 let nextEtag = 0
+let beforeBatch: (() => Promise<void>) | undefined
 const key = (partition: string, id: string) => `${partition}:${id}`
 
-function publicationHistory(result: Row[], ownerKey: unknown) {
+function publicationHistory(result: Row[], ownerKey: unknown, now: number) {
   const latest = new Map<string, number>()
   for (const row of result) {
-    if (row.kind !== 'admin-arcade-draft-publication' || row.ownerKey !== ownerKey) continue
+    if (row.kind !== 'admin-arcade-draft-publication' || row.ownerKey !== ownerKey || (typeof row.startsAt === 'number' && row.startsAt > now)) continue
     const draftKey = String(row.draftKey)
     latest.set(draftKey, Math.max(latest.get(draftKey) ?? 0, Number(row.generation)))
   }
   return { resources: [...latest].map(([draftKey, generation]) => ({ draftKey, generation })) }
+}
+
+function batchAddress(partition: string, operation: BatchWrite) {
+  return key(partition, operation.operationType === 'Create' ? operation.resourceBody.id : operation.id)
+}
+
+function batchStatusCode(operation: BatchWrite, previous: Row | undefined): number {
+  switch (operation.operationType) {
+    case 'Create': return previous ? 409 : 200
+    case 'Delete': return previous ? 200 : 404
+    case 'Replace': return previous?._etag === operation.ifMatch ? 200 : 412
+    case 'Patch': {
+      const match = operation.resourceBody.condition.match(/^FROM c WHERE c\._etag = (.+) AND GetCurrentTimestamp\(\) < (\d+)$/)
+      if (!match || match[1] !== JSON.stringify(operation.ifMatch)) throw new Error('Missing Arcade patch guard.')
+      return previous?._etag === operation.ifMatch && Date.now() < Number(match[2]) ? 200 : 412
+    }
+  }
+}
+
+function applyBatchWrite(map: Map<string, Row>, address: string, operation: BatchWrite) {
+  if (operation.operationType === 'Delete') {
+    map.delete(address)
+    return
+  }
+  if (operation.operationType === 'Patch') {
+    const previous = map.get(address)
+    if (!previous) throw new Error('Missing Arcade catalog.')
+    const fields = Object.fromEntries(operation.resourceBody.operations.map(({ path, value }) => [path.slice(1), value]))
+    map.set(address, { ...previous, ...structuredClone(fields), _etag: String(++nextEtag) })
+    return
+  }
+  map.set(address, { ...structuredClone(operation.resourceBody), _etag: String(++nextEtag) })
 }
 
 function container(name: ContainerName) {
@@ -55,19 +93,13 @@ function container(name: ContainerName) {
         if (map.has(address)) throw { statusCode: 409 }
         map.set(address, { ...structuredClone(value), _etag: String(++nextEtag) })
       },
-      upsert: async (value: Row) => {
-        const partition = String(value.userId)
-        map.set(key(partition, value.id), { ...structuredClone(value), _etag: String(++nextEtag) })
-      },
       batch: async (operations: BatchWrite[], partition: string) => {
-        const result = operations.map(operation => {
-          const previous = map.get(key(partition, operation.resourceBody.id))
-          if (operation.operationType === 'Create' && previous) return { statusCode: 409 }
-          if (operation.operationType === 'Replace' && previous?._etag !== operation.ifMatch) return { statusCode: 412 }
-          return { statusCode: 200 }
-        })
-        if (result.every(operation => operation.statusCode === 200)) for (const { resourceBody } of operations) {
-          map.set(key(partition, resourceBody.id), { ...structuredClone(resourceBody), _etag: String(++nextEtag) })
+        const callback = beforeBatch
+        beforeBatch = undefined
+        if (callback) await callback()
+        const result = operations.map(operation => ({ statusCode: batchStatusCode(operation, map.get(batchAddress(partition, operation))) }))
+        if (result.every(operation => operation.statusCode === 200)) {
+          for (const operation of operations) applyBatchWrite(map, batchAddress(partition, operation), operation)
         }
         return { result }
       },
@@ -76,7 +108,8 @@ function container(name: ContainerName) {
           let result = [...map.values()].filter(row => !options.partitionKey ||
             (name === 'records' ? row.leaderboardId : row.userId) === options.partitionKey)
           if (spec.query.includes('GROUP BY c.draftKey'))
-            return publicationHistory(result, spec.parameters?.find(item => item.name === '@ownerKey')?.value)
+            return publicationHistory(result, spec.parameters?.find(item => item.name === '@ownerKey')?.value,
+              Number(spec.parameters?.find(item => item.name === '@now')?.value))
           const revision = spec.parameters?.find(item => item.name === '@revision')?.value
           if (revision) result = result.filter(row => row.draft?.revision === revision)
           if (spec.query.includes('c.rankKey ASC')) result.sort((a, b) => String(a.rankKey).localeCompare(String(b.rankKey)))
@@ -98,12 +131,126 @@ function container(name: ContainerName) {
 beforeEach(() => {
   rows.inbox.clear(); rows.records.clear(); nextEtag = 0
   pointRead.mockClear()
+  beforeBatch = undefined
 })
 afterEach(() => { vi.restoreAllMocks() })
 
 const level = { kind: 'time-bomb', route: [0, 1, 2] }
 const draftKey = '6ecb7b53-7d99-4cec-9b74-372225408e06'
 const bombDraft = { name: 'Bomb run', kind: 'time-bomb', level, now: 100 } as const
+
+async function changeArcadePublication(config: ApiConfig, action: 'publish' | 'unpublish', kind: ArcadeKind,
+  expectedRevision: string | null, draft?: string) {
+  if (action === 'publish') {
+    if (!draft) throw new Error('Missing test draft.')
+    await mutateCatalog(config, { action, kind, expectedRevision, draft })
+  } else {
+    await mutateCatalog(config, { action, kind, expectedRevision })
+  }
+  return readArcadeStudio(config)
+}
+
+async function schedule(draft: { revision: string; kind: ArcadeKind }, startsAt: number) {
+  const { catalogRevision, live } = await readArcadeStudio(config)
+  const expectedRevision = live.find(item => item.kind === draft.kind)?.revision ?? null
+  const change = { action: 'schedule', kind: draft.kind, draft: draft.revision, startsAt, expectedRevision, expectedCatalogRevision: catalogRevision } as const
+  const revision = await mutateCatalog(config, change)
+  const item = (await readArcadeStudio(config)).scheduled.find(entry => entry.revision === revision)
+  if (!item) throw new Error('Missing scheduled Arcade edition.')
+  return { change, item }
+}
+
+async function cancel(item: ArcadeScheduled) {
+  const { catalogRevision, live } = await readArcadeStudio(config)
+  return mutateCatalog(config, {
+    action: 'cancel', kind: item.kind, revision: item.revision, expectedCatalogRevision: catalogRevision,
+    expectedRevision: live.find(entry => entry.kind === item.kind)?.revision ?? null,
+  })
+}
+
+it('activates the latest due frozen edition at its start and preserves earlier scores', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10)
+  const old = await stageArcade(config, 'owner-subject', bombDraft)
+  const original = await mutateCatalog(config, { action: 'publish', kind: old.kind, expectedRevision: null, draft: old.revision })
+  if (!original) throw new Error('Missing original Arcade edition.')
+  const originalCourse = await readArcadeCourse(config, old.kind, original)
+  const score = { count: 0, timeMs: 900, distance: 0, car: 'red' } as const
+  await recordArcadeBest(config, originalCourse, 'player', score)
+
+  const firstDraft = await stageArcade(config, 'owner-subject', { ...bombDraft, name: 'First', save: { draftKey, generation: 1 } })
+  const { item: first } = await schedule(firstDraft, 30)
+  const nextDraft = await stageArcade(config, 'owner-subject', {
+    ...bombDraft, name: 'Next', level: { ...level, route: [3, 2, 1] }, save: { draftKey, generation: 2 },
+  })
+  const { item: next } = await schedule(nextDraft, 60)
+  expect((await readArcadeStudio(config)).scheduled).toEqual([first, next])
+  expect(await readArcadeCatalog(config)).toEqual({
+    live: [{ kind: old.kind, name: old.name, revision: original }], refreshAfterMs: 20,
+  })
+  await expect(readArcadeCourse(config, first.kind, first.revision)).rejects.toMatchObject({ status: 404 })
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([])
+
+  clock.mockReturnValue(30)
+  await expect(readArcadeCourse(config, old.kind, original)).rejects.toMatchObject({ status: 404 })
+  const firstCourse = await readArcadeCourse(config, first.kind, first.revision)
+  expect(firstCourse).toMatchObject({ name: 'First', level })
+  expect(await readArcadeBoard(config, firstCourse, 'player')).toEqual({ revision: first.revision, entries: [] })
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([{ draftKey, generation: 1 }])
+
+  clock.mockReturnValue(65)
+  expect(await readArcadeCatalog(config)).toEqual({ live: [{ kind: next.kind, name: next.name, revision: next.revision }] })
+  await expect(readArcadeCourse(config, first.kind, first.revision)).rejects.toMatchObject({ status: 404 })
+  expect((await readArcadeBoard(config, originalCourse, 'player')).best).toEqual(score)
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([{ draftKey, generation: 2 }])
+  await expect(cancel(next)).rejects.toMatchObject({ status: 409 })
+  await mutateCatalog(config, { action: 'unpublish', kind: next.kind, expectedRevision: next.revision })
+  expect(await readArcadeCatalog(config)).toEqual({ live: [] })
+})
+
+it('deduplicates a retry, rejects a stale catalog, and cancels a scheduled draft without publishing it', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10)
+  const draft = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } })
+  const { item, change } = await schedule(draft, 20)
+  await expect(mutateCatalog(config, change)).resolves.toBe(item.revision)
+  await expect(mutateCatalog(config, { ...change, startsAt: 21 })).rejects.toMatchObject({ status: 409 })
+  await expect(schedule(draft, 20)).rejects.toMatchObject({ status: 409 })
+  await expect(cancel(item)).resolves.toBe(item.revision)
+  await expect(mutateCatalog(config, change)).rejects.toMatchObject({ status: 409 })
+  clock.mockReturnValue(20)
+  expect(await readArcadeCatalog(config)).toEqual({ live: [] })
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([])
+})
+
+it('preserves the activated edition when a cancellation crosses the cutoff in storage', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(10)
+  const draft = await stageArcade(config, 'owner-subject', { ...bombDraft, save: { draftKey, generation: 1 } })
+  const original = await mutateCatalog(config, { action: 'publish', kind: draft.kind, expectedRevision: null, draft: draft.revision })
+  const { item } = await schedule(draft, 20)
+  expect((await readArcadeCatalog(config)).live[0]?.revision).toBe(original)
+
+  clock.mockReturnValue(19)
+  beforeBatch = async () => {
+    clock.mockReturnValue(20)
+    expect((await readArcadeCatalog(config)).live[0]?.revision).toBe(item.revision)
+  }
+  await expect(cancel(item)).rejects.toMatchObject({ status: 409 })
+
+  expect((await readArcadeCatalog(config)).live[0]?.revision).toBe(item.revision)
+  await expect(readArcadeCourse(config, item.kind, item.revision)).resolves.toMatchObject({ level })
+  expect(await readPublishedArcadeDrafts(config, 'owner-subject')).toEqual([{ draftKey, generation: 1 }])
+})
+
+it('atomically admits one of two rotations from the same catalog version', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(10)
+  const draft = await stageArcade(config, 'owner-subject', bombDraft)
+  const first = { action: 'schedule', kind: draft.kind, draft: draft.revision, startsAt: 20,
+    expectedRevision: null, expectedCatalogRevision: null } as const
+  const results = await Promise.allSettled([mutateCatalog(config, first), mutateCatalog(config, { ...first, startsAt: 25 })])
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { status: 409 } })
+  expect((await readArcadeStudio(config)).scheduled).toHaveLength(1)
+  expect([...rows.inbox.values()].filter(row => row.kind === 'arcade-course')).toHaveLength(1)
+})
 
 it('keeps staged drafts private to the admin catalog and publishes a fresh immutable revision', async () => {
   const draft = await stageArcade(config, 'owner-subject', { name: 'Bomb run', kind: 'time-bomb', level, now: 100 })

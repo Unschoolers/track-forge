@@ -1,4 +1,4 @@
-import { ARCADE_KINDS, validArcadeBuild, isArcadeKind, MAX_ARCADE_LABEL, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeDraft, type ArcadeEntry, type ArcadeScore, type ArcadeStudio } from './arcade'
+import { ARCADE_KINDS, inArcadeScheduleWindow, isArcadeRevision, isArcadeStart, validArcadeBuild, isArcadeKind, MAX_ARCADE_LABEL, MAX_ARCADE_SCHEDULE_PER_GAME, MAX_BOARD_ENTRIES, type ArcadeBoard, type ArcadeCard, type ArcadeCatalog, type ArcadeDraft, type ArcadeEntry, type ArcadeScore, type ArcadeScheduled, type ArcadeStudio } from './arcade'
 import type { PlaygroundLevel } from './model'
 import { isPlaygroundRules } from './levels'
 import { decodeTrack } from '../track/trackCodec'
@@ -33,9 +33,25 @@ export function decodeArcadeCatalog(value: unknown): readonly ArcadeCard[] {
   return value.live
 }
 
+export function decodeArcadeDiscovery(value: unknown): ArcadeCatalog {
+  const live = decodeArcadeCatalog(value)
+  const refreshAfterMs = record(value) ? value.refreshAfterMs : undefined
+  if (typeof refreshAfterMs === 'number' && Number.isSafeInteger(refreshAfterMs) && inArcadeScheduleWindow(refreshAfterMs, 0))
+    return { live, refreshAfterMs }
+  return { live }
+}
+
+function scheduled(value: unknown): value is ArcadeScheduled {
+  return card(value) && 'startsAt' in value && isArcadeStart(value.startsAt)
+}
+
 export function decodeArcadeStudio(value: unknown): ArcadeStudio {
   if (!record(value) || !Array.isArray(value.drafts) || !value.drafts.every(draft)) throw new Error('Invalid Arcade library.')
-  return { live: decodeArcadeCatalog(value), drafts: value.drafts }
+  const { catalogRevision, scheduled: rotations } = value
+  if ((catalogRevision !== null && !isArcadeRevision(catalogRevision)) ||
+      !Array.isArray(rotations) || rotations.length > ARCADE_KINDS.length * MAX_ARCADE_SCHEDULE_PER_GAME ||
+      !rotations.every(scheduled)) throw new Error('Invalid Arcade schedule.')
+  return { live: decodeArcadeCatalog(value), drafts: value.drafts, scheduled: rotations, catalogRevision }
 }
 
 export function decodeArcadeLevel(value: unknown, expected: ArcadeCard): PlaygroundLevel {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createAnnouncementPanel } from '@/ui/admin/announcementPanel'
 
@@ -7,7 +8,7 @@ describe('admin announcement composer', () => {
   it('displays the audience and retracts an announcement only after confirmation', async () => {
     const item = { id: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Thanks', body: 'Enjoy!', sprayCans: 3, createdAt: 1800000000000, state: 'sent', audience: 9, delivered: 0 }
     const request = vi.fn().mockResolvedValueOnce({ audience: 9, items: [item] }).mockResolvedValueOnce(undefined).mockResolvedValueOnce({ audience: 9, items: [] })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
     const panel = createAnnouncementPanel(request, () => true)
     await panel.refresh()
     expect(panel.element.textContent).toContain('9 eligible players')
@@ -17,7 +18,7 @@ describe('admin announcement composer', () => {
     panel.element.querySelector<HTMLElement>('.admin-announcement-row-summary')?.click()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-delete"]')?.click()
     expect(request).toHaveBeenCalledTimes(1)
-    confirm.mockReturnValue(true)
+    confirm.mockResolvedValue(true)
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcement-delete"]')?.click()
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Announcement deleted.'))
     expect(request).toHaveBeenCalledWith({ action: 'retract', id: item.id })
@@ -75,7 +76,7 @@ it('keeps the composer closed by default and previews message and gift without s
 })
 
 it('returns from the dedicated composer only after confirming discard of a changed draft', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
   const request = vi.fn().mockResolvedValue({ audience: 5, items: [] })
   const panel = createAnnouncementPanel(request, () => true)
   document.body.append(panel.element)
@@ -90,12 +91,12 @@ it('returns from the dedicated composer only after confirming discard of a chang
   expect(document.activeElement).toBe(compose.querySelector('h2'))
   title.value = 'Draft'
   back.click()
-  expect(confirm).toHaveBeenCalledWith('Discard this draft?')
+  expect(confirm).toHaveBeenCalledWith('Discard this draft?', expect.any(String))
   expect(history.hidden).toBe(true)
   expect(title.value).toBe('Draft')
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   back.click()
-  expect(history.hidden).toBe(false)
+  await vi.waitFor(() => expect(history.hidden).toBe(false))
   expect(compose.hidden).toBe(true)
   expect(title.value).toBe('')
   expect(document.activeElement).toBe(history.querySelector('h2'))
@@ -103,7 +104,7 @@ it('returns from the dedicated composer only after confirming discard of a chang
 })
 
 it('keeps confirmed deletion available in the composer after an uncertain send', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
   const request = vi.fn().mockResolvedValueOnce({ audience: 5, items: [] }).mockRejectedValueOnce(new Error('No response.'))
   const panel = createAnnouncementPanel(request, () => true)
   await panel.refresh()
@@ -122,10 +123,10 @@ it('keeps confirmed deletion available in the composer after an uncertain send',
     createdAt: 1800000000000, state: 'sending', audience: 5, delivered: 0 }] })
   await panel.refresh()
   expect(retract.hidden).toBe(false)
-  confirm.mockReturnValue(false)
+  confirm.mockResolvedValue(false)
   retract.click()
   expect(request).toHaveBeenCalledTimes(3)
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   request.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ audience: 5, items: [] })
   retract.click()
   await vi.waitFor(() => expect(panel.element.textContent).toContain('Announcement deleted.'))
@@ -151,7 +152,7 @@ describe('announcement submission validation', () => {
   }
 
   it('explains the invalid 300-can reward and missing message next to the submit button', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
     const { request, compose, body, cans, send } = await openComposer()
     cans.value = '300'
     cans.dispatchEvent(new Event('input'))
@@ -178,7 +179,7 @@ describe('announcement submission validation', () => {
   })
 
   it.each(['', '100'])('allows a valid message with optional reward quantity "%s"', async (quantity) => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
     const { request, panel, compose, body, cans, send } = await openComposer()
     body.value = 'Enjoy!'
     cans.value = quantity
@@ -236,7 +237,7 @@ describe('live challenge announcements', () => {
       .mockResolvedValueOnce({ audience: 5, items: [] })
       .mockResolvedValueOnce({ ...item, state: 'sent', delivered: 0 })
       .mockResolvedValueOnce({ audience: 5, items: [item] })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
     const panel = createAnnouncementPanel(request, () => true)
     await panel.refresh()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-new"]')?.click()
@@ -291,7 +292,7 @@ describe('live challenge announcements', () => {
       .mockRejectedValueOnce(new Error('network unavailable'))
       .mockResolvedValueOnce({ ...item, state: 'sent', delivered: 0 })
       .mockResolvedValueOnce({ audience: 5, items: [item] })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(true)
     const panel = createAnnouncementPanel(request, () => true)
     await panel.refresh()
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-new"]')?.click()

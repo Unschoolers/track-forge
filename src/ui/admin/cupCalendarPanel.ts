@@ -1,3 +1,4 @@
+import { adminDialogs, reviewButton } from './adminDialog'
 import { cupWeekPicker } from './cupWeekPicker'
 import type { RacerClient } from './contentStudio/racerClient'
 import { racerIdentity } from './contentStudio/racerIdentity'
@@ -13,7 +14,7 @@ import { createCupLegendaryArtwork, type CupArtworkClient } from './cupLegendary
 import { createCupRacerRewardEditor, type CupRacerRewardClient } from './cupRacerRewardEditor'
 import { cupScheduleSummary, scheduleState } from './cupScheduleSummary'
 import { createCupRoutes, type PreviewRequest } from './homeCoursePreviews'
-import { createCupSkinChoices, cupRankSelect, cupSkinOptions, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
+import { createCupSkinChoices, cupSkinLabel, cupRankSelect, cupSkinOptions, type CupSkinChoices, type SkinChoice } from './contentStudio/cupSkinChoices'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { adminField, adminStatus } from './adminComponents'
 import { adminTime } from './adminTime'
@@ -125,10 +126,10 @@ function renameEditor(slot: AdminCupCalendarSlot, apply: ((body: Record<string, 
   input.maxLength = 80
   const label = element('label', 'admin-announcement-field', 'Correct title')
   label.append(input)
-  const save = button('Save title', 'admin-cup-rename', () => {
+  const save = reviewButton('Save title', 'admin-cup-rename', async () => {
     const title = input.value.trim()
     if (!validCupDisplayTitle(title) || title === expectedTitle) return
-    if (window.confirm(`Change Cup title to ${title}? Results and practice stay intact.`))
+    if (await adminDialogs.confirm(`Change Cup title to ${title}? Results and practice stay intact.`, 'Save title'))
       apply({ action: 'rename-published', week: configuration.snapshot.week, revision: configuration.revision, expectedTitle, title })
   }, 'tf-menu-action')
   save.disabled = true
@@ -156,10 +157,12 @@ function appendRewardEditor(card: HTMLElement, slot: AdminCupCalendarSlot, apply
   const rank = cupRankSelect()
   rank.setAttribute('aria-label', 'Extra skin placement')
   rank.value = String(expectedReward?.topRank ?? 3)
-  const save = button('Save rewards', 'admin-cup-edit-reward', () => {
+  const save = reviewButton('Save rewards', 'admin-cup-edit-reward', async () => {
     const reward = skin.value ? { skinId: skin.value, topRank: Number(rank.value) } : null
     if (!current() || save.disabled) return
-    if (window.confirm('Update the scheduled Cup reward? Competition rules stay unchanged.'))
+    const prizeLabel = (prize: typeof reward) => prize ? `${cupSkinLabel(prize.skinId)} · Top ${prize.topRank}` : 'No extra skin'
+    const change = `${prizeLabel(expectedReward ?? null)} → ${prizeLabel(reward)}`
+    if (await adminDialogs.confirm('Update the scheduled Cup reward? Competition rules stay unchanged.', 'Update rewards', [change]) && current())
       apply({ action: 'edit-podium-reward', week: configuration.snapshot.week, revision: configuration.revision, expectedReward, reward, confirmed: true })
   }, 'tf-menu-action')
   const update = () => { rank.disabled = !skin.value; save.disabled = skin.value === (expectedReward?.skinId ?? '') && (!skin.value || Number(rank.value) === expectedReward?.topRank) }
@@ -175,8 +178,8 @@ function cancellationAction(slot: AdminCupCalendarSlot, policy: CupPublicationPo
   cancel: ((body: Record<string, unknown>) => void) | undefined): (() => void) | undefined {
   if (!slot.cancelAvailable || !policy || !cancel) return undefined
   const { revision, snapshot } = slot.configuration
-  return () => {
-    if (confirmCupRelease(policy, `Cancel ${cupDisplayTitle(slot.configuration)} and restore the automatic rotation?`))
+  return async () => {
+    if (await confirmCupRelease(policy, `Cancel ${cupDisplayTitle(slot.configuration)} and restore the automatic rotation?`))
       cancel({ action: 'cancel-scheduled', week: snapshot.week, revision, confirmed: revision,
         releasePolicy: policy, releaseVerified: true })
   }

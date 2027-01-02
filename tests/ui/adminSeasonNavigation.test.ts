@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { AdminSessionClient } from '@/ui/admin/adminSessionClient'
 import { requireFixture } from '../fixtures/requireFixture'
 
 const studio = { element: document.createElement('section'), suspend: vi.fn(), resume: vi.fn(), dispose: vi.fn() }
@@ -9,6 +8,9 @@ const send = vi.fn(async () => Response.json({ items: [], total: 0, needsReview:
 const button = (action: string) => requireFixture(document.querySelector<HTMLButtonElement>(`[data-action="${action}"]`))
 
 beforeAll(async () => {
+  vi.resetModules()
+  const { AdminSessionClient } = await import('@/ui/admin/adminSessionClient')
+  localStorage.setItem('wheeligans:admin:shortcuts', JSON.stringify(['seasons']))
   vi.doMock('@/ui/admin/seasonStudio/panel', () => ({ createSeasonSimulator }))
   vi.stubEnv('VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'owner')
   vi.stubEnv('VITE_TRACKFORGE_ADMIN_API_URL', 'https://admin.example')
@@ -22,7 +24,9 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  localStorage.removeItem('wheeligans:admin:shortcuts')
   vi.doUnmock('@/ui/admin/seasonStudio/panel')
+  vi.resetModules()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()

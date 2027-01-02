@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { seasonSlots, winterSeason, type SeasonCommand, type SeasonRecord } from '@/domain/progression/seasonDefinition'
 import { createRacerClient } from '@/ui/admin/contentStudio/racerClient'
@@ -73,10 +74,10 @@ it('preserves the typed name while filling slots, rehearses the draft locally an
   expect(action('open-forge-pass').textContent).toContain('1/20')
   expect(writes).toHaveLength(1)
   action('admin-season-view-1').click()
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
   action('season-publish').click()
   expect(writes).toHaveLength(1)
-  confirm.mockReturnValue(true)
+  confirm.mockResolvedValue(true)
   action('season-publish').click()
   await vi.waitFor(() => expect(document.querySelector('[data-action=season-cancel]')?.textContent).toContain('Cancel scheduled'))
   expect(writes[1]).toMatchObject({ action: 'publish', definition: { revision: 1, title: 'Harbor Lights' } })

@@ -10,7 +10,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { ApiConfig } from '../infrastructure/config.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { activeCupWeek } from './cupEffectiveSchedule.js'
-import type { CupManifest } from './cupManifestRecord.js'
+import type { CupEditCommitted, CupManifest } from './cupManifestRecord.js'
 import { cupConflict, readPartitionedSelectionManifest, requirePartitionGate } from './cupPartitionParticipant.js'
 import { createCupRepository } from './cupPartitionRepository.js'
 import type { ObservedCupGate } from './cupPartitionSchedule.js'
@@ -75,19 +75,21 @@ async function requireRecentCup(config: ApiConfig, week: number, now: number): P
     cupConflict('Choose a scheduled, active or most recently finished Cup.')
 }
 
-export async function replaceCupLegendaryArtwork(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
+export async function replaceCupLegendaryArtwork(config: ApiConfig, body: Record<string, unknown>, clock = Date.now,
+  committed?: CupEditCommitted): Promise<CupManifest> {
   const { selection, artwork, base, sourceRacerRevision } = replacementCommand(body)
-  return editRacerSelection(config, selection, clock, () => saveCupLegendaryArtwork(selection.week, base, artwork, sourceRacerRevision))
+  return editRacerSelection(config, selection, clock, () => saveCupLegendaryArtwork(selection.week, base, artwork, sourceRacerRevision), committed)
 }
 
-export async function editCupRacerReward(config: ApiConfig, body: Record<string, unknown>, clock = Date.now): Promise<CupManifest> {
+export async function editCupRacerReward(config: ApiConfig, body: Record<string, unknown>, clock = Date.now,
+  committed?: CupEditCommitted): Promise<CupManifest> {
   if (body.action !== 'edit-racer-reward') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid racer action.')
   const selection = selectionCommand(body)
   const reward = decodeNullableRacer(body.racerReward)
   return editRacerSelection(config, selection, clock, async () => {
     if (reward) await requirePublishedRacer(reward)
     return reward
-  })
+  }, committed)
 }
 
 function sameRacer(left: RacerRef | null | undefined, right: RacerRef | null): boolean {
@@ -95,7 +97,7 @@ function sameRacer(left: RacerRef | null | undefined, right: RacerRef | null): b
 }
 
 async function editRacerSelection(config: ApiConfig, selection: RacerSelection, clock: () => number,
-  resolveRacer: () => Promise<RacerRef | null>): Promise<CupManifest> {
+  resolveRacer: () => Promise<RacerRef | null>, committed?: CupEditCommitted): Promise<CupManifest> {
   const { week, revision, expectedRacer } = selection
   await requireRecentCup(config, week, clock())
   const repository = createCupRepository(config, week)
@@ -113,5 +115,6 @@ async function editRacerSelection(config: ApiConfig, selection: RacerSelection, 
   const next: CupManifest = { ...document, racerAwardDistribution: 'pending', ...(racerReward ? { racerReward } : {}) }
   if (!await repository.commit([{ kind: 'replace', document: next, etag: _etag }]))
     return cupConflict('Cup award changed concurrently. Refresh the calendar.')
+  await committed?.(week, _etag)
   return next
 }

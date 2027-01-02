@@ -1,4 +1,6 @@
-import { TOPICS, VOICES, type RacerPersonality, type RacerPersonalityRecord } from '@/domain/contentStudio/racerPersonality'
+import { studioRecovery } from '../studioRecovery'
+import { adminDialogs } from '../adminDialog'
+import { decodeRacerPersonalityRecord, TOPICS, VOICES, type RacerPersonality, type RacerPersonalityRecord } from '@/domain/contentStudio/racerPersonality'
 import { defaultPersonality, driverId } from '@/domain/dialogue/identity'
 import { composeExchange } from '@/domain/dialogue/conversation'
 import { withBankReplies } from '@/domain/dialogue/curatedExchange'
@@ -50,19 +52,25 @@ function preview(personality: RacerPersonality, id: string) {
   return box
 }
 
-export function createPersonalityEditor(client: RacerClient, racer: string) {
-  const id = driverId(racer)
+function personalityControls(toggle: () => void, edit: () => void, save: () => Promise<void>, load: () => Promise<void>) {
   const root = createUiSurface('section', 'racer-voice', 'dense')
   root.hidden = true
   const trigger = createMenuAction('Personality', 'racer-personality', toggle)
   trigger.setAttribute('aria-expanded', 'false')
   const status = statusText('admin-status')
   const form = element('div', 'racer-voice-fields')
-  const voice = picker('Voice', VOICES, voiceLabels, render)
-  const topic = picker('Conversation', TOPICS, topicLabels, render)
+  const voice = picker('Voice', VOICES, voiceLabels, edit)
+  const topic = picker('Conversation', TOPICS, topicLabels, edit)
   const sample = element('div', 'racer-voice-sample')
   const publish = createMenuAction('Publish personality', 'racer-voice-publish', () => { void save() }, 'primary')
   const retry = createMenuAction('Reload', 'racer-voice-reload', () => { void load() })
+  return { root, trigger, status, form, voice, topic, sample, publish, retry }
+}
+
+export function createPersonalityEditor(client: RacerClient, racer: string) {
+  const id = driverId(racer)
+  const local = studioRecovery('personality', id)
+  const { root, trigger, status, form, voice, topic, sample, publish, retry } = personalityControls(toggle, edit, save, load)
   const defaults = defaultPersonality(id)
   let saved: RacerPersonalityRecord | undefined
   let busy = false
@@ -70,6 +78,19 @@ export function createPersonalityEditor(client: RacerClient, racer: string) {
   const changed = () => {
     const before = saved?.personality ?? defaults
     return !!saved && (before.voice !== voice.read() || before.topic !== topic.read())
+  }
+  function edit() {
+    if (saved && changed()) local.save({ id, revision: saved.revision, personality: value() })
+    else local.clear()
+    render()
+  }
+  function restore(raw: unknown) {
+    const copy = decodeRacerPersonalityRecord(raw)
+    if (!copy.personality || changed() || copy.id !== id || copy.revision !== saved?.revision) return false
+    voice.control.value = copy.personality.voice
+    topic.control.value = copy.personality.topic
+    render()
+    return true
   }
   function render() {
     sample.replaceChildren(preview(value(), id))
@@ -98,20 +119,22 @@ export function createPersonalityEditor(client: RacerClient, racer: string) {
     } finally { busy = form.inert = false }
   }
   async function load() {
-    if (changed() && !window.confirm('Discard this personality preview and load the live version?')) return
+    if (changed() && !await adminDialogs.confirm('Discard this personality preview and load the live version?', 'Discard changes')) return
+    if (changed()) local.clear()
     status.textContent = 'Loading personality…'
     await request(() => client.personality(id))
+    if (saved && retry.hidden) local.offer(restore)
   }
   async function save() {
     const revision = saved?.revision
     if (busy || revision === undefined || !changed()) return
-    if (!window.confirm('Publish this voice and topic for all outfits of this racer? Artwork will stay unchanged.')) return
+    if (!await adminDialogs.confirm('Publish this voice and topic for all outfits of this racer? Artwork will stay unchanged.', 'Publish personality')) return
     status.textContent = 'Publishing…'
     await request(() => client.personality(id, { personality: value(), expectedRevision: revision }))
-    if (retry.hidden) status.textContent = 'Published for the next home conversation.'
+    if (retry.hidden) { local.clear(); status.textContent = 'Published for the next home conversation.' }
   }
   form.hidden = true
   form.append(voice.field, topic.field, sample, publish)
-  root.append(element('p', '', 'All cards and avatars for this driver share a voice. Preview replies without saving a conversation.'), form, status, retry)
-  return { trigger, root, dirty: () => busy || changed() }
+  root.append(local.notice, element('p', '', 'All cards and avatars for this driver share a voice. Preview replies without saving a conversation.'), form, status, retry)
+  return { trigger, root, discard: local.clear, dirty: () => busy || changed() }
 }

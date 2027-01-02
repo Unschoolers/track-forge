@@ -1,8 +1,10 @@
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
-import { decodeRaceDetail, decodeRaceList, type RaceList, type RaceLookup, type RaceRequest } from './raceEvidence'
+import { decodeRaceDetail, decodeRaceList, raceBinding, type RaceList, type RaceLookup, type RaceRequest } from './raceEvidence'
 import { raceDate, raceDetail } from './raceDetail'
 import { raceSearch } from './raceSearch'
+import { playerRecord } from '../playerData'
 import { receiptRow } from './racePresentation'
+import { decodeVerifiedRaces, verifiedRaces, type VerifiedSource } from './verifiedRaces'
 import './raceInspector.css'
 
 function receiptList(data: RaceList, inspect: (id: string) => void, next: () => void) {
@@ -17,25 +19,16 @@ function receiptList(data: RaceList, inspect: (id: string) => void, next: () => 
   return root
 }
 
-export function createRaceInspector(request: RaceRequest, isCurrent: () => boolean, initial?: RaceLookup): HTMLElement {
-  const root = element('div', 'admin-list')
-  const status = statusText('admin-status')
-  const content = element('div', 'admin-list')
-  const search = raceSearch(initial, () => { void load() })
-  const change = button('Change search', 'admin-race-change', () => {
-    showResults(!search.root.hidden)
-    status.textContent = ''
-  }, 'tf-menu-action')
-  change.hidden = true
-  root.append(change, search.root, status, content)
-  function showResults(results: boolean) {
-    search.root.hidden = results
-    content.hidden = !results
-    change.hidden = !content.childElementCount
-    change.textContent = results ? 'Change search' : 'Back to results'
-  }
+interface RaceEvidenceControls {
+  status: HTMLElement
+  content: HTMLElement
+  change: HTMLButtonElement
+  search: ReturnType<typeof raceSearch>
+  showResults: (value: boolean) => void
+}
+
+function raceEvidenceRunner(current: () => boolean, { status, content, change, search, showResults }: RaceEvidenceControls) {
   let busy = false
-  const current = () => isCurrent() && root.isConnected
   async function perform<T>(operation: () => Promise<T>, render: (result: T) => void): Promise<void> {
     if (busy || !current()) return
     busy = true
@@ -60,9 +53,35 @@ export function createRaceInspector(request: RaceRequest, isCurrent: () => boole
       for (const control of previousControls) control.disabled = false
     }
   }
-  function showDetail(lookup: Record<string, unknown>, id: string, back?: HTMLElement) {
+  return { perform, get busy() { return busy } }
+}
+
+export function createRaceInspector(request: RaceRequest, isCurrent: () => boolean, initial?: RaceLookup): HTMLElement {
+  const root = element('div', 'admin-list')
+  const status = statusText('admin-status')
+  const content = element('div', 'admin-list')
+  const search = raceSearch(initial, () => { void load() })
+  const change = button('Change search', 'admin-race-change', () => {
+    showResults(!search.root.hidden)
+    status.textContent = ''
+  }, 'tf-menu-action')
+  change.hidden = true
+  root.append(change, search.root, status, content)
+  function showResults(results: boolean) {
+    search.root.hidden = results
+    content.hidden = !results
+    change.hidden = !content.childElementCount
+    change.textContent = results ? 'Change search' : 'Back to results'
+  }
+  const current = () => isCurrent() && root.isConnected
+  const runner = raceEvidenceRunner(current, { status, content, change, search, showResults })
+  function showDetail(lookup: RaceLookup, id: string, back?: HTMLElement) {
     const opener = document.activeElement
-    return perform(async () => decodeRaceDetail(await request('detail', { ...lookup, raceId: id }), id), result => {
+    return runner.perform(async () => {
+      const raw = await request('detail', { ...lookup, raceId: id })
+      return { result: decodeRaceDetail(raw, id), binding: raceBinding(playerRecord(raw)?.binding) }
+    }, ({ result, binding }) => {
+      search.bind(lookup, binding)
       content.replaceChildren(raceDetail(result))
       if (back) content.prepend(button('Back to receipts', 'admin-race-back', () => restoreList(back, opener), 'tf-menu-action'))
       content.querySelector('button')?.focus()
@@ -73,21 +92,30 @@ export function createRaceInspector(request: RaceRequest, isCurrent: () => boole
     if (opener instanceof HTMLElement && back.contains(opener)) opener.focus()
     else back.querySelector('button')?.focus()
   }
-  function showList(query: Record<string, unknown>, lookup: Record<string, unknown>, cursor?: string) {
-    return perform(async () => decodeRaceList(await request('list', { ...query, ...(cursor ? { cursor } : {}) })), data => {
-      const list = receiptList(data, id => { void showDetail(lookup, id, list) }, () => {
-        if (data.nextCursor) void showList(query, lookup, data.nextCursor)
+  function showList(lookup: RaceLookup, filters: Record<string, unknown>, cursor?: string) {
+    return runner.perform(async () => decodeRaceList(await request('list', { ...lookup, ...filters, ...(cursor ? { cursor } : {}) })), data => {
+      const bound = { ...lookup, ...(data.binding ? { binding: data.binding } : {}) }
+      search.bind(bound, data.binding)
+      const list = receiptList(data, id => { void showDetail(bound, id, list) }, () => {
+        if (data.nextCursor) void showList(bound, filters, data.nextCursor)
       })
-      if (cursor) list.prepend(button('First page', 'admin-race-first', () => { void showList(query, lookup) }, 'tf-menu-action'))
+      if (cursor) list.prepend(button('First page', 'admin-race-first', () => { void showList(bound, filters) }, 'tf-menu-action'))
       content.replaceChildren(list)
     })
   }
+  function showVerified(lookup: RaceLookup, source: VerifiedSource) {
+    return runner.perform(async () => decodeVerifiedRaces(await request('list', { ...lookup, source }), source), data => {
+      search.bind(lookup, data.binding)
+      content.replaceChildren(verifiedRaces(data))
+    })
+  }
   async function load(): Promise<void> {
-    if (busy || !current()) return
-    const { lookup, id, filters } = search.query()
+    if (runner.busy || !current()) return
+    const { lookup, id, filters, source } = search.query()
     if (!lookup.value) { status.textContent = 'Enter a player name or account ID.'; return }
-    if (id) await showDetail(lookup, id)
-    else await showList({ ...lookup, ...filters }, lookup)
+    if (source) await showVerified(lookup, source)
+    else if (id) await showDetail(lookup, id)
+    else await showList(lookup, filters)
   }
   if (initial) queueMicrotask(() => { void load() })
   return root

@@ -6,13 +6,34 @@ import { createAdminRouteHandler } from './adminRoute.js'
 import { getConfig } from '../infrastructure/config.js'
 import { HttpError, readBody, response } from '../http/http.js'
 import { readPaintHistoryPage, readProgress } from '../progression/repository.js'
+import type { DriverProgress } from '../progression/driverProgress.js'
 import { readPlayerLastConnectedAt } from '../auth/playerPresence.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
 import { giftRecipientToken, resolveGiftRecipient } from './adminGiftRecipient.js'
 import { PAINT_COLORS, PAINT_IDS, decodePaintInventory, paintTotal } from '../../../../src/domain/progression/carPaint.js'
 import { publicProgress } from '../progression/progress.js'
+import { isSupportBinding, supportBinding } from './adminSupportRecipient.js'
 
-function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readProgress>>>) {
+function readOnlyDriverProgress(progress: DriverProgress | undefined) {
+  if (!progress?.active) return progress ?? null
+  const { id: _ticketId, ...active } = progress.active
+  return { ...progress, active }
+}
+
+type StoredProgress = NonNullable<Awaited<ReturnType<typeof readProgress>>>
+
+function playerAppearance(progress: StoredProgress) {
+  return {
+    ownedOutfits: progress.ownedOutfits,
+    equippedOutfits: progress.equippedOutfits ?? {},
+    ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
+    vintageSkin: progress.vintageSkin ?? null,
+    monsterTruckSkin: progress.monsterTruckSkin ?? null,
+    sleighSkin: progress.sleighSkin ?? null,
+  }
+}
+
+function readOnlyProgress(progress: StoredProgress) {
   const inventory = decodePaintInventory(progress.ledger.inventory)
   if (!inventory || progress.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid player inventory.')
   return {
@@ -22,21 +43,16 @@ function readOnlyProgress(progress: NonNullable<Awaited<ReturnType<typeof readPr
     paintGarage: progress.ledger.paintGarage ?? {},
     ...(progress.shop === undefined ? {} : { shop: progress.shop }),
     quests: { daily: progress.ledger.daily, weekly: progress.ledger.weekly },
-    ownedOutfits: progress.ownedOutfits,
-    equippedOutfits: progress.equippedOutfits ?? {},
-    ...(progress.profileAvatarId === undefined ? {} : { profileAvatarId: progress.profileAvatarId }),
-    vintageSkin: progress.vintageSkin ?? null,
-    monsterTruckSkin: progress.monsterTruckSkin ?? null,
-    sleighSkin: progress.sleighSkin ?? null,
+    ...playerAppearance(progress),
     seasonalProgress: progress.seasonalProgress ?? [],
     racerCards: progress.racerCards ?? [],
-    driverProgress: progress.driverProgress ?? null,
+    driverProgress: readOnlyDriverProgress(progress.driverProgress),
     avatarRewards: publicProgress(progress).avatarRewards ?? [],
   }
 }
 
 async function playerDetails(config: ReturnType<typeof getConfig>, id: string,
-  stored: NonNullable<Awaited<ReturnType<typeof readProgress>>>, context: InvocationContext) {
+  stored: StoredProgress, context: InvocationContext) {
   const progress = readOnlyProgress(stored)
   const [nameResult, presenceResult, historyResult] = await Promise.allSettled([
     registeredPlayerName(config, id),
@@ -59,21 +75,32 @@ async function playerDetails(config: ReturnType<typeof getConfig>, id: string,
   return { displayName: nameResult.value, progress: enrichedProgress }
 }
 
+const MAX_LOOKUP_CHARS = 1_024
+
+function parseLookup(body: Record<string, unknown>) {
+  const { mode, value, binding } = body
+  if (Object.keys(body).some(key => !['mode', 'value', 'binding'].includes(key)) ||
+      (mode !== 'name' && mode !== 'id') || typeof value !== 'string' || (binding !== undefined && !isSupportBinding(binding)))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Enter a player ID or exact display name.')
+  return { mode, value, binding }
+}
+
 export const adminPlayersHandler = createAdminRouteHandler({
   methods: ['POST'],
   errorMessage: 'Player lookup unavailable.',
   handle: async (request, context, origin) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
-    const body = await readBody(request, 1024)
-    if (Object.keys(body).length !== 2 || (body.mode !== 'name' && body.mode !== 'id') || typeof body.value !== 'string')
-      throw new HttpError(HTTP_STATUS.badRequest, 'Enter a player ID or exact display name.')
+    const { mode, value, binding } = parseLookup(await readBody(request, MAX_LOOKUP_CHARS))
     const config = getConfig()
-    const id = await resolveGiftRecipient(config, body.mode, body.value)
+    const id = await resolveGiftRecipient(config, mode, value)
+    if (binding !== undefined && (!id || binding !== supportBinding(id)))
+      throw new HttpError(HTTP_STATUS.conflict, 'Player lookup changed. Start a new search.')
     if (!id) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
     const stored = await readProgress(config, id)
     if (!stored) return response(HTTP_STATUS.notFound, { error: 'Player not found.' }, origin)
+    if (stored.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.')
     const { displayName, progress } = await playerDetails(config, id, stored, context)
-    return response(HTTP_STATUS.ok, { ...(body.mode === 'id' ? { id } : {}), displayName, progress, giftRecipientToken: giftRecipientToken(id) }, origin)
+    return response(HTTP_STATUS.ok, { ...(mode === 'id' ? { id } : {}), displayName, progress, binding: supportBinding(id), giftRecipientToken: giftRecipientToken(id) }, origin)
   },
 })
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { adminDialogs } from '@/ui/admin/adminDialog'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { bundledStudioSkins, type StudioContent, type StudioKind, type StudioRecord } from '@/domain/contentStudio/catalog'
 import { bundledStudioCosmetics } from '@/domain/contentStudio/bundledCosmetics'
@@ -101,7 +102,7 @@ it('deletes only confirmed asset drafts and reports failures', async () => {
   let deletes = 0
   const request = vi.fn(async (body?: Record<string, unknown>) => { if (!body) return { items: [] }; deletes++; if (deletes === 1) throw new Error('Still in use'); return { deleted: true } })
   const root = createContentStudioPanel(request); mocks.options?.onOpen(draft)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValueOnce(false).mockResolvedValue(true)
   click(root, 'studio-delete'); expect(request.mock.calls.filter(([body]) => body)).toHaveLength(0)
   click(root, 'studio-delete'); await tick(); expect(status(root)).toBe('Still in use')
   expect(root.querySelector<HTMLElement>('.studio-editor')?.hidden).toBe(false)
@@ -169,9 +170,9 @@ it('explains Cup reward availability for a new car skin and hides a deleted draf
   click(root, 'studio-confirm-publish'); await tick()
   expect(status(root)).toContain('Players earn the skin through Cup placement.')
   mocks.options?.onOpen(draft)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const confirm = vi.spyOn(adminDialogs, 'confirm').mockResolvedValue(false)
   click(root, 'studio-delete')
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Hide this draft revision'))
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Hide this draft revision'), expect.any(String))
   confirm.mockRestore(); root.dispose()
 })
 

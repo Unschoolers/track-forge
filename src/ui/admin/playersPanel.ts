@@ -1,68 +1,38 @@
 import type { RecentPlayers } from './recentPlayers'
 import { lookupFields, lookupPanel } from './playerLookup'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
-import { createAdminGiftPanel } from './adminGiftPanel'
-import { createRewardProvenancePanel } from './rewardProvenancePanel'
-import { isPlayerId } from '@/domain/progression/playerIdentity'
-import { decodeGiftOwnership } from './giftOwnership'
+import { playerSupportActions, type AdminRouteRequest } from './playerSupportActions'
+import { playerRecord } from './playerData'
 import { playerProfile } from './playerProfile'
 import { playerTechnicalDetails } from './playerTechnicalDetails'
-import type { RaceLookup } from './races/raceEvidence'
+import { raceBinding, type RaceLookup } from './races/raceEvidence'
 
 type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
-type AdminRouteRequest = (route: string, body?: Record<string, unknown>) => Promise<unknown>
-
-function reopenLookup(fields: ReturnType<typeof lookupFields>, available: () => boolean, load: () => Promise<void>) {
-  return (target: RaceLookup) => {
-    if (!available()) return
-    fields.setLookup(target)
-    void load()
-  }
-}
 
 interface PlayerResultContext {
-  actions: HTMLElement
   details: HTMLElement
-  mode: 'name' | 'id'
-  value: string
+  lookup: RaceLookup
   inspectRaces: ((lookup: RaceLookup) => void) | undefined
   recent: RecentPlayers | undefined
   routeRequest: AdminRouteRequest | undefined
   isCurrent: () => boolean
 }
 
-function appendSupportPanels(context: PlayerResultContext, data: Record<string, unknown>, name: string, progress: Record<string, unknown>) {
-  const { details, mode, value, routeRequest, isCurrent } = context
-  if (!routeRequest) return
-  if (typeof data.giftRecipientToken === 'string') {
-    const recipient = { mode, value, token: data.giftRecipientToken }
-    details.append(createAdminGiftPanel(routeRequest, recipient, name, isCurrent, decodeGiftOwnership(progress)))
-  }
-  if (mode === 'id' && isPlayerId(data.id) && data.id === value) {
-    const userId = data.id
-    details.append(createRewardProvenancePanel(body => routeRequest('reward-provenance?v=2', body), userId, isCurrent))
-  } else if (mode === 'name') {
-    details.append(element('p', 'admin-muted', 'Look up the account ID to inspect reward provenance.'))
-  }
-}
-
 function renderPlayerResult(result: unknown, context: PlayerResultContext): void {
-  if (!result || typeof result !== 'object') throw new Error('Invalid player response.')
-  const data = result as Record<string, unknown>
-  if (!data.progress || typeof data.progress !== 'object') throw new Error('Invalid player response.')
-  const { details, mode, value, inspectRaces } = context
-  const progress = data.progress as Record<string, unknown>
+  const data = playerRecord(result)
+  const progress = playerRecord(data?.progress)
+  if (!data || !progress) throw new Error('Invalid player response.')
+  const { details, lookup, inspectRaces, routeRequest, isCurrent, recent } = context
   const name = typeof data.displayName === 'string' ? data.displayName : 'Unnamed player'
-  const id = mode === 'id' && typeof data.id === 'string' ? data.id : undefined
-  const profile = playerProfile(name, id, progress, playerTechnicalDetails(progress))
+  const id = lookup.mode === 'id' && data.id === lookup.value ? lookup.value : undefined
+  const binding = raceBinding(data.binding)
+  const giftToken = raceBinding(data.giftRecipientToken)
+  const selected = { ...lookup, ...(binding ? { binding } : {}) }
+  const support = playerSupportActions({ player: { name, progress, lookup: selected, giftToken }, request: routeRequest, current: isCurrent, inspectRaces })
+  const profile = playerProfile({ name, id, progress, details: playerTechnicalDetails(progress), support })
   details.append(profile)
-  const lookup: RaceLookup = { mode, value }
-  if (inspectRaces) {
-    context.actions.append(button('Inspect races', 'admin-player-inspect-races', () => inspectRaces(lookup), 'tf-menu-action'))
-  }
-  appendSupportPanels(context, data, name, progress)
   const portrait = profile.querySelector<HTMLImageElement>('.admin-driver-avatar img')
-  context.recent?.remember(lookup, name, portrait?.getAttribute('src') ?? undefined, id)
+  recent?.remember(selected, name, portrait?.getAttribute('src') ?? undefined, id)
 }
 
 export function createPlayersPanel(request: AdminRequest, isCurrent: () => boolean, inspectRaces?: (lookup: RaceLookup) => void, routeRequest?: AdminRouteRequest, recent?: RecentPlayers) {
@@ -95,7 +65,7 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
   root.append(lookup, status, actions, details)
   let busy = false
 
-  async function load(): Promise<void> {
+  async function load(initial?: RaceLookup): Promise<void> {
     const value = field.value.trim()
     if (busy || !isCurrent()) return
     if (!value || value.length > 128) { status.textContent = 'Enter a display name or account ID.'; return }
@@ -108,9 +78,10 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     status.classList.remove('admin-sr-only')
     status.textContent = 'Loading player progress…'
     try {
-      const result = await request({ mode: fields.mode, value })
+      const selected: RaceLookup = { mode: fields.mode, value, ...(initial?.binding ? { binding: initial.binding } : {}) }
+      const result = await request({ ...selected })
       if (!isCurrent()) return
-      renderPlayerResult(result, { details, actions, mode: fields.mode, value, inspectRaces, routeRequest, isCurrent, recent })
+      renderPlayerResult(result, { details, lookup: selected, inspectRaces, routeRequest, isCurrent, recent })
       details.hidden = false
       lookup.hidden = true
       actions.hidden = false
@@ -130,5 +101,11 @@ export function createPlayersPanel(request: AdminRequest, isCurrent: () => boole
     }
   }
 
-  return Object.assign(root, { showLookup, openLookup: reopenLookup(fields, () => !busy && isCurrent(), load) })
+  function openLookup(target: RaceLookup) {
+    if (busy || !isCurrent()) return
+    fields.setLookup(target)
+    void load(target)
+  }
+
+  return Object.assign(root, { showLookup, openLookup })
 }

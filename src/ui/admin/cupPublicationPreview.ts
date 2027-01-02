@@ -1,3 +1,4 @@
+import { adminDialogs, reviewButton } from './adminDialog'
 import { matchesPracticeCalibration, MAX_DRIFT_POINTS } from '@/domain/race/mixedCup'
 import { decodeRacerRef, type RacerRef } from '@/domain/contentStudio/racers'
 import { cupSkinLabel } from './contentStudio/cupSkinChoices'
@@ -5,7 +6,7 @@ import { cupExtraReward, decodeWeeklyCupConfiguration, isVerifiedCup } from '@/d
 import { decodeCupPublicationPolicy, type CupPublicationPolicy } from '@/domain/race/cupPublicationPolicy'
 import { MAX_REPLAY_BYTES, MAX_REPLAY_TICKS } from '@/domain/race/replayContract'
 import { formatRaceMicros } from '@/ui/format'
-import { button, element, createUiSurface } from '@/ui/dom'
+import { element, createUiSurface } from '@/ui/dom'
 
 const targetLabels = {
   future: 'Future week · available to schedule after release checks',
@@ -21,9 +22,9 @@ export function releasePolicyLabel(policy: CupPublicationPolicy): string {
   return `GitHub APK / EXE ${policy.github}${policy.play === null ? ' · Google Play not released' : ` · Google Play ${policy.play}`}`
 }
 
-export function confirmCupRelease(policy: CupPublicationPolicy, operation: string): boolean {
-  return window.confirm(operation + '\n\nConfirm all released clients support server-driven Cups: ' + releasePolicyLabel(policy) +
-    '.\nConfirm historical migration verification and compatible-device testing are complete.\nThis changes the live schedule.')
+export function confirmCupRelease(policy: CupPublicationPolicy, operation: string): Promise<boolean> {
+  return adminDialogs.confirm(operation + '\n\nConfirm all released clients support server-driven Cups: ' + releasePolicyLabel(policy) +
+    '.\nConfirm historical migration verification and compatible-device testing are complete.\nThis changes the live schedule.', 'Update schedule')
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -129,8 +130,8 @@ export function publicationPreview(value: unknown, draftId: string, publish?: Pu
   if (!storageReady) panel.append(element('p', 'admin-muted', `Publication blocked: ${storageBlocker ?? 'verified Cup publication is retired in legacy storage.'} Private certification is still available.`))
   if (available && policy && publish) {
     const label = status === 'replaceable' ? 'Replace Cup' : 'Publish scheduled Cup'
-    panel.append(button(label, 'admin-cup-publish', () => {
-      if (confirmCupRelease(policy, `${label}: ${configuration.snapshot.title}? Racer reward: ${racerReward?.label ?? "featured vehicle racer"}.`))
+    panel.append(reviewButton(label, 'admin-cup-publish', async () => {
+      if (await confirmCupRelease(policy, `${label}: ${configuration.snapshot.title}? Racer reward: ${racerReward?.label ?? "featured vehicle racer"}.`))
         publish({ action: 'publish', id: draftId, confirmed: draftId, revision: configuration.revision, expectedRevision,
           releasePolicy: policy, releaseVerified: true })
     }, 'tf-menu-action tf-menu-action--primary'))
