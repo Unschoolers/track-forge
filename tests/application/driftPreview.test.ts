@@ -11,7 +11,7 @@ import type { RaceSession } from '@/application/race/raceSession'
 import { asTrackId, type Track } from '@/domain/model'
 import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
 import { DEFAULT_DRIFT_BUILD, DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
-import { resolveDriftCalibration } from '@/domain/race/driftCalibration'
+import { expectDriftTuning, garageBuilds } from '../fixtures/garageTuningContract'
 import { circuit, sprint, street } from '@/domain/race/driftLayouts'
 import { stepDriftRun } from '@/domain/race/driftRun'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -607,8 +607,7 @@ describe('Drift garage', () => {
     guest.setLobbyReady(true)
     host.setLobbyReady(true)
     await waitForStaging(host, guest)
-    expect(race.snapshot().setup?.driftTrial?.read().calibration).toEqual(resolveDriftCalibration('green', build))
-    expect(race.snapshot().setup?.playerTuning).toBeUndefined()
+    expectDriftTuning(race.snapshot(), 'green', build)
   })
 
   it('saves only the selected car, restores the same editor and uses that setup on the next run', async () => {
@@ -625,8 +624,7 @@ describe('Drift garage', () => {
     expect(app.snapshot().preferences).toEqual(expected)
     app.dispatch({ ...startDrift, car: 'green' })
     await vi.waitFor(() => expect(app.snapshot().mode).toBe('race'))
-    expect(race.snapshot().setup?.driftTrial?.read().calibration).toEqual(resolveDriftCalibration('green', build))
-    expect(race.snapshot().setup?.playerTuning).toBeUndefined()
+    expectDriftTuning(race.snapshot(), 'green', build)
     for (const write of writes) if (write !== preferencesStore.save) expect(write).not.toHaveBeenCalled()
   })
 
@@ -818,7 +816,9 @@ describe('unified Drift tracks', () => {
   })
 
   it('restores the selected car, editor rules, controls and history after leaving a test drive', async () => {
-    const { app, race, tracks } = fixture()
+    const green = { ...DEFAULT_DRIFT_BUILD, power: 8, braking: 2 }
+    const { app, race, tracks } = fixture(true, { ...preferences, playerBuilds: garageBuilds,
+      driftBuilds: { ...DEFAULT_DRIFT_BUILDS, green } })
     const track = seedSavedDrift(tracks, circuit, asTrackId('editor-return-drift'))
     app.dispatch({ type: 'open-track-library', purpose: 'edit' })
     app.dispatch({ type: 'select-track-for-edit', id: track.id })
@@ -830,7 +830,8 @@ describe('unified Drift tracks', () => {
     expect(app.snapshot().editorUi.testCar).toBe('green')
     expect(app.snapshot().driftEditor).toMatchObject({ seconds: 60, laps: 4 })
     expect(race.snapshot().setup).toMatchObject({ car: 'green', editorTestDrive: true })
-    expect(race.snapshot().state?.vehicles).toMatchObject([{ player: true, car: 'green' }])
+    expectDriftTuning(race.snapshot(), 'green', green)
+    expect(race.snapshot().state?.vehicles).toHaveLength(1)
     app.dispatch({ type: 'exit-editor-test-drive' })
     expect(app.snapshot()).toMatchObject({ mode: 'editor', editor: before.editor,
       driftEditor: { seconds: 60, laps: 4 }, editorUi: { testCar: 'green' } })

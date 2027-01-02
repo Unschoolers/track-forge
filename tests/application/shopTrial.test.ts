@@ -1,3 +1,4 @@
+import { expectRaceTuning, raceTuning } from '../fixtures/garageTuningContract'
 import type { ShopClient } from '@/application/progression/shopClient'
 import { DEFAULT_SHOP_CONFIG } from '@/domain/progression/shopOffers'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -93,6 +94,7 @@ describe('public Garage test drive', () => {
     start(appearance, draft)
     expect(race.snapshot()).toMatchObject({ track: SHOP_TRIAL_TRACK, setup: { laps: 1, mode: 'time-trial', shopTrial: appearance, lighting: 'night' },
       state: { vehicles: [expect.objectContaining({ player: true })] } })
+    expectRaceTuning(race.snapshot(), 'blue', raceTuning(draft.blue))
     expect(race.ghostTime(SHOP_TRIAL_TRACK, { ...race.snapshot().setup, car: 'blue', difficulty: 'normal', laps: 1, shopTrial: appearance })).toBeNull()
     race.advance(4, input)
     expect(race.snapshot().state).toBeNull()

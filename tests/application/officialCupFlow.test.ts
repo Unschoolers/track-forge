@@ -634,6 +634,16 @@ it.each(['account', 'cancel'] as const)('does not issue after a late course resp
   expect(f.startProofCapture).not.toHaveBeenCalled()
 })
 
+it('keeps a saved Garage build out of both the stock Cup ticket request and the captured run', async () => {
+  const f = await fixture()
+  await f.start()
+  const issue = f.request.mock.calls.find(([body]) => body.action === 'issue')
+  expect(issue?.[0]).toMatchObject({ action: 'issue' })
+  expect(issue?.[0]).not.toHaveProperty('playerTuning')
+  expect(f.startProofCapture).toHaveBeenCalledOnce()
+  expect(f.startProofCapture.mock.calls[0]?.[1].playerTuning).toBeUndefined()
+})
+
 it('sends tuning only on the first issue, then freezes the accepted tuning across tracks despite preference edits', async () => {
   const f = await fixture(2, false, true)
   await f.start()

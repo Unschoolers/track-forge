@@ -1,3 +1,4 @@
+import { expectRaceTuning, raceTuning } from '../fixtures/garageTuningContract'
 import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
@@ -291,7 +292,7 @@ it('reapplies the signed friend setup at session start and restart', () => {
   })
   race.start(requireFixture(before.track), tuned)
   expect(race.snapshot().setup).toEqual({ ...expected, playerTuning: tuned.playerTuning })
-  expect(race.snapshot().setup?.playerTuning?.allocation).toEqual(builds.red)
+  expectRaceTuning(race.snapshot(), 'red', raceTuning(builds.red))
   expect(race.snapshot().track?.inboxChallengeOrigin).toEqual(shared.inboxChallengeOrigin)
   expect(race.snapshot().track?.creatorChallenge).toEqual(shared.creatorChallenge)
   expect(race.snapshot().ghostTime).toBe(1)

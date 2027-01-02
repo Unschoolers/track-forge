@@ -12,7 +12,7 @@ import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { CUP_RANKING, PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
-import { playerTuningForBuild, resolvePlayerTuning } from '@/domain/race/playerTuning'
+import { expectRaceTuning, garageBuilds, raceTuning } from '../fixtures/garageTuningContract'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { raceAgainPreferences } from '@/application/race/raceSetup'
@@ -257,6 +257,33 @@ describe('AppController', () => {
     expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
   })
 
+  it('keeps Results tuning restricted to the car that just raced', () => {
+    const { controller, raceSession, preferencesStore } = setup(undefined, true)
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch({ type: 'save-player-builds', car: 'red', builds: garageBuilds })
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'start-race' })
+    const { car } = requireFixture(raceSession.snapshot().setup)
+    expect(car).toBe('blue')
+    raceSession.advance(3.7, { steering: 0, throttle: 1, braking: false })
+    raceSession.advance(0.02, { steering: 0, throttle: 1, braking: false })
+    controller.dispatch({ type: 'open-garage', returnTo: 'results' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'results', car })
+    const before = controller.snapshot().preferences
+    expect(before.playerBuilds).toEqual(garageBuilds)
+    controller.dispatch({ type: 'save-player-builds', car: 'red', builds: DEFAULT_PLAYER_BUILDS })
+    expect(controller.snapshot().preferences).toBe(before)
+    expect(preferencesStore.save).toHaveBeenCalledOnce()
+
+    // A stale copy of another car in an otherwise valid save must not reset it.
+    const blue = transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.blue, 'speed', 'handling')
+    controller.dispatch({ type: 'save-player-builds', car, builds: { ...DEFAULT_PLAYER_BUILDS, blue } })
+    const expected = { ...garageBuilds, blue }
+    expect(preferencesStore.save).toHaveBeenLastCalledWith(expect.objectContaining({ playerBuilds: expected }))
+    expect(controller.snapshot().preferences.playerBuilds).toEqual(expected)
+  })
+
   it('opens tuning for the previous race and only rematches after successfully saving the updated build', () => {
     const { controller, raceSession, preferencesStore } = setup(undefined, true)
     onTestFinished(() => controller.destroy())
@@ -281,6 +308,7 @@ describe('AppController', () => {
     controller.dispatch({ type: 'garage-race-again' })
     expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' }, preferences: { playerBuilds: builds } })
     expect(raceSession.snapshot().setup).toEqual({ ...before, playerTuning: { revision: 'garage-v5', allocation: builds[before.car] } })
+    expectRaceTuning(raceSession.snapshot(), before.car, raceTuning(builds[before.car]))
     expect(raceSession.snapshot().result).toBeNull()
   })
 
@@ -303,6 +331,7 @@ describe('AppController', () => {
     expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' } })
     expect(raceSession.snapshot().track).toEqual(before.track)
     expect(raceSession.snapshot().setup).toEqual({ ...before.setup, car, playerTuning: { revision: 'garage-v5', allocation: builds[car] } })
+    expectRaceTuning(raceSession.snapshot(), car, raceTuning(builds[car]))
     expect(raceSession.snapshot().result).toBeNull()
   })
 
@@ -325,17 +354,19 @@ describe('AppController', () => {
     expect(controller.snapshot()).toMatchObject({ paused: true, overlay: { type: 'pause' } })
     expect(raceSession.snapshot().runId).toBe(before.runId)
     controller.dispatch({ type: 'open-garage', returnTo: 'pause' })
-    const builds = { ...DEFAULT_PLAYER_BUILDS, [car]: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[car], 'braking', 'handling') }
+    const builds = { ...garageBuilds, [car]: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[car], 'braking', 'handling') }
     vi.mocked(preferencesStore.save).mockReturnValueOnce(false)
     controller.dispatch({ type: 'save-player-builds', builds, car })
     controller.dispatch({ type: 'garage-race-again' })
     expect(controller.snapshot()).toMatchObject({ paused: true, overlay: { type: 'garage', draft: builds } })
     expect(raceSession.snapshot().runId).toBe(before.runId)
     controller.dispatch({ type: 'save-player-builds', builds, car })
+    expect(controller.snapshot().preferences.playerBuilds).toEqual(builds)
     expect(raceSession.snapshot().setup).toEqual(before.setup)
     controller.dispatch({ type: 'garage-race-again' })
     expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' } })
     expect(raceSession.snapshot().setup).toEqual({ ...before.setup, playerTuning: { revision: 'garage-v5', allocation: builds[car] } })
+    expectRaceTuning(raceSession.snapshot(), car, raceTuning(builds[car]))
     expect(raceSession.snapshot().track).toEqual(before.track)
     expect(raceSession.snapshot().runId).not.toBe(before.runId)
     expect(raceSession.snapshot().result).toBeNull()
@@ -419,7 +450,7 @@ describe('AppController', () => {
       await waitForUpdate(() => expect(controller.snapshot().cup?.solo).toBe(true))
       const race = raceSession.snapshot()
       expect(race.setup).toMatchObject({ car: 'blue', mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], weeklyGhost: null })
-      expect(race.setup?.playerTuning?.allocation).toMatchObject({ speed: 8, acceleration: 2 })
+      expectRaceTuning(race, 'blue', raceTuning(builds.blue))
       expect(race.state?.vehicles).toHaveLength(1)
       expect(race.state?.vehicles[0]?.player).toBe(true)
       expect(controller.snapshot().cup?.solo).toBe(true)
@@ -956,11 +987,9 @@ describe('AppController', () => {
       await waitForStaging(host, guest)
       await releaseNearbyCountdown(guest, h.controller, g.controller)
       for (const { raceSession, allocation } of players) {
-        const { setup, state } = raceSession.snapshot()
-        expect(setup).toMatchObject({ mode: 'nearby', car: 'yellow' })
-        const tuning = cup ? undefined : playerTuningForBuild('yellow', allocation)
-        expect(setup?.playerTuning).toEqual(tuning)
-        expect(state?.playerPhysics).toEqual(tuning && resolvePlayerTuning('yellow', tuning))
+        const run = raceSession.snapshot()
+        expect(run.setup?.mode).toBe('nearby')
+        expectRaceTuning(run, 'yellow', cup ? undefined : raceTuning(allocation))
       }
     } finally {
       h.controller.destroy()
@@ -3462,6 +3491,15 @@ describe('owner skin test drives', () => {
     onTestFinished(() => game.controller.destroy())
     return { ...game, saveLastRace, account }
   }
+
+  it('uses the skin trial car’s saved tuning without changing the selected car', () => {
+    const { controller, raceSession } = createTrial()
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch({ type: 'save-player-builds', car: 'red', builds: garageBuilds })
+    controller.dispatch(trial)
+    expect(controller.snapshot().preferences.car).toBe('blue')
+    expectRaceTuning(raceSession.snapshot(), 'red', raceTuning(garageBuilds.red))
+  })
 
   it('rejects stale commands, mismatched cars and revoked permissions', () => {
     const { controller, account } = createTrial()
