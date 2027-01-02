@@ -103,7 +103,9 @@ it.each(['public', 'owned'] as const)('preserves retry and rejection reasons for
   submit.mockRejectedValueOnce(new RankedProofHttpError(409, 'Verification already in progress.', 'verification-in-progress'))
   expect(await handler(request(proof), context)).toMatchObject({ status: 409, jsonBody: { reason: 'verification-in-progress' } })
   submit.mockRejectedValueOnce(new RankedProofHttpError(429, 'Quota reached.', 'attempts-exhausted'))
-  expect(await handler(request(proof), context)).toMatchObject({ status: 429, jsonBody: { reason: 'attempts-exhausted' } })
+  const exhausted = await handler(request(proof), context)
+  expect(exhausted).toMatchObject({ status: 429, jsonBody: { reason: 'attempts-exhausted' } })
+  expect(exhausted.headers).not.toHaveProperty('Retry-After')
   submit.mockRejectedValueOnce(new Error(proof))
   expect(await handler(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
   expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', expect.stringContaining('"errorType":"Error"'))
@@ -134,7 +136,9 @@ it('sheds excess ranked traffic before authentication and releases capacity on f
   const second = handler(request(proof), context)
   try {
     expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(429)
-    expect(await handler(request(proof), context)).toMatchObject({ status: 429, jsonBody: { reason: 'verification-busy' } })
+    expect(await handler(request(proof), context)).toMatchObject({
+      status: 429, headers: { 'Retry-After': '1', 'Access-Control-Expose-Headers': 'Retry-After' }, jsonBody: { reason: 'verification-busy' },
+    })
     expect(gameUser).toHaveBeenCalledTimes(2)
     expect(issue).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(releases).toHaveLength(2))

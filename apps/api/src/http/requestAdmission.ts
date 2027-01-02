@@ -1,7 +1,7 @@
 import type { HttpFunctionOptions, HttpHandler, HttpRequest, HttpResponseInit } from '@azure/functions'
 import { ADMIN_ORIGIN } from '../admin/adminOrigin.js'
 import { clientNetwork } from './clientNetwork.js'
-import { allowedOrigin, HttpError, response } from './http.js'
+import { allowedOrigin, HttpError, response, retryResponse } from './http.js'
 import { HTTP_STATUS } from './httpStatus.js'
 import { RequestBudget } from './requestBudget.js'
 import { policies, trafficFor, type Traffic } from './requestPolicy.js'
@@ -44,8 +44,7 @@ function throttled(request: HttpRequest, traffic: Traffic, route: string, second
     throw error
   }
   const reason = traffic === 'proof' ? { reason: 'verification-busy' } : {}
-  const reply = response(HTTP_STATUS.tooManyRequests, { error: BUSY_MESSAGE, ...reason }, origin)
-  return { ...reply, headers: { ...reply.headers, 'Retry-After': String(seconds), 'Access-Control-Expose-Headers': 'Retry-After' } }
+  return retryResponse({ error: BUSY_MESSAGE, ...reason }, origin, seconds)
 }
 
 export function admittedHandler(route: string, options: HttpFunctionOptions): HttpHandler {

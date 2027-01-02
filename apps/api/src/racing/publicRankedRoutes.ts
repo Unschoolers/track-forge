@@ -4,7 +4,7 @@ import { HTTP_STATUS } from '../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser, registeredGameUser } from '../auth/auth.js'
 import { getConfig } from '../infrastructure/config.js'
-import { allowedOrigin, HttpError, response } from '../http/http.js'
+import { allowedOrigin, HttpError, response, retryResponse } from '../http/http.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { isCarId } from '../../../../src/domain/carId.js'
@@ -15,6 +15,8 @@ import { RankedProofHttpError } from './rankedProofHttpError.js'
 
 type Action = 'issue' | 'submit'
 type Scope = 'public' | 'owned'
+const SETUP_FIELD_COUNT = 3
+const MAX_RANKED_SETUP_BYTES = 512
 
 /** Explicit rollout gate: ordinary cloud availability does not authorize ranked
  * competition. Do not set the ranked switch until the parity/load gates pass. */
@@ -57,10 +59,16 @@ function issueRequest(raw: string) {
   try { value = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ranked setup JSON.') }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ranked setup.')
   const input = value as Record<string, unknown>
-  if (Object.keys(input).length !== 3 || !isDigest(input.trackId) || !isDigest(input.revision) || !isCarId(input.car)) {
+  if (Object.keys(input).length !== SETUP_FIELD_COUNT || !isDigest(input.trackId) || !isDigest(input.revision) || !isCarId(input.car)) {
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid ranked setup.')
   }
   return { trackId: input.trackId, revision: input.revision, car: input.car }
+}
+
+function rankedError(error: RankedProofHttpError, origin?: string) {
+  const body = { error: error.message, reason: error.reason }
+  return error.status === HTTP_STATUS.tooManyRequests && error.reason === 'verification-busy'
+    ? retryResponse(body, origin) : response(error.status, body, origin)
 }
 
 export function rankedSubmissionHandler(action: Action, scope: Scope = 'public') {
@@ -78,7 +86,7 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
         const owner = await (scope === 'public' ? registeredGameUser : gameUser)(request, config.googleClientId)
         const factory = scope === 'owned' ? ownedTrackRace : publicRankedRace
         if (action === 'issue') {
-          const input = issueRequest(await readRankedBody(request, 512))
+          const input = issueRequest(await readRankedBody(request, MAX_RANKED_SETUP_BYTES))
           return response(HTTP_STATUS.created, await factory(config).issue(owner, input.trackId, input.revision, input.car), origin)
         }
         const sessionId = request.params.sessionId ?? ''
@@ -88,7 +96,7 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
       })
     } catch (error) {
       logHttpHandlerFailure(context, 'Ranked submission unavailable', error)
-      if (error instanceof RankedProofHttpError) return response(error.status, { error: error.message, reason: error.reason }, origin)
+      if (error instanceof RankedProofHttpError) return rankedError(error, origin)
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Ranked racing temporarily unavailable.' }, origin)
     }
