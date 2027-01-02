@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { TUNED_CUP_SCORING, TUNED_CUP_TUNING_REVISION, VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { admitGoogleCupParticipation } from '../../src/auth/guestLink.js'
@@ -44,7 +45,7 @@ const playerTuning = { revision: TUNED_CUP_TUNING_REVISION,
   allocation: { speed: 6, acceleration: 5, handling: 5, braking: 4, offroad: 5 } }
 const suspended = vi.fn(async () => false)
 function request(body: Record<string, unknown>, method = 'POST') {
-  return { method, query: new URLSearchParams(), headers: new Headers(), text: async () => JSON.stringify(body) } as unknown as HttpRequest
+  return testRequest(method, { json: body })
 }
 beforeEach(() => {
   vi.resetAllMocks()
@@ -64,10 +65,10 @@ it('keeps installed clients readable and returns full counts to updated clients 
     endsAt: snapshot.endsAt, roundCount: 3, roundTimesMs: [], remainingSessions: 48,
     remainingStarts: 9, remainingRestarts: 5, roundRestartRequired: false }
   vi.mocked(readOfficialAttemptView).mockResolvedValue(attempt)
-  const read = request({ ...base, action: 'read' })
-  const legacy = await cupOfficialAttemptHandler(read, context)
+  const body = { ...base, action: 'read' }
+  const legacy = await cupOfficialAttemptHandler(request(body), context)
   expect(legacy.jsonBody).toEqual({ protocol: 1, attempt: { ...attempt, remainingStarts: 6, remainingRestarts: 3 } })
-  read.query.set('contract', '2')
+  const read = testRequest('POST', { json: body, query: { contract: '2' } })
   expect((await cupOfficialAttemptHandler(read, context)).jsonBody).toEqual({ protocol: 1, attempt })
 })
 

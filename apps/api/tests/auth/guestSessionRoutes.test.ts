@@ -1,4 +1,5 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { guestAcquireHandler } from '../../src/auth/guestSessionRoutes.js'
 import { admitGuestRequest } from '../../src/auth/guestAdmission.js'
@@ -13,7 +14,7 @@ const registrations = vi.hoisted(() => [] as unknown[][])
 vi.mock('../../src/infrastructure/monitoredFunctions.js', () => ({ registerHttp: (...args: unknown[]) => { registrations.push(args) } }))
 const context = { error: vi.fn() } as unknown as InvocationContext
 const body = { secret: 'synthetic-credential', expectedUserId: `guest_${'b'.repeat(32)}` }
-const request = (value: unknown, method = 'POST') => ({ method, headers: new Headers(), text: async () => JSON.stringify(value) }) as HttpRequest
+const request = (value: unknown, method = 'POST') => testRequest(method, { json: value })
 
 it('registers the public guest acquisition endpoint', () => {
   expect(registrations).toContainEqual(['trackForgeGuestSession', {

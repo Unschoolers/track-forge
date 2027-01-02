@@ -1,3 +1,4 @@
+import { readBoundedText } from '../http/boundedBody.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { backendExceptionDetails, backendExceptionRecord, logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -8,7 +9,7 @@ import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { registeredPlayerName } from '../auth/playerNames.js'
 import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { TrackMarketplace, type PublicTrackFilters } from './trackMarketplace.js'
-import { digest, isDigest, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
+import { digest, isDigest, MAX_EXPORTED_TRACK_ID_CHARS, MAX_TRACK_BYTES } from '../tracks/trackBackup.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { isPlayerId } from '../../../../src/domain/progression/playerIdentity.js'
 import { cosmosPublicContentSafety, reportSubmission, type Report } from '../moderation/publicContentSafety.js'
@@ -21,6 +22,10 @@ import { decodeDriftPublicationProof } from '../../../../src/domain/race/driftPu
 import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 
 const PUBLICATION_BODY_OVERHEAD = 4096
+const MAX_PUBLICATION_BYTES = MAX_TRACK_BYTES + MAX_REPLAY_BYTES + PUBLICATION_BODY_OVERHEAD
+const MAX_VOTE_BYTES = 1024
+const MAX_REPORT_CHARS = 512
+const MAX_SEARCH_CHARS = 128
 
 export function assertCommunityPolicy(value: unknown): void {
   if (value !== COMMUNITY_POLICY_VERSION) throw new HttpError(HTTP_STATUS.conflict, 'Accept the current community rules in the latest version of the game before publishing.')
@@ -77,7 +82,7 @@ async function dispatchMarketplaceAction(action: MarketplaceAction, request: Htt
 }
 
 async function submitTrackReport(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
-  const input = reportSubmission(await readBody(request, 512))
+  const input = reportSubmission(await readBody(request, MAX_REPORT_CHARS))
   await marketplace.report(userId, request.params.trackId ?? '', input, Date.now())
   return response(HTTP_STATUS.noContent, undefined, origin)
 }
@@ -126,7 +131,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   const sort = request.query.get('sort') ?? 'new'
   if (sort !== 'new' && sort !== 'top') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid market sort.')
   const search = request.query.get('q')?.trim() ?? ''
-  if (search.length > 128) throw new HttpError(HTTP_STATUS.badRequest, 'Search is too long.')
+  if (search.length > MAX_SEARCH_CHARS) throw new HttpError(HTTP_STATUS.badRequest, 'Search is too long.')
   const filters = decodeMarketplaceFilters(request.query)
   const creatorOf = request.query.get('creatorOf')
   const page = creatorOf !== null
@@ -137,8 +142,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
 
 async function castTrackVote(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
   if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-  const raw = await request.text()
-  if (Buffer.byteLength(raw, 'utf8') > 1024) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Vote is too large.')
+  const raw = await readBoundedText(request, { maxBytes: MAX_VOTE_BYTES }, 'Vote is too large.')
   let body: { revision?: unknown; value?: unknown }
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vote.') }
   if (!body || typeof body !== 'object') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid vote.')
@@ -161,7 +165,8 @@ async function unpublishMarketplaceTrack(request: HttpRequest, origin: string | 
 async function publishMarketplaceTrack(request: HttpRequest, origin: string | undefined, config: ApiConfig,
   marketplace: MarketplaceService, userId: string) {
   if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-  const { localTrackId, content, policyVersion, driftProof } = decodePublicationBody(await request.text())
+  const raw = await readBoundedText(request, { maxBytes: MAX_PUBLICATION_BYTES }, 'Track publication is too large.')
+  const { localTrackId, content, policyVersion, driftProof } = decodePublicationBody(raw)
   assertCommunityPolicy(policyVersion)
   const author = await registeredPlayerName(config, userId)
   const published = await marketplace.publish(userId, localTrackId, content, Date.now(), driftProof ? { accountName: author, driftProof } : author)
@@ -171,14 +176,12 @@ async function publishMarketplaceTrack(request: HttpRequest, origin: string | un
 function readPublicationFields(raw: string) {
   let body: { localTrackId?: unknown; content?: unknown; policyVersion?: unknown; driftProof?: unknown }
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid publishing request.') }
-  if (!body || typeof body !== 'object' || typeof body.localTrackId !== 'string' || !body.localTrackId || body.localTrackId.length > 256 ||
+  if (!body || typeof body !== 'object' || typeof body.localTrackId !== 'string' || !body.localTrackId || body.localTrackId.length > MAX_EXPORTED_TRACK_ID_CHARS ||
       typeof body.content !== 'string' || !body.content) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid publishing request.')
   return { localTrackId: body.localTrackId, content: body.content, policyVersion: body.policyVersion, proof: body.driftProof }
 }
 
 function decodePublicationBody(raw: string) {
-  if (Buffer.byteLength(raw, 'utf8') > MAX_TRACK_BYTES + MAX_REPLAY_BYTES + PUBLICATION_BODY_OVERHEAD)
-    throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track publication is too large.')
   const { localTrackId, content, policyVersion, proof } = readPublicationFields(raw)
   const driftProof = proof === undefined ? undefined : decodeDriftPublicationProof(proof)
   if (proof !== undefined && !driftProof) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Drift finish proof.')
@@ -218,7 +221,7 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
       })) })
     }
     if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-    const body = await readBody(request, 512)
+    const body = await readBody(request, MAX_REPORT_CHARS)
     return await reviewCommunityReport(config, body)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
@@ -291,7 +294,7 @@ async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typ
   } catch (error) {
     // A stale revision never gets modified; release this claim so the
     // operator can dismiss it or review the creator instead.
-    if (error instanceof HttpError && error.status === 409 && isContentHide(action)) {
+    if (error instanceof HttpError && error.status === HTTP_STATUS.conflict && isContentHide(action)) {
       await safety.reviewState(report, { review: 'pending' })
     }
     throw error

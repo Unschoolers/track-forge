@@ -50,6 +50,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Track library storage](track-library-storage.md) | IndexedDB migration, durable writes and rollback |
 | [Public track market](track-marketplace.md) | Publishing, creator ghosts, discovery and read-only downloads |
 | [Authentication foundation](authentication-foundation.md) | Player identity, email codes, browser hosting and existing-account compatibility |
+| [API request limits](api-admission.md) | Shared-network bursts, player budgets, replay capacity and rollout checks |
 | [Google Play account deletion](play-account-deletion.md) | In-game and public request flows, account-scoped cleanup and rollout |
 | [Nearby sharing](nearby-track-sharing.md) | Share tracks with approval and stay connected across rematches |
 | [Refactor history](refactorplan.md) | Shipped milestones and historical backlog |

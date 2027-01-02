@@ -1,3 +1,4 @@
+import { readBoundedText } from '../http/boundedBody.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { registeredGameUser } from '../auth/auth.js'
 import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
@@ -25,8 +26,7 @@ async function handle(route: Route, request: HttpRequest) {
   const config = getConfig()
   if (!billingMode(config)) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Purchases unavailable.')
   if (providerRoute(route)) {
-    const raw = await request.text()
-    if (raw.length > MAX_WEBHOOK_LENGTH) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Notification too large.')
+    const raw = await readBoundedText(request, { maxChars: MAX_WEBHOOK_LENGTH }, 'Notification too large.')
     if (route === 'webhook') await webhook(config, raw, request.headers.get('stripe-signature') ?? '')
     else await playNotification(config, raw, request.headers.get('authorization') ?? '')
     return { received: true }

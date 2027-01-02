@@ -1,5 +1,6 @@
 import type { HttpRequest, HttpResponseInit } from '@azure/functions'
 
+import { readBoundedText } from './boundedBody.js'
 import { HttpError } from './httpError.js'
 import { HTTP_STATUS } from './httpStatus.js'
 export { HttpError } from './httpError.js'
@@ -26,11 +27,15 @@ export function response(status: number, body?: unknown, origin?: string): HttpR
   }
 }
 
+export function retryResponse(body: { error: string; reason?: string }, origin?: string, seconds = 1): HttpResponseInit {
+  const reply = response(HTTP_STATUS.tooManyRequests, body, origin)
+  return { ...reply, headers: { ...reply.headers, 'Retry-After': String(seconds), 'Access-Control-Expose-Headers': 'Retry-After' } }
+}
+
 const DEFAULT_MAX_BODY_CHARS = 16_384
 
 export async function readBody(request: HttpRequest, maxLength = DEFAULT_MAX_BODY_CHARS): Promise<Record<string, unknown>> {
-  const raw = await request.text()
-  if (raw.length > maxLength) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Request too large.')
+  const raw = await readBoundedText(request, { maxChars: maxLength })
   let body: unknown
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid JSON.') }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new HttpError(HTTP_STATUS.badRequest, 'Expected an object.')

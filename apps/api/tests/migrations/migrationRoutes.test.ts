@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { adminMigrationHandler, databaseMigrationHandler, databaseMigrationRoute } from '../../src/migrations/migrationRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { HttpError } from '../../src/http/http.js'
@@ -7,10 +8,9 @@ import type { DatabaseMigration } from '../../src/migrations/migrationContract.j
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 const context = { error: vi.fn(), invocationId: '11111111-1111-1111-1111-111111111111' } as unknown as InvocationContext
-const request = (body: unknown, id = 'test-migration', origin?: string) => ({
-  method: 'POST', params: { migrationId: id }, headers: new Headers(origin ? { origin } : {}),
-  text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const request = (body: unknown, id = 'test-migration', origin?: string) => testRequest('POST', {
+  params: { migrationId: id }, headers: origin ? { origin } : {}, json: body,
+})
 
 function fixture() {
   const plan = { next: '111', operations: 1, outcome: 'ready' as const, counts: { pending: 1 }, diagnostics: { reason: 'pending' }, payload: { privateValue: 'private data' } }

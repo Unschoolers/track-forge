@@ -1,4 +1,5 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../src/http/http.js'
@@ -25,11 +26,10 @@ const cursor = 'b'.repeat(128)
 const context = { error: vi.fn() } as unknown as InvocationContext
 
 function request(method = 'GET', query = 'v=1', body = '', origin?: string, includeLightTrails = false): HttpRequest {
-  return {
-    method, query: new URLSearchParams(query),
-    headers: new Headers({ ...(origin ? { origin } : {}), ...(includeLightTrails ? { 'X-TrackForge-Shop': '2' } : {}) }),
-    text: async () => body,
-  } as unknown as HttpRequest
+  return testRequest(method, {
+    query, rawBody: body,
+    headers: { ...(origin ? { origin } : {}), ...(includeLightTrails ? { 'X-TrackForge-Shop': '2' } : {}) },
+  })
 }
 
 beforeEach(() => {
@@ -98,8 +98,8 @@ it('returns the committed public projection on retries using the authenticated r
   const gift = { key, status: 'claimed' }
   mocks.claim.mockResolvedValue(record)
   mocks.project.mockReturnValue(gift)
-  const post = request('POST', 'v=1', JSON.stringify({ key }))
   for (let attempt = 0; attempt < 2; attempt++) {
+    const post = request('POST', 'v=1', JSON.stringify({ key }))
     expect(await giftHandler(post, context)).toMatchObject({ status: 200, jsonBody: { gift } })
   }
   expect(mocks.claim).toHaveBeenCalledTimes(2)
@@ -155,10 +155,10 @@ it.each([[1, 410], [2, 404]])('uses the v%s contract for an expired or revoked g
 it('preserves v2 account deletion independently of gift eligibility', async () => {
   const deletion = new HttpError(410, 'This account is being deleted.')
   mocks.user.mockRejectedValueOnce(deletion)
-  const post = request('POST', 'v=2', JSON.stringify({ key }))
-  await expect(giftHandler(post, context)).resolves.toMatchObject({ status: 410, jsonBody: { error: deletion.message } })
+  const claim = () => giftHandler(request('POST', 'v=2', JSON.stringify({ key })), context)
+  await expect(claim()).resolves.toMatchObject({ status: 410, jsonBody: { error: deletion.message } })
   expect(mocks.claim).not.toHaveBeenCalled()
   mocks.claim.mockRejectedValueOnce(deletion)
-  await expect(giftHandler(post, context)).resolves.toMatchObject({ status: 410, jsonBody: { error: deletion.message } })
+  await expect(claim()).resolves.toMatchObject({ status: 410, jsonBody: { error: deletion.message } })
   expect(mocks.project).not.toHaveBeenCalled()
 })

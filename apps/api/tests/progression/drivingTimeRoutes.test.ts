@@ -1,4 +1,5 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { gamePrincipal } from '../../src/auth/auth.js'
 import { drivingTimeHandler } from '../../src/progression/drivingTimeRoutes.js'
@@ -13,7 +14,7 @@ vi.mock('../../src/infrastructure/backendException.js', () => ({ logBackendExcep
 const now = Date.UTC(2026, 11, 22)
 const context = {} as InvocationContext
 function request(body: unknown, origin = 'https://game.example', method = 'POST') {
-  return { method, headers: new Headers({ origin }), text: async () => JSON.stringify(body) } as HttpRequest
+  return testRequest(method, { headers: { origin }, json: body })
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.clearAllMocks() })
 

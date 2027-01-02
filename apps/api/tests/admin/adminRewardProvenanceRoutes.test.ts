@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { adminRewardProvenanceHandler } from '../../src/admin/adminRewardProvenanceRoutes.js'
 import { requireAccountNotDeleting } from '../../src/account/accountDeletionStore.js'
@@ -18,9 +19,8 @@ vi.mock('../../src/progression/repository.js', () => ({ readProgress: vi.fn() })
 vi.mock('../../src/progression/rewardProvenanceQuery.js', () => ({ listRewardProvenance: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN) => ({
-  method, headers: new Headers({ origin }), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN) =>
+  testRequest(method, { headers: { origin }, json: body })
 
 beforeEach(() => {
   vi.resetAllMocks()

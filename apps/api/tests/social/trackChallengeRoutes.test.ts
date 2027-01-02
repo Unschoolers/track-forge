@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../../src/domain/community/publicContentPolicy.js'
 import { trackChallengeHandler } from '../../src/social/trackChallengeRoutes.js'
 import { registeredGameUser } from '../../src/auth/auth.js'
@@ -19,9 +20,8 @@ vi.mock('../../src/social/trackChallengeStore.js', () => ({
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'test', googleClientId: 'test' }
 const context = {} as InvocationContext
 const notify = vi.fn<SocialNotificationPublisher>(async () => {})
-function request(body: Record<string, unknown>, messageId: string | undefined = 'message-id'): HttpRequest {
-  return { method: 'POST', headers: new Headers(), params: { messageId },
-    text: async () => JSON.stringify(body) } as unknown as HttpRequest
+function request(body: Record<string, unknown>, messageId = 'message-id'): HttpRequest {
+  return testRequest('POST', { params: { messageId }, json: body })
 }
 function setup() {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
