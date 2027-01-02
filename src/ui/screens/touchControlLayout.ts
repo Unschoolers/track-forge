@@ -62,6 +62,8 @@ export function layoutTouchControls(view: Controls, preferences: Preferences, la
     id, node: view[id], base: relativeBox(area, view[id]),
   }))
   const reserved: Box[] = []
+  const tools = minimap.parentElement?.querySelector<HTMLElement>('.drive-tools')
+  if (tools) reserved.push(relativeBox(area, tools))
   if (!minimap.hidden) reserved.push(relativeBox(area, minimap))
   if (!view.boostControl.hidden) reserved.push(relativeBox(area, view.boostControl))
   let placed = placeControls(area, targets, layout, reserved)

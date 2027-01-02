@@ -1,3 +1,4 @@
+import { PartyRound } from '../party/partyRound'
 import { isNearbyRoomOverlay } from './nearbyGaragePolicy'
 import { raceShopAppearance } from '@/application/race/raceShopAppearance'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
@@ -16,13 +17,20 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import type { Track } from '@/domain/model'
 import type { NearbyRace, NearbyStart } from './nearbyRace'
 
+type RoomStatus = ReturnType<NearbyRace['snapshot']> | undefined
+type NearbyOverlay = Extract<AppSnapshot['overlay'], { type: 'nearby' }>
+
+function connectedRace(status: RoomStatus) {
+  return status?.purpose === 'race' && ['hosting', 'waiting', 'preparing', 'lobby', 'staging'].includes(status.phase)
+}
+
 function nearbyRaceSetup(start: NearbyStart, preferences: Preferences): RaceSetup {
   const { track, car, laps, lighting, weather, gridSlot } = start
   const setup: RaceSetup = {
     car, laps, lighting, weather, difficulty: preferences.difficulty, mode: 'nearby',
     gridPositions: gridPositionsForPlayer(gridSlot),
   }
-  if (start.stockCup) return setup
+  if (start.stockCup || start.party) return setup
   if (!track.drift) return retuneRaceSetup(setup, preferences)
   return { ...setup, driftTrial: playerDriftTrial(track.drift.seconds, car, preferences) }
 }
@@ -91,7 +99,9 @@ export class NearbyGameCoordinator {
       this.nearbyQuestWinRecorded = false
       if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
       const { track, startsAt } = start
-      dependencies.raceSession.start(track, nearbyRaceSetup(start, this.state.preferences), startsAt)
+      const setup = nearbyRaceSetup(start, this.state.preferences)
+      const party = start.party && dependencies.nearby && new PartyRound(dependencies.nearby, start.party, start.gridSlot)
+      dependencies.raceSession.start(track, party ? { ...setup, party } : setup, startsAt)
       this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, cup: null, overlay: { type: 'none' }, notice: null })
     })
     this.unsubscribeNearbyCountdown = dependencies.nearby?.onCountdown((startsAt) => {
@@ -107,17 +117,22 @@ export class NearbyGameCoordinator {
         this.refreshNearbyOverlay(status)
         return
       }
-      if (status?.phase === 'lobby' && this.activeRace && this.showingRaceResults) {
-        this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
-        return
-      }
-      if (status?.phase !== 'idle' || !status.error || !this.inNearbyRace) return
-      if (this.state.overlay.type === 'results') {
-        this.dependencies.update({ ...this.state, notice: status.error })
-      } else {
-        this.leaveFailedRace(status.error)
-      }
+      this.refreshActiveRace(status)
     })
+  }
+
+  private refreshActiveRace(status: RoomStatus) {
+    if (!this.inNearbyRace || !status) return
+    if (status.phase === 'lobby') {
+      const party = this.dependencies.raceSession.snapshot()?.setup?.party
+      if (this.showingRaceResults || party?.state.phase === 'finished') {
+        this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
+      }
+      return
+    }
+    if (status.phase !== 'idle' || !status.error) return
+    if (this.showingRaceResults) this.dependencies.update({ ...this.state, notice: status.error })
+    else this.leaveFailedRace(status.error)
   }
 
   private handleNearbyGarageDisconnect(status: ReturnType<NearbyRace['snapshot']> | undefined): boolean {
@@ -287,16 +302,10 @@ export class NearbyGameCoordinator {
       return true
     }
     if (overlay.confirmLeave) {
-      const returnTo = overlay.leaveReturnTo === 'results' && this.dependencies.nearby?.snapshot().phase === 'lobby'
-        ? undefined : overlay.leaveReturnTo
-      this.dependencies.update({ ...this.state, overlay: returnTo ? { type: returnTo } : { type: 'nearby' } })
+      this.stayInRoom(overlay)
       return true
     }
-    const status = this.dependencies.nearby?.snapshot()
-    const connectedRace = status?.purpose === 'race' &&
-      (status.phase === 'hosting' || status.phase === 'waiting' || status.phase === 'preparing' ||
-        status.phase === 'lobby' || status.phase === 'staging')
-    if (connectedRace || (this.inNearbyRace)) {
+    if (this.inNearbyRace || connectedRace(this.dependencies.nearby?.snapshot())) {
       this.dependencies.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true } })
       return true
     }
@@ -304,14 +313,22 @@ export class NearbyGameCoordinator {
     return true
   }
 
+  private stayInRoom(overlay: NearbyOverlay) {
+    const { raceSession, nearby } = this.dependencies
+    const race = raceSession.snapshot()
+    const previous = race?.result ? 'results' : overlay.leaveReturnTo
+    const lobby = previous === 'results' || race?.setup?.party
+    const returnTo = lobby && nearby?.snapshot().phase === 'lobby' ? undefined : previous
+    this.dependencies.update({ ...this.state, overlay: returnTo ? { type: returnTo } : { type: 'nearby' } })
+  }
+
   recordNearbyQuestWin(): boolean {
     const { nearby } = this.dependencies
-    if (!this.dependencies.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
-        this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing') return false
-    const setup = this.dependencies.raceSession.snapshot().setup
-    if (setup?.driftTrial || !isNearbyQuestWin(nearby.standings())) return false
+    if (!this.dependencies.economyAvailable() || !nearby || this.nearbyQuestWinRecorded ||
+        !this.inNearbyRace || nearby.snapshot().phase !== 'racing') return false
+    const { party, driftTrial, car } = this.dependencies.raceSession.snapshot().setup ?? {}
+    if (party || driftTrial || !isNearbyQuestWin(nearby.standings())) return false
     this.nearbyQuestWinRecorded = true
-    const car = setup?.car
     this.dependencies.recordQuestActivity({ kind: 'race', activities: ['win'], ...(car ? { car } : {}) })
     return true
   }

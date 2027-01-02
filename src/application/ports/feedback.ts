@@ -3,6 +3,7 @@ import type { DriftBoostSnapshot } from '@/domain/race/driftBoost'
 import type { CountdownCue } from '@/domain/race/raceState'
 
 export const FEEDBACK_EVENT_TYPES = [
+  'horn',
   'ui',
   'countdown',
   'engine',
@@ -27,6 +28,7 @@ export type UiSound =
   | 'reward-charge' | 'reward-flip' | 'reward-avatar' | 'shop-unlock'
 
 export type FeedbackEvent =
+  | { readonly type: 'horn'; readonly volume: number }
   | { readonly type: 'countdown'; readonly cue: CountdownCue }
   | { readonly type: 'ui'; readonly emphasis: 'normal' | 'confirm' | 'danger'; readonly sound?: UiSound; readonly signal?: AbortSignal }
   | {

@@ -71,6 +71,14 @@ function raceResultTiming(track: Track, state: RaceState, splits: readonly RaceS
   return { routeKind: normalizeRouteKind(track.routeKind), splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1 }
 }
 
+export function countsDrivingTime(setup: RaceSetup): boolean {
+  return !setup.party && !isRaceTestDrive(setup) && setup.mode !== 'boost-practice'
+}
+
+function trainingGhost(setup: RaceSetup) {
+  return setup.cupTraining && setup.weeklyGhost ? { ghostTime: setup.weeklyGhost.time } : {}
+}
+
 function isPracticeOnlySetup(setup: RaceSetup): boolean {
   return Boolean(setup.cupTraining || setup.cupPractice || isRaceTestDrive(setup))
 }
@@ -101,10 +109,13 @@ export function createRaceResult(input: RaceResultInput): RaceResult | null {
     const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }
     const timing = raceResultTiming(track, state, splits)
     const unrecorded = { ...identity, newRecord: false, highScores: [] }
+    if (setup.party) return {
+      ...unrecorded, mode: 'nearby', playerTime: null, practiceOnly: true, playerPlace: setup.party.place, standings: [],
+    }
     if (isPracticeOnlySetup(setup)) {
       return {
         ...unrecorded, ...timing, practiceOnly: true,
-        ...(setup.cupTraining && setup.weeklyGhost ? { ghostTime: setup.weeklyGhost.time } : {}),
+        ...trainingGhost(setup),
         mode: setup.mode ?? 'normal',
         playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),
       }

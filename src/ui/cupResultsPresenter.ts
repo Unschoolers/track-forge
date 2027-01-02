@@ -11,6 +11,7 @@ import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import { hasAcceptedCommunityPolicy } from '@/application/progression/communityConsent'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
+import { partyResults } from './party/partyMenu'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
@@ -342,19 +343,24 @@ export class CupResultsPresenter {
       next: () => this.controller.dispatch({ type: 'next-cup-practice' }),
       exit: () => this.controller.dispatch({ type: 'go-home' }),
     })
-    const nearby = this.runtime.nearby
-    if (result.mode === 'nearby' && nearby) {
-      const results = createNearbyRaceResults(nearby, result, {
-        leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
-        race: () => this.controller.dispatch({ type: 'nearby-race-again' }),
-        selectTrack: () => this.controller.dispatch({ type: 'nearby-select-next-track' }),
-        downloadDiagnostics: () => this.ports.downloadNearbyDiagnostics(nearby, true),
-        equippedReactions: () => reactionGarageActions(this.controller, this.runtime.cloudProgress).read().equipped,
-      })
-      this.ports.setCleanup(results.cleanup)
-      return results.element
-    }
+    if (result.mode === 'nearby' && this.runtime.nearby) return this.renderNearbyResults(snapshot, result, this.runtime.nearby)
     return this.renderSoloResultsOverlay(state, snapshot, result)
+  }
+
+  private renderNearbyResults(snapshot: RaceSessionSnapshot, result: RaceResult, nearby: Parameters<typeof partyResults>[0]) {
+    const shared = {
+      leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
+      rematch: () => this.controller.dispatch({ type: 'nearby-race-again' }),
+    }
+    const party = snapshot.setup?.party
+    const board = party ? partyResults(nearby, party, shared) : createNearbyRaceResults(nearby, result, {
+      leave: shared.leave, race: shared.rematch,
+      selectTrack: () => this.controller.dispatch({ type: 'nearby-select-next-track' }),
+      downloadDiagnostics: () => this.ports.downloadNearbyDiagnostics(nearby, true),
+      equippedReactions: () => reactionGarageActions(this.controller, this.runtime.cloudProgress).read().equipped,
+    })
+    this.ports.setCleanup(board.cleanup)
+    return board.element
   }
 
   private raceAnalysisActions(state: AppSnapshot, snapshot: RaceSessionSnapshot) {

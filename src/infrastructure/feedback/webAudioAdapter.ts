@@ -556,6 +556,14 @@ function playImpact(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'landi
   else sink.playLanding(event.strength)
 }
 
+const HORN = { low: 405, high: 510, duration: .23, gain: .042 }
+function playHorn(sink: ToneSink, volume: number) {
+  const gain = HORN.gain * Math.min(1, Math.max(0, volume))
+  if (!(gain > 0)) return
+  sink.play(HORN.low, HORN.duration, gain, 'sawtooth')
+  sink.play(HORN.high, HORN.duration, gain, 'triangle')
+}
+
 function playOneShot(
   sink: ToneSink,
   event: Exclude<FeedbackEvent, { type: 'engine' | 'surface' | 'tire-slip' | 'rival' }>,
@@ -598,6 +606,7 @@ export class WebAudioAdapter implements FeedbackPort {
   handle(event: FeedbackEvent): void {
     if (!this.enabled || !this.unlocked || !this.sink || this.sink.muted) return
     switch (event.type) {
+      case 'horn': playHorn(this.sink, event.volume); break
       case 'engine':
         this.sink.setBoost?.(event.boost)
         this.sink.setEngine(event.car, event.speedRatio, event.throttle, event.cornering)
