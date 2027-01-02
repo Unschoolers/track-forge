@@ -88,6 +88,27 @@ describe('Arcade account boundary', () => {
     expect(posted).toEqual([{ action: 'submit', revision: card.revision, kind: card.kind, proof }])
   })
 
+  it('loads the selected course and board from one account-bound GET', async () => {
+    const { answer, client, posted, routes, rotate } = connection(driver)
+    const board = { revision: card.revision, entries: [] }
+    answer({ course: { ...card, level }, board })
+    await expect(client.opening(card)).resolves.toMatchObject({ level: { rules: level.rules }, board })
+    rotate()
+    await expect(client.opening(card)).rejects.toThrow('Account changed.')
+    expect(routes).toEqual(['arcade?kind=coin-rush&revision=revision1&board=with-course'])
+    expect(posted).toEqual([])
+  })
+
+  it('keeps a valid course when the combined board is unavailable or malformed', async () => {
+    const { answer, client } = connection(driver)
+    for (const board of [null, { revision: 'old', entries: [] }]) {
+      answer({ course: { ...card, level }, board })
+      await expect(client.opening(card)).resolves.toMatchObject({ level: { rules: level.rules }, board: null })
+    }
+    answer({ course: { ...card, revision: 'old', level }, board: null })
+    await expect(client.opening(card)).rejects.toThrow('The course has changed.')
+  })
+
   it('accepts verified builds on a shared board and rejects missing or overspent builds', () => {
     const result = { count: 3, timeMs: 2450, distance: 0 }
     const allocation = { speed: 6, acceleration: 5, handling: 5, braking: 4, offroad: 5 }

@@ -285,6 +285,8 @@ export async function readArcadeBoard(config: ApiConfig, course: ArcadeCourse, o
     parameters: [{ name: '@kind', value: 'arcade-best' }],
   }, { partitionKey: leaderboardId, maxItemCount: MAX_BOARD_ENTRIES }).fetchAll())
   const rows = resources.map(row => entry(row, owner, leaderboardId, course.kind))
+  const ownEntry = rows.find(row => row.mine)
+  if (ownEntry) return { revision: course.revision, entries: rows, best: publicScore(ownEntry) }
   const best = await readBest(config, leaderboardId, owner)
   if (best) entry(best, owner, leaderboardId, course.kind)
   return { revision: course.revision, entries: rows, ...(best ? { best: publicScore(best) } : {}) }

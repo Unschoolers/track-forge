@@ -39,6 +39,8 @@ The separate `wheeligans-playground` IndexedDB store uses the existing course co
 
 Studio checks the expected revision and Cosmos ETag. If a second admin window publishes first, refresh before making a new selection. Discovery reads names and revisions on Home with a short cache. Course and leaderboard reads check the publication again. A run already underway may finish locally, but can only post to its original live revision.
 
+On a normal opening, `GET /trackforge/arcade?kind=…&revision=…&board=with-course` returns the validated course and leaderboard together. A leaderboard failure returns a null board so players can still drive. An owner's validated top-ten entry supplies their best score. Other owners get a separate personal-best lookup. Course-only and `board=1` reads remain available. Deploy the API before the client and roll the client back first.
+
 ## Verified scores
 
 Each verified Arcade submission also checks the [daily and weekly medal targets](quests.md#drift-and-arcade), including scores below the personal best. The server uses the submission time and course revision. A retry from an earlier UTC day may update the leaderboard but skips current quest credit. The Arcade proof still contains only the existing driving data.

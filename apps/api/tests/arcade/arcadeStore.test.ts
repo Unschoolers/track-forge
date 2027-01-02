@@ -2,7 +2,7 @@ import type { ApiConfig } from '../../src/infrastructure/config.js'
 import { registeredPlayerName } from '../../src/auth/playerNames.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '../../../../src/domain/race/playerTuning.js'
-import { changeArcadePublication, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeDraft, readArcadeStudio, readPublishedArcadeDrafts, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
+import { ARCADE_PARTITION, changeArcadePublication, readArcadeBoard, readArcadeCatalog, readArcadeCourse, readArcadeDraft, readArcadeStudio, readPublishedArcadeDrafts, recordArcadeBest, stageArcade } from '../../src/arcade/store.js'
 
 vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_config: ApiConfig, name: ContainerName) => container(name) }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => config }))
@@ -14,6 +14,7 @@ type Row = Record<string, unknown> & { id: string; _etag?: string; draft?: { rev
 type ContainerName = 'inbox' | 'records'
 type BatchWrite = { operationType: 'Create' | 'Upsert' | 'Replace'; resourceBody: Row; ifMatch?: string }
 const rows: Record<ContainerName, Map<string, Row>> = { inbox: new Map(), records: new Map() }
+const pointRead = vi.fn<(name: ContainerName, id: string, partition: string) => void>()
 let nextEtag = 0
 const key = (partition: string, id: string) => `${partition}:${id}`
 
@@ -33,6 +34,7 @@ function container(name: ContainerName) {
     item(id: string, partition: string) {
       return {
         read: async () => {
+          pointRead(name, id, partition)
           const row = map.get(key(partition, id))
           if (!row) throw { statusCode: 404 }
           return { resource: structuredClone(row) }
@@ -95,6 +97,7 @@ function container(name: ContainerName) {
 
 beforeEach(() => {
   rows.inbox.clear(); rows.records.clear(); nextEtag = 0
+  pointRead.mockClear()
 })
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -111,7 +114,12 @@ it('keeps staged drafts private to the admin catalog and publishes a fresh immut
   if (!publication) throw new Error('Published Arcade card missing.')
   expect(publication).toMatchObject({ kind: 'time-bomb', name: draft.name })
   expect(publication?.revision).not.toBe(draft.revision)
+  pointRead.mockClear()
   expect(await readArcadeCourse(config, 'time-bomb', publication.revision)).toMatchObject({ level, name: draft.name })
+  expect(pointRead.mock.calls).toEqual([
+    ['inbox', 'arcade-catalog', ARCADE_PARTITION],
+    ['inbox', `time-bomb-${publication.revision}`, ARCADE_PARTITION],
+  ])
   await expect(changeArcadePublication(config, 'unpublish', 'time-bomb', null)).rejects.toMatchObject({ status: 409 })
   expect((await changeArcadePublication(config, 'unpublish', 'time-bomb', publication.revision)).live).toEqual([])
   await expect(readArcadeCourse(config, 'time-bomb', publication.revision)).rejects.toMatchObject({ status: 404 })
@@ -222,11 +230,13 @@ it('returns at most ten entries and keeps the viewer’s personal best separate 
   for (let index = 0; index < 12; index++) {
     await recordArcadeBest(config, course, `player-${index}`, { count: 0, timeMs: index === 0 ? 5000 : index * 100, distance: 0, car: 'blue' })
   }
+  pointRead.mockClear()
   const board = await readArcadeBoard(config, course, 'player-0')
   expect(board.entries).toHaveLength(10)
   expect(board.entries[0]).toMatchObject({ timeMs: 100, mine: false })
   expect(board.best).toEqual({ count: 0, timeMs: 5000, distance: 0, car: 'blue' })
   expect(JSON.stringify(board)).not.toContain('player-0')
+  expect(pointRead).toHaveBeenCalledExactlyOnceWith('records', expect.any(String), expect.any(String))
   expect(vi.mocked(registeredPlayerName)).toHaveBeenCalled()
 })
 
@@ -239,9 +249,11 @@ it('keeps one personal best and orders coin rush by count then time using a scal
   await recordArcadeBest(config, course, 'player-a', { count: 4, timeMs: 100, distance: 0, car: 'blue' })
   await recordArcadeBest(config, course, 'player-a', { count: 3, timeMs: 50, distance: 0, car: 'red' })
   await recordArcadeBest(config, course, 'player-b', { count: 5, timeMs: 500, distance: 0, car: 'blue' })
+  pointRead.mockClear()
   const board = await readArcadeBoard(config, course, 'player-a')
   expect(board.entries.map(item => [item.count, item.timeMs])).toEqual([[5, 500], [4, 100]])
   expect(board.best).toEqual({ count: 4, timeMs: 100, distance: 0, car: 'blue' })
+  expect(pointRead).not.toHaveBeenCalled()
 })
 
 it('keeps the winning car and tuning with the one best score and exposes only build fields', async () => {

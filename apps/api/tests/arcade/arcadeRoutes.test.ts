@@ -1,5 +1,6 @@
 import { HttpRequest, InvocationContext } from '@azure/functions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HttpError } from '../../src/http/http.js'
 
 const mocks = vi.hoisted(() => ({
   gameUser: vi.fn(), gamePrincipal: vi.fn(), registeredGameUser: vi.fn(), isRehearsalOwner: vi.fn(),
@@ -58,6 +59,39 @@ it('serves catalog, published course and board to authenticated game identities'
   expect((await arcadeHandler(request('GET', `kind=time-bomb&revision=${course.revision}`), context)).jsonBody).toEqual(course)
   expect((await arcadeHandler(request('GET', `kind=time-bomb&revision=${course.revision}&board=1`), context)).jsonBody).toEqual({ revision: course.revision, entries: [] })
   expect(mocks.gameUser).toHaveBeenCalledTimes(3)
+})
+
+it('serves a course and its board together after one authenticated course read', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const query = `kind=time-bomb&revision=${course.revision}&board=with-course`
+  const result = await arcadeHandler(request('GET', query), context)
+  expect(result).toMatchObject({ status: 200, jsonBody: { course, board: { revision: course.revision, entries: [] } } })
+  expect(mocks.gameUser).toHaveBeenCalledOnce()
+  expect(mocks.readArcadeCatalog).not.toHaveBeenCalled()
+  expect(mocks.readArcadeCourse).toHaveBeenCalledExactlyOnceWith(expect.anything(), course.kind, course.revision)
+  expect(mocks.readArcadeBoard).toHaveBeenCalledExactlyOnceWith(expect.anything(), course, 'guest_ab'.padEnd(39, '0'))
+})
+
+it('keeps the combined course readable when only its board is unavailable', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const log = vi.spyOn(context, 'error').mockImplementation(() => undefined)
+  mocks.readArcadeBoard.mockRejectedValueOnce(new Error('Records unavailable.'))
+  const result = await arcadeHandler(request('GET', `kind=time-bomb&revision=${course.revision}&board=with-course`), context)
+  expect(result).toMatchObject({ status: 200, jsonBody: { course, board: null } })
+  expect(log).toHaveBeenCalledWith('Arcade leaderboard unavailable', expect.any(String))
+  expect(mocks.readArcadeCourse).toHaveBeenCalledOnce()
+  expect(mocks.readArcadeBoard).toHaveBeenCalledOnce()
+})
+
+it('requires authentication and a still-published revision for the combined course read', async () => {
+  const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
+  const query = `kind=time-bomb&revision=${course.revision}&board=with-course`
+  mocks.gameUser.mockRejectedValueOnce(new HttpError(401, 'Unauthorized.'))
+  await expect(arcadeHandler(request('GET', query), context)).resolves.toMatchObject({ status: 401 })
+  expect(mocks.readArcadeCourse).not.toHaveBeenCalled()
+  mocks.readArcadeCourse.mockRejectedValueOnce(new HttpError(404, 'Arcade course not found.'))
+  await expect(arcadeHandler(request('GET', query), context)).resolves.toMatchObject({ status: 404 })
+  expect(mocks.readArcadeBoard).not.toHaveBeenCalled()
 })
 
 it('serves published draft generations only to the linked owner', async () => {

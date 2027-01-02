@@ -1,5 +1,5 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { isArcadeDraftKey, isArcadeKind, MAX_ARCADE_LABEL } from '../../../../src/domain/playground/arcade.js'
+import { isArcadeDraftKey, isArcadeKind, MAX_ARCADE_LABEL, type ArcadeCourse } from '../../../../src/domain/playground/arcade.js'
 import { periodIds } from '../../../../src/domain/progression/quests.js'
 import { registeredGameUser, gamePrincipal, gameUser } from '../auth/auth.js'
 import { recordArcadeQuest } from '../progression/featuredQuestProgress.js'
@@ -58,19 +58,35 @@ async function getPublishedDrafts(request: HttpRequest, origin: string | undefin
   return response(HTTP_STATUS.ok, { published: await readPublishedArcadeDrafts(config, owner) }, origin)
 }
 
-async function getArcade(request: HttpRequest, origin: string | undefined) {
+function boardMode(query: URLSearchParams) {
+  const board = single(query, 'board')
+  if (board !== undefined && board !== '1' && board !== 'with-course')
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Arcade board request.')
+  return board
+}
+
+async function readArcadeOpening(config: ApiConfig, course: ArcadeCourse, owner: string, context: InvocationContext) {
+  try {
+    return { course, board: await readArcadeBoard(config, course, owner) }
+  } catch (error) {
+    logBackendException(context, 'Arcade leaderboard unavailable', error)
+    return { course, board: null }
+  }
+}
+
+async function getArcade(request: HttpRequest, origin: string | undefined, context: InvocationContext) {
   const drafts = single(request.query, 'drafts')
   if (drafts !== undefined) return getPublishedDrafts(request, origin, drafts)
   const config = getConfig()
   const owner = await gameUser(request, config.googleClientId)
   const kind = single(request.query, 'kind')
   const revision = single(request.query, 'revision')
-  const board = single(request.query, 'board')
-  if (board !== undefined && board !== '1') throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Arcade board request.')
+  const board = boardMode(request.query)
   if (kind === undefined && revision === undefined && board === undefined)
     return response(HTTP_STATUS.ok, await readArcadeCatalog(config), origin)
   if (!isArcadeKind(kind) || !revision || !digest.test(revision)) throw new HttpError(HTTP_STATUS.badRequest, 'Choose a published Arcade revision.')
   const course = await readArcadeCourse(config, kind, revision)
+  if (board === 'with-course') return response(HTTP_STATUS.ok, await readArcadeOpening(config, course, owner, context), origin)
   return response(HTTP_STATUS.ok, board === '1' ? await readArcadeBoard(config, course, owner) : course, origin)
 }
 
@@ -123,7 +139,7 @@ export async function arcadeHandler(request: HttpRequest, context: InvocationCon
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(HTTP_STATUS.noContent, undefined, origin)
     if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Cloud service temporarily unavailable.')
-    if (request.method === 'GET') return await getArcade(request, origin)
+    if (request.method === 'GET') return await getArcade(request, origin, context)
     if (request.method === 'POST') return await postArcade(request, origin)
     throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
   } catch (error) {

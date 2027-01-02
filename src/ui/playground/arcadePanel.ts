@@ -84,7 +84,7 @@ export class ArcadePanel {
     const challenge = arcadeChallenge(card.name, geometry)
     const feedback = statusText('play-feedback')
     const standings = arcadeStandings(card.kind, state)
-    const check = verificationStatus(frame, card.name, () => { void load(true) })
+    const check = verificationStatus(frame, card.name, () => load(true))
     const layout = element('div', 'arcade-layout')
     standings.section.prepend(feedback)
     const main = element('div', 'arcade-main')
@@ -113,10 +113,23 @@ export class ArcadePanel {
       play.disabled = checking || !ready
     }
 
-    const load = this.standingsLoader({ selection, card, signal, standings, setCheck }, controller)
-    void load(false)
-    void client.course(card, signal).then(level => {
-      if (signal.aborted || !client.active()) return
+    function current() {
+      if (signal.aborted) return false
+      if (client.active()) return true
+      setCheck('expired')
+      return false
+    }
+
+    const load = this.verificationLoader({ selection, current, standings, setCheck }, controller)
+    const posting = load(false)
+    const opening = posting ? client.course(card, signal).then(level => ({ level, board: null })) : client.opening(card, signal)
+    function showBoard(board: ArcadeBoard | null) {
+      if (posting) return
+      if (board) standings.show(board)
+      else standings.showStatus('Leaderboard unavailable.')
+    }
+    void opening.then(({ level, board }) => {
+      if (!current()) return
       if (selection.result) {
         feedback.textContent = summary(level.rules, selection.result)
         feedback.dataset.tone = selection.result.outcome ?? ''
@@ -124,44 +137,43 @@ export class ArcadePanel {
       challenge.show(level)
       ready = level
       play.disabled = checking
+      showBoard(board)
     }, () => {
-      if (!signal.aborted) challenge.help.textContent = 'Course unavailable. Reopen Arcade for the latest courses.'
+      if (!current()) return
+      challenge.help.textContent = 'Course unavailable. Reopen Arcade for the latest courses.'
+      showBoard(null)
     })
     return mounted
   }
 
-  private standingsLoader({ selection, card, signal, standings, setCheck }: {
-    selection: Selection; card: ArcadeCard; signal: AbortSignal
+  private verificationLoader({ selection, current, standings, setCheck }: {
+    selection: Selection; current: () => boolean
     standings: ReturnType<typeof arcadeStandings>; setCheck: (status: CheckState) => void
   }, controller: Controller) {
     const { client } = this
-    const current = () => {
-      if (signal.aborted) return false
-      if (client.active()) return true
-      setCheck('expired')
-      return false
-    }
-    return async (again: boolean) => {
-      if (!current()) return
-      const verification = verifyArcadeScore(selection, client, again, () => {
-        if (client.active()) controller.dispatch({ type: 'refresh-cloud-gameplay' })
-      })
-      const posting = verification !== undefined
-      if (posting) setCheck('verifying')
+    async function observe(verification: Promise<ArcadeBoard>) {
       let board: ArcadeBoard
       try {
-        board = await (verification ?? client.board(card, signal))
+        board = await verification
       } catch (error) {
         if (!current()) return
-        if (posting) {
-          console.warn('Arcade verification failed.', error)
-          setCheck('failed')
-        } else standings.showStatus('Leaderboard unavailable.')
+        console.warn('Arcade verification failed.', error)
+        setCheck('failed')
         return
       }
       if (!current()) return
-      if (posting) setCheck('verified')
+      setCheck('verified')
       standings.show(board)
+    }
+    return (again: boolean) => {
+      if (!current()) return false
+      const verification = verifyArcadeScore(selection, client, again, () => {
+        if (client.active()) controller.dispatch({ type: 'refresh-cloud-gameplay' })
+      })
+      if (!verification) return false
+      setCheck('verifying')
+      void observe(verification)
+      return true
     }
   }
 }
