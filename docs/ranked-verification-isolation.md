@@ -2,7 +2,31 @@
 
 ## In-process admission
 
-The ranked HTTP routes share a two-request, fail-fast bulkhead before authentication, body parsing, Cosmos calls or replay work. OPTIONS, disabled features and invalid methods are handled before admission. A saturated process returns HTTP 429 without a waiting queue; the lease is released on all completed or failed operations. The separate worker cap and worker resource/time limits remain unchanged. The limit is per Node process, not global.
+Public ranked and owned ghost session creation share two admission slots per Node process. Proof requests use the existing registered proof budget of eight requests per process, with network and account limits. Both proof routes share the existing two replay slots with Cups. All three limits refuse excess work immediately. No request waits in an application queue.
+
+The server checks the authenticated player's stored session and canonical replay fingerprint first. A duplicate with a completed receipt returns it even when both replay slots are busy. For a new claim, the server authorizes the exact revision, reserves a slot, conditionally writes a lease with the observed ETag and verifies the replay. A competing write releases the slot and restarts the read. A refusal before the claim spends no verification attempt. The server releases the slot before checking the lease, committing the signed record and writing the receipt.
+
+Successful proof responses expose rounded milliseconds in `Server-Timing`. The metrics contain no account, session, proof or track identifiers.
+
+| Metric | Scope |
+| --- | --- |
+| `ranked-auth` | Identity resolution |
+| `ranked-ledger` | Session lookup, lease recheck and receipt persistence |
+| `ranked-authorize` | Load the authorized track revision |
+| `ranked-claim` | Conditional lease write |
+| `ranked-verify` | Verifier call, including worker startup and termination |
+| `ranked-slot` | Time holding a replay slot, including claim and verification |
+| `ranked-save` | Commit the verified result and signed ghost |
+
+A repeated stage accumulates across conditional conflicts. Missing stages did not run. Count the slot total only once. The production reservation fails fast on saturation. Offline simulations can measure waiting for their shared CPU separately from the actual replay.
+
+## Delivery after Submit
+
+A local finish stays private until the player chooses **Submit ranked time**. IndexedDB in the current app installation stores the original controls, public or owned scope, session descriptor and owner before the first upload. A write failure keeps the results screen retryable. An app update waits for the local save only. The store excludes tokens, credentials, account epochs and track files.
+
+Leaving results after saving detaches the view. Delivery continues with the original session. Recovery checks the active account on startup, reconnect, foreground and account changes. A new login for the same owner uses fresh credentials. A receipt from a different run cannot change the visible result.
+
+Temporary capacity, network and service errors schedule up to six staggered retries per delivery cycle. Each waits at least one second or the longer server delay, plus a random 25–100% of the current window (8, 16, 32, 60, 90 and 120 seconds). A pending proof survives the retry budget and can resume on a later lifecycle event. Only a receipt or a definitive ranked failure clears the matching proof. Deleting app storage can erase pending work. Recovery needs the original account and a valid session. The 15-minute claim deadline, three-claim limit and 60-second lease remain in force. A claim in progress at expiry can still finish. Its receipt remains readable until the server prunes the ledger entry.
 
 ## Production release gates
 
