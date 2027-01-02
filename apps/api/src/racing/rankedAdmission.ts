@@ -20,5 +20,5 @@ export class RankedAdmission {
   }
 }
 
-const RANKED_REQUEST_CAPACITY = 2
-export const rankedAdmission = new RankedAdmission(RANKED_REQUEST_CAPACITY)
+const RANKED_ISSUE_CAPACITY = 2
+export const rankedIssueAdmission = new RankedAdmission(RANKED_ISSUE_CAPACITY)

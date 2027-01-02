@@ -1,3 +1,4 @@
+import { RankedProofTiming } from '../../src/racing/rankedProofTiming.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { getConfig } from '../../src/infrastructure/config.js'
@@ -77,8 +78,8 @@ it('issues only the exact setup for the authenticated account and forwards the o
   const { issue, submit } = enabled()
   expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(201)
   expect(issue).toHaveBeenCalledExactlyOnceWith('111', trackId, revision, 'blue')
-  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 200, jsonBody: { leaderboardId: 'c'.repeat(64), timeMicros: 2_000_000 } })
-  expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof)
+  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 200, headers: { 'Server-Timing': expect.stringMatching(/^ranked-auth;dur=\d+$/) }, jsonBody: { leaderboardId: 'c'.repeat(64), timeMicros: 2_000_000 } })
+  expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof, expect.any(RankedProofTiming))
 })
 
 it('rejects client-supplied authority fields, invalid IDs and malformed or excessive bodies', async () => {
@@ -102,6 +103,9 @@ it.each(['public', 'owned'] as const)('preserves retry and rejection reasons for
   const handler = rankedSubmissionHandler('submit', scope)
   submit.mockRejectedValueOnce(new RankedProofHttpError(409, 'Verification already in progress.', 'verification-in-progress'))
   expect(await handler(request(proof), context)).toMatchObject({ status: 409, jsonBody: { reason: 'verification-in-progress' } })
+  submit.mockRejectedValueOnce(new RankedProofHttpError(429, 'Verification busy.', 'verification-busy'))
+  expect(await handler(request(proof), context)).toMatchObject({ status: 429,
+    headers: { 'Retry-After': '1', 'Access-Control-Expose-Headers': 'Retry-After' }, jsonBody: { reason: 'verification-busy' } })
   submit.mockRejectedValueOnce(new RankedProofHttpError(429, 'Quota reached.', 'attempts-exhausted'))
   const exhausted = await handler(request(proof), context)
   expect(exhausted).toMatchObject({ status: 429, jsonBody: { reason: 'attempts-exhausted' } })
@@ -125,33 +129,31 @@ it.each(['public', 'owned'] as const)('logs a verifier outage safely for the %s 
   expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain(sessionId)
 })
 
-it('sheds excess ranked traffic before authentication and releases capacity on failure', async () => {
+it('bounds issuance before authentication and leaves proof routes available independently', async () => {
   const { submit, issue } = enabled()
-  const releases: Array<() => void> = []
-  const receipt = { leaderboardId: 'c'.repeat(64), timeMicros: 2_000_000 }
-  submit.mockImplementationOnce(() => new Promise(resolve => releases.push(() => resolve(receipt))))
-  submit.mockImplementationOnce(() => new Promise((_resolve, reject) => releases.push(() => reject(new HttpError(503, 'Worker failed.')))))
-  const handler = rankedSubmissionHandler('submit')
-  const first = handler(request(proof), context)
-  const second = handler(request(proof), context)
+  const release = Promise.withResolvers<string>()
+  const fail = Promise.withResolvers<string>()
+  vi.mocked(gameUser).mockReturnValueOnce(release.promise).mockReturnValueOnce(fail.promise)
+  const handler = rankedSubmissionHandler('issue')
+  const first = handler(request(JSON.stringify(input)), context)
+  const second = handler(request(JSON.stringify(input)), context)
   try {
-    expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(429)
-    expect(await handler(request(proof), context)).toMatchObject({
+    expect(await handler(request(JSON.stringify(input)), context)).toMatchObject({
       status: 429, headers: { 'Retry-After': '1', 'Access-Control-Expose-Headers': 'Retry-After' }, jsonBody: { reason: 'verification-busy' },
     })
     expect(gameUser).toHaveBeenCalledTimes(2)
     expect(issue).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(releases).toHaveLength(2))
-    releases[1]?.()
+    expect((await rankedSubmissionHandler('submit')(request(proof), context)).status).toBe(200)
+    expect(submit).toHaveBeenCalledOnce()
+    fail.reject(new HttpError(503, 'Authentication failed.'))
     expect((await second).status).toBe(503)
-    expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(201)
+    expect((await handler(request(JSON.stringify(input)), context)).status).toBe(201)
   } finally {
-    // Always drain the admitted requests, even when an assertion fails.
-    await vi.waitFor(() => expect(releases).toHaveLength(2))
-    for (const release of releases) release()
+    release.resolve('111')
+    fail.resolve('111')
     await Promise.all([first, second])
   }
-  expect((await first).status).toBe(200)
+  expect((await first).status).toBe(201)
 })
 
 it('uses owned revision proof routes independently of the public ranked switch', async () => {
@@ -164,7 +166,7 @@ it('uses owned revision proof routes independently of the public ranked switch',
   expect(ownedTrackRace).toHaveBeenCalledTimes(2)
   expect(publicRankedRace).not.toHaveBeenCalled()
   expect(issue).toHaveBeenCalledExactlyOnceWith('111', trackId, revision, 'blue')
-  expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof)
+  expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof, expect.any(RankedProofTiming))
 })
 
 
