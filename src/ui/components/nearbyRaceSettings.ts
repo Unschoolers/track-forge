@@ -1,4 +1,8 @@
-import { DEFAULT_HIDE_SECONDS, HIDE_TIMES, type PartySetup } from '@/domain/party/rules'
+import {
+  DEFAULT_FUSE_RANGE, DEFAULT_HIDE_SECONDS, DEFAULT_ROUND_SECONDS, FUSE_OPTIONS,
+  HUNT_TIMES, PARTY_TIMES, huntDuration, type PartySetup,
+} from '@/domain/party/timers'
+import { fuseCaption } from '../party/partyCopy'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { MAX_RACE_LAPS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { WEATHER_IDS, weatherDefinition } from '@/domain/race/weather'
@@ -38,13 +42,29 @@ function lapStepper(nearby: NearbyRace, laps: number, cup: boolean): HTMLElement
   return row
 }
 
-export function createHidingTimeSettings(nearby: NearbyRace, party: PartySetup): HTMLElement {
-  const settings = createUiSurface('section', 'nearby-rules nearby-hiding-time', 'dense')
-  settings.append(choices('Hiding time', 'hide-time', HIDE_TIMES, {
-    current: party.hideSeconds ?? DEFAULT_HIDE_SECONDS,
-    select: seconds => nearby.setHideSeconds(seconds),
+export function createPartyTimeSettings(nearby: NearbyRace, party: PartySetup, players: number): HTMLElement {
+  const settings = createUiSurface('section', 'nearby-rules nearby-party-times', 'dense')
+  settings.setAttribute('aria-label', 'Round timers')
+  const hide = party.mode === 'hide'
+  settings.append(choices(hide ? 'Paint & hide' : 'Round length', hide ? 'hide-time' : 'round-time', PARTY_TIMES, {
+    current: hide ? party.hideSeconds ?? DEFAULT_HIDE_SECONDS : party.roundSeconds ?? DEFAULT_ROUND_SECONDS,
+    select: seconds => nearby.setPartyTimer(hide ? 'hideSeconds' : 'roundSeconds', seconds),
     caption: seconds => `${seconds}s`,
   }))
+  if (hide) {
+    const current = party.huntSeconds ?? 'auto'
+    const label = current === 'auto' ? `Seeking time · ${huntDuration(party, players)}s` : 'Seeking time'
+    settings.append(choices(label, 'hunt-time', HUNT_TIMES, {
+      current, select: value => nearby.setPartyTimer('huntSeconds', value),
+      caption: value => value === 'auto' ? 'Auto' : `${value}s`,
+    }))
+  } else {
+    settings.append(choices('Fuse length', 'fuse', FUSE_OPTIONS, {
+      current: party.fuseRange ?? DEFAULT_FUSE_RANGE,
+      select: value => nearby.setPartyTimer('fuseRange', value),
+      caption: fuseCaption,
+    }))
+  }
   return settings
 }
 

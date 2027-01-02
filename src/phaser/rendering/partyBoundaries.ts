@@ -1,5 +1,5 @@
 import type Phaser from 'phaser'
-import type { ArenaBounds, PartyLayout } from '@/domain/party/arena'
+import type { ArenaBounds } from '@/domain/party/arena'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
 import { ZONE_CELL_SIZE } from '@/domain/track/sceneryZones'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
@@ -100,8 +100,8 @@ function boundaryAtlas(scene: Phaser.Scene, environment: TrackEnvironmentId, nig
   return atlas
 }
 
-/** Each edge is a multiple of two zone cells. Keep props on the solid side, under canopies. */
-export function partyBoundaries(scene: Phaser.Scene, layout: PartyLayout, environment: TrackEnvironmentId, night: boolean) {
+/** Draw the only solid boundary just outside the playing field. */
+export function partyBoundaries(scene: Phaser.Scene, bounds: ArenaBounds, environment: TrackEnvironmentId, night: boolean) {
   const atlas = boundaryAtlas(scene, environment, night)
   const images: Strip[] = []
   function edge(x: number, y: number, length: number, vertical: boolean) {
@@ -113,14 +113,11 @@ export function partyBoundaries(scene: Phaser.Scene, layout: PartyLayout, enviro
       images.push(strip)
     }
   }
-  function perimeter({ left, top, right, bottom }: ArenaBounds, inset: number) {
-    edge(left, top + inset, right - left, false)
-    edge(left, bottom - inset, right - left, false)
-    edge(left + inset, top, bottom - top, true)
-    edge(right - inset, top, bottom - top, true)
-  }
-  perimeter(layout.bounds, -ATLAS.inset)
-  for (const island of layout.islands) perimeter(island, ATLAS.inset)
+  const { left, top, right, bottom } = bounds
+  edge(left, top - ATLAS.inset, right - left, false)
+  edge(left, bottom + ATLAS.inset, right - left, false)
+  edge(left - ATLAS.inset, top, bottom - top, true)
+  edge(right + ATLAS.inset, top, bottom - top, true)
   return () => {
     for (const image of images) image.destroy()
     scene.textures.remove(atlas.key)

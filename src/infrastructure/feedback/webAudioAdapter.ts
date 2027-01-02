@@ -27,20 +27,21 @@ const CHAIN_WARNING = { seconds: 0.068, pitch: 1550, resonance: 1.2, gain: 0.065
 const JUMP_LANDING = { compressionGain: 0.06, decaySeconds: 0.055, tirePitchDrop: 210 }
 
 const END_GAIN = .0001
-const HORN_DURATION = .23
+const HORN_TIMING = { duration: .23, sustain: .13 } as const
 const HORN = {
   voices: [
-    { frequency: 405, duration: HORN_DURATION, type: 'sawtooth' },
-    { frequency: 510, duration: HORN_DURATION, type: 'triangle' },
+    { frequency: 405, ...HORN_TIMING, type: 'sawtooth' },
+    { frequency: 510, ...HORN_TIMING, type: 'triangle' },
   ],
   gain: .042,
-  stereoBias: .35,
+  stereoBias: .8,
   cutoff: { front: 9_000, rear: 650 },
 } as const
 
 interface Tone {
   readonly frequency: number
   readonly duration: number
+  readonly sustain?: number
   readonly type: OscillatorType
 }
 
@@ -51,6 +52,7 @@ function scheduleTone(context: AudioContext, output: AudioNode, tone: Tone, volu
   oscillator.type = tone.type
   const endsAt = startsAt + tone.duration
   gain.gain.setValueAtTime(volume, startsAt)
+  if (tone.sustain) gain.gain.setValueAtTime(volume, startsAt + tone.sustain)
   gain.gain.exponentialRampToValueAtTime(END_GAIN, endsAt)
   oscillator.connect(gain).connect(output)
   oscillator.start(startsAt)
@@ -77,14 +79,18 @@ function startSpatialHorn(
   // Rearward horns also lose brightness on speakers that sum the stereo output.
   const rear = Math.max(0, -direction.forward)
   filter.frequency.value = HORN.cutoff.front * (HORN.cutoff.rear / HORN.cutoff.front) ** rear
-  // Short horns can finish while the browser is still loading the HRTF data.
-  // Preserve the initial bearing even if the 3D stage starts out centered.
+  // Keep the main tone audible while the browser loads its HRTF data.
+  // Separate tones avoid phase cancellation between stereo and binaural playback.
   const balance = context.createStereoPanner()
   balance.pan.value = direction.right * HORN.stereoBias
-  filter.connect(panner).connect(balance).connect(output)
+  filter.connect(balance).connect(output)
+  panner.connect(output)
 
   const startsAt = context.currentTime
-  const voices = HORN.voices.map(tone => scheduleTone(context, filter, tone, volume, startsAt))
+  const voices = [
+    scheduleTone(context, filter, HORN.voices[0], volume, startsAt),
+    scheduleTone(context, panner, HORN.voices[1], volume, startsAt),
+  ]
   let remaining = voices.length
   const release = () => {
     for (const { oscillator, gain } of voices) {

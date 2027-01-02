@@ -6,6 +6,10 @@ import { PartyRound } from '@/application/party/partyRound'
 import { createPartyArena } from '@/domain/party/arena'
 import { initialParty } from '@/domain/party/rules'
 import { EMPTY_PARTY_PAINT } from '@/domain/party/paint'
+import { createAppSnapshot, createUiPreferences } from '../fixtures/visualAppSnapshot'
+import { RaceInputController, inputForRaceFrame } from '@/phaser/input/raceInput'
+import { createRaceHud } from '@/ui/screens/raceHud'
+import { createPartyHeader } from '@/ui/party/partyHud'
 import { drivingTools } from '@/ui/party/drivingTools'
 import { partyEntry, partyResults } from '@/ui/party/partyMenu'
 import { paintPanel } from '@/ui/party/paintPanel'
@@ -30,8 +34,8 @@ function action(container: HTMLElement, name: string) {
   return requireFixture(container.querySelector<HTMLButtonElement>(`[data-action="${name}"]`))
 }
 
-function hider() {
-  const setup = { mode: 'hide', seed: 0, players: 2 } as const
+function hideGuest(seed = 0) {
+  const setup = { mode: 'hide', seed, players: 2 } as const
   const party = new NearbyParty({
     round: () => 1, slot: () => 1, host: () => false, now: () => 0, active: () => true, send: vi.fn(),
   })
@@ -83,10 +87,43 @@ describe('Party and driving controls', () => {
     session.destroy()
   })
 
-  it('uses the live camera and measured remote car for a honk, keeping our own horn centered', () => {
-    const { round, party } = hider()
+  it.each([0, 1])('shows both pedals and only our own marker for either role with seed %i', seed => {
+    const { round, party } = hideGuest(seed)
+    const { track } = createPartyArena(seed, 2)
     const session = createScenarioRace({ forTrack: () => [], record: () => true, removeTrack: () => true })
-    session.start(createPartyArena(0, 2).track, { mode: 'nearby', party: round, laps: 1, car: 'blue', difficulty: 'normal' })
+    session.start(track, { mode: 'nearby', party: round, laps: 1, car: 'blue', difficulty: 'normal' })
+    const preferences = createUiPreferences({ pedalMode: 'auto' })
+    const snapshot = createAppSnapshot(track, { mode: 'race', preferences })
+    const feedback = raceFeedback()
+    const peers = vi.spyOn(session, 'nearbyGhosts')
+    const controls = new RaceInputController()
+    const hud = createRaceHud(snapshot, session, controls, {
+      pause: vi.fn(), header: createPartyHeader.bind(null, feedback), audio: { feedback },
+    })
+    const map = requireFixture(hud.element.querySelector<HTMLElement>('.hide-minimap'))
+    expect(round.waiting).toBe(seed === 1)
+    expect(map.hidden).toBe(false)
+    expect(map.querySelectorAll('[data-zone]')).toHaveLength(4)
+    expect(map.querySelectorAll('circle')).toHaveLength(1)
+    expect(map.querySelector('[data-map-player]')).toBeTruthy()
+    expect(map.querySelector('[data-kind="finish"]')).toBeNull()
+    expect(peers).not.toHaveBeenCalled()
+    expect(action(hud.element, 'throttle').hidden).toBe(false)
+    expect(action(hud.element, 'brake').hidden).toBe(false)
+    expect(inputForRaceFrame(controls, snapshot, session.snapshot(), false).throttle).toBe(0)
+    controls.beginThrottle(1)
+    expect(inputForRaceFrame(controls, snapshot, session.snapshot(), false).throttle).toBe(1)
+    expect(preferences.pedalMode).toBe('auto')
+    hud.destroy()
+    session.destroy()
+    party.destroy()
+  })
+
+  it('lets the waiting seeker hear a remote horn with the live camera and measured car', () => {
+    const { round, party } = hideGuest(1)
+    expect(round.waiting).toBe(true)
+    const session = createScenarioRace({ forTrack: () => [], record: () => true, removeTrack: () => true })
+    session.start(createPartyArena(1, 2).track, { mode: 'nearby', party: round, laps: 1, car: 'blue', difficulty: 'normal' })
     const player = requireFixture(session.snapshot().state?.vehicles[0])
     const feedback = raceFeedback()
     const partyPose = vi.fn(() => ({
@@ -100,7 +137,7 @@ describe('Party and driving controls', () => {
     party.receive({ type: 'horn', slot: 0, round: 1, sequence: 1 }, 'host', true, undefined)
     expect(partyPose).toHaveBeenCalledExactlyOnceWith(0)
     expect(feedback.handle).toHaveBeenCalledExactlyOnceWith({
-      type: 'horn', volume: .5, direction: { right: expect.closeTo(0), forward: 1 },
+      type: 'horn', volume: .75, direction: { right: expect.closeTo(0), forward: 1 },
     })
     expect(party.sendHorn()).toBe(true)
     expect(feedback.handle).toHaveBeenLastCalledWith({ type: 'horn', volume: 1 })
@@ -110,7 +147,7 @@ describe('Party and driving controls', () => {
   })
 
   it('switches from erase to brush in one tap, samples a custom color and restores the last stroke', () => {
-    const { round, party } = hider()
+    const { round, party } = hideGuest()
     const done = vi.fn()
     const view = paintPanel(round, 'blue', done)
     expect(view.querySelectorAll('.paint-colors button')).toHaveLength(12)
@@ -138,7 +175,7 @@ describe('Party and driving controls', () => {
   })
 
   it('reveals surviving drivers only with the final snapshot', () => {
-    const { round, finish, party } = hider()
+    const { round, finish, party } = hideGuest()
     const nearby = new NearbyRace(nearbyTransportStub(), () => true)
     const actions = { leave: vi.fn(), rematch: vi.fn() }
     const early = partyResults(nearby, round, actions)

@@ -30,7 +30,7 @@ export class PartyDrive {
     const next = stepVehicle(car, input, this.surface, dt, {
       playerPhysics: state.playerPhysics, speedAssist: this.carrying && !state.playerPhysics ? CARRIER_ASSIST : undefined,
     })
-    const player = slide(next, constrainArenaPosition(this.layout, car, next))
+    const player = slide(next, constrainArenaPosition(this.layout, next))
     return { state: project(state, player, dt), events: [] }
   })
   private surface?: ReturnType<typeof getVehicleStepContext>

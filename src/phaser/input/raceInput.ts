@@ -3,12 +3,26 @@ import type { DriverInput } from '@/domain/race/raceState'
 import { DEFAULT_BINDINGS, keyboardAction, type DriveAction, type DriverBindings } from '@/application/controls/driverBindings'
 import type { RaceControlsPort, RaceDriverAction } from '@/application/ports/input'
 import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
-import type { RaceSessionPort } from '@/application/race/raceSession'
+import { racePedalMode } from '@/application/race/pedalMode'
+import type { AppSnapshot } from '@/application/appState'
+import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
 import type { SceneControllerPort } from '@/phaser/sceneControllerPort'
 
 /** Apply a local pedal preference before the input reaches the race engine. */
 export function inputForPedals(input: DriverInput, pedalMode: 'auto' | 'manual' | undefined): DriverInput {
   return pedalMode === 'manual' ? input : { ...input, throttle: 1 }
+}
+
+/** Consume each button edge once, retaining a pending boost until a simulation tick runs. */
+export function inputForRaceFrame(
+  controls: RaceControlsPort, app: AppSnapshot, race: RaceSessionSnapshot, boostPending: boolean,
+): DriverInput {
+  const requested = controls.consumeBoostRequest()
+  if (app.paused) return { steering: 0, throttle: 0, braking: false }
+  const pedals = racePedalMode(app.preferences.pedalMode, race.setup?.party?.state.mode)
+  const input = inputForPedals(controls.snapshot(), pedals)
+  if (race.setup?.mode !== 'boost-practice' || race.state?.paused || race.state?.phase !== 'running') return input
+  return { ...input, boostRequested: requested || boostPending }
 }
 
 type PointerState =

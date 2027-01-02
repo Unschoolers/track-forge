@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { constrainArenaPosition, createPartyArena, isArenaPosition, partyLayout } from '@/domain/party/arena'
 import { activeSceneryZones, activeTexturePaint } from '@/domain/track/environmentAppearance'
-import { zoneCellKey, zoneKindsForEnvironment } from '@/domain/track/sceneryZones'
+import { ZONE_CELL_SIZE, zoneCellKey, zoneKindsForEnvironment } from '@/domain/track/sceneryZones'
 import { decodeTexturePaint } from '@/domain/track/texturePaintCodec'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
@@ -31,13 +31,19 @@ describe('seeded party arenas', () => {
   it('projects unique zones and decodable texture chunks into the active theme', () => {
     const themes = new Set<string>()
     for (let seed = 0; seed < 35; seed++) {
-      const { track } = createPartyArena(seed, 2 + seed % 7)
+      const { track, islands } = createPartyArena(seed, 2 + seed % 7)
       themes.add(requireFixture(track.environmentId))
       const zones = activeSceneryZones(track)
       const kinds = zoneKindsForEnvironment(track.environmentId)
-      expect(zones.length).toBeGreaterThan(0)
+      const styles = new Map(zones.map(c => [zoneCellKey(c.x, c.y), c.kind]))
+      const centers = islands.map(lot => {
+        const x = (lot.left + lot.right) / 2 / ZONE_CELL_SIZE
+        const y = (lot.top + lot.bottom) / 2 / ZONE_CELL_SIZE
+        return requireFixture(styles.get(zoneCellKey(x, y)))
+      })
+      expect(new Set(centers).size).toBeGreaterThanOrEqual(4)
       expect(zones.every(cell => kinds.includes(cell.kind))).toBe(true)
-      expect(new Set(zones.map(c => zoneCellKey(c.x, c.y))).size).toBe(zones.length)
+      expect(styles.size).toBe(zones.length)
       const paint = activeTexturePaint(track)
       expect(paint.length).toBeGreaterThan(0)
       expect(decodeTexturePaint(paint)).toEqual(paint)
@@ -50,29 +56,37 @@ describe('seeded party arenas', () => {
     for (const count of [1, 2.25, 9]) expect(() => createPartyArena(0, count)).toThrow()
   })
 
-  it('keeps the open street connected around solid cores across seeds and player counts', () => {
+  it.each([2, 3, 4, 5, 6, 7, 8])('keeps all zone centers open and clear of the outer street with %i drivers', players => {
     for (let seed = 0; seed < 100; seed++) {
-      const layout = partyLayout(seed, 2 + seed % 7)
+      const layout = partyLayout(seed, players)
       const { right, bottom } = layout.bounds
+      expect(layout.islands).toHaveLength(players <= 6 ? 4 : players - 2)
       for (const lot of layout.islands) {
         expect(Math.max(Math.abs(lot.left), Math.abs(lot.right))).toBeLessThan(right - 96)
         expect(Math.max(Math.abs(lot.top), Math.abs(lot.bottom))).toBeLessThan(bottom - 96)
+        const x = (lot.left + lot.right) / 2
+        const y = (lot.top + lot.bottom) / 2
+        const points = [{ x, y }, { x: lot.left + 1, y }, { x, y: lot.bottom - 1 }]
+        expect(points.every(point => isArenaPosition(layout, point) && constrainArenaPosition(layout, point) === point)).toBe(true)
       }
     }
   })
 
-  it('slides along a wall, stops a crossing, permits backing away and clamps outer bounds', () => {
+  it('clamps only the outer edges and keeps the other axis free to slide', () => {
     const layout = partyLayout(0xffffffff, 2)
-    const { left, top, right, bottom } = requireFixture(layout.islands[0])
-    const y = (top + bottom) / 2
-    const start = { x: left - 1, y }
-    const hit = constrainArenaPosition(layout, start, { x: right + 1, y: y + 1 })
-    expect(hit).toEqual({ x: left, y: y + 1 })
-    expect(isArenaPosition(layout, hit)).toBe(true)
-    expect(isArenaPosition(layout, { x: left + 1, y })).toBe(false)
-    expect(isArenaPosition(layout, { x: NaN, y })).toBe(false)
-    expect(constrainArenaPosition(layout, hit, start)).toEqual(start)
-    const corner = { x: layout.bounds.left, y: layout.bounds.top }
-    expect(constrainArenaPosition(layout, corner, { x: -1e4, y: -1e4 })).toEqual(corner)
+    const { left, top, right, bottom } = layout.bounds
+    for (const x of [left, right]) {
+      for (const y of [top, bottom]) {
+        const corner = { x, y }
+        expect(isArenaPosition(layout, corner)).toBe(true)
+        expect(isArenaPosition(layout, { x: x * 2, y })).toBe(false)
+        expect(isArenaPosition(layout, { x, y: y * 2 })).toBe(false)
+        expect(constrainArenaPosition(layout, { x: x * 2, y: y * 2 })).toEqual(corner)
+        expect(constrainArenaPosition(layout, { x: x * 2, y: 20 })).toEqual({ x, y: 20 })
+        expect(constrainArenaPosition(layout, { x: 20, y: y * 2 })).toEqual({ x: 20, y })
+      }
+    }
+    expect(isArenaPosition(layout, { x: NaN, y: 0 })).toBe(false)
+    expect(isArenaPosition(layout, { x: 0, y: Infinity })).toBe(false)
   })
 })

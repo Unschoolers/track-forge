@@ -16,6 +16,7 @@ const MARK = { radius: 28, width: 3, alpha: .95, pulse: 7, motion: 2, shadow: 5 
 const HALF = .5
 const HEX = 16
 const CHANNEL_DIGITS = 2
+const SEEKER_DEPTH = WORLD_RENDER_DEPTH.upperVehicle + HALF
 const CUE_DEPTH = WORLD_RENDER_DEPTH.effect + 1
 type Body = Vector2 & { readonly car: CarId; readonly angle: number }
 type Sprite = { image: Phaser.GameObjects.Image; texture: Phaser.Textures.CanvasTexture; art: LivePaint; data?: string }
@@ -50,7 +51,7 @@ export class PartyRenderer {
     private readonly scene: Phaser.Scene, private readonly round: PartyRound, environment: TrackEnvironmentId,
     night: boolean, private readonly reducedMotion: boolean,
   ) {
-    this.releaseBoundaries = partyBoundaries(scene, round.layout, environment, night)
+    this.releaseBoundaries = partyBoundaries(scene, round.layout.bounds, environment, night)
     this.cues = scene.add.graphics().setDepth(CUE_DEPTH)
     if (round.state.mode === 'hide') {
       round.sample = (x, y, picked) => sample(scene, { x, y }, picked)
@@ -63,14 +64,16 @@ export class PartyRenderer {
     const pixel = canvasPoint(this.scene.game.canvas, { x: event.clientX, y: event.clientY })
     if (!pixel) return undefined
     const point = this.scene.cameras.main.getWorldPoint(pixel.x, pixel.y)
-    // Same depth for all cars. The last drawn opaque pixel wins, including overlapping seekers.
+    // A seeker covers hiders regardless of creation order. Only exposed pixels are tappable.
     let target: number | undefined
     for (const [slot, { image, art }] of this.bodies) {
       if (!image.visible) continue
       const local = image.getLocalPoint(point.x, point.y)
-      if (art.contains(local.x, local.y)) target = slot
+      if (!art.contains(local.x, local.y)) continue
+      if (this.round.state.seekers.includes(slot)) return undefined
+      target = slot
     }
-    if (target === undefined || this.round.state.seekers.includes(target)) return undefined
+    if (target === undefined) return undefined
     return { target, point: { x: point.x, y: point.y } }
   }
 
@@ -94,6 +97,8 @@ export class PartyRenderer {
       if (item.art.apply(data)) item.texture.refresh()
       item.data = data
     }
+    const depth = this.round.state.seekers.includes(slot) ? SEEKER_DEPTH : WORLD_RENDER_DEPTH.upperVehicle
+    if (item.image.depth !== depth) item.image.setDepth(depth)
     item.image.setPosition(car.x, car.y).setRotation(car.angle).setVisible(true)
   }
 

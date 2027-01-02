@@ -104,7 +104,7 @@ describe('PartyRound in a live race session', () => {
     session.destroy()
   })
 
-  it('keeps the seeker blind and parked, requires taps even on contact and ends exactly once', () => {
+  it('keeps the seeker blind and parked, allows an instant tap on first contact and ends exactly once', () => {
     const { session, player, round, pose, at, assertTransientFinish, messages } = sessionFixture(hide)
     const spawn = player()
     pose(1, spawn)
@@ -127,6 +127,56 @@ describe('PartyRound in a live race session', () => {
     expect(round.state.reveal).toBeUndefined()
     expect(messages.filter(m => m.type === 'party-state' && m.state.phase === 'finished')).toHaveLength(1)
     at(33)
+    assertTransientFinish()
+    session.destroy()
+  })
+
+  it('confirms a guest seeker’s uninterrupted overlap only on the host and ends once', () => {
+    const setup = { ...hide, players: 2, seed: 1 }
+    const host = sessionFixture(setup)
+    const guest = sessionFixture(setup, 1)
+    host.session.scheduleNearbyStart(0)
+    guest.session.scheduleNearbyStart(0)
+    for (const t of [30, 30.25, 30.5, 30.75, 30.999]) {
+      host.pose(1, host.player())
+      host.at(t)
+      expect(host.round.state.seekers).toEqual([1])
+      expect(host.round.state.reveal).toBeUndefined()
+    }
+    host.at(31)
+    for (const message of host.messages) guest.party.receive(message, 'host', true, undefined)
+    guest.at(31)
+    expect(guest.round.state).toEqual(host.round.state)
+    expect(guest.round.points).toBe(15)
+    expect(host.round.seeker).toBe(true)
+    host.assertTransientFinish()
+    guest.assertTransientFinish()
+    host.session.destroy()
+    guest.session.destroy()
+  })
+
+  it('keeps a measured hider at a generated zone center valid and confirms the winning tap', () => {
+    const setup = { mode: 'hide', seed: 0, players: 2, hideSeconds: 30 } as const
+    const { round, session, pose, at, player, assertTransientFinish } = sessionFixture(setup)
+    const arena = createPartyArena(setup.seed, setup.players)
+    const zone = requireFixture(arena.islands[0])
+    const zoneCenter = { x: (zone.left + zone.right) / 2, y: (zone.top + zone.bottom) / 2 }
+    const roundZone = requireFixture(round.layout.islands[0])
+
+    expect(roundZone).toEqual(zone)
+    pose(1, zoneCenter)
+    session.scheduleNearbyStart(0)
+    at(30)
+
+    expect(round.state.slots).toEqual([0, 1])
+    expect(round.state.seekers).toEqual([0])
+    expect(round.tap(1, zoneCenter)).toBe(true)
+    at(30.05)
+
+    expect(round.state).toMatchObject({ phase: 'finished', slots: [0, 1], seekers: [0, 1] })
+    expect(round.points).toBe(15)
+    expect(session.snapshot().result?.outcome).toBe('finished')
+    expect(player().finishedAt).toBeDefined()
     assertTransientFinish()
     session.destroy()
   })
@@ -216,7 +266,7 @@ describe('PartyRound in a live race session', () => {
     guest.session.destroy()
   })
 
-  it('scores parked and horn proximity for the host and locks paint on conversion', () => {
+  it('scores parking without a horn bonus for the host and locks paint on conversion', () => {
     const { round, party, at, player, pose, session } = sessionFixture({ ...hide, seed: 1 })
     const local = player()
     pose(1, { x: local.x + 80, y: local.y })
@@ -227,7 +277,7 @@ describe('PartyRound in a live race session', () => {
     expect(round.points).toBe(2)
     expect(party.sendHorn()).toBe(true)
     at(31.1)
-    expect(round.points).toBe(11)
+    expect(round.points).toBe(2)
     expect(round.tap(1, local)).toBe(false)
     party.receive({ type: 'party-tap', slot: 1, target: 0, x: local.x, y: local.y,
       round: 1, sequence: 1 }, 'guest', false, 1)
@@ -301,7 +351,7 @@ describe('PartyRound in a live race session', () => {
     pose(2, requireFixture(round.layout.spawns[2]))
     at(.1)
     at(.15)
-    at(8)
+    at(14)
     expect(round.state).toMatchObject({ blast: 1, carrier: 1, blastSlot: 0 })
     at(90)
     expect(round.state.phase).toBe('finished')

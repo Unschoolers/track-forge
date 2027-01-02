@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_BINDINGS, type DriverBindings } from '@/application/controls/driverBindings'
 import { RaceInputController, inputForPedals } from '@/phaser/input/raceInput'
+import { racePedalMode } from '@/application/race/pedalMode'
 import { steeringFromDrag } from '@/phaser/input/racePointer'
 
 function gamepadSample(steering: number, values: Record<number, number> = {}): Pick<Gamepad, 'axes' | 'buttons'> {
@@ -19,6 +20,20 @@ describe('RaceInputController', () => {
     expect(inputForPedals(input, 'auto').throttle).toBe(1)
     expect(inputForPedals(input, undefined).throttle).toBe(1)
     expect(inputForPedals(input, 'manual').throttle).toBe(0)
+  })
+
+  it('keeps Hide & Ride at rest until Gas is pressed even with auto acceleration saved', () => {
+    const controls = new RaceInputController()
+    const pedals = racePedalMode('auto', 'hide')
+    expect(inputForPedals(controls.snapshot(), pedals).throttle).toBe(0)
+    controls.beginThrottle(1)
+    expect(inputForPedals(controls.snapshot(), pedals).throttle).toBe(1)
+    controls.reset()
+    expect(inputForPedals(controls.snapshot(), pedals).throttle).toBe(0)
+    expect(racePedalMode(undefined, 'hide')).toBe('manual')
+    expect(racePedalMode('auto', 'potato')).toBe('auto')
+    expect(racePedalMode('auto', undefined)).toBe('auto')
+    expect(racePedalMode('manual', undefined)).toBe('manual')
   })
 
   it('holds throttle independently across keys and multiple pointers', () => {

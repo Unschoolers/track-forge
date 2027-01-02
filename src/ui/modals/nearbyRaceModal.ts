@@ -5,7 +5,7 @@ import { partyEntry } from '../party/partyMenu'
 import type { PreparationCars } from '@/ui/components/racePreparationLayout'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
-import { createHidingTimeSettings, createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
+import { createPartyTimeSettings, createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
@@ -104,7 +104,7 @@ function nearbyModalTitle({ phase, cup, canRematch, drift, party }: NearbyModalS
 }
 
 function nearbyModalSubtitle({ phase, cup, party, players }: NearbyModalSnapshot, track: string | undefined, room: string | null): string {
-  if (party?.mode === 'hide' && room) return `${room} · ${players}/${MAX_PLAYERS} players`
+  if (party && room) return `${room} · ${players}/${MAX_PLAYERS} players`
   if (phase === 'idle') return `Local racing · Up to ${MAX_PLAYERS} players`
   if (phase === 'lobby') return [track ?? 'Next race', room].filter(Boolean).join(' · ')
   return room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`)
@@ -120,7 +120,7 @@ function createNearbyModalFrame(
     ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
     : 'nearby-race-modal nearby-static-modal'
   const frame = createModalFrame(title, subtitle, close, className)
-  if (snapshot.party?.mode === 'hide') frame.overlay.classList.add('nearby-hide-room')
+  if (snapshot.party) frame.overlay.classList.add('nearby-party-room')
   return frame
 }
 
@@ -203,23 +203,22 @@ function hostingSummary({ purpose, track, players, drift, routeKind, cup, canRem
 
 function waitingMessage(players: number, mode: PartyMode | undefined) {
   if (players > 1) return 'Connecting players…'
-  return mode === 'hide' ? 'Waiting for another player…' : 'Waiting for at least one nearby player to join.'
+  return mode ? 'Waiting for another player…' : 'Waiting for at least one nearby player to join.'
 }
 
 function renderNearbyHosting(context: NearbyModalContext): void {
   const { frame, nearby, snapshot, connections } = context
   const { purpose, sharedCount, party } = snapshot
-  if (party?.mode === 'hide') frame.body.append(createHidingTimeSettings(nearby, party))
+  if (party) frame.body.append(createPartyTimeSettings(nearby, party, snapshot.players))
   appendNearbyHostAddress(frame, snapshot, connections)
   if (party?.mode === 'hide') frame.body.append(hideGuide('host'))
-  else frame.body.append(element('p', 'modal-subtitle', hostingSummary(snapshot)))
+  else frame.body.append(element('p', 'modal-subtitle', party ? partyBrief.potato : hostingSummary(snapshot)))
   if (purpose === 'share') {
     frame.body.append(element('p', 'modal-subtitle',
       `${sharedCount} friend${sharedCount === 1 ? '' : 's'} saved the track. Keep this screen open to share with more devices.`))
     return
   }
   if (!party) frame.body.append(createNearbyRaceSettings(nearby, snapshot))
-  if (party?.mode === 'potato') frame.body.append(element('p', 'modal-subtitle', partyBrief.potato))
   appendHostStart(context)
 }
 

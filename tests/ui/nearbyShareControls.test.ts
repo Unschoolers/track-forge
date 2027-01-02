@@ -54,7 +54,7 @@ function lobbyRace(overrides: Partial<ReturnType<NearbyRace['snapshot']>>) {
 }
 
 describe('Nearby sharing and rematch controls', () => {
-  it('shows the hiding time to everyone and lets only the host select it before opening the lobby', async () => {
+  it('shows both times to everyone and lets the host choose them independently before opening the lobby', async () => {
     const host = new NearbyRace(transport, () => true)
     onTestFinished(() => host.destroy())
     host.hostParty('hide', 'blue')
@@ -63,13 +63,18 @@ describe('Nearby sharing and rematch controls', () => {
     const buttons = modal.querySelectorAll<HTMLButtonElement>('[data-action^="nearby-hide-time-"]')
     expect(Array.from(buttons, button => button.textContent)).toEqual(['30s', '60s', '90s', '120s'])
     expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true')
+    const hunt = modal.querySelectorAll<HTMLButtonElement>('[data-action^="nearby-hunt-time-"]')
+    expect(Array.from(hunt, button => button.textContent)).toEqual(['Auto', '30s', '60s', '90s', '120s'])
+    expect(hunt[0]?.getAttribute('aria-pressed')).toBe('true')
     expect(host.setHideSeconds(61)).toBe(false)
+    requireFixture(hunt[4]).click()
     requireFixture(buttons[2]).click()
     const party = requireFixture(host.snapshot().party)
-    expect(party.hideSeconds).toBe(90)
+    expect(party).toMatchObject({ hideSeconds: 90, huntSeconds: 120 })
     const guest = lobbyRace({ role: 'guest', party })
     const view = createNearbyRaceModal(guest, nearbyActions())
-    expect(view.textContent).toContain('90s to hide')
+    expect(view.textContent).toContain('90s to hide · 120s to seek')
+    expect(view.querySelector('.nearby-party-times')).toBeNull()
     expect(view.querySelector('[data-action^="nearby-hide-time-"]')).toBeNull()
     expect(guest.setHideSeconds(30)).toBe(false)
   })
@@ -81,11 +86,12 @@ describe('Nearby sharing and rematch controls', () => {
     expect(modal.querySelector('.modal-header')?.textContent).toContain('Room 3058 · 1/8 players')
     const roles = modal.querySelectorAll('.hide-roles p')
     expect(roles[0]?.textContent).toContain('Paint your car')
-    expect(roles[1]?.textContent).toContain('Tap a hider’s car')
+    expect(roles[0]?.textContent).toContain('Honk to lure seekers')
+    expect(roles[1]?.textContent).toContain('Tap a hider’s car or stay on top of it for one second')
     const points = requireFixture(modal.querySelector<HTMLDetailsElement>('.hide-guide details'))
     expect(points.open).toBe(false)
     expect(points.querySelector('summary')?.textContent).toBe('How to score')
-    expect(Array.from(points.querySelectorAll('dd'), item => item.textContent)).toEqual(['1–2 per second', 'Up to 10', '15', '20'])
+    expect(Array.from(points.querySelectorAll('dd'), item => item.textContent)).toEqual(['1–2 per second', '15', '20'])
 
     const guest = lobbyRace({ role: 'guest', party })
     const lobby = createNearbyRaceModal(guest, nearbyActions())
@@ -97,12 +103,24 @@ describe('Nearby sharing and rematch controls', () => {
     expect(updated.querySelector<HTMLDetailsElement>('.hide-guide details')?.open).toBe(true)
   })
 
-  it('keeps hiding controls off the Hot Potato setup', () => {
-    const party = { mode: 'potato', seed: 4, players: 3 } as const
-    const host = lobbyRace({ phase: 'hosting', party })
+  it('lets the host set the Hot Potato round and fuse and shows both to guests', async () => {
+    const host = new NearbyRace(transport, () => true)
+    onTestFinished(() => host.destroy())
+    host.hostParty('potato', 'blue')
+    await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'))
     const modal = createNearbyRaceModal(host, nearbyActions())
     expect(modal.querySelector('[data-action^="nearby-hide-time-"]')).toBeNull()
     expect(modal.textContent).toContain('pass the bomb')
+    const fuses = modal.querySelectorAll<HTMLButtonElement>('[data-action^="nearby-fuse-"]')
+    expect(Array.from(fuses, button => button.textContent)).toEqual(['8–13s', '14–20s', '21–30s'])
+    expect(fuses[1]?.getAttribute('aria-pressed')).toBe('true')
+    requireFixture(fuses[2]).click()
+    requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-round-time-120"]')).click()
+    const party = requireFixture(host.snapshot().party)
+    expect(party).toMatchObject({ roundSeconds: 120, fuseRange: 'long' })
+    const view = createNearbyRaceModal(lobbyRace({ role: 'guest', party }), nearbyActions())
+    expect(view.textContent).toContain('120s round · 21–30s fuse')
+    expect(view.querySelector('.nearby-party-times')).toBeNull()
   })
 
   it('lets the host configure a rematch before starting it', () => {

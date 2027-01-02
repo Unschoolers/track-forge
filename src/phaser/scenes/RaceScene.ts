@@ -16,7 +16,7 @@ import { createCourseCones } from '@/phaser/rendering/courseConeSprites'
 import { createDriftRaceGround, createRaceGround, queueDriftRaceLoad, raceSceneryRenderer, renderRaceTrees } from '@/phaser/rendering/raceScenery'
 import { loadStudioSkin } from '@/presentation/loadStudioSkin'
 import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
-import { bindRaceDriverInput, inputForPedals } from '@/phaser/input/raceInput'
+import { bindRaceDriverInput, inputForRaceFrame } from '@/phaser/input/raceInput'
 import type { Track, Vector2 } from '@/domain/model'
 import type { DriftCourse } from '@/domain/race/driftCourse'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
@@ -796,21 +796,9 @@ export class RaceScene extends Phaser.Scene {
     if (!snapshot) return false
     const simulationSeconds = this.countdownDelta(frameSeconds, sessionBeforeAdvance)
     const boostPractice = sessionBeforeAdvance.setup?.mode === 'boost-practice'
-    const boostInputOpen = boostPractice && !snapshot.paused &&
-      !sessionBeforeAdvance.state?.paused && sessionBeforeAdvance.state?.phase === 'running'
-    if (!boostInputOpen) {
-      this.boostRequestPending = false
-      this.controls.consumeBoostRequest()
-    } else if (this.controls.consumeBoostRequest()) {
-      this.boostRequestPending = true
-    }
-    const input = snapshot.paused
-      ? { steering: 0, throttle: 0, braking: false }
-      : inputForPedals(this.controls.snapshot(), snapshot.preferences.pedalMode)
-    this.raceSession.advance(
-      simulationSeconds,
-      boostInputOpen ? { ...input, boostRequested: this.boostRequestPending } : input,
-    )
+    const input = inputForRaceFrame(this.controls, snapshot, sessionBeforeAdvance, this.boostRequestPending)
+    this.boostRequestPending = input.boostRequested === true
+    this.raceSession.advance(simulationSeconds, input)
     const sessionAfterAdvance = this.raceSession.snapshot()
     if (this.boostRequestPending && sessionAfterAdvance.state && sessionBeforeAdvance.state &&
       sessionAfterAdvance.state.tick > sessionBeforeAdvance.state.tick) {

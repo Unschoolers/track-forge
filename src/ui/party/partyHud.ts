@@ -2,6 +2,7 @@ import type { PartyRound } from '@/application/party/partyRound'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { element, createUiSurface } from '../dom'
+import { createHideMinimap } from '../components/raceMinimap'
 import { createHudChrome } from '../screens/raceHudHeader'
 import { createPartyFuse } from './partyFuse'
 import { setTextIfChanged } from '../screens/raceHudDom'
@@ -10,7 +11,7 @@ function role(round: PartyRound) {
   if (round.spectating) return 'WATCH'
   if (round.state.mode === 'potato') return round.state.carrier === round.local ? 'PASS IT!' : 'ESCAPE'
   if (round.waiting) return 'WAIT'
-  if (round.seeker) return 'TAP CARS'
+  if (round.seeker) return 'SEEK'
   return round.parked ? 'PARKED' : 'HIDE'
 }
 
@@ -20,7 +21,9 @@ function clock(seconds: number) {
 }
 
 export function createPartyHeader(feedback: FeedbackPort, session: Pick<RaceSessionPort, 'snapshot'>, pauseRace: () => void) {
-  const { hud, fps, pause, minimap } = createHudChrome(session, pauseRace)
+  const initial = session.snapshot().setup?.party
+  const arenaMap = initial?.state.mode === 'hide' ? createHideMinimap(initial.layout.bounds) : undefined
+  const { hud, fps, pause, minimap } = createHudChrome(session, pauseRace, arenaMap)
   const position = createUiSurface('div', 'hud-card race-position party-position', 'live')
   const timing = createUiSurface('div', 'hud-card race-timing', 'live')
   const objective = element('span', 'label')
@@ -34,7 +37,7 @@ export function createPartyHeader(feedback: FeedbackPort, session: Pick<RaceSess
   position.append(rank)
   timing.append(phase, time)
   hud.append(position, timing, pause, minimap.element, fps, notice)
-  const potato = session.snapshot().setup?.party?.state.mode === 'potato'
+  const potato = initial?.state.mode === 'potato'
   const updateFuse = potato ? createPartyFuse(hud, feedback) : undefined
   let previous = 0, until = 0
   function update(snapshot: RaceSessionSnapshot) {

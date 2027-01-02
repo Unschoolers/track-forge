@@ -36,10 +36,11 @@ it.each(['host', 'scores', 'lobby'])('uses the production Hide & Ride %s screen 
   if (!create) throw new Error('Missing Hide & Ride preview')
   const screen = create()
   try {
-    expect(screen.matches('.nearby-static-modal.nearby-hide-room')).toBe(true)
+    expect(screen.matches('.nearby-static-modal.nearby-party-room')).toBe(true)
     expect(screen.querySelectorAll('.hide-roles h3')).toHaveLength(2)
     expect(screen.querySelector('.hide-guide details')?.hasAttribute('open')).toBe(variant === 'scores')
     expect(screen.querySelectorAll('[data-action^="nearby-hide-time-"]')).toHaveLength(variant === 'lobby' ? 0 : 4)
+    expect(screen.querySelectorAll('[data-action^="nearby-hunt-time-"]')).toHaveLength(variant === 'lobby' ? 0 : 5)
   } finally {
     disposeMenu(screen)
   }

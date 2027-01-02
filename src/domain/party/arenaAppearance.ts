@@ -41,11 +41,15 @@ function fillSite(zones: ZoneCell[], lot: ZoneWorldBounds, apron: number, style:
 export function arenaAppearance(islands: readonly ZoneWorldBounds[], duel: boolean, random: () => number) {
   const environmentId = choose(ENVIRONMENTS, random)
   const kinds = zoneKindsForEnvironment(environmentId).filter(kind => kind !== 'spectators')
+  const available = [...kinds]
   const materials = textureMaterialsForEnvironment(environmentId)
   const sceneryZones: ZoneCell[] = []
   let texturePaint: TexturePaint = []
   for (const lot of islands) {
-    const kind = choose(kinds, random)
+    // Use each local scenery style once before any style repeats.
+    if (!available.length) available.push(...kinds)
+    const kind = choose(available, random)
+    available.splice(available.indexOf(kind), 1)
     const seed = Math.floor(random() * (MAX_ZONE_SEED + 1))
     fillSite(sceneryZones, lot, duel ? APRON.duel : APRON.party, { kind, seed })
     texturePaint = paintIsland(lot, choose(materials, random).id, texturePaint)

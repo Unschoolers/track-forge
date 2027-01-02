@@ -1,11 +1,11 @@
 import { EventBus } from '@/application/eventBus'
 import type { Vector2 } from '@/domain/model'
 import { isPartyPaint } from '@/domain/party/paint'
-import { HORN_LOCK_SECONDS, initialParty, isPartyCoordinate, isPartyState, type PartySetup, type PartyState, type PartyTap } from '@/domain/party/rules'
+import { initialParty, isPartyCoordinate, isPartyState, type PartySetup, type PartyState, type PartyTap } from '@/domain/party/rules'
 import { MAX_CONTROL_SEQUENCE, type Control, type PartyControl } from './controlProtocol'
 
-const MS_PER_SECOND = 1000
-export const HORN_COOLDOWN_MS = HORN_LOCK_SECONDS * MS_PER_SECOND
+export const HORN_COOLDOWN_MS = 2000
+const HORN_ARRIVAL_JITTER_MS = 150
 const PAINT_PERIOD_MS = 125
 
 type Paint = Extract<PartyControl, { type: 'party-paint' }>
@@ -33,7 +33,7 @@ export class NearbyParty {
   private readonly states = new EventBus<PartyState>()
   private readonly taps = new EventBus<PartyTap>()
   private readonly tapSequences = new Map<number, number>()
-  private readonly hornHistory = new Map<number, { sequence: number; at: number }>()
+  private readonly hornHistory = new Map<number, { sequence: number; nextAt: number }>()
   private readonly streams = new Map<number, PaintStream>()
   private current: PartyState | undefined
   private stateSequence = 0
@@ -138,8 +138,11 @@ export class NearbyParty {
     if (this.current && !this.current.slots.includes(message.slot)) return false
     const now = this.ports.now()
     const last = this.hornHistory.get(message.slot)
-    if (last && (message.sequence <= last.sequence || now - last.at < HORN_COOLDOWN_MS)) return false
-    this.hornHistory.set(message.slot, { sequence: message.sequence, at: now })
+    const jitter = origin === undefined ? 0 : HORN_ARRIVAL_JITTER_MS
+    if (last && (message.sequence <= last.sequence || now + jitter < last.nextAt)) return false
+    // An early arrival can play now, but cannot bring the next deadline forward.
+    const nextAt = Math.max(now, last?.nextAt ?? now) + HORN_COOLDOWN_MS
+    this.hornHistory.set(message.slot, { sequence: message.sequence, nextAt })
     if (!origin || this.ports.host()) this.ports.send(message, origin)
     this.horns.publish(message.slot)
     return true

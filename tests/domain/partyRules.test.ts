@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_HIDE_SECONDS, HIDE_TIMES, honkPoints, initialParty, isHideSeconds, isPartyState, PartyReferee, type PartyMode, type PartyPoses } from '@/domain/party/rules'
+import { DEFAULT_HIDE_SECONDS, HIDE_TIMES, initialParty, isHideSeconds, isPartyState, PartyReferee, type PartyMode, type PartyPoses } from '@/domain/party/rules'
 
 const slots = [0, 1, 2]
 function game(mode: PartyMode = 'hide', seed = 0) {
@@ -73,11 +73,10 @@ describe('Hide & Ride host referee', () => {
   it('grants points to the tapping seeker and preserves earlier hider points', () => {
     const round = game()
     const positions = line(0, 400, 40)
-    round.advance(30, slots, positions)
-    expect(round.honk(2, positions)).toBe(10)
+    for (let t = 30; t <= 31; t += .25) round.advance(t, slots, positions)
     expect(round.tap({ slot: 0, target: 1, x: 400, y: 0 }, positions)).toBe(true)
     expect(round.tap({ slot: 1, target: 2, x: 40, y: 0 }, positions)).toBe(true)
-    expect(round.state.scores.slice(0, 3)).toEqual([15, 15, 10])
+    expect(round.state.scores.slice(0, 3)).toEqual([15, 15, 2])
   })
 
   it('accepts taps only on the live hunt clock before timeout', () => {
@@ -112,29 +111,41 @@ describe('Hide & Ride host referee', () => {
     expect(round.state).toBe(hunt)
   })
 
-  it('uses synchronized horn time at both boundaries and applies an individual cooldown', () => {
+  it('needs a full hunt second on the same hider, scoring and recruiting exactly once', () => {
     const round = game()
-    const spread = line(0, 40, 400)
-    round.advance(30, slots, spread)
-    expect(round.honk(1, spread, 30.001)).toBe(10)
-    expect(round.honk(2, spread, 30.001)).toBe(2)
-    expect(round.honk(1, spread, 32)).toBe(0)
-    round.advance(31.99, slots, spread)
-    expect(round.honk(1, spread, 32.002)).toBe(10)
-    expect(round.honk(1, spread, Infinity)).toBe(0)
-    expect(round.honk(2, spread, 105)).toBe(0)
-    round.advance(90, slots, spread)
-    expect(round.honk(1, spread, 89.9)).toBe(0)
-    expect(round.advance(105, slots, spread).scores.slice(0, 3)).toEqual([0, 40, 22])
+    const onTop = line(0, 0, 500)
+    for (const t of [29, 29.75, 30, 30.25, 30.5, 30.75, 30.999]) {
+      expect(round.advance(t, slots, onTop).seekers).toEqual([0])
+    }
+    expect(round.advance(31, slots, onTop).seekers).toEqual([0, 1])
+    expect(round.tap({ slot: 0, target: 1, x: 0, y: 0 }, onTop)).toBe(false)
+    for (let t = 31.25; t <= 32.25; t += .25) round.advance(t, slots, line(0, 500, 500))
+    expect(round.state.phase).toBe('finished')
+    expect(round.state.scores.slice(0, 2)).toEqual([15, 15])
   })
 
-  it('rejects missing poses, contact, excessive distances and nonfinite signals', () => {
-    for (const d of [0, 36, Infinity, Number.NaN, 450, 451]) expect(honkPoints(d)).toBe(0)
+  it('starts over after separation, lost contact or a gap between host samples', () => {
     const round = game()
-    round.advance(30, slots, line(0))
-    expect(round.honk(1, line(0))).toBe(0)
-    expect(round.advance(32, slots, line(0)).seekers).toEqual([0])
-    expect(round.honk(1, line(0, 449))).toBe(1)
+    const onTop = line(0, 0, 500)
+    for (const t of [30, 30.25, 30.5, 30.75]) round.advance(t, slots, onTop)
+    round.advance(30.8, slots, line(0, 20, 500))
+    for (const t of [31, 31.25, 31.5, 31.75]) round.advance(t, slots, onTop)
+    round.advance(31.8, slots, line(0))
+    for (const t of [32, 32.25, 32.5, 32.75, 33.5, 33.75, 34, 34.25]) round.advance(t, slots, onTop)
+    expect(round.state.seekers).toEqual([0])
+    expect(round.advance(34.5, slots, onTop).seekers).toEqual([0, 1])
+  })
+
+  it('never combines different seekers’ time or counts a catch at the deadline', () => {
+    const round = game()
+    const positions = line(0, 500, 0)
+    round.advance(103, slots, positions)
+    expect(round.tap({ slot: 0, target: 1, x: 500, y: 0 }, positions)).toBe(true)
+    for (let t = 103.25; t < 104; t += .25) round.advance(t, slots, positions)
+    for (let t = 104; t <= 105; t += .25) round.advance(t, slots, line(500, 0, 0))
+    expect(round.state).toMatchObject({ phase: 'finished', seekers: [0, 1] })
+    expect(round.state.scores[1]).toBe(0)
+    expect(round.state.scores[2]).toBeGreaterThanOrEqual(20)
   })
 
   it('pays whole parked seconds only, using the lower tier when the seeker moves', () => {
@@ -165,7 +176,6 @@ describe('Hide & Ride host referee', () => {
     expect(round.state.seekers).toEqual([2])
     round.advance(30, [0, 1], line(0, 80, 0))
     expect(round.state.seekers).toEqual([0])
-    expect(round.honk(2, line(0, 80, 80))).toBe(0)
     const end = round.advance(105, slots, line(0, 80, 0))
     expect(end.slots).toEqual([0, 1])
     expect(end.scores.slice(0, 3)).toEqual([0, 20, 0])
@@ -182,7 +192,7 @@ describe('Hot Potato host referee', () => {
   })
 
   it('moves the fuse on contact, blocks an immediate return and keeps everyone playing', () => {
-    const round = game('potato')
+    const round = new PartyReferee({ mode: 'potato', players: 3, seed: 0, fuseRange: 'short' }, slots)
     expect(round.state.carrier).toBe(0)
     expect(round.advance(1, slots, line(0, 36, 2)).carrier).toBe(2)
     expect(round.advance(2.99, slots, line(0, 400, 0)).carrier).toBe(2)
@@ -191,7 +201,6 @@ describe('Hot Potato host referee', () => {
     expect(blast).toMatchObject({ blast: 1, blastSlot: 0, carrier: 1, slots, phase: 'fuse' })
     expect(blast.scores.slice(0, 3)).toEqual([-1, 0, 0])
     expect(round.advance(9.99, slots, line(0, 0, 0)).carrier).toBe(1)
-    expect(round.honk(1, line(0, 40, 400))).toBe(0)
   })
 
   it('reproduces the entire round after a host stall and never scores after the deadline', () => {
@@ -210,7 +219,7 @@ describe('Hot Potato host referee', () => {
   it('reassigns a dropped carrier and accepts a historical blast from a departed slot', () => {
     const round = game('potato', 2)
     expect(round.advance(round.state.fuse, slots, line()).blastSlot).toBe(2)
-    const next = round.advance(15, [0, 1], line())
+    const next = round.advance(21, [0, 1], line())
     expect(next.slots).toEqual([0, 1])
     expect(isPartyState(next)).toBe(true)
     const other = game('potato', 2)

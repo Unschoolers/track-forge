@@ -1,6 +1,6 @@
-import { DEFAULT_HIDE_SECONDS, type PartySetup } from '@/domain/party/rules'
+import { DEFAULT_FUSE_RANGE, DEFAULT_HIDE_SECONDS, DEFAULT_ROUND_SECONDS, huntDuration, type PartySetup } from '@/domain/party/timers'
 import { hideGuide } from '../party/hideGuide'
-import { partyBrief } from '../party/partyCopy'
+import { fuseCaption, partyBrief } from '../party/partyCopy'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { weatherDefinition } from '@/domain/race/weather'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -40,8 +40,10 @@ function lobbyFeedback(snapshot: LobbySnapshot): string {
 }
 
 function partyMetadata(party: PartySetup): string[] {
-  const info = party.mode === 'hide' ? `${party.hideSeconds ?? DEFAULT_HIDE_SECONDS}s to hide` : 'New arena each round'
-  return ['Unranked', 'Stock cars', info]
+  const timers = party.mode === 'hide'
+    ? [`${party.hideSeconds ?? DEFAULT_HIDE_SECONDS}s to hide`, `${huntDuration(party)}s to seek`]
+    : [`${party.roundSeconds ?? DEFAULT_ROUND_SECONDS}s round`, `${fuseCaption(party.fuseRange ?? DEFAULT_FUSE_RANGE)} fuse`]
+  return ['Unranked', 'Stock cars', ...timers]
 }
 
 function lobbyMetadata(snapshot: LobbySnapshot): string[] {
