@@ -1,3 +1,4 @@
+import { DEFAULT_HIDE_SECONDS, HIDE_TIMES, type PartySetup } from '@/domain/party/rules'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { MAX_RACE_LAPS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { WEATHER_IDS, weatherDefinition } from '@/domain/race/weather'
@@ -5,7 +6,7 @@ import { button, createUiSurface, element, labelGroup, setupChoice } from '@/ui/
 
 type Snapshot = ReturnType<NearbyRace['snapshot']>
 
-function choices<T extends string>(label: string, prefix: string, options: readonly T[], { current, select, caption }: {
+function choices<T extends string | number>(label: string, prefix: string, options: readonly T[], { current, select, caption }: {
   current: T
   select: (value: T) => void
   caption: (value: T) => string
@@ -35,6 +36,16 @@ function lapStepper(nearby: NearbyRace, laps: number, cup: boolean): HTMLElement
   value.setAttribute('aria-live', 'polite')
   row.append(element('h3', 'setup-label', cup ? 'Cup laps' : 'Laps'), step(-1), value, step(1))
   return row
+}
+
+export function createHidingTimeSettings(nearby: NearbyRace, party: PartySetup): HTMLElement {
+  const settings = createUiSurface('section', 'nearby-rules nearby-hiding-time', 'dense')
+  settings.append(choices('Hiding time', 'hide-time', HIDE_TIMES, {
+    current: party.hideSeconds ?? DEFAULT_HIDE_SECONDS,
+    select: seconds => nearby.setHideSeconds(seconds),
+    caption: seconds => `${seconds}s`,
+  }))
+  return settings
 }
 
 export function createNearbyRaceSettings(nearby: NearbyRace, snapshot: Snapshot): HTMLElement {

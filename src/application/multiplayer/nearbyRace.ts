@@ -275,6 +275,7 @@ export class NearbyRace {
   }
 
   setLaps(laps: number) { return this.settings.setLaps(laps, this.canRematch()) }
+  setHideSeconds(seconds: number) { return this.settings.setHideSeconds(seconds) }
   setLighting(lighting: LightingMode) { return this.settings.setLighting(lighting) }
   setWeather(weather: WeatherId) { return this.settings.setWeather(weather) }
   setMatchHostCar(enabled: boolean) { return this.settings.setMatchHostCar(enabled) }

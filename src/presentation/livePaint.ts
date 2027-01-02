@@ -23,12 +23,12 @@ const HISTORY_LIMIT = 16
 const HALF = .5
 const MIN_RADIUS = 1 / PAINT_COLUMNS
 const HEX = /^#[a-f0-9]{6}$/i
-const CAMO = { x: .42, y: .58, shear: .19, detail: .8 }
+const CAMO = { x: .42, y: .58, shear: .19, detail: .8, width: 64, height: 32 }
 
 function camouflage(grid: PaintGrid, secondary: number) {
   for (let i = 0; i < grid.cells.length; i++) {
-    const x = i % PAINT_COLUMNS
-    const y = Math.floor(i / PAINT_COLUMNS)
+    const x = i % PAINT_COLUMNS * CAMO.width / PAINT_COLUMNS
+    const y = Math.floor(i / PAINT_COLUMNS) * CAMO.height / PAINT_ROWS
     const wave = Math.sin(x * CAMO.x + y * CAMO.shear) + Math.cos(y * CAMO.y - x * CAMO.shear)
     if (wave + HALF * Math.sin((x + y) * CAMO.detail) > 0) grid.cells[i] = secondary
   }
@@ -65,6 +65,7 @@ export class LivePaint {
   }
 
   get canvas(): HTMLCanvasElement { return this.surface.canvas }
+  contains(x: number, y: number) { return this.surface.contains(x, y) }
   get canUndo(): boolean { return this.history.length > 0 }
 
   begin(brush: LiveBrush, x: number, y: number): boolean {

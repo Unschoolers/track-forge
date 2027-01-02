@@ -5,7 +5,7 @@ import { createVehiclePaintContext, vehiclePaintSource } from './vehiclePaintArt
 
 export type PaintCoverage = 'body-mask' | 'hide-camouflage'
 
-const CELL_WIDTH = 6
+const CELL_WIDTH = 4
 const WIDTH = PAINT_COLUMNS * CELL_WIDTH
 const RGBA = { stride: 4, green: 1, blue: 2, alpha: 3 }
 const FACTORY = -1
@@ -82,6 +82,14 @@ export class LivePaintSurface {
   }
 
   get canvas() { return this.context.canvas }
+
+  /** Texture-local pixels. All paint operations preserve the factory silhouette. */
+  contains(x: number, y: number): boolean {
+    const { width, height } = this.image
+    if (!(x >= 0 && x < width && y >= 0 && y < height)) return false
+    const index = Math.floor(y) * width + Math.floor(x)
+    return Boolean(this.source.factory[index * RGBA.stride + RGBA.alpha])
+  }
 
   update(grid: PaintGrid): boolean {
     let changed = false

@@ -1,5 +1,7 @@
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
+import { createPartyArena } from '@/domain/party/arena'
+import { DEFAULT_HIDE_SECONDS, type PartySetup } from '@/domain/party/rules'
 import type { CarId, Track } from '@/domain/model'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -35,16 +37,19 @@ const driftTrack = trackFromDriftLayout(circuit, 'Parking loop')
 
 /** Supply only the presentation state. No room is opened and no game is started. */
 class FixtureNearbyRace extends NearbyRace {
-  constructor(private readonly view: 'hosting' | 'lobby' | 'racing', readonly previewCourse: Track = track, private readonly stockCup = false) {
+  constructor(private readonly view: 'hosting' | 'lobby' | 'racing', readonly previewCourse: Track = track,
+    private readonly stockCup = false, private readonly partySetup?: PartySetup) {
     super(adapter, () => false, () => 0)
   }
 
   override snapshot(): ReturnType<NearbyRace['snapshot']> {
     const lobby = this.view === 'lobby'
+    const players = this.partySetup && !lobby ? 1 : racers.length
     return {
-      ...super.snapshot(), phase: this.view, role: 'host', room: 'Room 0421', track: this.previewCourse.name, drift: this.previewCourse.drift,
+      ...super.snapshot(), ...(this.partySetup ? { party: this.partySetup } : {}),
+      phase: this.view, role: 'host', room: 'Room 0421', track: this.previewCourse.name, drift: this.previewCourse.drift,
       routeKind: this.previewCourse.routeKind, lighting: 'night', laps: this.previewCourse.drift?.laps ?? 2,
-      players: racers.length, canStart: this.view === 'hosting', canRematch: this.view === 'racing',
+      players, canStart: this.view === 'hosting' && players > 1, canRematch: this.view === 'racing',
       cup: this.stockCup ? { index: 1, total: 3, finished: false, standings: [], nextTrack: null } : null,
       lobbyTrack: lobby ? this.previewCourse : undefined,
       lobbyPlayers: lobby ? racers.map(({ name, car }, slot) => ({ name, car, slot, accepted: slot > 0, choice: 0 })) : [],
@@ -64,8 +69,8 @@ function nearby(): HTMLElement {
   return onDispose(createNearbyRaceModal(race, actions, modes), () => race.destroy())
 }
 
-function lobby(course: Track = track, stockCup = false): HTMLElement {
-  const race = new FixtureNearbyRace('lobby', course, stockCup)
+function lobby(course: Track = track, stockCup = false, party?: PartySetup): HTMLElement {
+  const race = new FixtureNearbyRace('lobby', course, stockCup, party)
   const preferences = {
     playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: { speed: 8, acceleration: 6, handling: 4, braking: 5, offroad: 2 } },
     driftBuilds: { ...DEFAULT_DRIFT_BUILDS, blue: { steering: 8, rearGrip: 3, power: 7, braking: 2 } },
@@ -86,6 +91,16 @@ function results(showStandings = false, course: Track = track): HTMLElement {
   }, { leave: noop, race: noop, selectTrack: noop, downloadDiagnostics: actions.downloadDiagnostics })
   if (showStandings) activate(modal.element, 'nearby-open-standings')
   return onDispose(modal.element, () => { modal.cleanup(); race.destroy() })
+}
+
+function hideRoom(view: 'host' | 'scores' | 'lobby') {
+  const setup = { mode: 'hide', seed: 0, players: racers.length, hideSeconds: DEFAULT_HIDE_SECONDS } as const
+  const course = createPartyArena(setup.seed, setup.players).track
+  if (view === 'lobby') return lobby(course, false, setup)
+  const race = new FixtureNearbyRace('hosting', course, false, setup)
+  const modal = createNearbyRaceModal(race, actions)
+  if (view === 'scores') modal.querySelector('.hide-guide details')?.setAttribute('open', '')
+  return onDispose(modal, () => race.destroy())
 }
 
 function driftHosting() {
@@ -114,6 +129,9 @@ function driftHud() {
 export const nearbyMenus = {
   nearby,
   'nearby-lobby': () => lobby(),
+  'nearby-hide-host': () => hideRoom('host'),
+  'nearby-hide-scores': () => hideRoom('scores'),
+  'nearby-hide-lobby': () => hideRoom('lobby'),
   'nearby-cup-lobby': () => lobby(track, true),
   'nearby-drift-host': driftHosting,
   'nearby-drift-hud': driftHud,

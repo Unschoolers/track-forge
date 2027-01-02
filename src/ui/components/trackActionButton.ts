@@ -16,11 +16,14 @@ const actionPaths: Record<TrackActionIcon, string> = {
   more: 'M5 12h.1 M12 12h.1 M19 12h.1',
 }
 
+export function trackActionIcon(icon: TrackActionIcon) {
+  return outlineIcon([actionPaths[icon]], '1.9')
+}
+
 export function iconAction(label: string, icon: TrackActionIcon, action: string, invoke: () => void, variant = ''): HTMLButtonElement {
   const control = button('', action, invoke, `track-mini-button track-icon-action ${variant}`.trim())
   control.setAttribute('aria-label', label)
   control.title = label
-  const svg = outlineIcon([actionPaths[icon]], '1.9')
-  control.append(svg, element('span', undefined, label))
+  control.append(trackActionIcon(icon), element('span', undefined, label))
   return control
 }

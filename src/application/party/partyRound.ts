@@ -2,6 +2,7 @@ import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { partyLayout, isArenaPosition } from '@/domain/party/arena'
 import { PartyDrive } from '@/domain/party/drive'
 import { initialParty, PartyReferee, type PartyReveal, type PartySetup, type PartyState } from '@/domain/party/rules'
+import type { Vector2 } from '@/domain/model'
 import type { RaceStep } from '@/domain/race/raceEngine'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 
@@ -40,6 +41,7 @@ export class PartyRound {
     this.cleanups = [
       room.party.onState(state => { if (!this.referee && state.mode === setup.mode) this.current = state }),
       room.party.onHorn(slot => this.referee?.honk(slot, this.pose, room.synchronizedElapsed() ?? this.time)),
+      room.party.onTap(tap => this.referee?.tap(tap, this.pose, room.synchronizedElapsed() ?? this.time)),
       room.party.onPaint((slot, data) => { this.paints.set(slot, data) }),
     ]
   }
@@ -48,11 +50,16 @@ export class PartyRound {
   get spectating() { return !this.current.slots.includes(this.local) }
   get seeker() { return this.current.seekers.includes(this.local) }
   get waiting() { return this.seeker && this.current.phase === 'hiding' }
+  get canSeek() { return this.current.phase === 'hunt' && this.seeker && !this.spectating }
   get canPaint() {
     return this.current.mode === 'hide' && !this.seeker && !this.spectating && this.current.phase !== 'finished'
   }
   get points() { return this.current.scores[this.local] ?? 0 }
   get place() { return 1 + this.current.slots.filter(slot => (this.current.scores[slot] ?? 0) > this.points).length }
+
+  tap(target: number, point: Vector2) {
+    return this.canSeek && this.room.party.sendTap(target, point)
+  }
 
   sendPaint(data: string) {
     if (!this.canPaint) return

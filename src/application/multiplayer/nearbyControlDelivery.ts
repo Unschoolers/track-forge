@@ -36,7 +36,9 @@ async function waitForPartySend(operation: Promise<void>, cancellations: Set<() 
   }
 }
 
-function liveKey(message: LiveControl) { return `${message.type}:${message.slot}` }
+function liveKey(message: LiveControl) {
+  return message.type === 'party-tap' ? `${message.type}:${message.slot}:${message.target}` : `${message.type}:${message.slot}`
+}
 
 /** Sends reliable control messages, retaining existing generation and lobby-choice guards. */
 export class NearbyControlDelivery {
@@ -60,7 +62,8 @@ export class NearbyControlDelivery {
       for (const id of ids) this.ports.resultDelivery.deliver(id, message, 0)
       return
     }
-    if (message.type === 'reaction' || message.type === 'horn' || message.type === 'party-state' || message.type === 'party-paint') {
+    if (message.type === 'reaction' || message.type === 'horn' || message.type === 'party-state' ||
+        message.type === 'party-paint' || message.type === 'party-tap') {
       this.sendLive(ids, message)
       return
     }
@@ -92,7 +95,7 @@ export class NearbyControlDelivery {
       } else this.ports.fail('A nearby race message could not be sent.')
     })
   }
-  /** Each peer drains independently; one pending newest event per racer and kind. */
+  /** Each peer drains independently; retain only the newest pending event for each key. */
   private sendLive(ids: string[], message: LiveControl): void {
     const generation = this.ports.generation()
     if (generation !== this.liveGeneration) {
@@ -102,7 +105,10 @@ export class NearbyControlDelivery {
     for (const id of ids) {
       const queue = this.liveQueues.get(id)
       if (queue) {
-        queue.set(liveKey(message), message)
+        const key = liveKey(message)
+        // Preserve tap sequence order across targets when replacing a pending tap.
+        if (message.type === 'party-tap') queue.delete(key)
+        queue.set(key, message)
         this.ports.record('control', { kind: message.type, result: 'queued' })
         continue
       }

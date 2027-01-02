@@ -304,6 +304,8 @@ Run `npm run dev` and open `/qa/visual/menus/` on that server. Choose a screen o
 | `tablet-landscape` | 1180 × 820 |
 | `desktop` | 1440 × 900 |
 
+Use `nearby-hide-host`, `nearby-hide-scores` and `nearby-hide-lobby` for Hide & Ride. Always review static menus against the real session artwork and shared menu material. A bare modal on a solid background cannot show contrast over a car or scenery. The preview waits for the artwork to decode and checks that Multiplayer actually uses it before a capture can proceed.
+
 For batch review, install the project's Playwright Chromium once with `npx playwright install chromium` or set `TRACKFORGE_CHROMIUM_EXECUTABLE`. The runner starts and shuts down its own local Vite server.
 
 ```sh

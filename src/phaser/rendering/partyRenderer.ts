@@ -2,6 +2,7 @@ import type Phaser from 'phaser'
 import type { PartyRound } from '@/application/party/partyRound'
 import type { CarId, Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
+import { bindSeekerTap, type SeekerHit } from '../input/seekerTap'
 import { partyBoundaries } from './partyBoundaries'
 import type { RaceState } from '@/domain/race/raceState'
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
@@ -20,13 +21,18 @@ type Body = Vector2 & { readonly car: CarId; readonly angle: number }
 type Sprite = { image: Phaser.GameObjects.Image; texture: Phaser.Textures.CanvasTexture; art: LivePaint; data?: string }
 type Graphics = Phaser.GameObjects.Graphics
 
+function canvasPoint(canvas: HTMLCanvasElement, point: Vector2) {
+  const rect = canvas.getBoundingClientRect()
+  const x = (point.x - rect.left) * canvas.width / rect.width
+  const y = (point.y - rect.top) * canvas.height / rect.height
+  return x >= 0 && y >= 0 && x < canvas.width && y < canvas.height ? { x, y } : undefined
+}
+
 /** One pixel on deliberate eyedropper input. The HUD material never reads the scene. */
 function sample(scene: Phaser.Scene, point: Vector2, picked: (value: string) => void) {
-  const canvas = scene.game.canvas
-  const rect = canvas.getBoundingClientRect()
-  const x = Math.floor((point.x - rect.left) * canvas.width / rect.width)
-  const y = Math.floor((point.y - rect.top) * canvas.height / rect.height)
-  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return
+  const pixel = canvasPoint(scene.game.canvas, point)
+  if (!pixel) return
+  const x = Math.floor(pixel.x), y = Math.floor(pixel.y)
   scene.game.renderer.snapshotPixel(x, y, color => {
     if ('red' in color) picked(`#${[color.red, color.green, color.blue].map(c => c.toString(HEX).padStart(CHANNEL_DIGITS, '0')).join('')}`)
   })
@@ -36,7 +42,9 @@ export class PartyRenderer {
   private readonly cues: Graphics
   private readonly releaseBoundaries: () => void
   private readonly bodies = new Map<number, Sprite>()
+  private readonly releaseTap?: () => void
   private blast = 0
+  private destroyed = false
 
   constructor(
     private readonly scene: Phaser.Scene, private readonly round: PartyRound, environment: TrackEnvironmentId,
@@ -44,7 +52,26 @@ export class PartyRenderer {
   ) {
     this.releaseBoundaries = partyBoundaries(scene, round.layout, environment, night)
     this.cues = scene.add.graphics().setDepth(CUE_DEPTH)
-    round.sample = (x, y, picked) => sample(scene, { x, y }, picked)
+    if (round.state.mode === 'hide') {
+      round.sample = (x, y, picked) => sample(scene, { x, y }, picked)
+      this.releaseTap = bindSeekerTap(scene.game.canvas, event => this.pick(event), hit => round.tap(hit.target, hit.point))
+    }
+  }
+
+  private pick(event: PointerEvent): SeekerHit | undefined {
+    if (!this.round.canSeek) return undefined
+    const pixel = canvasPoint(this.scene.game.canvas, { x: event.clientX, y: event.clientY })
+    if (!pixel) return undefined
+    const point = this.scene.cameras.main.getWorldPoint(pixel.x, pixel.y)
+    // Same depth for all cars. The last drawn opaque pixel wins, including overlapping seekers.
+    let target: number | undefined
+    for (const [slot, { image, art }] of this.bodies) {
+      if (!image.visible) continue
+      const local = image.getLocalPoint(point.x, point.y)
+      if (art.contains(local.x, local.y)) target = slot
+    }
+    if (target === undefined || this.round.state.seekers.includes(target)) return undefined
+    return { target, point: { x: point.x, y: point.y } }
   }
 
   private create(slot: number, car: CarId): Sprite {
@@ -94,7 +121,7 @@ export class PartyRenderer {
     const scene = this.scene
     if (!scene.cameras.main.worldView.contains(position.x, position.y)) return
     void import('./timeBombBlast').then(({ partyBlast }) => {
-      if (scene.sys.isActive() && this.round.sample) partyBlast(scene, position)
+      if (scene.sys.isActive() && !this.destroyed) partyBlast(scene, position)
     }).catch(error => console.error('Could not render Party blast.', error))
   }
 
@@ -110,6 +137,8 @@ export class PartyRenderer {
   }
 
   destroy() {
+    this.destroyed = true
+    this.releaseTap?.()
     delete this.round.sample
     for (const { image, texture } of this.bodies.values()) {
       image.destroy()
