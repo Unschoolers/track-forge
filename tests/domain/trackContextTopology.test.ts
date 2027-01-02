@@ -1,3 +1,5 @@
+import { closedHairpin, nearbyCrossingPoints } from '../fixtures/domainScenarioGeometry'
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
@@ -12,18 +14,7 @@ import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack } from '@/domain/track/trackValidation'
 
-// A race-ready route with two crossing branches only 73 path samples apart.
-const points = [
-  { x: -84, y: -70, surface: 'street' },
-  { x: 84, y: 70, surface: 'street' },
-  { x: -84, y: 70, surface: 'street', structure: 'overpass' },
-  { x: 84, y: -70, surface: 'street' },
-  { x: 300, y: -70, surface: 'street' },
-  { x: 300, y: -300, surface: 'street' },
-  { x: -300, y: -300, surface: 'street' },
-  { x: -300, y: -70, surface: 'street' },
-  { x: -84, y: -70, surface: 'street' },
-] as const
+const points = nearbyCrossingPoints(true)
 const path = buildRoadPath(points, EMPTY_TERRAIN)
 const crossing = requireFixture(path.crossings.find(({ key }) => key === '0:2'))
 const noInput = { steering: 0, throttle: 0, braking: false }
@@ -37,13 +28,7 @@ function raceAtCrossing(lane: number, reversed: boolean) {
   const length = Math.hypot(next.x - point.x, next.y - point.y)
   const tx = (next.x - point.x) / length
   const ty = (next.y - point.y) / length
-  const base = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-    path,
-    playerCar: 'blue',
-    difficulty: 'normal',
-    laps: 3,
-    reversed,
-  })
+  const base = quarterCheckpointRace(path, 3, { reversed })
   const vehicle = {
     ...requireFixture(base.vehicles[0]),
     x: point.x - ty * lane,
@@ -63,6 +48,56 @@ function raceAtCrossing(lane: number, reversed: boolean) {
     vehicles: [vehicle],
     phase: 'running' as const,
     countdown: 0,
+  }
+}
+
+function sampleOverpassUnderside() {
+  const bridge = buildRoadPath(
+    [
+      { x: 0, y: 0, surface: 'street', structure: 'overpass' },
+      { x: 500, y: 0, surface: 'street' },
+    ],
+    EMPTY_TERRAIN,
+  )
+  const index = bridge.points.findIndex((point) => point.x > 240)
+  const point = requireFixture(bridge.points[index])
+  return { bridge, index, point }
+}
+
+function vehicleFallingAtOverpass(height: number, verticalVelocity: number) {
+  const bridge = buildRoadPath(
+    [
+      { x: -300, y: 16, surface: 'street', structure: 'overpass' },
+      { x: 300, y: 16, surface: 'street' },
+    ],
+    EMPTY_TERRAIN,
+  )
+  const index = bridge.points.findIndex((point) => point.x >= 16)
+  const point = requireFixture(bridge.points[index])
+  const base = createRace({
+    path: bridge,
+    playerCar: 'blue',
+    difficulty: 'normal',
+    laps: 3,
+  })
+  return {
+    ...base,
+    phase: 'running' as const,
+    countdown: 0,
+    vehicles: [
+      {
+        ...requireFixture(base.vehicles[0]),
+        x: point.x,
+        y: point.y,
+        z: height,
+        pathIndex: index,
+        grounded: false,
+        verticalVelocity,
+        vx: 0,
+        vy: 0,
+        speed: 0,
+      },
+    ],
   }
 }
 
@@ -98,7 +133,7 @@ describe('road branch continuity', () => {
     ], EMPTY_TERRAIN)
     const index = hairpin.points.findIndex((point) => point.segment === 0 && point.x > 100)
     const point = requireFixture(hairpin.points[index])
-    const base = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path: hairpin, playerCar: 'blue', difficulty: 'normal', laps: 3 })
+    const base = quarterCheckpointRace(hairpin, 3)
     let race = {
       ...base,
       phase: 'running' as const,
@@ -215,20 +250,7 @@ describe('road branch continuity', () => {
   it.each([false, true])(
     'tracks an inside lane around a close hairpin with small steps (reversed: %s)',
     (reversed) => {
-      const hairpin = buildRoadPath(
-        [
-          { x: 0, y: 0, surface: 'street' },
-          { x: 600, y: 0, surface: 'street' },
-          { x: 600, y: 50, surface: 'street' },
-          { x: 0, y: 50, surface: 'street' },
-          { x: -300, y: 50, surface: 'street' },
-          { x: -300, y: -150, surface: 'street' },
-          { x: -300, y: -300, surface: 'street' },
-          { x: 0, y: -300, surface: 'street' },
-          { x: 0, y: 0, surface: 'street' },
-        ],
-        EMPTY_TERRAIN,
-      )
+      const hairpin = closedHairpin()
       const count = hairpin.points.length
       const lanePoint = (index: number) => {
         const point = requireFixture(hairpin.points[index])
@@ -339,13 +361,7 @@ describe('road branch continuity', () => {
       for (const lane of [-10, 0, 10]) {
         const position = { x: point.x - ty * lane, y: point.y + tx * lane }
         const surface = path.roadSurface.at(index, position)
-        const base = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-          path,
-          playerCar: 'blue',
-          difficulty: 'normal',
-          laps: 3,
-          reversed,
-        })
+        const base = quarterCheckpointRace(path, 3, { reversed })
         let race = {
           ...base,
           phase: 'running' as const,
@@ -422,15 +438,7 @@ describe('road branch continuity', () => {
   })
 
   it('uses ground support below a deck when there is no lower road', () => {
-    const bridge = buildRoadPath(
-      [
-        { x: 0, y: 0, surface: 'street', structure: 'overpass' },
-        { x: 500, y: 0, surface: 'street' },
-      ],
-      EMPTY_TERRAIN,
-    )
-    const index = bridge.points.findIndex((point) => point.x > 240)
-    const point = requireFixture(bridge.points[index])
+    const { bridge, index, point } = sampleOverpassUnderside()
     const context = getVehicleStepContext(bridge, {
       ...point,
       z: 0,
@@ -443,21 +451,8 @@ describe('road branch continuity', () => {
   })
 
   it('resets an under-deck vehicle onto the elevated road', () => {
-    const bridge = buildRoadPath(
-      [
-        { x: 0, y: 0, surface: 'street', structure: 'overpass' },
-        { x: 500, y: 0, surface: 'street' },
-      ],
-      EMPTY_TERRAIN,
-    )
-    const index = bridge.points.findIndex((point) => point.x > 240)
-    const point = requireFixture(bridge.points[index])
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path: bridge,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
+    const { bridge, index, point } = sampleOverpassUnderside()
+    const race = quarterCheckpointRace(bridge, 3)
     const reset = resetVehicleToTrack(
       {
         ...requireFixture(race.vehicles[0]),
@@ -476,40 +471,7 @@ describe('road branch continuity', () => {
   })
 
   it('falls below the deck onto terrain without snapping upward', () => {
-    const bridge = buildRoadPath(
-      [
-        { x: -300, y: 16, surface: 'street', structure: 'overpass' },
-        { x: 300, y: 16, surface: 'street' },
-      ],
-      EMPTY_TERRAIN,
-    )
-    const index = bridge.points.findIndex((point) => point.x >= 16)
-    const point = requireFixture(bridge.points[index])
-    const base = createRace({
-      path: bridge,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
-    let race = {
-      ...base,
-      phase: 'running' as const,
-      countdown: 0,
-      vehicles: [
-        {
-          ...requireFixture(base.vehicles[0]),
-          x: point.x,
-          y: point.y,
-          z: 13,
-          pathIndex: index,
-          grounded: false,
-          verticalVelocity: -1,
-          vx: 0,
-          vy: 0,
-          speed: 0,
-        },
-      ],
-    }
+    let race = vehicleFallingAtOverpass(13, -1)
     let result = stepRace(race, noInput, 1 / 60, random)
     race = result.state as typeof race
     expect(requireFixture(race.vehicles[0]).z).toBeLessThan(13)
@@ -529,40 +491,7 @@ describe('road branch continuity', () => {
   })
 
   it('lands on the deck when falling from above it', () => {
-    const bridge = buildRoadPath(
-      [
-        { x: -300, y: 16, surface: 'street', structure: 'overpass' },
-        { x: 300, y: 16, surface: 'street' },
-      ],
-      EMPTY_TERRAIN,
-    )
-    const index = bridge.points.findIndex((point) => point.x >= 16)
-    const point = requireFixture(bridge.points[index])
-    const base = createRace({
-      path: bridge,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
-    let race = {
-      ...base,
-      phase: 'running' as const,
-      countdown: 0,
-      vehicles: [
-        {
-          ...requireFixture(base.vehicles[0]),
-          x: point.x,
-          y: point.y,
-          z: 25,
-          pathIndex: index,
-          grounded: false,
-          verticalVelocity: -20,
-          vx: 0,
-          vy: 0,
-          speed: 0,
-        },
-      ],
-    }
+    let race = vehicleFallingAtOverpass(25, -20)
     for (
       let frame = 0;
       frame < 30 && !requireFixture(race.vehicles[0]).grounded;

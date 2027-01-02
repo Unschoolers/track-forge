@@ -2,7 +2,7 @@ import { readStoredZip } from '@/infrastructure/export/readStoredZip'
 import { MAX_STORED_ZIP_BYTES, type ZipEntry } from '@/infrastructure/export/storedZip'
 import { saveNewLayeredRigDrafts } from '@/infrastructure/storage/layeredRigDraftStore'
 import { decodeWheelRig, MAX_LAYERED_RIG_BYTES, type LayeredRigPackage } from '@/presentation/racerMotion/layeredRigFormat'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { prepareLayeredRigArtwork } from './racerLayeredRigAssets'
 import type { RigArtworkOption } from './racerRigSources'
 import { rigError } from './racerRigWorkspace'
@@ -49,8 +49,7 @@ export function createLayeredRigImporter(actions: ImportActions) {
   file.type = 'file'
   file.accept = '.wheelrig,.zip,application/zip'
   file.hidden = true
-  const status = element('p', 'admin-status racer-rig-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status racer-rig-status')
   const action = button('Import rig or ZIP', 'layered-rig-import', () => file.click(), 'tf-menu-action')
   row.append(action, file)
   root.append(row, status)

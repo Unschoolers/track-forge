@@ -3,7 +3,7 @@ import type { AppSnapshot } from '@/application/appState'
 import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import { isCupRanking, cupPerformanceScore, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type SoloFixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive, statusText } from '@/ui/dom'
 import { playerTuningLabel } from '@/domain/race/playerTuning'
 import { formatRaceTime, formatMixedCupScore } from '@/ui/format'
 import { createRacerPortrait } from '@/ui/components/racerPortrait'
@@ -261,9 +261,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined,
 
 function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgressPort | undefined, connected: boolean, callbacks: { reset: () => void; request: () => Promise<void> }) {
   const { reset, request } = callbacks
-  const boards = element('div', 'cup-board-choices')
-  boards.setAttribute('role', 'group')
-  boards.setAttribute('aria-label', 'Cup championship')
+  const boards = labelGroup(element('div', 'cup-board-choices'), 'Cup championship')
   const boardChoices = ([
     [SOLO_WEEKLY_BOARD, 'Weekly'], ['curated-v2', 'Curated'], ['classic-v2', 'Classic'],
   ] as const).map(([value, label]) => {
@@ -284,8 +282,7 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
     load.hidden = busy || !connected || Boolean(state.current)
     for (const { value, choice } of boardChoices) {
       choice.disabled = busy
-      choice.classList.toggle('active', state.board === value)
-      choice.setAttribute('aria-pressed', String(state.board === value))
+      setChoiceActive(choice, state.board === value)
     }
     weekControls(busy)
   }
@@ -305,8 +302,7 @@ function createLeaderboardSelection(state: LeaderboardState, cloud: CloudProgres
 }
 
 function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgressPort | undefined, showEntrySafety: (entry: CupBoardEntry, trigger: HTMLButtonElement) => void) {
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const rows = element('ol', 'cup-track-list')
   rows.setAttribute('aria-label', 'World Cup top 25')
   const personal = createUiSurface('section', 'cup-personal-rank', 'artwork')
@@ -385,8 +381,7 @@ function createLeaderboardSafety(state: LeaderboardState, cloud: CloudProgressPo
   const owner = state.owner
   const safetyPanel = createUiSurface('section', 'cup-safety-panel')
   safetyPanel.hidden = true
-  const safetyStatus = element('p', 'modal-subtitle')
-  safetyStatus.setAttribute('role', 'status')
+  const safetyStatus = statusText('modal-subtitle')
   const managesBlocks = Boolean(cloud?.listBlockedCreators && cloud.unblockPublicCreator)
   const manage = button('Blocked racers', 'cup-manage-blocks', () => {
     if (!safetyPanel.hidden && safetyPanel.dataset.view === 'blocked') closeSafety(manage)

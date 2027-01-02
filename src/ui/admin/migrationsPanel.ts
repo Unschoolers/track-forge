@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createMigrationScanSummary, migrationJsonCopy, showMigrationCounts } from './migrationScanSummary'
 
 type Send = (route: string, body?: Record<string, unknown>) => Promise<unknown>
@@ -144,8 +144,7 @@ function migrationView() {
   const history = element('ul', 'admin-migration-history')
   archive.append(archiveLabel, history)
   const output = element('dl', 'admin-migration-counts')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const description = element('p', 'admin-muted', 'Inspect a reviewed migration before applying a batch. A fresh dry run is required after every write.')
   const controls = element('div', 'admin-actions')
   const diagnostics = createUiSurface('section', 'admin-migration-diagnostics', 'dense')

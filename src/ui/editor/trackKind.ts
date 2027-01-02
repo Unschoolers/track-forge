@@ -1,6 +1,6 @@
 import type { RouteKind } from '@/domain/model'
 import { ARCADE_KINDS } from '@/domain/playground/arcade'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { GAMES, type GameKind } from '@/ui/playground/catalog'
 import { createRaceIcon } from '@/ui/components/raceIcon'
@@ -16,9 +16,7 @@ export type PickTrack = (routeKind: RouteKind, game?: GameKind) => void
 
 function choices<T extends string>(label: string, options: readonly T[], selected: T,
   render: (option: T, control: HTMLButtonElement) => void, choose: (option: T) => void) {
-  const list = createUiSurface('div', 'track-kinds', 'dense')
-  list.setAttribute('role', 'group')
-  list.setAttribute('aria-label', label)
+  const list = labelGroup(createUiSurface('div', 'track-kinds', 'dense'), label)
   const controls = new Map<T, HTMLButtonElement>()
   const select = (id: T) => {
     for (const [key, control] of controls) control.setAttribute('aria-pressed', String(id === key))

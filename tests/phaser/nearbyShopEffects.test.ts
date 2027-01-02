@@ -1,4 +1,5 @@
-import { expect, it, vi } from 'vitest'
+import { createEffectGraphics } from '../fixtures/visualGraphics'
+import { expect, it } from 'vitest'
 import type Phaser from 'phaser'
 import { NEARBY_TIRE_ACTIVITY } from '@/application/multiplayer/raceWire'
 import { PAINT_COLORS } from '@/domain/progression/paintColors'
@@ -17,7 +18,7 @@ function frame(slot: number, x: number, sampleTimeMs: number, raised = false): N
 }
 
 function graphics() {
-  const draw = { lineStyle: vi.fn(), lineBetween: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn() }
+  const draw = createEffectGraphics()
   return { draw, layer: draw as unknown as Phaser.GameObjects.Graphics }
 }
 

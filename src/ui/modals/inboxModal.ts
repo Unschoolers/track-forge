@@ -12,7 +12,7 @@ import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { createRewardStatus } from '@/ui/components/rewardRow'
 import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { racerCardRarity } from '@/domain/progression/racerCards'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive, setupChoice, statusText } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIcon'
 import { createInboxChallengeReveal } from '@/ui/components/inboxChallengeReveal'
@@ -108,8 +108,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     friends.append(createSocialIcon('friends'), element('span', undefined, 'Friends'))
     frame.header.append(friends)
   }
-  const status = element('p', 'inbox-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('inbox-status')
   const list = createUiSurface('section', 'inbox-list', 'dense')
   list.setAttribute('aria-label', 'Messages')
   const abort = new AbortController()
@@ -151,13 +150,9 @@ function createInboxControls(frame: ReturnType<typeof createModalFrame>, state: 
   frame.header.append(headerActions)
   const all = button('Read & claim all', 'inbox-read-all', () => { void actions.completeAll() })
   all.setAttribute('aria-label', 'Mark messages read and claim message gifts')
-  const filters = createUiSurface('div', 'inbox-filters')
-  filters.setAttribute('role', 'group')
-  filters.setAttribute('aria-label', 'Filter messages')
-  const newMessages = button('Unread & gifts', 'inbox-filter-new', () => actions.selectFilter('new'), 'setup-choice active')
-  const allMessages = button('All', 'inbox-filter-all', () => actions.selectFilter('all'), 'setup-choice')
-  newMessages.setAttribute('aria-pressed', 'true')
-  allMessages.setAttribute('aria-pressed', 'false')
+  const filters = labelGroup(createUiSurface('div', 'inbox-filters'), 'Filter messages')
+  const newMessages = setupChoice('Unread & gifts', 'inbox-filter-new', () => actions.selectFilter('new'), true)
+  const allMessages = setupChoice('All', 'inbox-filter-all', () => actions.selectFilter('all'), false)
   filters.append(newMessages, allMessages)
   all.disabled = true
   more.hidden = true
@@ -292,10 +287,8 @@ function selectInboxFilter(context: InboxContext, next: InboxState['filter']): v
   const { state, alive, controls: { newMessages, allMessages } } = context
   if (state.busy || state.reveal || state.filter === next || !alive()) return
   state.filter = next
-  for (const [choice, selected] of [[newMessages, next === 'new'], [allMessages, next === 'all']] as const) {
-    choice.classList.toggle('active', selected)
-    choice.setAttribute('aria-pressed', String(selected))
-  }
+  setChoiceActive(newMessages, next === 'new')
+  setChoiceActive(allMessages, next === 'all')
   showInboxRows(context)
 }
 

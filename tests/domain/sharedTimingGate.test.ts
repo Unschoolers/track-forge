@@ -1,3 +1,4 @@
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it, vi } from 'vitest'
 import { ROAD_GEOMETRY } from '@/domain/config'
@@ -26,7 +27,7 @@ describe('shared checkpoint authority', () => {
     const fixture = createLaneScenarios().find(track => track.id === 'hairpin')
     if (!fixture) throw new Error('Missing hairpin fixture')
     const road = prepareLanePath(fixture)
-    const race = createRace({ path: road, playerCar: 'blue', difficulty: 'normal', laps: 1, recoveryCheckpoints: [0.25, 0.5, 0.75] })
+    const race = quarterCheckpointRace(road, 1)
     const car = requireFixture(race.vehicles[0])
     // Actual lane-check failure, seven to twelve samples before Start.
     const before = { ...car, player: false, x: -290.30348985865214, y: -119.33487130584501, pathIndex: 444, nextSector: 4 }
@@ -52,7 +53,7 @@ describe('shared checkpoint authority', () => {
     const fixture = createLaneScenarios().find(track => track.id === 'hairpin')
     if (!fixture) throw new Error('Missing hairpin fixture')
     const road = prepareLanePath(fixture)
-    const race = createRace({ path: road, playerCar: 'green', difficulty: 'normal', laps: 1, reversed, recoveryCheckpoints: [0.25, 0.5, 0.75] })
+    const race = quarterCheckpointRace(road, 1, { playerCar: 'green', reversed })
     const car = requireFixture(race.vehicles[0])
     const span = roadGateSpan(road, 0, ROAD_GEOMETRY.onRoadRadius)
     expect(span.max).toBeGreaterThan(ROAD_GEOMETRY.onRoadRadius)
@@ -96,7 +97,7 @@ describe('shared checkpoint authority', () => {
       cells: Array.from({ length: 32 }, (_, column) => ({ column, row: 1, kind: 'water' as const })),
     }
     const stage = buildRoadPath([street(0, 16), street(1_000, 16)], wetTerrain, undefined, 'point-to-point')
-    const race = createRace({ path: stage, routeKind: 'point-to-point', playerCar: 'blue', difficulty: 'hard', laps: 1, recoveryCheckpoints: [0.25, 0.5, 0.75] })
+    const race = quarterCheckpointRace(stage, 1, { routeKind: 'point-to-point', difficulty: 'hard' })
     const gate = race.timingGates?.[0]
     if (gate === undefined) throw new Error('Missing timing gate fixture')
     const geometry = roadGateGeometry(stage, gate)

@@ -5,7 +5,7 @@ import { openAddFriendDialog } from './addFriendDialog'
 import { createFriendProfileActions } from '@/ui/components/friendProfileActions'
 import { setLoadingOverlay } from '@/ui/components/loadingOverlay'
 import { createSocialIcon, createSocialMoreIcon } from '@/ui/components/socialIcon'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setChoiceActive, setupChoice, statusText } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 
 const challengeUnavailableMessages = {
@@ -51,10 +51,8 @@ function friendsView(ui: ReturnType<typeof createFriendsControls>, rows: ReturnT
   let items: readonly Friend[] = []
   function select(next: 'friends' | 'requests'): void {
     tab = next
-    tabs.friends.setAttribute('aria-pressed', String(next === 'friends'))
-    tabs.requests.setAttribute('aria-pressed', String(next === 'requests'))
-    tabs.friends.classList.toggle('active', next === 'friends')
-    tabs.requests.classList.toggle('active', next === 'requests')
+    setChoiceActive(tabs.friends, next === 'friends')
+    setChoiceActive(tabs.requests, next === 'requests')
     render()
   }
   function render(): void {
@@ -157,19 +155,14 @@ function createFriendsControls(frame: ReturnType<typeof createModalFrame>, actio
   headerActions.append(refresh, add)
   frame.header.append(headerActions)
   const listView = element('div', 'friends-list-view')
-  const group = createUiSurface('div', 'friends-tabs')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', 'Friends view')
-  const friends = button('Friends', 'friends-tab-friends', () => actions.select('friends'), 'setup-choice active')
-  const requests = button('Requests', 'friends-tab-requests', () => actions.select('requests'), 'setup-choice')
-  friends.setAttribute('aria-pressed', 'true')
-  requests.setAttribute('aria-pressed', 'false')
+  const group = labelGroup(createUiSurface('div', 'friends-tabs'), 'Friends view')
+  const friends = setupChoice('Friends', 'friends-tab-friends', () => actions.select('friends'), true)
+  const requests = setupChoice('Requests', 'friends-tab-requests', () => actions.select('requests'), false)
   group.append(friends, requests)
   const list = createUiSurface('section', 'friends-list', 'dense')
   list.setAttribute('aria-label', 'Friends and requests')
   listView.append(group, list)
-  const status = element('p', 'inbox-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('inbox-status')
   frame.body.append(listView, status)
   return { status, list, refresh, add, tabs: { friends, requests } }
 }

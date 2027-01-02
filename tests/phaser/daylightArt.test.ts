@@ -9,6 +9,21 @@ function source(width: number, height: number) {
   return image
 }
 
+function canvasFor(context: object) {
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) })
+  const canvas = document.createElement('canvas').getContext('2d')
+  if (!canvas) throw new Error('Missing test canvas')
+  return canvas
+}
+
+function rasterContext() {
+  return {
+    drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), globalCompositeOperation: 'source-over', globalAlpha: 1,
+    createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: vi.fn(),
+  }
+}
+
 describe('daytime ground and surface light', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -30,9 +45,7 @@ describe('daytime ground and surface light', () => {
     const context = { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), globalCompositeOperation: 'source-over', globalAlpha: 1 }
     const exposures: number[] = []
     context.drawImage.mockImplementation(() => { exposures.push(context.globalAlpha) })
-    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) })
-    const canvas = document.createElement('canvas').getContext('2d')
-    if (!canvas) throw new Error('Missing test canvas')
+    const canvas = canvasFor(context)
     const sheet = source(512, 1040)
     const shoulders = source(512, 1024)
     const art = daylightArt(environment, sheet, shoulders)
@@ -48,12 +61,9 @@ describe('daytime ground and surface light', () => {
   })
 
   it('bakes meadow tone into the ground only, preserving shoulders and actual scenery shadows', () => {
-    const putImageData = vi.fn()
-    const context = { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), globalCompositeOperation: 'source-over', globalAlpha: 1,
-      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }), putImageData }
-    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) })
-    const canvas = document.createElement('canvas').getContext('2d')
-    if (!canvas) throw new Error('Missing test canvas')
+    const context = rasterContext()
+    const { putImageData } = context
+    const canvas = canvasFor(context)
     const shoulders = source(512, 1024)
     const art = daylightArt('grass', source(512, 1040), shoulders)
     expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(shoulders, 0, 0, 128, 1024, 0, 0, 128, 1024)
@@ -76,9 +86,7 @@ describe('daytime ground and surface light', () => {
   it('matches the existing Meadow diffuse frame on a raised world tile, including negative coordinates', () => {
     const context = { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(), globalAlpha: 1,
       createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }), putImageData: vi.fn() }
-    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) })
-    const canvas = document.createElement('canvas').getContext('2d')
-    if (!canvas) throw new Error('Missing test canvas')
+    const canvas = canvasFor(context)
     const sheet = source(512, 1040), shoulders = source(512, 1024)
     const meadow = daylightArt('grass', sheet, shoulders)
     const city = daylightArt('cityscape', sheet, shoulders)
@@ -95,12 +103,9 @@ describe('daytime ground and surface light', () => {
   })
 
   it('keeps city road shoulders, bakes one paving wear field, and never draws the unattached cast shadows', () => {
-    const putImageData = vi.fn()
-    const context = { drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(), globalCompositeOperation: 'source-over', globalAlpha: 1,
-      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }), putImageData }
-    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) })
-    const canvas = document.createElement('canvas').getContext('2d')
-    if (!canvas) throw new Error('Missing test canvas')
+    const context = rasterContext()
+    const { putImageData } = context
+    const canvas = canvasFor(context)
     const sheet = source(512, 1040)
     const shoulders = source(512, 1024)
     const art = daylightArt('cityscape', sheet, shoulders)

@@ -1,12 +1,6 @@
 import { expect, it } from 'vitest'
 import { DriverRaceJournal, type CareerRaceDiagnostic } from '@/application/progression/driverRaceJournal'
-import type { KeyValueStore } from '@/application/ports/storage'
-
-function memory(): KeyValueStore {
-  const data = new Map<string, string>()
-  return { get: key => data.get(key) ?? null, set: (key, value) => { data.set(key, value); return true },
-    remove: key => data.delete(key) }
-}
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 function entry(index: number): CareerRaceDiagnostic {
   return { id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, at: index, course: 'v3:0123456789abcdef',
@@ -15,7 +9,7 @@ function entry(index: number): CareerRaceDiagnostic {
 }
 
 it('retains ten attempts after restart, updates by run and isolates accounts', () => {
-  const storage = memory()
+  const storage = memoryStorage()
   const journal = new DriverRaceJournal(storage)
   for (let index = 1; index <= 12; index++) journal.record('private-owner', entry(index))
   journal.record('private-owner', { ...entry(11), status: 'finish-unconfirmed' })
@@ -29,7 +23,7 @@ it('retains ten attempts after restart, updates by run and isolates accounts', (
 })
 
 it('reports failed persistence while retaining the current session diagnostic', () => {
-  const storage = { ...memory(), set: () => false }
+  const storage = { ...memoryStorage(), set: () => false }
   const journal = new DriverRaceJournal(storage)
   journal.record('owner', entry(1))
   expect(journal.history('owner')).toEqual({ recent: [entry(1)], storageError: 'write-failed' })

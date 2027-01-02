@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createEffectGraphics } from '../fixtures/visualGraphics'
 import { afterEach, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { type LampPost, renderLampPosts } from '@/phaser/rendering/lampPostRenderer'
@@ -147,7 +148,7 @@ it('uses one neutral atlas for all storm colors in WebGL', () => {
 it('aligns the halo with the bulb painted above the footing and stem', () => {
   const { scene, addImage } = lampScene()
   const lamp = post(false, 0)
-  const graphics = { fillStyle: vi.fn(), fillCircle: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn() }
+  const graphics = createEffectGraphics()
   createNightLampSprites(scene, [lamp], 1, 'desert', { stormNight: 'snow' })
   renderLampPosts(graphics as unknown as Phaser.GameObjects.Graphics, [lamp], true, 0xff9827)
 

@@ -1,5 +1,5 @@
 import { adminTime } from './adminTime'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import './market.css'
 import { adminSuccess } from './adminFeedback'
 import { adminIcon } from './adminIcons'
@@ -65,8 +65,7 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   const nextButton = button('Next', 'admin-market-next', () => { if (cursor) void load(cursor, 'next') }, 'tf-menu-action')
   nextButton.type = 'button'
   pagination.append(previous, pageLabel, nextButton)
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   root.append(form, feedback, status, results, pagination)
   let cursor: string | undefined
   let pageCursor: string | undefined

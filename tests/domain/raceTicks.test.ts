@@ -6,7 +6,7 @@ import {
   stepRaceTick,
   type RaceEvent,
 } from '@/domain/race/raceEngine'
-import { createRace } from '@/domain/race/raceFactory'
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { captureRaceSnapshot } from '@/domain/race/raceSnapshot'
 import type { RaceState } from '@/domain/race/raceState'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
@@ -21,13 +21,7 @@ const accelerate = { steering: 0, throttle: 1, braking: false }
 const coast = { steering: 0, throttle: 0, braking: false }
 
 function startingGrid() {
-  return createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-    path,
-    routeKind: 'point-to-point',
-    playerCar: 'blue',
-    difficulty: 'normal',
-    laps: 1,
-  })
+  return quarterCheckpointRace(path, 1, { routeKind: 'point-to-point' })
 }
 
 function runningRace(): RaceState {

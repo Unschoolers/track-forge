@@ -1,7 +1,7 @@
 import type { CupRivalChoice } from '@/application/appState'
 import { relationshipId, type Friend } from '@/domain/progression/friends'
 import { DEFAULT_VERIFIED_CUP_RIVAL, type VerifiedCupRival } from '@/domain/race/verifiedCupRival'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 
 export const cupRivalLabels = {
   nearest: 'Nearest faster racer',
@@ -17,8 +17,7 @@ function createFriendChoices(listFriends: ListFriends, select: (friend: Friend) 
   const panel = element('div', 'cup-rival-choices')
   panel.hidden = true
   const list = element('div', 'cup-rival-choices')
-  const status = element('p', 'cup-format-note')
-  status.setAttribute('role', 'status')
+  const status = statusText('cup-format-note')
   const retry = button('Retry friends', 'retry-cup-rival-friends', () => { void load() }, 'tf-menu-action')
   retry.hidden = true
   panel.append(list, status, retry)

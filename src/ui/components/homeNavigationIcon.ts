@@ -1,3 +1,5 @@
+import { outlineIcon } from '@/ui/components/outlineIcon'
+
 export type HomeNavigationIconKind = 'tracks' | 'quests' | 'discover' | 'editor' | 'garage' | 'shop' | 'collection' | 'inbox' | 'options'
 
 const iconMarkup: Record<HomeNavigationIconKind, string[]> = {
@@ -43,35 +45,14 @@ const heroMarkup: Record<HomeHeroIconKind, readonly { d: string; fill: string; s
   ],
 }
 
-function createHomeIcon(viewBox: string, className: string, strokeWidth: string): SVGSVGElement {
-  const namespace = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(namespace, 'svg')
-  svg.setAttribute('viewBox', viewBox)
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', strokeWidth)
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.classList.add(className)
-  return svg
-}
-
 export function createHomeNavigationIcon(kind: HomeNavigationIconKind): SVGSVGElement {
   const box = kind === 'options' ? '-1 0 26 28' : '0 0 24 24'
-  const svg = createHomeIcon(box, 'home-navigation-icon', kind === 'options' || kind === 'inbox' ? '1.8' : '1.5')
-
-  for (const pathData of iconMarkup[kind]) {
-    const path = document.createElementNS(svg.namespaceURI, 'path')
-    path.setAttribute('d', pathData)
-    svg.append(path)
-  }
-
-  return svg
+  const stroke = kind === 'options' || kind === 'inbox' ? '1.8' : '1.5'
+  return outlineIcon(iconMarkup[kind], stroke, 'home-navigation-icon', box)
 }
 
 export function createHomeHeroIcon(kind: HomeHeroIconKind): SVGSVGElement {
-  const svg = createHomeIcon('0 0 64 64', 'home-hero-icon', '2.4')
+  const svg = outlineIcon([], '2.4', 'home-hero-icon', '0 0 64 64')
   for (const shape of heroMarkup[kind]) {
     const path = document.createElementNS(svg.namespaceURI, 'path')
     path.setAttribute('d', shape.d)

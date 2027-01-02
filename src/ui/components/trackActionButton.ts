@@ -1,3 +1,4 @@
+import { outlineIcon } from '@/ui/components/outlineIcon'
 import { button, element } from '@/ui/dom'
 
 type TrackActionIcon = 'edit' | 'share' | 'nearby' | 'delete' | 'search' | 'publish' | 'filter' | 'refresh' | 'bookmark' | 'more' | 'favorite'
@@ -19,17 +20,7 @@ export function iconAction(label: string, icon: TrackActionIcon, action: string,
   const control = button('', action, invoke, `track-mini-button track-icon-action ${variant}`.trim())
   control.setAttribute('aria-label', label)
   control.title = label
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.9')
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  svg.setAttribute('aria-hidden', 'true')
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  path.setAttribute('d', actionPaths[icon])
-  svg.append(path)
+  const svg = outlineIcon([actionPaths[icon]], '1.9')
   control.append(svg, element('span', undefined, label))
   return control
 }

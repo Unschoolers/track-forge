@@ -2,7 +2,7 @@ import { sameShopKey, type ShopKey } from '@/domain/progression/shopCatalog'
 import {
   decodeShopConfig, decodeShopConfigWorkspace, MAX_SHOP_RATE, resolveOffer, type ShopConfig, type ShopConfigWorkspace,
 } from '@/domain/progression/shopOffers'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createShopStudioArtwork } from './artwork'
 import { createHistory, listingChanges } from './history'
 import { createPriceList } from './prices'
@@ -76,8 +76,7 @@ function createPreview() {
   const preview = createUiSurface('section', 'shop-studio-preview', 'dense')
   const at = datetime()
   const name = element('strong')
-  const terms = element('p', 'shop-studio-preview-terms')
-  terms.setAttribute('role', 'status')
+  const terms = statusText('shop-studio-preview-terms')
   const art = createShopStudioArtwork()
   preview.setAttribute('aria-label', 'Storefront preview')
   const sample = element('div', 'shop-studio-sample')
@@ -115,8 +114,7 @@ function readWorkspace(value: unknown): ShopConfigWorkspace {
 
 function createWorkspaceView(publish: () => Promise<void>, discard: () => Promise<void>) {
   const root = element('div', 'shop-studio')
-  const status = element('p', 'admin-status', 'Loading live terms…')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status', 'Loading live terms…')
   const actions = element('div', 'shop-studio-actions')
   const form = element('div', 'shop-studio-form')
   const history = element('div')

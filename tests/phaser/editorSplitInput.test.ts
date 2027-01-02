@@ -5,7 +5,8 @@ import type { EditorTool } from '@/domain/editor/editorGeometry'
 import type { TrackPoint } from '@/domain/model'
 import { recoveryCheckpointIndex } from '@/domain/track/recoveryCheckpoints'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { EditorInputController } from '@/phaser/input/editorInput'
+import type { EditorInputController } from '@/phaser/input/editorInput'
+import { createEditorInput } from '../fixtures/visualEditorInput'
 
 function straightStage(recoveryCheckpoints: readonly number[] = []) {
   const points: readonly TrackPoint[] = [0, 250, 500, 750, 1_000, 1_250].map(x => ({ x, y: 0, surface: 'street' }))
@@ -17,8 +18,8 @@ function splitEditor(initial = straightStage()) {
   let tool: EditorTool = 'split'
   const geometry = new TrackGeometryService()
   const dispatch = (command: EditorCommand) => { state = applyEditorCommand(state, command).state }
-  const input = new EditorInputController({
-    camera: { x: 0, y: 0, zoom: 1 }, tool: () => tool, surface: () => 'street',
+  const input = createEditorInput({
+    tool: () => tool,
     worldPoint: ({ x, y }) => ({ x, y }), editor: () => state,
     path: () => geometry.get(state).path, dispatch,
   })

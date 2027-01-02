@@ -1,3 +1,4 @@
+import { quarterCheckpointRace } from '../fixtures/domainScenarioRace'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
@@ -57,8 +58,7 @@ describe('race simulation', () => {
   it('keeps prior solo snapshots and gate fractions intact through recovery and finish', () => {
     const points = Array.from({ length: 13 }, (_, i) => ({ x: i * 100, y: 0, surface: 'street' as const, curve: 'corner' as const }))
     const straight = buildRoadPath(points, EMPTY_TERRAIN, undefined, 'point-to-point')
-    const created = createRace({ path: straight, routeKind: 'point-to-point', recoveryCheckpoints: [0.25, 0.5, 0.75],
-      playerCar: 'blue', difficulty: 'normal', laps: 1 })
+    const created = quarterCheckpointRace(straight, 1, { routeKind: 'point-to-point' })
     let state: RaceState = { ...created, phase: 'running', countdown: 0, vehicles: [requireFixture(created.vehicles[0])] }
     const controls = Object.freeze({ player: Object.freeze({ steering: 0, throttle: 1, braking: false }) })
     const random = replayRandom(123)
@@ -90,18 +90,8 @@ describe('race simulation', () => {
   })
 
   it('creates a deterministic four-car starting grid', () => {
-    const first = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'green',
-      difficulty: 'hard',
-      laps: 3,
-    })
-    const second = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'green',
-      difficulty: 'hard',
-      laps: 3,
-    })
+    const first = quarterCheckpointRace(path, 3, { playerCar: 'green', difficulty: 'hard' })
+    const second = quarterCheckpointRace(path, 3, { playerCar: 'green', difficulty: 'hard' })
 
     expect(first.vehicles).toHaveLength(4)
     expect(first.vehicles[0]).toMatchObject({
@@ -117,12 +107,7 @@ describe('race simulation', () => {
   })
 
   it('accelerates, steers, and brakes according to car and surface tuning', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'red',
-      difficulty: 'normal',
-      laps: 3,
-    })
+    const race = quarterCheckpointRace(path, 3, { playerCar: 'red' })
     const player = requireFixture(race.vehicles[0])
     let rolling = player
     for (let frame = 0; frame < 12; frame += 1) {
@@ -169,12 +154,7 @@ describe('race simulation', () => {
 
   it('tracks forward lap crossings and finish time', () => {
     const vehicle = requireFixture(
-      createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-        path,
-        playerCar: 'blue',
-        difficulty: 'normal',
-        laps: 1,
-      }).vehicles[0],
+      quarterCheckpointRace(path, 1).vehicles[0],
     )
     const nearEnd = {
       ...vehicle,
@@ -189,12 +169,7 @@ describe('race simulation', () => {
 
   it('does not count a backward start-line wrap', () => {
     const vehicle = requireFixture(
-      createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-        path,
-        playerCar: 'blue',
-        difficulty: 'normal',
-        laps: 3,
-      }).vehicles[0],
+      quarterCheckpointRace(path, 3).vehicles[0],
     )
     const nearStart = { ...vehicle, pathIndex: 2, lap: 1 }
 
@@ -211,12 +186,7 @@ describe('race simulation', () => {
 
   it('rejects a shortcut across the start line before all sectors', () => {
     const vehicle = requireFixture(
-      createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-        path,
-        playerCar: 'blue',
-        difficulty: 'normal',
-        laps: 1,
-      }).vehicles[0],
+      quarterCheckpointRace(path, 1).vehicles[0],
     )
     const shortcut = updateProgress(
       { ...vehicle, pathIndex: path.points.length - 3, nextSector: 2 },
@@ -234,12 +204,7 @@ describe('race simulation', () => {
   })
 
   it('updates every vehicle from its post-movement nearest path point', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
+    const race = quarterCheckpointRace(path, 3)
     const displaced = {
       ...race,
       phase: 'running' as const,
@@ -264,12 +229,7 @@ describe('race simulation', () => {
   })
 
   it('applies vertical gravity to player and AI vehicles in one common pass', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
+    const race = quarterCheckpointRace(path, 3)
     const airborne = {
       ...race,
       phase: 'running' as const,
@@ -298,12 +258,7 @@ describe('race simulation', () => {
   })
 
   it('turns a hard player landing into bounded camera shake', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
+    const race = quarterCheckpointRace(path, 3)
     const landing = {
       ...race,
       phase: 'running' as const,
@@ -342,12 +297,7 @@ describe('race simulation', () => {
   })
 
   it('ranks finishers first and preserves grid order through ties', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
-      path,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    })
+    const race = quarterCheckpointRace(path, 3)
     const vehicles = race.vehicles.map((vehicle, index) => ({
       ...vehicle,
       lap: index === 2 ? 3 : 1,
@@ -361,14 +311,14 @@ describe('race simulation', () => {
 
   it('preserves the physical starting grid in both directions', () => {
     for (const [startRatio, reversed] of [[0, false], [0.35, false], [0.35, true]] as const) {
-      const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 3, startRatio, reversed })
+      const race = quarterCheckpointRace(path, 3, { startRatio, reversed })
       expect(rankVehicles(race.vehicles, path.points.length, race.startPathIndex, reversed).map(({ id }) => id))
         .toEqual(race.vehicles.map(({ id }) => id))
     }
   })
 
   it('orders grid cars around the first crossing and the relocated seam in both directions', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 3 })
+    const race = quarterCheckpointRace(path, 3)
     const [first, second] = race.vehicles.map(requireFixture)
     const length = path.points.length
     if (!first || !second) throw new Error('Missing grid cars')
@@ -396,7 +346,7 @@ describe('race simulation', () => {
   })
 
   it('uses validated checkpoint progress before raw path position in standings', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 2 })
+    const race = quarterCheckpointRace(path, 2)
     const behind = requireFixture(race.vehicles[0])
     const ahead = requireFixture(race.vehicles[1])
     const atLaterCheckpoint = { ...behind, id: 'later-checkpoint', pathIndex: 10, nextSector: 3 }
@@ -406,7 +356,7 @@ describe('race simulation', () => {
   })
 
   it('orders finish times before progress and resolves equal finishes by grid order', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 3 })
+    const race = quarterCheckpointRace(path, 3)
     const [first, second, third, fourth] = race.vehicles.map(requireFixture)
     if (!first || !second || !third || !fourth) throw new Error('Missing grid cars')
     const vehicles = [
@@ -419,7 +369,7 @@ describe('race simulation', () => {
   })
 
   it('keeps an earlier finisher in the running race and standings without affecting the player', () => {
-    const race = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75], path, playerCar: 'blue', difficulty: 'normal', laps: 3 })
+    const race = quarterCheckpointRace(path, 3)
     const player = requireFixture(race.vehicles[0])
     const rival = { ...requireFixture(race.vehicles[1]), x: player.x + 1, y: player.y, z: player.z, finishedAt: 12, lap: 3 }
     const running = { ...race, phase: 'running' as const, vehicles: [player, rival] }

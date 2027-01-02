@@ -1,7 +1,7 @@
 import remix from '@/assets/music/turbo-arpeggio-remix.mp3?url&no-inline'
 import standard from '@/assets/music/main-menu.mp3?url&no-inline'
 import { REMIX_TRACK } from '@/domain/progression/seasonMedia'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { SeasonLibrary } from './library'
 
@@ -17,8 +17,7 @@ export function createMusicEditor(library: SeasonLibrary, changed: () => void) {
   preview.preload = 'none'
   preview.controls = true
   preview.setAttribute('aria-label', 'Preview home music')
-  const status = element('p', 'season-hint')
-  status.setAttribute('role', 'status')
+  const status = statusText('season-hint')
   const save = createMenuAction('Save music', 'season-save-music', () => { void write() })
   const track = () => select.value === REMIX_TRACK ? REMIX_TRACK : null
   function refresh() {

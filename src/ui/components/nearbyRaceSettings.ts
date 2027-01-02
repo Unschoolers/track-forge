@@ -1,7 +1,7 @@
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { MAX_RACE_LAPS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { WEATHER_IDS, weatherDefinition } from '@/domain/race/weather'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setupChoice } from '@/ui/dom'
 
 type Snapshot = ReturnType<NearbyRace['snapshot']>
 
@@ -10,26 +10,18 @@ function choices<T extends string>(label: string, prefix: string, options: reado
   select: (value: T) => void
   caption: (value: T) => string
 }): HTMLElement {
-  const group = element('div', 'nearby-rule')
-  group.setAttribute('role', 'group')
-  group.setAttribute('aria-label', label)
+  const group = labelGroup(element('div', 'nearby-rule'), label)
   group.append(element('h3', 'setup-label', label))
   const row = element('div', 'nearby-rule-options')
   for (const value of options) {
-    const active = value === current
-    const choice = button(caption(value), `nearby-${prefix}-${value}`,
-      () => select(value), `setup-choice${active ? ' active' : ''}`)
-    choice.setAttribute('aria-pressed', String(active))
-    row.append(choice)
+    row.append(setupChoice(caption(value), `nearby-${prefix}-${value}`, () => select(value), value === current))
   }
   group.append(row)
   return group
 }
 
 function lapStepper(nearby: NearbyRace, laps: number, cup: boolean): HTMLElement {
-  const row = element('div', 'nearby-rule-laps')
-  row.setAttribute('role', 'group')
-  row.setAttribute('aria-label', cup ? 'Cup laps' : 'Race laps')
+  const row = labelGroup(element('div', 'nearby-rule-laps'), cup ? 'Cup laps' : 'Race laps')
   const step = (delta: -1 | 1) => {
     const less = delta === -1
     const control = button(less ? '−' : '+', `nearby-laps-${less ? 'decrease' : 'increase'}`,

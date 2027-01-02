@@ -1,7 +1,7 @@
 import { GAME_NAME } from '@/domain/gameBrand'
 import { GuestLinkConflict } from '@/application/progression/deviceSession'
 import type { AccountChoice, AccountChoiceComparison, AccountChoiceSummary } from '@/domain/progression/accountChoice'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { createModalFrame, setModalTitle, type ModalFrame } from '@/ui/modals/modalFrame'
 
 export type ChooseGuestAccount = (choice: AccountChoice, comparison: AccountChoiceComparison) => Promise<void>
@@ -94,8 +94,7 @@ export function createSecureAccountModal(
   frame.body.classList.add('menu-buttons')
   const introduction = element('p', 'modal-subtitle', 'Your guest account may be lost if you lose this device or after 30 days of inactivity. Connect your account to keep your progress safe.')
   frame.body.append(introduction)
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const comparisonArea = element('div', 'account-choice-area')
   comparisonArea.hidden = true
   let comparisonView: ReturnType<typeof createComparison> | undefined

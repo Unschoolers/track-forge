@@ -1,4 +1,4 @@
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { playerRecord } from '../playerData'
 import type { DetailRequest } from './incidentDetail'
 
@@ -12,8 +12,7 @@ function decode(value: unknown) {
 
 export function attachIncidentTracking(details: HTMLDetailsElement, reference: string, request: DetailRequest, current: () => boolean, onChecked?: () => void) {
   const root = element('div', 'admin-incident-tracking')
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const controls = element('div', 'admin-actions')
   const select = element('select', 'admin-announcement-input')
   select.setAttribute('aria-label', 'Incident status')
@@ -83,8 +82,7 @@ export function attachIncidentTracking(details: HTMLDetailsElement, reference: s
 /** Acknowledging an observation needs no deployment or resolution details. */
 export function createIncidentCheck(reference: string, request: DetailRequest, current: () => boolean, onChecked: () => void, refresh: () => void) {
   const root = element('div', 'admin-incident-check')
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   let pending = false
   const check = button('Mark as checked', 'admin-incident-check', () => { void submit() }, 'tf-menu-action')
   const reload = button('Refresh observations', 'admin-incident-check-refresh', refresh, 'tf-menu-action')

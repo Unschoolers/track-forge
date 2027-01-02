@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getGrassTexture } from '@/presentation/environments/grass'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
@@ -11,7 +12,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 function mockCanvas() {
   const context = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), set fillStyle(_value: string) {}, set globalAlpha(_value: number) {} }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  mockCanvasContexts(() => context)
   return context
 }
 

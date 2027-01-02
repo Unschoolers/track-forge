@@ -1,5 +1,6 @@
 import { splitStage } from '../fixtures/splitStage'
 import { requireFixture } from '../fixtures/requireFixture'
+import { createEditorPreviewRace, previewAccount } from '../fixtures/scenarioEditorPreview'
 import type { PlaygroundRun } from '@/domain/playground/model'
 import type { ArcadeCard } from '@/domain/playground/arcade'
 import type { PlaygroundStore, SavedPlayground } from '@/application/ports/playgroundStore'
@@ -9,14 +10,13 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { handleAndroidBack } from '@/application/androidBackNavigation'
 import { AppController } from '@/application/appController'
 import type { Preferences, TrackStore } from '@/application/ports/storage'
-import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { editorTestDriveSpawn, prepareEditorTestDrive, previewStep } from '@/application/race/editorTestDrive'
 import { bindPlaygroundFinish } from '@/application/playground/finishPresentation'
-import { RaceSession, type RaceResult } from '@/application/race/raceSession'
+import type { RaceSession, RaceResult } from '@/application/race/raceSession'
 import { asTrackId, type Track, type TrackPoint } from '@/domain/model'
 import { starterLevel } from '@/domain/playground/levels'
-import { newQuestLedger } from '@/domain/progression/quests'
 import { finishGateNumber, pendingTimingGateIndex } from '@/domain/race/arcadeTimingGate'
 import { stepRace } from '@/domain/race/raceEngine'
 import { recoverRacePlayer } from '@/domain/race/raceRecovery'
@@ -47,10 +47,7 @@ function timeOutPreview(race: RaceSession, game: PlaygroundRun): void {
 }
 
 function createFixture(playgroundAuthor = true, arcadeStore?: PlaygroundStore) {
-  const account: CloudAccount = { userId: 'driver', accountKind: 'registered', ...(playgroundAuthor ? { ownerPremium: true as const } : {}), progress: {
-    driverProgress: { totalXp: 0, mastery: {} }, ledger: newQuestLedger(0),
-    equippedOutfits: {}, ownedOutfits: [], revision: 1, legacyImported: true,
-  } }
+  const account = { ...previewAccount(), ...(playgroundAuthor ? { ownerPremium: true as const } : {}) }
   const accountResponse = () => Promise.resolve(account)
   let failArcadeStage = false
   const arcadeRequests = vi.fn()
@@ -70,17 +67,10 @@ function createFixture(playgroundAuthor = true, arcadeStore?: PlaygroundStore) {
   const trackStore = {
     list: () => [circuit], find: (id) => id === circuit.id ? circuit : undefined, save: vi.fn(() => true), remove: vi.fn(() => true),
   } satisfies TrackStore
-  const scores = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
-  const ghosts = { load: vi.fn(() => null), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
-  const feedback = { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() }
   const storage = { get: () => null, set: vi.fn(() => true), remove: vi.fn(() => true) }
-  const drivingTicks = vi.fn()
-  const flushDrivingTime = vi.fn()
   const saveLastRace = vi.fn(() => true)
   const savePreferences = vi.fn(() => true)
-  const geometry = new TrackGeometryService()
-  const race = new RaceSession({ geometry, scoreStore: scores, ghostStore: ghosts, drivingTicks, flushDrivingTime, feedback,
-    random: { next: () => 0.5 } })
+  const { race, geometry, scores, ghosts, drivingTicks, flushDrivingTime } = createEditorPreviewRace()
   const controller = new AppController({ geometry, trackStore, scoreStore: scores, raceSession: race, cloudProgress: cloud,
     cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage, isOnline: () => true,
     preferencesStore: { load: () => preference, save: savePreferences }, lastRaceStore: { save: saveLastRace, load: () => null },
@@ -102,6 +92,15 @@ function drawStraightDraft(controller: AppController): void {
 
 function savedArcade(kind: ArcadeCard['kind'] = 'coin-rush'): SavedPlayground {
   return { id: `local-${kind}`, name: 'Saved arcade course', level: starterLevel(kind, 'grass'), createdAt: 100 }
+}
+
+async function launchEditorTimeBomb() {
+  const { controller, race } = createFixture()
+  controller.dispatch({ type: 'edit-arcade-track', saved: { ...savedArcade('time-bomb'), level: shortFuseLevel() } })
+  controller.dispatch({ type: 'test-drive-editor' })
+  await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
+  const game = requireFixture(race.snapshot().setup?.playground)
+  return { controller, race, game }
 }
 
 function createArcadeStore() {
@@ -833,11 +832,7 @@ describe('Arcade editor previews', () => {
   })
 
   it('holds an editor Time Bomb timeout on the bound scene until detonation completes', async () => {
-    const { controller, race } = createFixture()
-    controller.dispatch({ type: 'edit-arcade-track', saved: { ...savedArcade('time-bomb'), level: shortFuseLevel() } })
-    controller.dispatch({ type: 'test-drive-editor' })
-    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
-    const game = requireFixture(race.snapshot().setup?.playground)
+    const { controller, race, game } = await launchEditorTimeBomb()
     let finish: (() => void) | undefined
     let position: { x: number; y: number } | undefined
     const unbind = bindPlaygroundFinish(game, (car, done) => { position = { x: car.x, y: car.y }; finish = done })
@@ -892,11 +887,7 @@ describe('Arcade editor previews', () => {
   })
 
   it('ignores an editor detonation callback after the preview is abandoned', async () => {
-    const { controller, race } = createFixture()
-    controller.dispatch({ type: 'edit-arcade-track', saved: { ...savedArcade('time-bomb'), level: shortFuseLevel() } })
-    controller.dispatch({ type: 'test-drive-editor' })
-    await vi.waitFor(() => expect(controller.snapshot().mode).toBe('race'))
-    const game = requireFixture(race.snapshot().setup?.playground)
+    const { controller, race, game } = await launchEditorTimeBomb()
     let finish: (() => void) | undefined
     const unbind = bindPlaygroundFinish(game, (_car, done) => { finish = done })
     try {

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 import { requireFixture } from '../fixtures/requireFixture'
 import { describe, expect, it } from 'vitest'
-import { raceAgainTrackFields, type AppSnapshot } from '@/application/appState'
-import { createEditorState } from '@/domain/editor/editorState'
+import { raceAgainTrackFields } from '@/application/appState'
 import { asTrackId } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -14,14 +14,7 @@ import { createTrackPreview } from '@/ui/components/trackSummary'
 const first = createStarterTrack(asTrackId('first'), 1)
 const geometry = new TrackGeometryService()
 const second = { ...first, id: asTrackId('second'), points: first.points.map(point => ({ ...point, x: point.x * 2 })) }
-const state: AppSnapshot = {
-  mode: 'home', paused: false, overlay: { type: 'none' }, tracks: [first, second], currentTrack: first,
-  editor: createEditorState(first.points, first.trees),
-  editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 },
-    grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null },
-  preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-  scoresByTrack: {}, notice: null,
-}
+const state = createAppSnapshot(first, { tracks: [first, second] })
 
 describe('home track outline', () => {
   it('uses the rematch ID even when the current track has the same name', () => {

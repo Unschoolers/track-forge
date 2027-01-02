@@ -1,7 +1,7 @@
 import { CAR_IDS } from '@/domain/carId'
 import { decodeDriverProgress, masteryStars } from '@/domain/progression/driverXp'
 import { canonicalOwnedOutfits, isCollectibleOutfit } from '@/domain/progression/outfits'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { adminIcon } from './adminIcons'
 import { adminMetric } from './adminComponents'
 import { readCarPaint } from './playerGarage'
@@ -137,8 +137,7 @@ function questFilter(quests: HTMLElement): HTMLElement {
 
 function copyAction(progress: Data): HTMLElement {
   const actions = element('div', 'admin-technical-actions')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const copy = button('Copy diagnostic report', 'admin-player-copy-technical', () => {
     void copyTechnical(progress, status)
   }, 'tf-menu-action')

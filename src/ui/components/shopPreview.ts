@@ -1,7 +1,7 @@
 import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { CAR_SPECS } from '@/domain/config'
 import { isShopEffect, type ShopItemId, type ShopKey } from '@/domain/progression/shopCatalog'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, labelGroup } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 export type ShopPreviewItem = ShopItemId
@@ -41,9 +41,7 @@ export function shopDisplayName({ car, item }: ShopKey): string {
 export function createShopPreview(model: ShopPreviewModel, actions: ShopPreviewActions): HTMLElement {
   const preview = createUiSurface('section', 'garage-shop-preview')
   preview.setAttribute('aria-label', 'Shop try-on')
-  const items = element('div', 'garage-shop-items')
-  items.setAttribute('role', 'group')
-  items.setAttribute('aria-label', 'Preview item')
+  const items = labelGroup(element('div', 'garage-shop-items'), 'Preview item')
   for (const item of model.items) {
     const choice = createMenuAction(SHOP_ITEM_DETAILS[item].label, `shop-preview-${item}`, () => actions.selectItem(item))
     choice.classList.add('garage-shop-action')
@@ -76,9 +74,7 @@ function previewStatus(model: ShopPreviewModel): string {
 
 export function createShopColorChoices(model: Pick<ShopPreviewModel, 'colors' | 'color' | 'driving'> & { item: ShopPreviewItem }, select: ShopPreviewActions['selectColor']): HTMLElement {
   if (!model.colors.length) return element('p', 'garage-shop-note', `Unlock a paint color to preview ${SHOP_ITEM_DETAILS[model.item].label}.`)
-  const choices = element('div', 'garage-shop-colors')
-  choices.setAttribute('role', 'group')
-  choices.setAttribute('aria-label', `Earned ${SHOP_ITEM_DETAILS[model.item].label} colors`)
+  const choices = labelGroup(element('div', 'garage-shop-colors'), `Earned ${SHOP_ITEM_DETAILS[model.item].label} colors`)
   for (const color of model.colors) {
     const { label, swatch } = PAINT_COLORS[color]
     const choice = createMenuAction(label, `shop-color-${color}`, () => select(color))

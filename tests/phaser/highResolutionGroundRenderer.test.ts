@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import type Phaser from 'phaser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GroundTextureRenderer, ensureGroundTexture, prepareGroundAtlas, type GroundAtlasTextures } from '@/phaser/rendering/environmentRenderer'
@@ -74,7 +75,7 @@ describe('race ground texture sheet', () => {
 
   function fixture() {
     const drawImage = vi.fn()
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never)
+    mockCanvasContexts(() => ({ drawImage }))
     const registered = new Set<string>()
     const base = document.createElement('canvas')
     base.width = base.height = 1024

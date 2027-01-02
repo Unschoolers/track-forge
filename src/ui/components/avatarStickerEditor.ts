@@ -2,7 +2,7 @@ import { createPlacementBackground, type PlacementBackground } from '@/ui/compon
 import { DEFAULT_AVATAR_PLACEMENT, normalizeAvatarPlacement, type AvatarPlacement } from '@/application/avatarPlacement'
 import { applyAvatarPlacement } from '@/ui/components/avatarSticker'
 import { bindPlacementGestures } from '@/ui/components/placementGestures'
-import { element } from '@/ui/dom'
+import { element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 /** Preserve Home's available-travel coordinates and artwork sizing. */
@@ -159,8 +159,7 @@ function createPlacementToolbar(screen: HTMLElement) {
   toolbar.setAttribute('role', 'group')
   toolbar.setAttribute('aria-label', 'Place racer')
   const hint = element('p', 'avatar-placement-hint', 'Drag to move · Pinch or use + / − to resize')
-  const status = element('p', 'avatar-placement-hint')
-  status.setAttribute('role', 'status')
+  const status = statusText('avatar-placement-hint')
   const controls = element('div', 'avatar-placement-actions')
   screen.append(toolbar)
   return { toolbar, hint, status, controls }

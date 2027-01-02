@@ -1,4 +1,5 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testContext, testRequest } from '../httpScenario.js'
+import type { HttpRequest } from '@azure/functions'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DEFAULT_CARD_FRAMING } from '../../../../src/domain/progression/seasonCardFraming.js'
 import { winterCardOutfit } from '../../../../src/domain/progression/winterCards.js'
@@ -41,13 +42,12 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_c
   }
 } }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 const id = winterCardOutfit('blue', 'Common')
 const other = winterCardOutfit('red', 'Legendary')
 const body = { outfitId: id, framing: DEFAULT_CARD_FRAMING, expectedRevision: 0 }
 function request(method: string, payload: unknown = body, origin = ADMIN_ORIGIN, scenes = false): HttpRequest {
-  return { method, query: new URLSearchParams(scenes ? 'scenes=1' : ''),
-    headers: new Headers({ origin }), text: async () => JSON.stringify(payload) } as HttpRequest
+  return testRequest(method, { headers: { origin }, query: scenes ? 'scenes=1' : '', json: payload })
 }
 beforeEach(() => {
   db.row = undefined; db.writeCount = 0; db.reads = 0; db.race = false

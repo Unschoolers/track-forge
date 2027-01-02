@@ -1,5 +1,5 @@
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { element } from '@/ui/dom'
+import { statusText } from '@/ui/dom'
 
 export type MarketOperationRunner = (operation: (refreshCatalog: () => void) => Promise<void>, retainCatalog?: boolean) => void
 
@@ -36,8 +36,7 @@ export function accountMessage(client: CloudProgressPort | undefined): string {
 }
 
 export function statusLine(): HTMLParagraphElement {
-  const status = element('p', 'market-status modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('market-status modal-subtitle')
   return status
 }
 

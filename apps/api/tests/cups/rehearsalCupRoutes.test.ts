@@ -1,5 +1,6 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { HttpRequest } from '@azure/functions'
 import { HttpError } from '../../src/http/httpError.js'
 import { HTTP_STATUS } from '../../src/http/httpStatus.js'
 import { logBackendException } from '../../src/infrastructure/backendException.js'
@@ -21,11 +22,10 @@ vi.mock('../../src/cups/rehearsalCupSelection.js', () => ({
 }))
 vi.mock('../../src/cups/rehearsalCupService.js', () => ({ rehearsalCupCommand: vi.fn() }))
 
-const context = {} as InvocationContext
+const context = testContext()
 const revision = 'a'.repeat(64)
 function request(method: string): HttpRequest {
-  return { method, params: { runId: 'run' }, headers: new Headers(), query: new URLSearchParams(),
-    text: async () => JSON.stringify({ protocol: 1, action: 'read', week: 20815, revision }) } as unknown as HttpRequest
+  return testRequest(method, { params: { runId: 'run' }, json: { protocol: 1, action: 'read', week: 20815, revision } })
 }
 
 beforeEach(() => {

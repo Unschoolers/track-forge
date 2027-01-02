@@ -7,7 +7,7 @@ import type { Track, CreatorGhostChallenge } from '@/domain/model'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { DEFAULT_REACTION_LOADOUT, reactionLabel } from '@/domain/progression/reactionLoadout'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import { IndexedDbChallengeReplyRepository } from '@/infrastructure/storage/indexedDbChallengeReplyRepository'
 import type { SavedChallengeReplyStore } from '@/application/progression/savedChallengeReplies'
 import { savedReplyAction, stageSavedReply } from './savedChallengeReplyActions'
@@ -45,11 +45,8 @@ export class InboxGhostReply {
 }
 
 export function createGhostReplyControls(action: GhostReplyAction, onSent: () => void) {
-  const reactions = createUiSurface('div', 'ghost-reaction-picker')
-  reactions.setAttribute('role', 'group')
-  reactions.setAttribute('aria-label', 'Choose a reaction (required)')
-  const status = element('p', 'modal-subtitle ghost-reply-status')
-  status.setAttribute('role', 'status')
+  const reactions = labelGroup(createUiSurface('div', 'ghost-reaction-picker'), 'Choose a reaction (required)')
+  const status = statusText('modal-subtitle ghost-reply-status')
   const send = button('', 'share-challenge-result', () => { void submit() }, 'button button-primary')
   const label = element('span', 'ghost-reply-send-label')
   send.append(label)

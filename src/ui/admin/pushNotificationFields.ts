@@ -1,8 +1,9 @@
+import { adminField } from './adminComponents'
 import {
   isPushNotificationTemplate, PUSH_NOTIFICATION_BODY_LIMIT, PUSH_NOTIFICATION_TITLE_LIMIT,
   renderPushNotificationCopy, type PushNotificationCommand, type PushNotificationEventType,
 } from '@/domain/notifications/pushNotificationContract'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { confirmStatus } from './adminFeedback'
 
 export type PushStatusReporter = (message: string, error?: boolean, confirmed?: boolean) => void
@@ -17,8 +18,7 @@ export const pushEventLabels = {
 } satisfies Record<PushNotificationEventType, string>
 
 export function pushStatus() {
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   const report: PushStatusReporter = (message, error = false, confirmed = false) => {
     status.classList.toggle('admin-announcement-error-summary', error)
     if (confirmed) confirmStatus(status, message)
@@ -27,11 +27,6 @@ export function pushStatus() {
   return { status, report }
 }
 
-export function pushField(label: string, input: HTMLInputElement | HTMLTextAreaElement) {
-  const wrapper = element('label', 'admin-announcement-field', label)
-  wrapper.append(input)
-  return wrapper
-}
 
 export function createPushMessageFields() {
   const title = element('input', 'admin-announcement-input')
@@ -42,7 +37,7 @@ export function createPushMessageFields() {
   body.maxLength = PUSH_NOTIFICATION_BODY_LIMIT
   body.rows = 3
   const fields = element('div', 'admin-announcement-fields')
-  fields.append(pushField('Title', title), pushField('Message', body))
+  fields.append(adminField('Title', title), adminField('Message', body))
   return { title, body, fields }
 }
 

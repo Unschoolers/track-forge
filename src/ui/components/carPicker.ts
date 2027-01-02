@@ -14,7 +14,7 @@ import type { DriftBuild, DriftBuilds } from '@/domain/race/driftBuild'
 import { createCompactTuningMeter } from '@/ui/components/tuningStatPresentation'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { SHOP_ITEM_DETAILS } from '@/ui/components/shopPreview'
-import { button, element } from '@/ui/dom'
+import { button, element, setChoiceActive } from '@/ui/dom'
 
 export function carArtworkKey({ car, skin, paint, finish }: ShopAppearance): string {
   return JSON.stringify([car, skin, paint, finish])
@@ -182,8 +182,7 @@ export function updateCarPicker(picker: HTMLElement, selected: CarId, options: C
     const choice = picker.querySelector<HTMLButtonElement>(`[data-car="${car}"]`)
     if (!choice) continue
     choice.disabled = options.disabled ?? false
-    choice.classList.toggle('active', car === selected)
-    choice.setAttribute('aria-pressed', String(car === selected))
+    setChoiceActive(choice, car === selected)
     updateCarChoiceAppearance(choice, options.appearances?.[car] ?? { car, paint: 'factory', finish: 'matte' })
     updateIndicators(choice, car, options)
     updateTuningMeter(choice, options.tuning?.[car])

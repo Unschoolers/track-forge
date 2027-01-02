@@ -1,6 +1,6 @@
 import { cardAsset, racerRef, type AssetRef, type RacerCardSource, type RacerRecord, type RacerRef } from '@/domain/contentStudio/racers'
 import type { AdminCupCalendarSlot } from '@/domain/race/adminCupCalendar'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { populateRacerChoices } from './contentStudio/racerChoices'
 import { artIdentity, racerIdentity } from './contentStudio/racerIdentity'
 import type { RacerClient } from './contentStudio/racerClient'
@@ -65,8 +65,7 @@ function racerRewardEditor(slot: AdminCupCalendarSlot, apply: (body: Record<stri
   const select = element('select', 'admin-announcement-input')
   const field = element('label', 'admin-announcement-field', 'Cup racer reward')
   field.append(select)
-  const status = element('p', 'admin-muted')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted')
   const expectedRacer = slot.racerReward ?? slot.configuration.racerReward ?? null
   const currentRacer = element('p', 'admin-muted', expectedRacer ? `Current: ${racerIdentity(expectedRacer)}` : 'Current: Featured vehicle racer')
   const selectedIdentity = element('p', 'admin-muted')

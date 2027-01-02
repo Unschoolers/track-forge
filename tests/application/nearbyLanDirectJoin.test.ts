@@ -1,21 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { NearbyRace, validLanIp, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
+import { NearbyRace, validLanIp } from '@/application/multiplayer/nearbyRace'
+import { nearbyTransportStub } from '../fixtures/scenarioNearbyTransport'
 
 function transport() {
   const scan = vi.fn(async () => undefined)
   const connectDirect = vi.fn(async (_ip: string) => undefined)
   const stop = vi.fn(async () => undefined)
-  const adapter: NearbyTransport = {
-    subscribe: () => () => {},
-    host: async () => undefined,
-    scan,
-    connect: async () => undefined,
-    connectDirect,
-    respond: async () => undefined,
-    lock: async () => undefined,
-    send: async () => undefined,
-    stop,
-  }
+  const adapter = nearbyTransportStub({ scan, connectDirect, stop })
   return { adapter, scan, connectDirect, stop }
 }
 

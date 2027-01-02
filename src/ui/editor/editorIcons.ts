@@ -1,3 +1,4 @@
+import { outlineIcon } from '@/ui/components/outlineIcon'
 import { button } from '@/ui/dom'
 
 /** Inline vector icons keep editor controls legible on Android WebView
@@ -63,17 +64,5 @@ export function editorIconButton(
 
 /** SVG for non-button surfaces, such as the native toolbox disclosure. */
 export function editorIcon(icon: EditorIcon): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('fill', 'none')
-  svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.9')
-  svg.setAttribute('stroke-linecap', 'round')
-  svg.setAttribute('stroke-linejoin', 'round')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.classList.add('editor-icon')
-  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  shape.setAttribute('d', paths[icon])
-  svg.append(shape)
-  return svg
+  return outlineIcon([paths[icon]], '1.9', 'editor-icon')
 }

@@ -8,14 +8,24 @@ const now = 1800000000000
 const to = new Date(now).toISOString()
 const from = new Date(now - 86400000).toISOString()
 
-it('distinguishes a reachable API from unavailable storage and monitoring', async () => {
+function panelFor(operations: Parameters<typeof createOperationsPanel>[2]) {
   const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
+  return createOperationsPanel(request, () => true, operations)
+}
+
+function healthResponse(cosmos: 'healthy' | 'unavailable') {
+  return {
+    schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
+    cosmos: { status: cosmos, checkedAt: now, source: 'players-container-metadata' },
+    telemetry: { status: 'unavailable' },
+  }
+}
+
+it('distinguishes a reachable API from unavailable storage and monitoring', async () => {
   const operations = vi.fn(async (route: string) => route === 'operations/health'
-    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
-        cosmos: { status: 'unavailable', checkedAt: now, source: 'players-container-metadata' },
-        telemetry: { status: 'unavailable' } }
+    ? healthResponse('unavailable')
     : { schemaVersion: 1, window: '24h', status: 'unavailable' })
-  const panel = createOperationsPanel(request, () => true, operations)
+  const panel = panelFor(operations)
   await vi.waitFor(() => expect(panel.textContent).toContain('Probe unavailable'))
   expect(panel.textContent).toContain('API reachable')
   expect(panel.textContent).toContain('Monitoring unavailable')
@@ -24,12 +34,11 @@ it('distinguishes a reachable API from unavailable storage and monitoring', asyn
 })
 
 it('switches health sections without reloading the selected incident window', async () => {
-  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
   const operations = vi.fn(async (route: string, body: Record<string, unknown>) => route === 'incidents/list'
     ? { schemaVersion: 1, window: body.window, status: 'available', from, to,
         evidence: { truncated: false, groups: [] } }
     : { schemaVersion: 1, status: 'unavailable' })
-  const panel = createOperationsPanel(request, () => true, operations)
+  const panel = panelFor(operations)
   const incidents = requireFixture(panel.querySelector<HTMLElement>('.admin-operations-incidents'))
   const services = requireFixture(panel.querySelector<HTMLElement>('.admin-operations-checks'))
   const runtime = requireFixture(panel.querySelector<HTMLElement>('[data-action="admin-runtime-load"]')?.closest('section'))
@@ -105,15 +114,12 @@ it('uses plain language for throttling and leaves evidence in a native disclosur
 })
 
 it('leads with operational impact and keeps raw evidence behind investigation', async () => {
-  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
   const operations = vi.fn(async (route: string) => route === 'operations/health'
-    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
-        cosmos: { status: 'healthy', checkedAt: now, source: 'players-container-metadata' },
-        telemetry: { status: 'unavailable' } }
+    ? healthResponse('healthy')
     : { schemaVersion: 1, window: '24h', status: 'available', from, to,
         evidence: { truncated: true, groups: [{ operation: 'Reward reconciliation', code: 503,
           observed: 2, estimated: 5, firstSeen: from, lastSeen: to, severity: 'attention' }] } })
-  const panel = createOperationsPanel(request, () => true, operations)
+  const panel = panelFor(operations)
   const status = panel.querySelector('.admin-production-status')
   await vi.waitFor(() => expect(status?.textContent).toContain('Needs attention'))
   expect(panel.firstElementChild).toBe(status)
@@ -131,13 +137,10 @@ it('leads with operational impact and keeps raw evidence behind investigation', 
 })
 
 it('does not turn missing telemetry into zero failed requests', async () => {
-  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
   const operations = vi.fn(async (route: string) => route === 'operations/health'
-    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
-        cosmos: { status: 'healthy', checkedAt: now, source: 'players-container-metadata' },
-        telemetry: { status: 'unavailable' } }
+    ? healthResponse('healthy')
     : { schemaVersion: 1, window: '24h', status: 'unavailable', reason: 'monitoring-not-configured' })
-  const panel = createOperationsPanel(request, () => true, operations)
+  const panel = panelFor(operations)
   const status = panel.querySelector('.admin-production-status')
   await vi.waitFor(() => expect(status?.textContent).toContain('Limited visibility'))
   expect(status?.textContent).toContain('No current estimate')
@@ -280,14 +283,11 @@ it('keeps an incident visible when the check fails and offers refresh', async ()
 })
 
 it('reports checked observations without claiming health or hiding failed requests', async () => {
-  const request = vi.fn().mockResolvedValue({ status: 'ok', checkedAt: now })
   const operations = vi.fn(async (route: string) => route === 'operations/health'
-    ? { schemaVersion: 1, checkedAt: now, api: { status: 'reachable' },
-        cosmos: { status: 'healthy', checkedAt: now, source: 'players-container-metadata' },
-        telemetry: { status: 'unavailable' } }
+    ? healthResponse('healthy')
     : { schemaVersion: 1, window: '24h', status: 'available', from, to,
         evidence: { truncated: false, groups: [], summary: checkedSummary } })
-  const panel = createOperationsPanel(request, () => true, operations)
+  const panel = panelFor(operations)
   const status = panel.querySelector('.admin-production-status')
   await vi.waitFor(() => expect(status?.textContent).toContain('All observed incidents checked'))
   expect(status?.textContent).toContain('Failed requests')

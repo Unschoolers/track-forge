@@ -1,5 +1,5 @@
 import { bindButton, bindKey, DEFAULT_BINDINGS, DRIVE_ACTIONS, type DriveAction, type DriverBindings } from '@/application/controls/driverBindings'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { BindingPress } from '@/ui/gamepad'
 import type { ModalFrame } from './modalFrame'
 import type { BindingSettings } from './optionsContracts'
@@ -84,8 +84,7 @@ function openMapping(frame: ModalFrame, device: Device, settings: BindingSetting
   const back = button('←', 'cancel-bindings', close, 'modal-close modal-back')
   back.setAttribute('aria-label', 'Back to Controls')
   const heading = element('div')
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   heading.append(element('h2', 'modal-title', titles[device]), status)
   header.append(back, heading)
   const body = element('div', 'modal-body mapping-body')

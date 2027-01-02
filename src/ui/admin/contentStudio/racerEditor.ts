@@ -4,7 +4,7 @@ import { createPersonalityEditor } from './racerPersonality'
 import { STUDIO_RARITIES, type StudioRarity, type StudioSummary } from '@/domain/contentStudio/catalog'
 import { cardAsset, type RacerDefinition, type RacerRecord, type AssetRef, type RacerAvatar, type RacerCardSource } from '@/domain/contentStudio/racers'
 import type { CardScene } from '@/domain/contentStudio/cardScenes'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup } from '@/ui/dom'
 import { createStudioEditorControls, createStudioPublishConfirmation } from './studioEditorControls'
 import { createRacerAvatarEditor } from './racerEditorAvatar'
 import { racerPreviewController, uploadRacerCard } from './racerEditorArtwork'
@@ -58,9 +58,7 @@ function populatePicker(picker: HTMLSelectElement, assets: readonly StudioSummar
 }
 
 function rarityOptions(select: (rarity: StudioRarity) => void) {
-  const tabs = element('div', 'racer-editor__tabs')
-  tabs.setAttribute('role', 'group')
-  tabs.setAttribute('aria-label', 'Card rarity')
+  const tabs = labelGroup(element('div', 'racer-editor__tabs'), 'Card rarity')
   const buttons = STUDIO_RARITIES.map(rarity => {
     const tab = button(rarity, `rarity-${rarity.toLowerCase().replaceAll(' ', '-')}`, () => select(rarity), 'tf-menu-action')
     const source = element('small')

@@ -1,3 +1,4 @@
+import { adminField } from './adminComponents'
 import { createCupDriftRound } from './cupDriftRound'
 import { cupDriftSeconds, type MixedCupCalibration } from '@/domain/race/mixedCup'
 import { GAME_NAME } from '@/domain/gameBrand'
@@ -6,7 +7,7 @@ import { type CupRoundSettings, decodeCupRoundSettings, MAX_CUP_ROUND_LAPS } fro
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { LIGHTING_MODES } from '@/domain/race/ghostRaceConditions'
 import { WEATHER_IDS, WEATHER_DEFINITIONS } from '@/domain/race/weather'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, selectWithOptions } from '@/ui/dom'
 import { createCupTrackPicker, type CupTrackRequest } from './cupTrackPicker'
 
 interface Round {
@@ -23,20 +24,9 @@ interface Round {
   name?: string
 }
 function select(label: string, options: readonly (readonly [string, string])[], changed: () => void) {
-  const control = element('select', 'admin-announcement-input')
-  control.setAttribute('aria-label', label)
-  for (const [value, title] of options) {
-    const option = element('option', '', title)
-    option.value = value
-    control.append(option)
-  }
+  const control = selectWithOptions('admin-announcement-input', options, label)
   control.addEventListener('change', changed)
   return control
-}
-function field(label: string, control: HTMLElement) {
-  const wrapper = element('label', 'admin-announcement-field', label)
-  wrapper.append(control)
-  return wrapper
 }
 function createRound(notify: () => void, request: CupTrackRequest, settings?: CupRoundSettings): Round {
   function changed() { round.refresh?.(); notify() }
@@ -45,7 +35,7 @@ function createRound(notify: () => void, request: CupTrackRequest, settings?: Cu
   file.accept = '.json,.trackforge'
   const importDetails = element('details', 'admin-cup-track-import')
   const importSummary = element('summary', 'admin-muted', 'Import a track file instead')
-  importDetails.append(importSummary, field(`${GAME_NAME} export`, file))
+  importDetails.append(importSummary, adminField(`${GAME_NAME} export`, file))
   const drift = createCupDriftRound(() => {
     picker.clear()
     if (drift.selected()) picker.root.open = false
@@ -94,8 +84,8 @@ function renderRound(round: Round, index: number, { busy, count, move, remove }:
   round.picker.setBusy(busy)
   round.drift.setBusy(busy)
   const settings = element('div', 'admin-cup-round-settings')
-  const lapsField = field('Laps', round.laps)
-  settings.append(lapsField, field('Lighting', round.lighting), field('Weather', round.weather))
+  const lapsField = adminField('Laps', round.laps)
+  settings.append(lapsField, adminField('Lighting', round.lighting), adminField('Weather', round.weather))
   const actions = element('div', 'admin-actions')
   const up = button('Move up', `admin-cup-round-up-${index}`, () => move(index, -1), 'tf-menu-action')
   const down = button('Move down', `admin-cup-round-down-${index}`, () => move(index, 1), 'tf-menu-action')

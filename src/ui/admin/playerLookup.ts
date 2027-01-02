@@ -1,4 +1,4 @@
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup } from '@/ui/dom'
 import type { RaceLookup } from './races/raceEvidence'
 import './playerLookup.css'
 
@@ -20,9 +20,7 @@ export function lookupFields(label: string, initial?: RaceLookup) {
   field.autocomplete = 'off'
   field.maxLength = 128
   field.setAttribute('aria-label', 'Player display name or ID')
-  const modes = createUiSurface('div', 'admin-category admin-lookup-modes')
-  modes.setAttribute('role', 'group')
-  modes.setAttribute('aria-label', label)
+  const modes = labelGroup(createUiSurface('div', 'admin-category admin-lookup-modes'), label)
   let mode: RaceLookup['mode'] = 'name'
   const name = button('Display name', 'admin-lookup-name', () => select('name'), 'tf-menu-action')
   const id = button('Account ID', 'admin-lookup-id', () => select('id'), 'tf-menu-action')

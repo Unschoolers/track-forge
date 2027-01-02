@@ -2,55 +2,35 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import type { AppCommand, AppSnapshot } from '@/application/appState'
-import type { Preferences } from '@/application/ports/storage'
+import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { resolvedSceneryVariant } from '@/presentation/environments/sceneryBitmapArt'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
-import { DomUiHost, type UiControllerPort } from '@/ui/uiHost'
-import { createUiRuntime } from './uiRuntime'
+import { DomUiHost } from '@/ui/uiHost'
+import { createAppSnapshot, createUiPreferences } from '../fixtures/visualAppSnapshot'
+import { createUiControllerStub, createUiRuntime } from './uiRuntime'
 
 const track = createStarterTrack(asTrackId('terrain-ui'), 1)
-const preferences: Preferences = {
-  car: 'blue',
-  difficulty: 'normal',
-  audioEnabled: true,
-  hapticsEnabled: true,
-  dynamicZoomEnabled: true,
-}
+const preferences = createUiPreferences()
 
 function terrainSnapshot(): AppSnapshot {
-  return {
+  const snapshot = createAppSnapshot(track, {
     mode: 'editor',
-    paused: false,
-    overlay: { type: 'none' },
-    tracks: [track],
-    currentTrack: track,
     editor: createEditorState(track.points, track.trees, undefined, track.terrain),
     preferences,
-    editorUi: {
-      tool: 'terrain',
-      surface: 'street',
-      structure: 'surface',
-      terrainBrush: { mode: 'ground', radius: 96 },
-      grid: false,
-      cameraRequest: null,
-      selectedCrossing: null,
-      selectedPoint: null,
-    },
-    scoresByTrack: {},
-    notice: null,
-  }
+  })
+  return { ...snapshot, editorUi: {
+    ...snapshot.editorUi,
+    tool: 'terrain',
+    structure: 'surface',
+    terrainBrush: { mode: 'ground', radius: 96 },
+  } }
 }
 
 function setup(snapshot = terrainSnapshot()) {
   const root = document.createElement('div')
-  const port: UiControllerPort = {
-    snapshot: () => snapshot,
-    dispatch: vi.fn<(command: AppCommand) => void>(),
-    subscribe: vi.fn(() => () => undefined),
-  }
+  const port = createUiControllerStub(() => snapshot)
   const host = new DomUiHost(root, port, createUiRuntime())
   host.mount()
   return { root, port, host }

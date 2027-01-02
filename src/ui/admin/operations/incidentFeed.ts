@@ -1,6 +1,6 @@
 import { attachIncidentTracking, createIncidentCheck } from './incidentTracking'
 import { adminStatus } from '../adminComponents'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, selectWithOptions } from '@/ui/dom'
 import './operations.css'
 import type { IncidentSummary } from './productionStatus'
 import { attachIncidentDetail, type DetailRequest } from './incidentDetail'
@@ -185,12 +185,7 @@ export function decodeHomeIncidents(value: unknown) {
 
 function filterSelect(label: string, entries: readonly (readonly [string, string])[]) {
   const root = element('label', 'admin-incident-filter', label)
-  const select = element('select', 'admin-announcement-input')
-  for (const [value, title] of entries) {
-    const option = element('option', '', title)
-    option.value = value
-    select.append(option)
-  }
+  const select = selectWithOptions('admin-announcement-input', entries)
   root.append(select)
   return { root, select }
 }
@@ -228,9 +223,7 @@ function createFeedFilters(filters: IncidentFilters | undefined, onChange: () =>
 export function createIncidentFeed(request: DetailRequest, isCurrent: () => boolean, onSummary?: (summary: IncidentSummary) => void,
   detailRequest?: DetailRequest, config?: FeedOptions) {
   const panel = createUiSurface('section', 'admin-case admin-operations-incidents', 'dense')
-  const filter = createUiSurface('div', 'admin-category admin-operations-windows')
-  filter.setAttribute('role', 'group')
-  filter.setAttribute('aria-label', 'Observation window')
+  const filter = labelGroup(createUiSurface('div', 'admin-category admin-operations-windows'), 'Observation window')
   const filters = config?.filters
   let selectedWindow: Window = filters?.window ?? '24h'
   const { service, severity, review, disclosure } = createFeedFilters(filters, () => { void load(selectedWindow) })

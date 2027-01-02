@@ -1,7 +1,7 @@
 import type { CupLineWitness } from '@/application/calibration/mixedLineSearch'
 import type { MixedCupCalibration } from '@/domain/race/mixedCup'
 import type { RacerRef } from '@/domain/contentStudio/racers'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { decodeCupPublicationPreview, publicationPreview } from './cupPublicationPreview'
 import { createCupRaceLineCheck } from './cupRaceLineCheck'
 
@@ -28,8 +28,7 @@ export function frozenExports(value: unknown, count: number): string[] {
 
 function createRunView(cup: SavedCup, controller: AbortController) {
   const root = createUiSurface('section', 'admin-case admin-cup-section', 'dense')
-  const status = element('p', 'admin-muted', 'Loading the frozen tracks and existing certificates…')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-muted', 'Loading the frozen tracks and existing certificates…')
   const action = element('div')
   const checks = element('div')
   const preflight = element('div')

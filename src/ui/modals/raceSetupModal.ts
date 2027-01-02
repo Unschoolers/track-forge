@@ -12,7 +12,7 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
 import { createPreparationCarPicker, mountRacePreparation } from '@/ui/components/racePreparationLayout'
 import { preparationGhost, syncPreparationGhost, type PreparationActions } from './racePreparation'
 import { createHomeHeroIcon, createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { createPreparationConditions } from '@/ui/components/preparationConditions'
@@ -264,9 +264,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
   selectCar: (car: AppSnapshot['preferences']['car']) => void
   flyover: HTMLElement | undefined
 }) {
-  const settings = createUiSurface('div', 'setup-settings-group')
-  settings.setAttribute('role', 'group')
-  settings.setAttribute('aria-label', 'Race configuration')
+  const settings = labelGroup(createUiSurface('div', 'setup-settings-group'), 'Race configuration')
   settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
   const picker = createPreparationCarPicker(state.preferences.car, state, {
@@ -281,8 +279,7 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
 
 function createRankedEntry(frame: SetupFrame, actions: Actions, read: () => AppSnapshot, start: HTMLButtonElement) {
   const rankedEntry = createUiSurface('section', 'setup-section')
-  const rankedHint = element('p', 'modal-subtitle')
-  rankedHint.setAttribute('role', 'status')
+  const rankedHint = statusText('modal-subtitle')
   const rankedStart = button('Ranked time trial', 'setup-start-ranked', () => {
     const state = read()
     if (state.rankedSetupAvailable && state.rankedRun?.kind !== 'issuing') actions.startRanked?.()

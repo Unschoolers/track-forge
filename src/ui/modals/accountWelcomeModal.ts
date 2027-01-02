@@ -1,7 +1,7 @@
 import { GAME_NAME } from '@/domain/gameBrand'
 import { BROWSER_EMAIL_SESSION_NOTICE, openEmailCodeDialog } from '@/ui/modals/emailCodeModal'
 import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 export interface AccountWelcomeOptions {
@@ -20,8 +20,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
     ? 'Race as a guest to earn XP and paint on this device. Guest accounts may expire after 30 days of inactivity or be lost if you lose this device. Offline play has no progression.'
     : emailOnly ? `Sign in to earn rewards and sync your tracks, records and ghosts automatically. You can race and edit tracks offline. ${BROWSER_EMAIL_SESSION_NOTICE}`
       : `Connect your ${GAME_NAME} account to earn paint cans, complete missions and privately sync your tracks, records and ghosts. Offline, you can race and edit tracks, but do not earn progression, XP or paint, and have no cloud saves.`))
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const controls: HTMLButtonElement[] = []
   const setBusy = (busy: boolean) => { for (const control of controls) control.disabled = busy }
   const add = (...actions: HTMLButtonElement[]) => {

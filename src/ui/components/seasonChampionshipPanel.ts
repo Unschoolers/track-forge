@@ -3,7 +3,7 @@ import { championshipSeasonForAccount } from '@/application/progression/cloudCup
 import type { SeasonDefinition } from '@/domain/progression/seasonDefinition'
 import { SEASON_CHAMPIONSHIP, type ChampionshipCup, type ChampionshipEntry, type ChampionshipStandings } from '@/domain/race/seasonChampionship'
 import { createRaceIcon } from '@/ui/components/raceIcon'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import '@/styles/season-championship.css'
 
 const deadline = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -91,8 +91,7 @@ export function createSeasonChampionshipPanel(cloud: CloudProgressPort | undefin
       root.replaceChildren(element('p', '', 'Season standings are unavailable in this version.'))
       return
     }
-    const status = element('p', '', 'Loading season standings…')
-    status.setAttribute('role', 'status')
+    const status = statusText('', 'Loading season standings…')
     root.replaceChildren(status)
     try {
       const standings = await cloud.seasonChampionship(abort.signal, season)

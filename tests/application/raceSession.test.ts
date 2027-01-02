@@ -1,3 +1,4 @@
+import { raceFeedback } from '../fixtures/raceFeedback'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { raceCategory } from '@/application/race/raceRecords'
@@ -6,7 +7,7 @@ import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
 import { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
 import { starterLevel } from '@/domain/playground/levels'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { RaceSession } from '@/application/race/raceSession'
+import type { RaceSession } from '@/application/race/raceSession'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
 import { TUNED_CUP_TUNING_REVISION } from '@/domain/race/weeklyCupConfiguration'
@@ -15,9 +16,9 @@ import { asTrackId, CAR_IDS, SURFACE_IDS } from '@/domain/model'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { stepRace, type RaceStep } from '@/domain/race/raceEngine'
-import type { FeedbackPort } from '@/application/ports/feedback'
 import type { RaceState } from '@/domain/race/raceState'
 import { roadGateGeometry } from '@/domain/track/trackGeometry'
+import { advanceToFirstRaceTick, createScenarioRace, finishPlayerAt } from '../fixtures/scenarioRaceSession'
 
 const track = createStarterTrack(asTrackId('session-track'), 1)
 const setup = {
@@ -44,16 +45,6 @@ function finishApproach(state: RaceState) {
   }
 }
 
-function createFeedback(): FeedbackPort {
-  return {
-    unlock: vi.fn(),
-    setEnabled: vi.fn(),
-    handle: vi.fn(),
-    silenceContinuous: vi.fn(),
-    destroy: vi.fn(),
-  }
-}
-
 function createScoreStore() {
   const scores: ScoreEntry[] = []
   const store: ScoreStore = {
@@ -67,6 +58,10 @@ function createScoreStore() {
   return { store, scores }
 }
 
+function createScoredRace(options?: Parameters<typeof createScenarioRace>[1]): RaceSession {
+  return createScenarioRace(createScoreStore().store, options)
+}
+
 const finishFirstVehicle: RaceStep = (state) => ({
   state: { ...state, phase: 'finished', vehicles: state.vehicles.map((vehicle, index) => ({
     ...vehicle, finishedAt: index === 0 ? 12.5 : vehicle.finishedAt,
@@ -76,19 +71,17 @@ const finishFirstVehicle: RaceStep = (state) => ({
 
 function runToFirstTick(session: RaceSession) {
   session.start(track, setup)
-  session.advance(3.7, noInput)
-  session.advance(0.02, noInput)
+  advanceToFirstRaceTick(session)
 }
 
 describe('RaceSession', () => {
   it('renders an explicit verified Cup ghost without loading a local ghost or changing proof capture', () => {
-    const { store } = createScoreStore()
     const ghost = { car: 'blue' as const, time: 1, frames: [
       { t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
       { t: 1, x: 20, y: 0, z: 0, angle: 0, structureRunId: null },
     ] }
     const ghostStore = { load: vi.fn(() => ghost), record: vi.fn(() => true) }
-    const session = new RaceSession({ scoreStore: store, ghostStore, feedback: createFeedback(), random: { next: () => 0.5 } })
+    const session = createScoredRace({ ghostStore })
     const proof = { car: 'blue' as const, laps: 1, seed: 123, cup: {
       attemptId: '11111111-1111-4111-8111-111111111111', revision: 'a'.repeat(64),
       roundIndex: 0, lighting: track.lighting, weather: 'clear' as const,
@@ -104,9 +97,9 @@ describe('RaceSession', () => {
   })
   it('freezes an abandoned race without saving a score or ghost or emitting finish feedback', () => {
     const { store } = createScoreStore()
-    const feedback = createFeedback()
+    const feedback = raceFeedback()
     const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
-    const session = new RaceSession({ scoreStore: store, ghostStore, feedback, random: { next: () => 0.5 } })
+    const session = createScenarioRace(store, { ghostStore, feedback })
     session.start(track, setup)
     session.setPaused(true)
     session.abandon()
@@ -131,8 +124,7 @@ describe('RaceSession', () => {
         trees: [], terrain: { cellSize: 32, cells: [] } } })
     const parsed = await parseSharedTrackImport(content)
     if (!parsed.ok) throw new Error(parsed.message)
-    const session = new RaceSession({ scoreStore: createScoreStore().store,
-      random: { next: () => 0.5 }, feedback: createFeedback() })
+    const session = createScoredRace()
     const replaySetup = { car, laps: 1, seed: 123 }
     session.startProofCapture(parsed.track, replaySetup)
     session.advance(3.7, noInput)
@@ -162,9 +154,8 @@ describe('RaceSession', () => {
     if (!parsed.ok) throw new Error(parsed.message)
     const course = tuned ? freezeCupCourse(parsed.track, `official-event-${'c'.repeat(64)}`) : parsed.track
     const replayContent = tuned ? JSON.stringify(course) : content
-    const { store } = createScoreStore()
     const random = { next: vi.fn(() => 0.5) }
-    const session = new RaceSession({ scoreStore: store, random, feedback: createFeedback() })
+    const session = createScoredRace({ random })
     const replaySetup: ReplaySetup = { car: 'blue', laps: 1, seed: 123,
       ...(tuned ? { cup: { attemptId: '11111111-1111-4111-8111-111111111111', revision: 'a'.repeat(64), roundIndex: 0,
         lighting: course.lighting, weather: 'clear' }, playerTuning: createPlayerTuning({ revision: TUNED_CUP_TUNING_REVISION,
@@ -211,7 +202,7 @@ describe('RaceSession', () => {
 
   it('exports before finishing, including during pause, without changing race state or writing scores', () => {
     const { store } = createScoreStore()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
+    const session = createScenarioRace(store)
     expect(session.diagnosticsReport()).toBeNull()
     session.start(track, setup)
     expect(session.diagnosticsReport()?.result).toBeNull()
@@ -238,12 +229,8 @@ describe('RaceSession', () => {
       load: vi.fn(() => ({ car: 'blue' as const, time: 10, frames: [] })),
       record: vi.fn(() => true),
     }
-    const step: RaceStep = (state) => ({
-      state: { ...state, phase: 'finished', vehicles: state.vehicles.map(vehicle =>
-        vehicle.player ? { ...vehicle, finishedAt: 12 } : vehicle) },
-      events: [{ type: 'race-finished', reason: 'finished' }],
-    })
-    const session = new RaceSession({ scoreStore: store, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const step = finishPlayerAt(12)
+    const session = createScenarioRace(store, { ghostStore, step })
     const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
       allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } })
     const tunedSetup = { ...setup, difficulty: 'hard' as const, mode: 'normal' as const, playerTuning }
@@ -251,8 +238,7 @@ describe('RaceSession', () => {
     expect(session.snapshot().state?.vehicles).toHaveLength(4)
     expect(session.snapshot().state?.playerPhysics).toBeDefined()
     expect(session.ghostTime(track, tunedSetup)).toBe(10)
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    advanceToFirstRaceTick(session)
     expect(session.snapshot().result).toMatchObject({ mode: 'normal', playerTuning,
       playerTime: 12, newRecord: true })
     expect(session.snapshot().result?.standings).toHaveLength(4)
@@ -268,14 +254,13 @@ describe('RaceSession', () => {
   it('runs a skin trial with rivals but no personal or shareable replay, record or proof', () => {
     const { store } = createScoreStore()
     const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
-    const session = new RaceSession({ scoreStore: store, ghostStore, feedback: createFeedback(), random: { next: () => 0.5 }, step: finishFirstVehicle })
+    const session = createScenarioRace(store, { ghostStore, step: finishFirstVehicle })
     const trial = { ...setup, car: 'green', skinTrial: 'green:monster-truck' } as const
     session.start(track, trial)
     expect(session.snapshot().state?.vehicles).toHaveLength(4)
     expect(session.ghostAvailability(track, trial)).toEqual({ kind: 'none' })
     expect(session.ghostTime(track, trial)).toBeNull()
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    advanceToFirstRaceTick(session)
     expect(session.snapshot().result).toMatchObject({ practiceOnly: true, playerTime: 12.5, newRecord: false, highScores: [] })
     expect(session.proofCaptureResult()).toBeNull()
     expect(session.creatorGhostChallenge(track, trial, true)).toBeNull()
@@ -295,19 +280,14 @@ describe('RaceSession', () => {
       load: vi.fn(() => ({ car: 'blue' as const, time: 10, frames: [] })),
       record: vi.fn(() => true),
     }
-    const step: RaceStep = (state) => ({
-      state: { ...state, phase: 'finished', vehicles: state.vehicles.map(vehicle =>
-        vehicle.player ? { ...vehicle, finishedAt: 12 } : vehicle) },
-      events: [{ type: 'race-finished', reason: 'finished' }],
-    })
-    const session = new RaceSession({ scoreStore, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const step = finishPlayerAt(12)
+    const session = createScenarioRace(scoreStore, { ghostStore, step })
     const practiceSetup = { ...setup, mode: 'boost-practice' as const }
     session.start(track, practiceSetup)
     expect(session.snapshot().state?.vehicles).toHaveLength(1)
     expect(session.snapshot().setup).toMatchObject(practiceSetup)
     expect(session.snapshot().state?.driftBoostRules).toMatchObject({ revision: 'drift-boost-v1.1', enabled: true })
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    advanceToFirstRaceTick(session)
     expect(session.snapshot().result).toMatchObject({ mode: 'boost-practice', playerTime: 12, newRecord: false, highScores: [] })
     expect(session.snapshot().result?.ghostSaved).toBeUndefined()
     session.restart()
@@ -318,7 +298,7 @@ describe('RaceSession', () => {
   })
 
   it('routes boost ignition once when activation and return happen within a multi-tick frame', () => {
-    const feedback = createFeedback()
+    const feedback = raceFeedback()
     const observedRequests: boolean[] = []
     const step: RaceStep = (state, input, deltaSeconds) => {
       observedRequests.push(input.boostRequested ?? false)
@@ -335,12 +315,7 @@ describe('RaceSession', () => {
         events: [],
       }
     }
-    const session = new RaceSession({
-      scoreStore: createScoreStore().store,
-      random: { next: () => 0.5 },
-      feedback,
-      step,
-    })
+    const session = createScoredRace({ feedback, step })
     session.start(track, { ...setup, mode: 'boost-practice' })
 
     // This frame consumes the 3.7 second countdown and advances multiple 60 Hz ticks.
@@ -357,7 +332,7 @@ describe('RaceSession', () => {
   })
 
   it('does not cue when recovery cancels a boost before it becomes active', () => {
-    const feedback = createFeedback()
+    const feedback = raceFeedback()
     const step: RaceStep = (state, _input, deltaSeconds) => ({
       state: {
         ...state,
@@ -371,12 +346,7 @@ describe('RaceSession', () => {
         ? [{ type: 'vehicle-recovered', vehicleId: 'player', reason: 'off-road', x: 0, y: 0, pathIndex: 0 }]
         : [],
     })
-    const session = new RaceSession({
-      scoreStore: createScoreStore().store,
-      random: { next: () => 0.5 },
-      feedback,
-      step,
-    })
+    const session = createScoredRace({ feedback, step })
     session.start(track, { ...setup, mode: 'boost-practice' })
     session.advance(4.4, noInput)
 
@@ -396,8 +366,7 @@ describe('RaceSession', () => {
         ? [{ type: 'vehicle-recovered', vehicleId: 'player', reason: 'off-road', x: 0, y: 0, pathIndex: 0 }]
         : [],
     })
-    const session = new RaceSession({ scoreStore: createScoreStore().store,
-      random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const session = createScoredRace({ step })
     session.start(track, setup)
     const runId = session.snapshot().runId
     session.resetPlayer()
@@ -424,13 +393,7 @@ describe('RaceSession', () => {
   })
 
   it('gives each rematch a fresh run identity without changing it during Nearby staging', () => {
-    const { store } = createScoreStore()
-    const session = new RaceSession({
-      scoreStore: store,
-      random: { next: () => 0.5 },
-      feedback: createFeedback(),
-      monotonicNow: () => 1_000,
-    })
+    const session = createScoredRace({ monotonicNow: () => 1_000 })
     const nearbySetup = { ...setup, mode: 'nearby' as const }
     session.start(track, nearbySetup)
     const firstRunId = session.snapshot().runId
@@ -450,7 +413,6 @@ describe('RaceSession', () => {
   it.each([[60, 0], [120, 0], [60, 1000], [120, 1000]] as const)(
     'timestamps Nearby laps and finishes at %i Hz with %i ms of unreported suspension',
     (hz, suspendedMs) => {
-      const { store } = createScoreStore()
       const goAt = 10_000
       const tickSeconds = 1 / 60
       let now = goAt
@@ -472,8 +434,7 @@ describe('RaceSession', () => {
         }
       }
 
-      const session = new RaceSession({
-        scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(),
+      const session = createScoredRace({
         monotonicNow: () => now, step,
         nearby: { update: vi.fn(), remotePoses: () => [], recovered: vi.fn(),
           finish, captureFinalFrame: vi.fn(), synchronizedElapsed: () => (now - goAt) / 1000 },
@@ -501,9 +462,8 @@ describe('RaceSession', () => {
   )
 
   it('sounds each displayed countdown cue once, including after pause and restart', () => {
-    const { store } = createScoreStore()
-    const feedback = createFeedback()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback })
+    const feedback = raceFeedback()
+    const session = createScoredRace({ feedback })
     const cues = () => vi.mocked(feedback.handle).mock.calls.map(([event]) => event)
       .filter((event) => event.type === 'countdown')
     session.start(track, setup)
@@ -533,9 +493,8 @@ describe('RaceSession', () => {
   })
 
   it('only sounds the cue displayed after a long countdown frame', () => {
-    const { store } = createScoreStore()
-    const feedback = createFeedback()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback })
+    const feedback = raceFeedback()
+    const session = createScoredRace({ feedback })
     session.start(track, setup)
     session.advance(3.7, noInput)
     expect(vi.mocked(feedback.handle).mock.calls.map(([event]) => event).filter((event) => event.type === 'countdown'))
@@ -543,8 +502,7 @@ describe('RaceSession', () => {
   })
 
   it('defaults to the authored track lighting and captures an explicit override', () => {
-    const { store } = createScoreStore()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
+    const session = createScoredRace()
     session.start({ ...track, lighting: 'night' }, setup)
     expect(session.snapshot().setup?.lighting).toBe('night')
     session.start({ ...track, lighting: 'night' }, { ...setup, lighting: 'day' })
@@ -554,7 +512,6 @@ describe('RaceSession', () => {
 
   it('uses the moved reverse start for telemetry, standings, and results', () => {
     for (const terminal of [false, true]) {
-      const { store } = createScoreStore()
       const step: RaceStep = (state) => ({
         state: {
           ...state,
@@ -566,7 +523,7 @@ describe('RaceSession', () => {
         },
         events: terminal ? [{ type: 'race-finished', reason: 'water' }] : [],
       })
-      const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+      const session = createScoredRace({ step })
       session.start({ ...track, start: { ratio: 0.35, reversed: true } }, setup)
       session.advance(3.7, noInput)
       session.advance(1 / 60, noInput)
@@ -583,8 +540,7 @@ describe('RaceSession', () => {
   it('simulates equal wall time consistently across frame rates, including countdown overflow', () => {
     // Multi-tick, single-tick and fractional frames cover the three cadence classes.
     const snapshots = [10, 60, 120].map((hz) => {
-      const { store } = createScoreStore()
-      const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
+      const session = createScoredRace()
       session.start(track, setup)
       for (let frame = 0; frame < hz * 5; frame++) session.advance(1 / hz, noInput)
       const state = session.snapshot().state
@@ -602,8 +558,7 @@ describe('RaceSession', () => {
   })
 
   it('ignores invalid deltas and clears fractional running time on pause and restart', () => {
-    const { store } = createScoreStore()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
+    const session = createScoredRace()
     session.start(track, setup)
     for (const delta of [-1, NaN, Infinity]) session.advance(delta, noInput)
     expect(session.snapshot().telemetry.countdown).toBe(3.7)
@@ -622,8 +577,7 @@ describe('RaceSession', () => {
   })
 
   it('consumes countdown overflow and limits running catch-up after a long stall', () => {
-    const { store } = createScoreStore()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
+    const session = createScoredRace()
     session.start(track, setup)
     session.advance(3.8, noInput)
     expect(session.snapshot().telemetry.elapsed).toBeCloseTo(0.1, 8)
@@ -632,9 +586,8 @@ describe('RaceSession', () => {
   })
 
   it('publishes and updates continuous feedback once for a multi-step frame', () => {
-    const { store } = createScoreStore()
-    const feedback = createFeedback()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback })
+    const feedback = raceFeedback()
+    const session = createScoredRace({ feedback })
     const listener = vi.fn()
     session.subscribe(listener)
     session.start(track, setup)
@@ -650,8 +603,7 @@ describe('RaceSession', () => {
   })
 
   it('emits the strongest landing within a catch-up frame once', () => {
-    const { store } = createScoreStore()
-    const feedback = createFeedback()
+    const feedback = raceFeedback()
     let index = 0
     const steps = [false, true, false, true, true, true]
     const strengths = [0, 0.4, 0, 0.8, 0, 0]
@@ -661,7 +613,7 @@ describe('RaceSession', () => {
       events: [],
     })
     const countingStep: RaceStep = (...args) => { const result = step(...args); index++; return result }
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback, step: countingStep })
+    const session = createScoredRace({ feedback, step: countingStep })
     session.start(track, setup)
     session.advance(3.7, noInput)
     session.advance(0.1, noInput)
@@ -670,10 +622,9 @@ describe('RaceSession', () => {
   })
 
   it('keeps peak shake from earlier substeps with the final camera pose', () => {
-    const { store } = createScoreStore()
     let n = 0
     const step: RaceStep = (state) => ({ state: { ...state, cameraHints: { ...state.cameraHints, shake: n++ === 0 ? 0.8 : 0, speed: n } }, events: [] })
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const session = createScoredRace({ step })
     session.start(track, setup)
     session.advance(3.7, noInput)
     session.advance(0.05, noInput)
@@ -691,8 +642,8 @@ describe('RaceSession', () => {
       }) },
       events: [{ type: 'race-finished', reason: 'finished' }],
     }))
-    const feedback = createFeedback()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback, step })
+    const feedback = raceFeedback()
+    const session = createScenarioRace(store, { feedback, step })
     session.start(track, setup)
     session.advance(3.7, noInput)
     session.advance(0.25, noInput)
@@ -725,7 +676,6 @@ describe('RaceSession', () => {
   })
 
   it('preserves the rival finish window after a stalled frame', () => {
-    const { store } = createScoreStore()
     const step: RaceStep = (state) => ({
       state: { ...state, phase: 'finished', elapsed: 1, vehicles: state.vehicles.map((vehicle) => {
         if (vehicle.player) return { ...vehicle, finishedAt: 1 }
@@ -735,7 +685,7 @@ describe('RaceSession', () => {
       }) },
       events: [{ type: 'race-finished', reason: 'finished' }],
     })
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const session = createScoredRace({ step })
     session.start(track, setup)
     session.advance(3.7, noInput)
     session.advance(0.25, noInput)
@@ -751,8 +701,7 @@ describe('RaceSession', () => {
   })
 
   it('resets a reverse-race player facing reverse travel', () => {
-    const { store } = createScoreStore()
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
+    const session = createScoredRace()
     session.start({ ...track, start: { ratio: 0.35, reversed: true } }, setup)
     session.advance(4, noInput)
     const tickBeforeReset = session.snapshot().state?.tick
@@ -771,7 +720,6 @@ describe('RaceSession', () => {
   })
 
   it('only recovers during unpaused racing and preserves progress and time', () => {
-    const { store } = createScoreStore()
     let finish = false
     const step: RaceStep = (state) => ({
       state: {
@@ -784,7 +732,7 @@ describe('RaceSession', () => {
       },
       events: finish ? [{ type: 'race-finished', reason: 'water' }] : [],
     })
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const session = createScoredRace({ step })
     session.start(track, setup)
 
     const countdown = session.snapshot()
@@ -823,8 +771,7 @@ describe('RaceSession', () => {
   })
 
   it('warns once for a missed stage gate and offers recovery without rolling back the clock', () => {
-    const { store } = createScoreStore()
-    const feedback = createFeedback()
+    const feedback = raceFeedback()
     const stage = {
       ...track,
       routeKind: 'point-to-point' as const,
@@ -840,7 +787,7 @@ describe('RaceSession', () => {
         : vehicle)
       return stepRace({ ...state, vehicles }, input, dt, random)
     }
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback, step })
+    const session = createScoredRace({ feedback, step })
     session.start(stage, { ...setup, mode: 'time-trial' })
     session.advance(3.7, noInput)
     session.advance(0.2, noInput)
@@ -863,16 +810,9 @@ describe('RaceSession', () => {
   })
 
   it('owns countdown, pause, restart, and observable snapshots', () => {
-    const { store } = createScoreStore()
     const step = vi.fn<RaceStep>((state) => ({ state, events: [] }))
-    const feedback = createFeedback()
-    const session = new RaceSession({
-      scoreStore: store,
-      random: { next: () => 0.5 },
-      feedback,
-      now: () => 100,
-      step,
-    })
+    const feedback = raceFeedback()
+    const session = createScoredRace({ feedback, now: () => 100, step })
     const listener = vi.fn()
     session.subscribe(listener)
     session.start(track, setup)
@@ -910,17 +850,17 @@ describe('RaceSession', () => {
     const { store, scores } = createScoreStore()
     scores.push({ time: 20, car: setup.car, difficulty: setup.difficulty, recordedAt: 1, category: raceCategory(track, setup) })
     scores.push({ time: 2, car: setup.car, difficulty: setup.difficulty, recordedAt: 1, category: { ...raceCategory(track, setup), laps: 99 } })
-    const step: RaceStep = (state) => ({ state: { ...state, phase: 'finished', vehicles: state.vehicles.map((v) => v.player ? { ...v, finishedAt: 12.5 } : v) }, events: [{ type: 'race-finished', reason: 'finished' }] })
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const step = finishPlayerAt(12.5)
+    const session = createScenarioRace(store, { step })
     runToFirstTick(session)
     expect(session.snapshot().result?.previousBestTime).toBe(20)
   })
 
   it('reports a failed score write without announcing a record', () => {
     const store: ScoreStore = { forTrack: () => [], record: () => false, removeTrack: () => true }
-    const feedback = createFeedback()
+    const feedback = raceFeedback()
     const step = finishFirstVehicle
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback, step })
+    const session = createScenarioRace(store, { feedback, step })
     runToFirstTick(session)
     expect(session.snapshot().result).toMatchObject({ newRecord: false, scoreSaveFailed: true, highScores: [] })
     expect(feedback.handle).toHaveBeenCalledWith(expect.objectContaining({ type: 'finish', newRecord: false }))
@@ -942,14 +882,8 @@ describe('RaceSession', () => {
       },
       events: [{ type: 'race-finished', reason: 'finished' }],
     })
-    const feedback = createFeedback()
-    const session = new RaceSession({
-      scoreStore: store,
-      random: { next: () => 0.5 },
-      feedback,
-      now: () => 250,
-      step,
-    })
+    const feedback = raceFeedback()
+    const session = createScenarioRace(store, { feedback, now: () => 250, step })
     runToFirstTick(session)
     session.advance(0.02, noInput)
 
@@ -1007,7 +941,7 @@ describe('RaceSession', () => {
           }
       return stepRace(prepared, input, deltaSeconds, random)
     }
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const session = createScenarioRace(store, { step })
     session.start(track, { ...setup, laps: 1 })
     session.advance(3.7, noInput)
     session.advance(1 / 60, noInput)
@@ -1046,14 +980,8 @@ describe('RaceSession', () => {
       },
       events: [{ type: 'race-finished', reason: 'water' }],
     })
-    const feedback = createFeedback()
-    const session = new RaceSession({
-      scoreStore: store,
-      random: { next: () => 0.5 },
-      feedback,
-      now: () => 250,
-      step,
-    })
+    const feedback = raceFeedback()
+    const session = createScenarioRace(store, { feedback, now: () => 250, step })
     runToFirstTick(session)
     session.advance(0.02, noInput)
 
@@ -1096,8 +1024,8 @@ describe('RaceSession', () => {
     const level = starterLevel(kind, 'grass')
     const prepared = prepareArcadeAttempt({ ...level, rules: { ...level.rules, seconds: 5 } }, geometry, { car: 'blue' })
     if ('error' in prepared) throw new Error(prepared.error)
-    const feedback = createFeedback()
-    const session = new RaceSession({ geometry, scoreStore: createScoreStore().store, feedback, random: { next: () => 0.5 } })
+    const feedback = raceFeedback()
+    const session = createScoredRace({ geometry, feedback })
     session.start(prepared.track, { ...prepared.setup, arcade: true })
     for (let frame = 0; frame < 100 && !session.snapshot().result; frame++) session.advance(0.125, { ...noInput, throttle })
     expect(session.snapshot().result).toBeTruthy()
@@ -1109,14 +1037,8 @@ describe('RaceSession', () => {
   })
 
   it('includes the player car and cornering load in engine feedback', () => {
-    const { store } = createScoreStore()
-    const feedback = createFeedback()
-    const session = new RaceSession({
-      scoreStore: store,
-      random: { next: () => 0.5 },
-      feedback,
-      step: (state) => ({ state, events: [] }),
-    })
+    const feedback = raceFeedback()
+    const session = createScoredRace({ feedback, step: (state) => ({ state, events: [] }) })
     session.start(track, { ...setup, car: 'red' })
     session.advance(3.7, noInput)
     session.advance(0.02, {
@@ -1137,11 +1059,10 @@ describe('RaceSession', () => {
 it('captures private Cup evidence in memory without writing scores or personal ghosts', () => {
   const scoreStore = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
   const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
-  const session = new RaceSession({ scoreStore, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step: finishFirstVehicle })
+  const session = createScenarioRace(scoreStore, { ghostStore, step: finishFirstVehicle })
   const practice = { ...setup, laps: 1, mode: 'time-trial' as const, cupPractice: true as const }
   session.start(track, practice)
-  session.advance(3.7, noInput)
-  session.advance(.02, noInput)
+  advanceToFirstRaceTick(session)
   expect(session.snapshot().result).toMatchObject({ practiceOnly: true, playerTime: 12.5, newRecord: false, highScores: [] })
   expect(session.creatorGhostChallenge(track, practice, true)).toMatchObject({ car: practice.car, laps: 1, time: 12.5 })
   expect(session.creatorGhostChallenge(track, practice)).toBeNull()

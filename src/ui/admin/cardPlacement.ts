@@ -2,7 +2,7 @@ import { type CardFraming, DEFAULT_CARD_FRAMING, normalizeCardFraming, sameFrami
 import { sameBackground, type CardBackground } from '@/domain/contentStudio/cardBackground'
 import { applyCardBackground, positionDriver } from '@/ui/components/cardScene'
 import { attachCardGestures } from '@/ui/components/placementGestures'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createBackgroundPicker, type ListBackgrounds } from './backgroundPicker'
@@ -82,8 +82,7 @@ function placementView(options: PlacementOptions, state: PlacementState, actions
 }) {
   const { stage, scene, artwork } = options
   const frame = createModalFrame(options.title ?? 'Place driver', options.subtitle ?? '', actions.cancel, 'season-framing card-placement')
-  const status = element('p', 'framing-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('framing-status')
   const { group, percentage } = controls(actions.preview, () => state.draft.framing, stage)
   const picker = options.listBackgrounds ? createBackgroundPicker({
     list: options.listBackgrounds,

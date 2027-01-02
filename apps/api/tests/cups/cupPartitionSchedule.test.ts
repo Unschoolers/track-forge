@@ -1,10 +1,12 @@
+import { weeklyBoardRequest } from './cupBoardScenario.js'
+import { testContext, testRequest } from '../httpScenario.js'
+import { cupRaceProofTape, verifiedCupRaceResult } from './cupProofScenario.js'
 import { studioSkinId } from '../../../../src/domain/progression/vehicleSkinId.js'
 import { checkPublishedPrize } from '../../src/cups/publishedSkin.js'
 import { hasReleasedRacer, releaseRacer, requirePublishedRacer, saveCupLegendaryArtwork } from '../../src/admin/racerStore.js'
 import * as progressRepository from '../../src/progression/repository.js'
 import { createProgress, type PlayerProgress } from '../../src/progression/progress.js'
 import { FORGE_PASS, forgeLevel } from '../../../../src/domain/progression/forgePass.js'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { FRIEND_PARTITION } from '../../src/social/friendRepository.js'
 import { naturalPartitionedWindow } from '../../src/cups/cupPartitionCalendar.js'
 import { SEASON_CHAMPIONSHIP } from '../../../../src/domain/race/seasonChampionship.js'
@@ -42,7 +44,7 @@ import { digest } from '../../src/tracks/trackBackup.js'
 import { creatorSafetyKey } from '../../src/moderation/publicContentSafety.js'
 import { processPartitionedCupProof } from '../../src/cups/cupPartitionProof.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
-import { decodeRaceProof, physicsVersion, raceProofHash, replayBuildIdentity, type RaceProofSession } from '../../src/verification/replayVerification.js'
+import { physicsVersion, replayBuildIdentity, type RaceProofSession } from '../../src/verification/replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
 import { verifiedCupScoreAddress } from '../../src/cups/cupVerifiedScoreRetirement.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -318,14 +320,7 @@ it('isolates two participants, replays an accepted tape after cutoff and freezes
 })
 
 function verifiedResult(request: ReplayWorkerRequest, micros: number): VerifiedProof {
-  const { session, receivedAt, raw, userId } = request
-  return { userId, sessionId: session.sessionId, finishedAt: receivedAt, timeMicros: micros,
-    proofHash: raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls),
-    category: { trackId: session.trackId, revision: session.revision, physicsVersion: session.physicsVersion,
-      car: session.setup.car, laps: session.setup.laps, mode: 'time-trial', difficulty: 'normal',
-      build: replayBuildIdentity(session.setup), direction: 'forward', routeKind: 'circuit' },
-    frames: [{ t: 0, x: 0, y: 0, z: 0, angle: 0, structureRunId: null },
-      { t: micros / 1_000_000, x: 1, y: 0, z: 0, angle: 0, structureRunId: null }] }
+  return verifiedCupRaceResult(request, micros, { build: replayBuildIdentity(request.session.setup) })
 }
 
 async function finishRound(userId: string, micros: number, time: number, playerTuning?: PlayerTuning,
@@ -333,7 +328,7 @@ async function finishRound(userId: string, micros: number, time: number, playerT
   const ref = { week, userId }
   const issued = await issuePartitionedCupRound(config, ref, () => time, undefined, playerTuning)
   const { sessionId } = requireFixture(issued.session)
-  const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const raw = cupRaceProofTape(sessionId)
   const job = await admitPartitionedCupProof(config, { ...ref, sessionId, raw }, () => time + 1000)
   const proofRef = { ...ref, jobId: job.id }
   await processPartitionedCupProof(config, proofRef, () => time + 2000, async request => ({ ...verifiedResult(request, micros), ...drift }))
@@ -516,15 +511,13 @@ it('uses the same owner-only attempt response and reconciles verified work after
   await expect(readOfficialAttemptView(config, { ...ref, userId: '222' }, time, effectiveWindow.endsAt)).resolves.toBeNull()
 })
 
-function boardRequest(method: 'GET' | 'POST', responseMode?: string, body?: Record<string, unknown>, extra: Record<string, string> = {}) {
-  return { method, headers: new Headers(), query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week),
-    ...(responseMode ? { response: responseMode } : {}), ...extra }), text: async () => JSON.stringify(body) } as unknown as HttpRequest
+function boardRequest(method: 'GET' | 'POST', responseMode?: string, body?: Record<string, unknown>, extra?: Record<string, string>) {
+  return weeklyBoardRequest(method, week, { board: SOLO_WEEKLY_BOARD, response: responseMode, query: extra, json: body })
 }
-const boardContext = { error: vi.fn() } as unknown as InvocationContext
+const boardContext = testContext()
 
-function mixedReadRequest(revision: string, mixedContract?: string): HttpRequest {
-  return { method: 'POST', headers: new Headers(), query: new URLSearchParams(mixedContract ? { mixedContract } : {}),
-    text: async () => JSON.stringify({ protocol: 1, action: 'read', week, revision }) } as unknown as HttpRequest
+function mixedReadRequest(revision: string, mixedContract?: string) {
+  return testRequest('POST', { query: mixedContract ? { mixedContract } : {}, json: { protocol: 1, action: 'read', week, revision } })
 }
 
 it('publishes one mixed completion and improves the best by calibrated score across ordered attempts', async () => {
@@ -952,7 +945,7 @@ it('prunes only mature frozen replay artifacts and retains terminal retries and 
   await expect(prunePartitionedCupArtifactStep(config, week, mature)).resolves.toBe(true)
   expect(rows.get('lifecycle-v1')).toMatchObject({ artifactRetentionComplete: true })
   const { sessionId } = requireFixture(first.issued.session)
-  const raw = JSON.stringify({ version: 1, sessionId, controls: [[60, 0, 1, 0, 0]] })
+  const raw = cupRaceProofTape(sessionId)
   const retry = await submitPartitionedCupRound(config, { ...proofRef, sessionId, raw }, () => mature)
   expect(publicProofStatus(retry)).toEqual({ sessionId, status: 'verified', timeMs: 100 })
   await expect(admitPartitionedCupProof(config, { ...proofRef, sessionId, raw: raw.replace('[[60,', '[[61,') },

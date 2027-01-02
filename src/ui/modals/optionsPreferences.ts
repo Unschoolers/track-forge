@@ -8,7 +8,7 @@ import { DIFFICULTY_IDS } from '@/domain/model'
 import { DIFFICULTY_SPECS } from '@/domain/config'
 import { createToggleRow } from '@/ui/components/toggleRow'
 import { createVolumeRow } from '@/ui/components/volumeRow'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setupChoice } from '@/ui/dom'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_ICONS } from '@/application/multiplayer/playerIdentity'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
 import { createGhostToggle } from './ghostVisibilityToggle'
@@ -68,20 +68,10 @@ export function appendRaceOptions(frame: ModalFrame, state: AppSnapshot, actions
   difficulty.append(element('h3', 'setup-label', 'AI DIFFICULTY'))
   const difficultyRow = element('div', 'choice-row')
   for (const id of DIFFICULTY_IDS) {
-    const choice = button(
-      DIFFICULTY_SPECS[id].name.toUpperCase(),
-      `difficulty-${id}`,
-      () => actions.setDifficulty ? actions.setDifficulty(id) : actions.preferences({
-          ...state.preferences,
-          difficulty: id,
-        }),
-      `setup-choice${id === selected ? ' active' : ''}`,
-    )
+    const choice = setupChoice(DIFFICULTY_SPECS[id].name.toUpperCase(), `difficulty-${id}`,
+      () => actions.setDifficulty ? actions.setDifficulty(id) : actions.preferences({ ...state.preferences, difficulty: id }),
+      id === selected)
     choice.dataset.difficulty = id
-    choice.setAttribute(
-      'aria-pressed',
-      String(id === selected),
-    )
     difficultyRow.append(choice)
   }
   difficulty.append(
@@ -126,68 +116,30 @@ function createPreferenceChoices<T>(options: PreferenceChoices<T>): HTMLElement 
 }
 
 function preferenceRow<T>(options: PreferenceChoices<T>): HTMLElement {
-  const row = element('div', 'choice-row')
-  row.setAttribute('role', 'group')
-  row.setAttribute('aria-label', options.ariaLabel ?? options.title)
+  const row = labelGroup(element('div', 'choice-row'), options.ariaLabel ?? options.title)
   for (const { value, label, action } of options.choices) {
-    const selected = options.selected === value
-    const choice = button(label, action, () => options.select(value), `setup-choice${selected ? ' active' : ''}`)
-    choice.setAttribute('aria-pressed', String(selected))
-    row.append(choice)
+    row.append(setupChoice(label, action, () => options.select(value), options.selected === value))
   }
   return row
 }
 
 export function appendDisplayOptions(frame: ModalFrame, state: AppSnapshot, actions: OptionsActions): void {
+  const { preferences } = state
+  function toggle(key: 'hapticsEnabled' | 'comfortCameraEnabled' | 'showFps' | 'dynamicZoomEnabled',
+    title: string, description: string, action: string) {
+    return createToggleRow(title, description, preferences[key] === true, action,
+      () => actions.preferences({ ...preferences, [key]: !preferences[key] }))
+  }
   frame.body.append(
-    createToggleRow(
-      'Haptics',
-      'Surface and curb vibration.',
-      state.preferences.hapticsEnabled,
-      'toggle-haptics',
-      () =>
-        actions.preferences({
-          ...state.preferences,
-          hapticsEnabled: !state.preferences.hapticsEnabled,
-        }),
-    ),
-    createToggleRow(
-      'Comfort camera',
-      'Slower rotation, steady zoom and closer framing on large screens.',
-      state.preferences.comfortCameraEnabled === true,
-      'toggle-comfort-camera',
-      () => actions.preferences({
-        ...state.preferences,
-        comfortCameraEnabled: !state.preferences.comfortCameraEnabled,
-      }),
-    ),
-    createToggleRow(
-      'Show FPS',
-      'Display the current frame rate during a race.',
-      state.preferences.showFps === true,
-      'toggle-show-fps',
-      () => actions.preferences({
-        ...state.preferences,
-        showFps: !state.preferences.showFps,
-      }),
-    ),
-    createGhostToggle(state.preferences.showGhost, () =>
-      actions.preferences({ ...state.preferences, showGhost: state.preferences.showGhost === false }),
+    toggle('hapticsEnabled', 'Haptics', 'Surface and curb vibration.', 'toggle-haptics'),
+    toggle('comfortCameraEnabled', 'Comfort camera', 'Slower rotation, steady zoom and closer framing on large screens.', 'toggle-comfort-camera'),
+    toggle('showFps', 'Show FPS', 'Display the current frame rate during a race.', 'toggle-show-fps'),
+    createGhostToggle(preferences.showGhost, () =>
+      actions.preferences({ ...preferences, showGhost: preferences.showGhost === false }),
     ),
   )
-  if (!state.preferences.comfortCameraEnabled) frame.body.append(
-    createToggleRow(
-      'Dynamic zoom',
-      'Zoom in for curves and out on long straights.',
-      state.preferences.dynamicZoomEnabled,
-      'toggle-zoom',
-      () =>
-        actions.preferences({
-          ...state.preferences,
-          dynamicZoomEnabled:
-            !state.preferences.dynamicZoomEnabled,
-        }),
-    ),
+  if (!preferences.comfortCameraEnabled) frame.body.append(
+    toggle('dynamicZoomEnabled', 'Dynamic zoom', 'Zoom in for curves and out on long straights.', 'toggle-zoom'),
   )
   const quality = createPreferenceChoices({
     title: 'GRAPHICS QUALITY',

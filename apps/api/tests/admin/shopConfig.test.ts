@@ -1,6 +1,6 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { OperationInput } from '@azure/cosmos'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { DEFAULT_SHOP_CONFIG, type ShopConfig, type ShopConfigAudit } from '../../../../src/domain/progression/shopOffers.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { publishShopConfig, readCheckoutConfig, readShopConfig } from '../../src/admin/shopConfig.js'
@@ -10,11 +10,9 @@ import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 
 const config = { cosmosEndpoint: 'https://test.example/', databaseId: 'test', googleClientId: 'test' }
 const actor = '1234'
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 const body = { expectedRevision: DEFAULT_SHOP_CONFIG.revision, rate: 6, listings: DEFAULT_SHOP_CONFIG.listings }
-const request = (method: string, value: unknown = body, origin = ADMIN_ORIGIN) => ({
-  method, headers: new Headers({ origin }), text: async () => JSON.stringify(value),
-}) as unknown as HttpRequest
+const request = (method: string, value: unknown = body, origin = ADMIN_ORIGIN) => testRequest(method, { headers: { origin }, json: value })
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', () => ({

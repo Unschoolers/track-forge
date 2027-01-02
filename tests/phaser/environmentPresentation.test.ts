@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { describe, expect, it } from 'vitest'
 import { GRASS_ENVIRONMENT } from '@/presentation/environments/grass'
 import { MEADOW_SHORELINE } from '@/presentation/environments/shorelineMaterials'
@@ -58,7 +59,7 @@ describe('themed environment presentation', () => {
 
   it('caches bounded patterned tile images independently by theme and lighting', () => {
     const context = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), set fillStyle(_value: string) {}, set globalAlpha(_value: number) {} }
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+    const getContext = mockCanvasContexts(() => context)
     const image = getEnvironmentTileImage('cityscape', 0, false)
     expect(image.width).toBe(384)
     expect(getEnvironmentTileImage('cityscape', 0, false)).toBe(image)

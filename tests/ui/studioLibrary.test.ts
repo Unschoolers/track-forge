@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockCanvasContexts } from '../fixtures/visualCanvas'
 import { expect, it, vi } from 'vitest'
 import { bundledStudioSkins } from '@/domain/contentStudio/catalog'
 import { createStudioLibrary } from '@/ui/admin/contentStudio/studioLibrary'
@@ -230,7 +231,7 @@ it('refreshes a published custom skin tile using its original artwork and preser
     set src(_url: string) { this.onload() }
   }
   vi.stubGlobal('Image', ThumbnailImage)
-  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
+  const canvas = mockCanvasContexts(() => ({ drawImage: vi.fn() }))
   const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(thumbnail.dataUrl)
   try {
     const { root } = setup(request)

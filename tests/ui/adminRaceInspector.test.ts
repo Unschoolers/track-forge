@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createRaceInspector } from '@/ui/admin/races/raceInspector'
+import { raceDetail } from '@/ui/admin/races/raceDetail'
 import { decodeRaceDetail } from '@/ui/admin/races/raceEvidence'
 import { createPlayersPanel } from '@/ui/admin/playersPanel'
 
@@ -89,4 +90,18 @@ it('gives receipts the full view and keeps filters when the search reopens', asy
   click(panel, 'race-change')
   expect(search.hidden).toBe(true)
   expect(request).toHaveBeenCalledOnce()
+})
+
+it('announces copy failure and success while keeping private fields out of race evidence', async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const panel = raceDetail(decodeRaceDetail({ ...detail, token: 'private-token' }, raceId))
+  click(panel, 'race-tab-4')
+  const status = panel.querySelector('[role="status"]')
+  click(panel, 'race-copy')
+  await vi.waitFor(() => expect(status?.textContent).toContain('Copy failed'))
+  click(panel, 'race-copy')
+  await vi.waitFor(() => expect(status?.textContent).toContain('Copied sanitized evidence'))
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(raceId))
+  expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining('private-token'))
 })

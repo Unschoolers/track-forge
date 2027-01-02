@@ -1,6 +1,6 @@
+import { testContext, testRequest } from '../../httpScenario.js'
 import { requireFixture } from '../../../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { weeklyCup, WEEKLY_CUP_START } from '../../../../../src/domain/race/cupLeaderboard.js'
 import { VERIFIED_CUP_SCORING } from '../../../../../src/domain/race/weeklyCupConfiguration.js'
 import { decodeAdminCupCalendar } from '../../../../../src/domain/race/adminCupCalendar.js'
@@ -23,9 +23,9 @@ vi.mock('../../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://a
 vi.mock('../../../src/infrastructure/config.js', () => ({ getConfig: () => ({ googleClientId: 'test' }) }))
 vi.mock('../../../src/cups/weeklyCupManifestStore.js', () => ({ readCupManifest: vi.fn() }))
 const week = WEEKLY_CUP_START + 14
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 function request(method = 'GET', origin = ADMIN_ORIGIN) {
-  return { method, headers: new Headers({ origin }) } as unknown as HttpRequest
+  return testRequest(method, { headers: { origin } })
 }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })

@@ -1,10 +1,10 @@
+import { createAppSnapshot } from '../fixtures/visualAppSnapshot'
 import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
 import { createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { createResultsModal } from '@/ui/modals/resultsModal'
-import { createEditorState } from '@/domain/editor/editorState'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -17,16 +17,7 @@ import { createNearbyRaceModal } from '@/ui/modals/nearbyRaceModal'
 import type { RaceResult } from '@/application/race/raceSession'
 
 const track = createStarterTrack(asTrackId('ghost-ui'), 1)
-const state: AppSnapshot = {
-  mode: 'home', paused: false, overlay: { type: 'race-setup' },
-  tracks: [track], currentTrack: track, editor: createEditorState(track.points, track.trees),
-  editorUi: { tool: 'draw', surface: 'street', structure: 'overpass',
-    terrainBrush: { mode: 'raise', radius: 48 }, grid: false, cameraRequest: null,
-    selectedCrossing: null, selectedPoint: null },
-  preferences: { car: 'blue', difficulty: 'normal',
-    audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
-  scoresByTrack: {}, notice: null,
-}
+const state = createAppSnapshot(track, { overlay: { type: 'race-setup' } })
 const actions = () => ({ close: vi.fn(), preferences: vi.fn(), lighting: vi.fn(), start: vi.fn(), options: vi.fn() })
 describe('Shared race preparation', () => {
   it('shows ranked setup only when available and prevents duplicate starts while issuing', () => {

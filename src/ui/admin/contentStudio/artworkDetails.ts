@@ -3,7 +3,7 @@ import { CUP_CALENDAR_DAY_MS } from '@/domain/race/cupEarlyAdvance'
 import type { StudioSummary } from '@/domain/contentStudio/catalog'
 import type { StudioArtworkUsage, StudioLifecycleAction, StudioRigUsage } from '@/domain/contentStudio/catalogLifecycle'
 import { createLayeredRigDraftStore } from '@/infrastructure/storage/layeredRigDraftStore'
-import { element } from '@/ui/dom'
+import { element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { REVISION_PREFIX, type ArtworkRow } from './artworkInventory'
 import type { RacerClient } from './racerClient'
@@ -63,8 +63,7 @@ async function discardDevice(key: string) {
 
 export function artworkDetails(row: ArtworkRow, controls: Controls) {
   const root = element('div', 'art-details')
-  const status = element('p', 'admin-status', 'Checking usage…')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status', 'Checking usage…')
   root.append(status)
   async function run(work: () => Promise<void>) {
     root.inert = true

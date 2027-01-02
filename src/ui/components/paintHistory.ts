@@ -2,7 +2,7 @@ import { GAME_NAME, PASS_NAME } from '@/domain/gameBrand'
 import { PAINT_COLORS, PAINT_IDS, paintOwner, paintRarity } from '@/domain/progression/carPaint'
 import type { PaintHistoryPage, PaintTransaction } from '@/domain/progression/paintTransaction'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
-import { button, element } from '@/ui/dom'
+import { button, element, statusText } from '@/ui/dom'
 
 type LoadHistory = (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>
 
@@ -58,8 +58,7 @@ export function createPaintHistory(load: LoadHistory, close: () => void, backLab
   const root = element('section', 'paint-history')
   root.setAttribute('aria-label', 'Paint transaction history')
   const list = element('div', 'paint-history-list')
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   let cursor: number | undefined
   let loaded = false
   let refreshing = false

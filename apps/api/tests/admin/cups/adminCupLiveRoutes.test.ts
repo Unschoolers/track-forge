@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../../src/admin/adminIdentity.js'
 import { adminCupDraftHandler } from '../../../src/admin/cups/adminCupDraftRoutes.js'
 import { adminPublicationReadiness, mutateCupPublication } from '../../../src/admin/cups/adminCupPublicationActions.js'
@@ -20,11 +20,11 @@ vi.mock('../../../src/cups/automaticCupSchedule.js', () => ({ initializeAutomati
 vi.mock('../../../src/admin/cups/adminCupPublicationActions.js', () => ({ adminPublicationReadiness: vi.fn(), mutateCupPublication: vi.fn() }))
 vi.mock('../../../src/cups/cupRacerRewardEdit.js', () => ({ editCupRacerReward: vi.fn(), replaceCupLegendaryArtwork: vi.fn() }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 const publication = { action: 'publish', id: 'a'.repeat(64) }
 const cancellation = { action: 'cancel-scheduled', week: 20820, revision: 'b'.repeat(64) }
 function request(body: Record<string, unknown>, origin = ADMIN_ORIGIN) {
-  return { method: 'POST', headers: new Headers({ origin }), text: async () => JSON.stringify(body) } as unknown as HttpRequest
+  return testRequest('POST', { headers: { origin }, json: body })
 }
 
 beforeEach(() => { vi.mocked(authorizeModerator).mockResolvedValue(undefined) })

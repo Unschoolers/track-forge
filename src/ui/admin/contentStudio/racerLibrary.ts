@@ -11,7 +11,7 @@ import { FORGE_PASS } from '@/domain/progression/winterEdition'
 import { winterPortrait } from '@/presentation/winterArtwork'
 import { starterAvatarArtwork } from '@/presentation/starterAvatarArtwork'
 import { racerPortrait } from '@/presentation/racerArtwork'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import { builtInPortrait, loadRacerPortrait } from './racerEditorArtwork'
 import { winterCupAssetCar, winterCupId } from './winterCupCopy'
 import { createRacerArtworkSets } from './racerArtworkSets'
@@ -172,12 +172,9 @@ function controls(addAvatar: () => void) {
   const add = button('+ New racer', 'racer-add-avatar', addAvatar, 'tf-menu-action tf-menu-action--primary')
   const row = element('div', 'racer-tools')
   row.append(search, add)
-  const filters = element('div', 'racer-filters')
-  filters.setAttribute('role', 'group')
-  filters.setAttribute('aria-label', 'Filter racers')
+  const filters = labelGroup(element('div', 'racer-filters'), 'Filter racers')
   const grid = element('div', 'racer-grid')
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   return { row, search, filters, grid, status }
 }
 
@@ -248,8 +245,7 @@ export function createRacerLibrary(options: Options) {
 function createLazyRigSection(client: RacerClient, host: HTMLElement, manage: (key: string) => void) {
   let editor: ReturnType<typeof createRacerRigEditor> | undefined
   let generation = 0
-  const status = element('p', 'admin-status')
-  status.setAttribute('role', 'status')
+  const status = statusText('admin-status')
   status.hidden = true
   host.append(status)
   function suspend() { generation++; editor?.suspend(); status.hidden = true }

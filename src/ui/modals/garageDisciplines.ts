@@ -3,7 +3,7 @@ import type { CarId } from '@/domain/model'
 import { DRIFT_ATTRIBUTES, DRIFT_BUDGET, DRIFT_DEFAULT, DRIFT_MAX, DRIFT_MIN, type DriftAttribute } from '@/domain/race/driftBuild'
 import { DRIFT_LABELS } from '@/ui/components/tuningStatPresentation'
 import { createTuningRow, updateTuningPoints } from '@/ui/components/tuningRow'
-import { element } from '@/ui/dom'
+import { element, labelGroup } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import type { GarageTuningDraft } from './garageTuningDraft'
 import { createGarageTuningPanel } from './garageTuningPanel'
@@ -53,9 +53,7 @@ export function createGarageDisciplines(draft: GarageTuningDraft, current: () =>
 
   const raceNodes = [...panel.children]
   const drift = driftRows((key, delta) => { draft.changeDrift(current(), key, delta); refresh() })
-  const control = element('div', 'garage-discipline')
-  control.setAttribute('role', 'group')
-  control.setAttribute('aria-label', 'Tuning setup')
+  const control = labelGroup(element('div', 'garage-discipline'), 'Tuning setup')
   const raceTab = createMenuAction('Race', 'garage-tune-race', () => { draft.tab = 'race'; refresh() })
   const driftTab = createMenuAction('Drift', 'garage-tune-drift', () => { draft.tab = 'drift'; refresh() })
   control.append(raceTab, driftTab)

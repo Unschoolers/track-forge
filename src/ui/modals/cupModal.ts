@@ -28,7 +28,7 @@ import type { CarId, DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, setupChoice } from '@/ui/dom'
 import { createModalFrame, setModalTitle } from './modalFrame'
 import { createCupRacerCards } from './cupRacerCards'
 import { createTrackOutline, createTrackPreview } from '@/ui/components/trackSummary'
@@ -649,14 +649,10 @@ function appendCupRules(context: CupDetailContext): void {
   } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', `Stock ${capitalize(state.preferences.car)} car`))
-    const difficulties = element('div', 'cup-difficulty')
-    difficulties.setAttribute('role', 'group')
-    difficulties.setAttribute('aria-label', 'Cup race difficulty')
+    const difficulties = labelGroup(element('div', 'cup-difficulty'), 'Cup race difficulty')
     for (const difficulty of CUP_DIFFICULTIES) {
-      const selected = difficulty === state.preferences.difficulty
-      const choice = button(capitalize(difficulty), `cup-difficulty-${difficulty}`, () => actions.difficulty(difficulty), `setup-choice${selected ? ' active' : ''}`)
-      choice.setAttribute('aria-pressed', String(selected))
-      difficulties.append(choice)
+      difficulties.append(setupChoice(capitalize(difficulty), `cup-difficulty-${difficulty}`,
+        () => actions.difficulty(difficulty), difficulty === state.preferences.difficulty))
     }
     frame.body.append(heading, difficulties)
   }

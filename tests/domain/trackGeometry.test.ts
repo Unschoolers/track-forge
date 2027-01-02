@@ -1,5 +1,6 @@
+import { terrainRectangle } from '../fixtures/domainScenarioGeometry'
 import { describe, expect, it } from 'vitest'
-import { asTrackId, type TerrainCell, type Track } from '@/domain/model'
+import { asTrackId, type Track } from '@/domain/model'
 import {
   EMPTY_TERRAIN,
   paintTerrain,
@@ -39,21 +40,6 @@ function expectContinuousRibbon(geometry: TrackGeometry): void {
     expect(Number.isFinite(sample.right.y)).toBe(true)
     expect(Math.hypot(sample.normal.x, sample.normal.y)).toBeCloseTo(1, 4)
   }
-}
-
-function rectangle(
-  minimumColumn: number,
-  maximumColumn: number,
-  minimumRow: number,
-  maximumRow: number,
-): readonly Pick<TerrainCell, 'column' | 'row'>[] {
-  const cells: Pick<TerrainCell, 'column' | 'row'>[] = []
-  for (let row = minimumRow; row <= maximumRow; row += 1) {
-    for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-      cells.push({ column, row })
-    }
-  }
-  return cells
 }
 
 describe('TrackGeometry', () => {
@@ -190,7 +176,7 @@ describe('TrackGeometry', () => {
   it('composes ground, hill, and relative overpass into three absolute levels', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
-      rectangle(0, 24, 0, 10),
+      terrainRectangle(0, 24, 0, 10),
       'hill',
     )
     const geometry = buildTrackGeometry({
@@ -228,7 +214,7 @@ describe('TrackGeometry', () => {
 
   it('evicts before retaining three worst-case terrain geometries', () => {
     const service = new TrackGeometryService()
-    const baseCells = rectangle(0, 199, 0, 99).map((cell) => ({
+    const baseCells = terrainRectangle(0, 199, 0, 99).map((cell) => ({
       ...cell,
       kind: 'hill' as const,
     }))

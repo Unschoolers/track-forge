@@ -10,7 +10,7 @@ import type { RaceResult } from '@/application/race/raceSession'
 import { createNearbyReactionView } from '@/ui/components/nearbyReactionView'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
-import { button, createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
 import { describeDrift } from './driftSolo'
@@ -78,8 +78,7 @@ export function createNearbyRaceModal(
   const frame = createNearbyModalFrame(snapshot, track, room, actions.close)
   frame.body.classList.add('menu-buttons')
   if (error) {
-    const message = element('p', 'modal-subtitle', error)
-    message.setAttribute('role', 'status')
+    const message = statusText('modal-subtitle', error)
     frame.body.append(message)
   }
   nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, appearances, frame, snapshot })
@@ -145,11 +144,8 @@ function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): 
   if (!connections) return
   const section = element('div', 'nearby-entry-connection')
   section.append(element('h4', 'setup-label', 'Transport'))
-  const choices = element('div', 'choice-row')
-  choices.setAttribute('role', 'group')
-  choices.setAttribute('aria-label', 'Connection for races')
-  const message = element('p', 'modal-subtitle')
-  message.setAttribute('role', 'status')
+  const choices = labelGroup(element('div', 'choice-row'), 'Connection for races')
+  const message = statusText('modal-subtitle')
   const updateChoice = () => {
     const selected = connections.current()
     for (const node of choices.querySelectorAll<HTMLButtonElement>('button[data-mode]')) {
@@ -332,8 +328,7 @@ export function createNearbyRaceResults(nearby: NearbyRace, result: RaceResult, 
   frame.body.append(celebration)
   let celebrationKey = ''
 
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const reactions = createNearbyReactionView(nearby.reactions, slot => {
     const racer = nearby.standings().find(entry => entry.slot === slot)
     return nearbyRacerLabel(racer ?? { slot, local: false })
@@ -478,8 +473,7 @@ function diagnosticsDisclosure(save: () => Promise<boolean>): HTMLElement {
 
 function createDiagnosticsControl(save: () => Promise<boolean>): HTMLElement {
   const section = element('section', 'setup-section')
-  const status = element('p', 'modal-subtitle')
-  status.setAttribute('role', 'status')
+  const status = statusText('modal-subtitle')
   const download = button('DOWNLOAD DIAGNOSTICS', 'nearby-download-diagnostics', () => {
     download.disabled = true
     status.textContent = 'Preparing report…'

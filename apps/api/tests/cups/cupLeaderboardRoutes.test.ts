@@ -1,9 +1,10 @@
+import { weeklyBoardRequest } from './cupBoardScenario.js'
+import { testContext, testRequest } from '../httpScenario.js'
 import { retireOfficialCupAttempt } from '../../src/cups/cupOrderedAttemptRetirement.js'
 import { VERIFIED_CUP_SCORING } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { cupCourseRaceRevision } from '../../../../src/domain/race/remoteCupCourse.js'
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { cupLeaderboardHandler } from '../../src/cups/cupLeaderboardRoutes.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { getConfig } from '../../src/infrastructure/config.js'
@@ -42,15 +43,26 @@ vi.mock('../../src/progression/repository.js', () => ({ readProgress: vi.fn() })
 vi.mock('../../src/cups/cupPodium.js', () => ({ awardWeeklyCupCompletion: vi.fn(), registerPodiumCandidate: vi.fn(), settlePodium: vi.fn(), WITHDRAWN_CUP_RANK: 'casual-cup-withdrawn-rank' }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
-const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (method: string, body?: unknown, difficulty = 'hard', acknowledgement = false) => ({
-  method, headers: new Headers(), query: new URLSearchParams({ board: 'curated-v1', difficulty, ...(acknowledgement ? { response: 'ack' } : {}) }),
-  text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
-const rankRequest = (board = 'curated-v1', difficulty = 'hard', week?: number) => ({
-  method: 'GET', headers: new Headers(), query: new URLSearchParams({ board, difficulty, response: 'rank', ...(week === undefined ? {} : { week: String(week) }) }),
-  text: async () => '',
-}) as unknown as HttpRequest
+const context = testContext()
+const request = (method: string, body?: unknown, difficulty = 'hard', acknowledgement = false) =>
+  testRequest(method, { query: { board: 'curated-v1', difficulty, ...(acknowledgement ? { response: 'ack' } : {}) }, json: body })
+const rankRequest = (board = 'curated-v1', difficulty = 'hard', week?: number) =>
+  testRequest('GET', { query: { board, difficulty, response: 'rank', ...(week === undefined ? {} : { week: String(week) }) } })
+
+interface WeeklyScoreOptions {
+  board?: string
+  difficulty?: string
+  action?: string
+  rounds?: number
+  timeMs?: number
+}
+
+function weeklyScore(week: number, car: string, name: string, {
+  board = 'weekly-v2', difficulty = 'normal', action = 'publish', rounds = 3, timeMs = 20000,
+}: WeeklyScoreOptions = {}) {
+  return { action, policyVersion: COMMUNITY_POLICY_VERSION, name,
+    run: { board, week, difficulty, car, rounds: Array.from({ length: rounds }, () => ({ points: 10, timeMs })) } }
+}
 type Row = { id: string; leaderboardId: string; kind: string; name: string; car: string; points: number; timeMs: number; rankKey: number; _etag?: string; creatorKey?: string; moderated?: boolean }
 function setup() {
   const lifecycle = new Map<number, CupLifecycle>()
@@ -150,11 +162,8 @@ function fixedCupFixture(board: SoloFixedCupBoard, car: CupSubmission['car'] = '
     structureRunId: 'bridge-fixture'.repeat(6) }))
   const ghosts = CUP_BOARDS[board].map(trackId => ({ trackId, revision: 0,
     replay: { car, laps: 1, time, conditions: LEGACY_GHOST_CONDITIONS, frames } }))
-  const send = (query: Record<string, string>, body?: Record<string, unknown>) => cupLeaderboardHandler({
-    method: body ? 'POST' : 'GET', headers: new Headers(),
-    query: new URLSearchParams({ board, difficulty: SOLO_CUP_DIFFICULTY, ...query }),
-    text: async () => JSON.stringify(body),
-  } as unknown as HttpRequest, context)
+  const send = (query: Record<string, string>, body?: Record<string, unknown>) =>
+    cupLeaderboardHandler(testRequest(body ? 'POST' : 'GET', { query: { board, difficulty: SOLO_CUP_DIFFICULTY, ...query }, json: body }), context)
   const publish = (patch: Record<string, unknown> = {}) => send({ response: 'ack' }, {
     action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Fixed Cup Racer', run, ghosts, ...patch,
   })
@@ -263,13 +272,8 @@ function setupLegacyWeek() {
 it('uses the frozen weekly featured car when counting rank', async () => {
   const { f, week } = setupLegacyWeek()
   const event = weeklyCup(week)
-  await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
-    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week) }),
-    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Me', run: {
-      board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week, car: event.car,
-      rounds: event.trackIds.map(() => ({ points: 10, timeMs: 20000 })),
-    } }),
-  } as unknown as HttpRequest, context)
+  await cupLeaderboardHandler(weeklyBoardRequest('POST', week, { board: SOLO_WEEKLY_BOARD,
+    json: weeklyScore(week, event.car, 'Me', { board: SOLO_WEEKLY_BOARD, rounds: event.trackIds.length }) }), context)
   const boardId = digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, 'normal', week]))
   const wrongCar = event.car === 'blue' ? 'red' : 'blue'
   f.rows.set(`${boardId}:${digest('ineligible')}`, { id: digest('ineligible'), leaderboardId: boardId,
@@ -321,10 +325,9 @@ it('keeps the combined response for old clients and includes reward data in opte
   vi.setSystemTime(Date.UTC(2026, 11, 7) + 7 * 86400000 + 300000)
   vi.mocked(settlePodium).mockResolvedValue('yellow:podium-racer')
   const week = Date.UTC(2026, 11, 7) / 86400000
-  const claim = await cupLeaderboardHandler({
-    ...request('POST', { action: 'claim-reward' }, 'hard', true),
-    query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'ack' }),
-  } as unknown as HttpRequest, context)
+  const claim = await cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+    response: 'ack', json: { action: 'claim-reward' },
+  }), context)
   expect(claim.status).toBe(200)
   expect(claim.jsonBody).toEqual({ accepted: true, action: 'claim-reward', weeklyReward: 'yellow:podium-racer' })
 })
@@ -358,11 +361,9 @@ it('retires participation claims and registers only published podium candidates 
   const week = now / 86400000
   vi.setSystemTime(now)
   const f = setup()
-  const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal', car = 'yellow') => cupLeaderboardHandler({
-    method, headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(id) }),
-    text: async () => JSON.stringify({ action, policyVersion: COMMUNITY_POLICY_VERSION, name: 'Weekly Racer', run: { board, week: id, difficulty,
-      car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
-  } as unknown as HttpRequest, context)
+  const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal', car = 'yellow') =>
+    cupLeaderboardHandler(weeklyBoardRequest(method, id, { board, difficulty,
+      json: { ...weeklyScore(id, car, 'Weekly Racer', { board, difficulty }), action } }), context)
   vi.mocked(settlePodium).mockResolvedValueOnce('blue:podium-racer')
   expect((await weekly('POST', week - 7, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:podium-racer' })
   vi.mocked(settlePodium).mockClear()
@@ -398,12 +399,10 @@ it('confirms Cup XP only after accepting a valid solo Weekly Cup publication', a
     expect(f.rows.size).toBe(1)
     return 250
   })
-  const send = (car: string) => cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
-    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
-    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Racer',
-      run: { board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week, car,
-        rounds: weeklyCup(week).trackIds.map(() => ({ points: 10, timeMs: 20000 })) } }),
-  } as unknown as HttpRequest, context)
+  const send = (car: string) => cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+    board: SOLO_WEEKLY_BOARD, response: 'ack',
+    json: weeklyScore(week, car, 'Racer', { board: SOLO_WEEKLY_BOARD, rounds: weeklyCup(week).trackIds.length }),
+  }), context)
   expect((await send('invalid')).status).toBe(400)
   expect(awardWeeklyCupCompletion).not.toHaveBeenCalled()
   expect((await send(weeklyCup(week).car)).jsonBody).toEqual({ accepted: true, action: 'publish', cupXp: 250 })
@@ -433,11 +432,8 @@ it('invalidates wrong-car weekly records and lets slower eligible times replace 
   const week = now / 86400000
   vi.setSystemTime(now)
   const f = setup()
-  const weekly = (method: string, car = 'blue', timeMs = 20000) => cupLeaderboardHandler({
-    method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week) }),
-    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Weekly Racer', run: { board: 'weekly-v2', week, difficulty: 'normal',
-      car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs })) } }),
-  } as unknown as HttpRequest, context)
+  const weekly = (method: string, car = 'blue', timeMs = 20000) =>
+    cupLeaderboardHandler(weeklyBoardRequest(method, week, { json: weeklyScore(week, car, 'Weekly Racer', { timeMs }) }), context)
   expect((await weekly('POST', 'red')).status).toBe(400)
   expect((await weekly('POST')).status).toBe(200)
   const old = requireFixture([...f.rows.values()][0])
@@ -510,11 +506,8 @@ it('hides the reviewed Weekly leader replay on every read without changing podiu
   const ghosts = trackIds.map(trackId => ({ trackId, revision: 0,
     replay: { car, laps: 1, time: 20, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 20, x: 1, y: 1, angle: 0, z: 0, structureRunId: null }] },
   }))
-  const weekly = (method: string, leader = false, body?: unknown) => cupLeaderboardHandler({
-    method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week),
-      ...(leader ? { response: 'leader-ghost' } : {}) }),
-    text: async () => JSON.stringify(body),
-  } as unknown as HttpRequest, context)
+  const weekly = (method: string, leader = false, body?: unknown) =>
+    cupLeaderboardHandler(weeklyBoardRequest(method, week, { ...(leader ? { response: 'leader-ghost' } : {}), json: body }), context)
   const publish = await weekly('POST', false, { action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
     name: 'Weekly Leader', run: { board: 'weekly-v2', week, difficulty: 'normal', car,
       rounds: trackIds.map(() => ({ points: 10, timeMs: 20000 })) }, ghosts })
@@ -585,12 +578,10 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
     replay: { car: snapshot.car, laps: 1, time: 20, frames: [
       { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
       { t: 20, x: 1, y: 1, angle: 0, z: 0, structureRunId: null }] } }))
-  const publish = (patch: Record<string, unknown> = {}) => cupLeaderboardHandler({
-    method: 'POST', headers: new Headers(), query: new URLSearchParams({
-      board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
-    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
-      name: 'Weekly Racer', run, ghosts, cupRevision: manifest.revision, ...patch }),
-  } as unknown as HttpRequest, context)
+  const publish = (patch: Record<string, unknown> = {}) => cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+    board: SOLO_WEEKLY_BOARD, response: 'ack',
+    json: { action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Weekly Racer', run, ghosts, cupRevision: manifest.revision, ...patch },
+  }), context)
   expect((await publish({ run: { ...run, car: 'yellow' } })).status).toBe(400)
   expect((await publish({ cupRevision: undefined })).status).toBe(426)
   expect((await publish({ cupRevision: 'a'.repeat(64) })).status).toBe(409)
@@ -606,13 +597,10 @@ it('enforces the selected remote Cup car and revision before admitting leaderboa
 it('rejects late legacy publication and withdraws early-closed scores through normal settlement', async () => {
   const { f, week } = setupLegacyWeek()
   const current = weeklyCup(week), next = weeklyCup(week + 7)
-  const send = (action: string) => cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
-    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
-    text: async () => JSON.stringify({ action, policyVersion: COMMUNITY_POLICY_VERSION, name: 'Me', run: {
-      board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week, car: current.car,
-      rounds: current.trackIds.map(() => ({ points: 10, timeMs: 20000 })),
-    } }),
-  } as unknown as HttpRequest, context)
+  const send = (action: string) => cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+    board: SOLO_WEEKLY_BOARD, response: 'ack',
+    json: weeklyScore(week, current.car, 'Me', { board: SOLO_WEEKLY_BOARD, action, rounds: current.trackIds.length }),
+  }), context)
   expect((await send('publish')).status).toBe(200)
   expect(f.lifecycle.get(week)?.writers).toEqual([])
   const plan = requireFixture(planEarlyCupAdvance({ snapshot: current, revision: cupSnapshotRevision(current) },
@@ -637,12 +625,10 @@ it('blocks legacy weekly publication for verified scoring before records or rewa
     admission: 'open', _etag: '1' })
   for (const board of [SOLO_WEEKLY_BOARD, 'weekly-v1']) {
     for (const cupRevision of [undefined, revision]) {
-      const result = await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
-        query: new URLSearchParams({ board, difficulty: 'normal', week: String(week), response: 'ack' }),
-        text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
-          cupRevision, name: 'Legacy Racer', run: { board, week, difficulty: 'normal', car: snapshot.car,
-            rounds: snapshot.trackIds.map(() => ({ points: 10, timeMs: 20000 })) } }),
-      } as unknown as HttpRequest, context)
+      const result = await cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+        board, response: 'ack',
+        json: { ...weeklyScore(week, snapshot.car, 'Legacy Racer', { board, rounds: snapshot.trackIds.length }), cupRevision },
+      }), context)
       expect(result.status).toBe(426)
     }
   }
@@ -662,10 +648,9 @@ it('routes verified withdrawal to the durable attempt retirement instead of lega
   const snapshot = { ...weeklyCup(week), scoring: VERIFIED_CUP_SCORING }
   vi.mocked(readCupManifest).mockResolvedValue({ ...historicalCupManifest(week), snapshot,
     revision: cupSnapshotRevision(snapshot), admission: 'locked', _etag: '1' })
-  const result = await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
-    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week), response: 'ack' }),
-    text: async () => JSON.stringify({ action: 'withdraw' }),
-  } as unknown as HttpRequest, context)
+  const result = await cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+    board: SOLO_WEEKLY_BOARD, response: 'ack', json: { action: 'withdraw' },
+  }), context)
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ accepted: true, action: 'withdraw' })
   expect(retireOfficialCupAttempt).toHaveBeenCalledWith(expect.anything(), { userId: '111', week })
@@ -681,11 +666,10 @@ it('blocks every weekly publication before score writes when the previous profil
   vi.setSystemTime(now)
   const f = setup()
   vi.mocked(admitGoogleCupParticipation).mockRejectedValue(new HttpError(409, 'Previous profile entered.'))
-  const publish = (board: string, difficulty: string, car: string) => cupLeaderboardHandler({
-    method: 'POST', headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(week) }),
-    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Racer',
-      run: { board, week, difficulty, car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
-  } as unknown as HttpRequest, context)
+  const publish = (board: string, difficulty: string, car: string) =>
+    cupLeaderboardHandler(weeklyBoardRequest('POST', week, {
+      board, difficulty, json: weeklyScore(week, car, 'Racer', { board, difficulty }),
+    }), context)
   expect((await publish('weekly-v1', 'hard', 'yellow')).status).toBe(409)
   expect((await publish('weekly-v2', 'normal', 'yellow')).status).toBe(409)
   expect(admitGoogleCupParticipation).toHaveBeenCalledTimes(2)

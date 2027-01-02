@@ -1,3 +1,4 @@
+import { createEffectGraphics } from '../fixtures/visualGraphics'
 import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS, asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -50,8 +51,7 @@ function hillSurface() {
 
 function checkpointGraphics() {
   const graphics = {
-    setDepth: vi.fn(), clear: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
-    strokeCircle: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn(),
+    ...createEffectGraphics(), setDepth: vi.fn(), clear: vi.fn(), strokeCircle: vi.fn(),
   }
   graphics.setDepth.mockReturnValue(graphics)
   return graphics

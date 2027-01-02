@@ -1,6 +1,7 @@
+import { createTrackSearch } from '@/ui/components/trackSearch'
 import type { PublicTrackFilters } from '@/application/progression/cloudProgress'
 import { isTrackTag, MAX_TRACK_TAGS, TRACK_TAGS } from '@/domain/track/trackDiscovery'
-import { element } from '@/ui/dom'
+import { element, selectWithOptions } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
@@ -10,51 +11,19 @@ export function normalizeMarketSearch(value: string): string {
 }
 
 export function createMarketSearch(onSearch: (query: string) => void, isBusy: () => boolean) {
-  const search = element('input', 'track-library-search')
-  search.type = 'search'
-  search.id = 'market-search'
-  search.dataset.action = 'market-search-input'
-  search.placeholder = 'Search name, creator, or code'
-  search.setAttribute('aria-label', 'Search public tracks')
-  search.maxLength = 128
-  search.hidden = true
-  const apply = () => onSearch(normalizeMarketSearch(search.value))
-  const toggle = iconAction('Search tracks', 'search', 'market-search-toggle', () => {
-    if (isBusy()) return
-    search.hidden = !search.hidden
-    updateToggle()
-    if (!search.hidden) search.focus()
-    else {
-      search.value = ''
-      apply()
-      toggle.focus()
-    }
-  }, 'track-library-search-toggle')
+  const row = element('div', 'market-search-row')
+  const { search, toggle } = createTrackSearch({ source: 'market', row, isBusy }, apply)
+  function apply() { onSearch(normalizeMarketSearch(search.value)) }
   const submit = createMenuAction('Search', 'market-search-submit', apply)
   submit.classList.add('market-search-submit')
-  const row = element('div', 'market-search-row')
   row.append(search, submit)
-  const updateToggle = () => {
-    const label = search.hidden ? 'Search tracks' : 'Close search'
-    toggle.setAttribute('aria-expanded', String(!search.hidden))
-    row.hidden = search.hidden
-    toggle.setAttribute('aria-label', label)
-    toggle.title = label
-  }
-  toggle.setAttribute('aria-controls', search.id)
   search.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      apply()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      toggle.click()
-    }
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    apply()
   })
   search.addEventListener('search', apply)
   search.addEventListener('change', apply)
-  updateToggle()
   return {
     toggle, row,
     update(busy: boolean) {
@@ -65,14 +34,8 @@ export function createMarketSearch(onSearch: (query: string) => void, isBusy: ()
 }
 
 function createFilterSelect(action: string, label: string, options: readonly (readonly [string, string])[]) {
-  const select = element('select', 'market-filter')
+  const select = selectWithOptions('market-filter', options, label)
   select.dataset.action = action
-  select.setAttribute('aria-label', label)
-  for (const [value, label] of options) {
-    const option = element('option', '', label)
-    option.value = value
-    select.append(option)
-  }
   return select
 }
 

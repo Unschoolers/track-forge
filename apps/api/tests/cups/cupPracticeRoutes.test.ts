@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { gameUser } from '../../src/auth/auth.js'
 import { isCupPracticeOwner } from '../../src/admin/adminIdentity.js'
 import { listCupDrafts, readCupDraft, type CupDraft } from '../../src/admin/cups/adminCupDrafts.js'
@@ -17,9 +17,9 @@ vi.mock('../../src/admin/cups/adminCupPracticeReceipt.js', () => ({ recordCupPra
 
 vi.mock('../../src/cups/cupPracticeProof.js', () => ({ resumePracticeCertification: vi.fn(), startPracticeCertification: vi.fn(), submitPracticeCertification: vi.fn() }))
 
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 function request(method = 'POST', action = 'prepare') {
-  return { method, headers: new Headers(), text: async () => JSON.stringify({ action, id: 'a'.repeat(64) }) } as unknown as HttpRequest
+  return testRequest(method, { json: { action, id: 'a'.repeat(64) } })
 }
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')

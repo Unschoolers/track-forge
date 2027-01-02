@@ -1,19 +1,17 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
-import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { AppSnapshot } from '@/application/appState'
 import type { ZoneCell } from '@/domain/track/sceneryZones'
-import type { Preferences } from '@/application/ports/storage'
-import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { captureTrackLibraryViewState, createTrackLibraryModal, type TrackLibraryActions } from '@/ui/modals/trackLibraryModal'
 import {
   DomUiHost,
-  type UiControllerPort,
 } from '@/ui/uiHost'
-import { createUiRuntime } from './uiRuntime'
+import { createAppSnapshot, createUiPreferences } from '../fixtures/visualAppSnapshot'
+import { createAppUpdates, createUiControllerStub, createUiRuntime } from './uiRuntime'
 import { clampDetachedScrollTopForTest } from './domScrollBehavior'
 
 vi.mock('@/presentation/environments/zoneStamps', async importOriginal => ({
@@ -27,13 +25,7 @@ const incomplete = {
   name: 'Sketch',
   recoveryCheckpoints: [],
 }
-const preferences: Preferences = {
-  car: 'blue',
-  difficulty: 'normal',
-  audioEnabled: true,
-  hapticsEnabled: true,
-  dynamicZoomEnabled: true,
-}
+const preferences = createUiPreferences()
 
 function libraryActions(overrides: Partial<TrackLibraryActions> = {}) {
   return {
@@ -46,24 +38,10 @@ function libraryActions(overrides: Partial<TrackLibraryActions> = {}) {
 function state(
   overlay: AppSnapshot['overlay'] = { type: 'none' },
 ): AppSnapshot {
-  return {
-    mode: 'home',
-    paused: false,
+  return createAppSnapshot(ready, {
     overlay,
     tracks: [ready, incomplete],
-    currentTrack: ready,
-    editor: createEditorState(ready.points, ready.trees),
     preferences,
-    editorUi: {
-      tool: 'draw',
-      surface: 'street',
-      structure: 'overpass',
-      terrainBrush: { mode: 'raise', radius: 48 },
-      grid: false,
-      cameraRequest: null,
-      selectedCrossing: null,
-      selectedPoint: null,
-    },
     scoresByTrack: {
       ready: [
         {
@@ -74,24 +52,14 @@ function state(
         },
       ],
     },
-    notice: null,
-  }
+  })
 }
 
 function setup(initial = state()) {
   const root = document.createElement('div')
   document.body.replaceChildren(root)
-  let listener: ((snapshot: AppSnapshot) => void) | undefined
-  const port: UiControllerPort = {
-    snapshot: () => initial,
-    dispatch: vi.fn<(command: AppCommand) => void>(),
-    subscribe: (next) => {
-      listener = next
-      return () => {
-        listener = undefined
-      }
-    },
-  }
+  const { subscribe, update } = createAppUpdates()
+  const port = createUiControllerStub(() => initial, subscribe)
   const host = new DomUiHost(
     root,
     port,
@@ -102,7 +70,7 @@ function setup(initial = state()) {
     root,
     port,
     host,
-    update: (snapshot: AppSnapshot) => listener?.(snapshot),
+    update,
   }
 }
 

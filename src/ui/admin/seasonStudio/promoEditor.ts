@@ -3,7 +3,7 @@ import { cardBackgroundUrl } from '@/presentation/cardBackground'
 import { seasonBackgroundUrl } from '@/presentation/seasonBackground'
 import { seasonBackgroundDefinition, seasonBackgroundFeature } from '@/domain/progression/seasonBackground'
 import { createBackgroundPicker, type ListBackgrounds } from '@/ui/admin/backgroundPicker'
-import { createUiSurface, element } from '@/ui/dom'
+import { createUiSurface, element, statusText } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { seasonPromotion } from '@/ui/modals/promotion'
 import type { SeasonLibrary } from './library'
@@ -30,8 +30,7 @@ function posterControls(library: SeasonLibrary, changed: () => void, list: ListB
   const root = createUiSurface('section', 'season-promo-editor', 'dense')
   const fallback = seasonPromotion(library.current.definition)
   const preview = createUiSurface('div', 'promotion-artwork', 'artwork')
-  const status = element('p', 'season-hint')
-  status.setAttribute('role', 'status')
+  const status = statusText('season-hint')
   const save = createMenuAction('Save image', 'season-save-poster', () => { void submit() }, 'primary')
   let selected = library.poster
 

@@ -27,6 +27,7 @@ import { EditorInputController } from '@/phaser/input/editorInput'
 import { requireFixture } from '../fixtures/requireFixture'
 import { zoneLayer } from '../fixtures/sceneryZoneLayers'
 import { splitStage } from '../fixtures/splitStage'
+import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 
 const cityTrack: Track = { ...requireFixture(decodeTrack(splitStage(), 1)), environmentId: 'cityscape' }
 const kidsTrack: Track = { ...cityTrack, environmentId: 'kids-room' }
@@ -52,15 +53,6 @@ const ghost: CreatorGhostChallenge = { car: 'red', laps: 1, time: 1, frames: [
 function importedTrack(result: TrackImportResult): Track {
   if (!result.ok) throw new Error(result.message)
   return result.track
-}
-
-function memoryStorage(): KeyValueStore {
-  const values = new Map<string, string>()
-  return {
-    get: key => values.get(key) ?? null,
-    set: (key, value) => { values.set(key, value); return true },
-    remove: key => values.delete(key),
-  }
 }
 
 function repository() {

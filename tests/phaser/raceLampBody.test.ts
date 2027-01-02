@@ -1,3 +1,4 @@
+import { createEffectGraphics } from '../fixtures/visualGraphics'
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { createRaceLampPostBatch, prepareRaceLampBody, renderLampPosts, type LampPost } from '@/phaser/rendering/lampPostRenderer'
@@ -11,8 +12,7 @@ const post = (x: number, y: number): LampPost => ({
 
 function graphicsRecorder() {
   return {
-    scaleCanvas: vi.fn(), fillStyle: vi.fn(), fillCircle: vi.fn(),
-    lineStyle: vi.fn(), lineBetween: vi.fn(), generateTexture: vi.fn(), destroy: vi.fn(),
+    ...createEffectGraphics(), scaleCanvas: vi.fn(), generateTexture: vi.fn(), destroy: vi.fn(),
   }
 }
 

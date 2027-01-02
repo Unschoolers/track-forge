@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { createEffectGraphics } from '../fixtures/visualGraphics'
+import { createRaceRecoveryFixture } from '../fixtures/visualRaceSession'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('phaser', () => ({
@@ -48,8 +50,7 @@ import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { raceZones } from '@/phaser/rendering/zoneSceneLayer'
-import { RaceSession, type RaceSessionPort } from '@/application/race/raceSession'
-import type { RaceStep } from '@/domain/race/raceEngine'
+import type { RaceSessionPort } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
@@ -108,9 +109,8 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
     setDepth(depth: number) { this.depth = depth; return this },
     setBlendMode() { return this },
     setVisible(visible: boolean) { this.visible = visible; return this },
-    fillStyle: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
-    closePath: vi.fn(), fillPath: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
-    fillTriangle: vi.fn(), strokePath: vi.fn(), fillCircle: vi.fn(), clear: vi.fn(),
+    ...createEffectGraphics(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+    closePath: vi.fn(), fillPath: vi.fn(), fillTriangle: vi.fn(), strokePath: vi.fn(), clear: vi.fn(),
   })
   const camera = {
     width: 320 * pixelRatio,
@@ -141,25 +141,18 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
 }
 
 function recoverySession() {
-  let finishing = false
-  const step: RaceStep = (state) => ({
-    state: {
-      ...state,
-      phase: finishing ? 'finished' : 'running',
-      vehicles: state.vehicles.map((vehicle) => vehicle.player
-        ? { ...vehicle, x: vehicle.x + 1000, speed: 20, lap: 1 }
-        : vehicle),
-    },
-    events: finishing ? [{ type: 'race-finished', reason: 'water' }] : [],
-  })
-  const session = new RaceSession({
-    scoreStore: { forTrack: () => [], record: () => false, removeTrack: () => false },
-    random: { next: () => 0.5 },
-    feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
-    step,
-  })
-  session.start(createStarterTrack(asTrackId('keyboard-recovery'), 1), { car: 'blue', difficulty: 'normal', laps: 3 })
-  return { session, finish: () => { finishing = true } }
+  const track = createStarterTrack(asTrackId('keyboard-recovery'), 1)
+  return createRaceRecoveryFixture(track, state => ({
+    ...state,
+    vehicles: state.vehicles.map(vehicle => vehicle.player
+      ? { ...vehicle, x: vehicle.x + 1000, speed: 20, lap: 1 }
+      : vehicle),
+  }))
+}
+
+function recoveryControls() {
+  const controls = new RaceInputController()
+  return { controls, ...recoverySession() }
 }
 
 it('sleeps the editor before preparing the test drive zone layer', () => {
@@ -179,8 +172,7 @@ it('sleeps the editor before preparing the test drive zone layer', () => {
 
 describe('race canvas steering', () => {
   it('shows the FPS readout only when enabled and the race is running', () => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const hud = createRaceHud({ preferences: { showFps: true } } as never, session, controls, { pause() {} })
     document.body.append(hud.element)
     try {
@@ -203,8 +195,7 @@ describe('race canvas steering', () => {
   })
 
   it('keeps the FPS readout off by default', () => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const hud = createRaceHud({ preferences: {} } as never, session, controls, { pause() {} })
     try {
       expect(hud.element.querySelector<HTMLElement>('.race-fps')?.hidden).toBe(true)
@@ -214,8 +205,7 @@ describe('race canvas steering', () => {
   })
 
   it.each([1, 2, 3])('initializes camera density at %sx without changing CSS steering travel', (ratio) => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { canvas, camera, shutdown } = createScene(controls, session, 1, ratio)
     try {
       expect(camera.zoom).toBe(ratio)
@@ -230,8 +220,7 @@ describe('race canvas steering', () => {
   })
 
   it.each([[0.75, 118], [1, 88], [1.5, 59]] as const)('allows precise corrections and full lock at sensitivity %s', (sensitivity, fullLock) => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { canvas, shutdown } = createScene(controls, session, sensitivity)
     try {
       canvas.dispatchEvent(pointer('pointerdown', 1, 200))
@@ -304,8 +293,7 @@ describe('race canvas steering', () => {
   it('keeps an undecorated road clear as the camera moves and builds trees once per race', () => {
     const renderProps = vi.spyOn(SceneryRenderer.prototype, 'render')
     vi.mocked(renderTrees).mockClear()
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { scene, camera, shutdown } = createScene(controls, session)
     const presentation = scene as unknown as { renderGroundPresentation(night: boolean, rotation?: number): void }
     try {
@@ -337,8 +325,7 @@ describe('race canvas steering', () => {
   })
 
   it.each(['canvas', 'pad'] as const)('backs off immediately after overtravel on the %s while braking', (surface) => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { canvas, shutdown } = createScene(controls, session, 1.5)
     const hud = createRaceHud({ preferences: { steeringSensitivity: 1.5 } } as never, session, controls, { pause() {} })
     document.body.append(hud.element)
@@ -374,8 +361,7 @@ describe('race canvas steering', () => {
 
   it.each(['canvas', 'pad'] as const)(
     'responds to a rapid steering reversal on the %s after the brake finger slides and lifts', (surface) => {
-      const controls = new RaceInputController()
-      const { session } = recoverySession()
+      const { controls, session } = recoveryControls()
       const { canvas, shutdown } = createScene(controls, session)
       const hud = createRaceHud({ preferences: {} } as never, session, controls, { pause() {} })
       document.body.append(hud.element)
@@ -534,8 +520,7 @@ describe('race canvas steering', () => {
   })
 
   it.each(['canvas', 'pad'] as const)('shows the held wheel angle from %s and centers instantly on release and regrab', surface => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { canvas, shutdown } = createScene(controls, session)
     const hud = createRaceHud({ preferences: {} } as never, session, controls, { pause() {} })
     document.body.append(hud.element)
@@ -574,8 +559,7 @@ describe('race canvas steering', () => {
   })
 
   it('ignores keyboard recovery during countdown, pause, and after finish', () => {
-    const controls = new RaceInputController()
-    const { session, finish } = recoverySession()
+    const { controls, session, finish } = recoveryControls()
     const { shutdown } = createScene(controls, session)
     const assertRejected = () => {
       controls.setKeyboard('a', true)
@@ -602,8 +586,7 @@ describe('race canvas steering', () => {
   })
 
   it('does not reapply a held throttle from key repeat after a reset', () => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { shutdown } = createScene(controls, session)
     try {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }))
@@ -620,8 +603,7 @@ describe('race canvas steering', () => {
   })
 
   it.each(['keyboard', 'gamepad'] as const)('recovers via %s and cancels a held canvas pointer', (device) => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     session.advance(3.7, controls.snapshot())
     session.advance(1 / 60, controls.snapshot())
     const { canvas, shutdown } = createScene(controls, session)
@@ -685,8 +667,7 @@ describe('race canvas steering', () => {
   })
 
   it('keeps keyboard navigation available and isolates pause from open or closing overlays', () => {
-    const controls = new RaceInputController()
-    const { session } = recoverySession()
+    const { controls, session } = recoveryControls()
     const { canvas, dispatch, setOverlay, shutdown } = createScene(controls, session)
     const pad = { axes: [], buttons: [] }
     const pauseButton = DEFAULT_BINDINGS.gamepad.pause

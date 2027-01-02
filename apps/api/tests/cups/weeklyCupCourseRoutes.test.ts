@@ -1,5 +1,5 @@
+import { testContext, testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../src/domain/race/cupLeaderboard.js'
 import { gameUser } from '../../src/auth/auth.js'
 import { readCupManifest } from '../../src/cups/weeklyCupManifestStore.js'
@@ -28,9 +28,9 @@ const manifest = { id: 'manifest' as const, userId: `weekly-cup:${week}`, kind: 
   schemaVersion: 1 as const, ttl: -1 as const, admission: 'open' as const, _etag: '1',
   revision, snapshot: { ...weeklyCup(week), trackIds: [trackId, 'official-one', 'official-two'] } }
 const course = { trackId, content: '{}', contentDigest: 'c'.repeat(64) }
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = testContext()
 function request(patch: Record<string, string> = {}) {
-  return { method: 'GET', headers: new Headers(), query: new URLSearchParams({ week: String(week), revision, trackId, ...patch }) } as unknown as HttpRequest
+  return testRequest('GET', { query: { week: String(week), revision, trackId, ...patch } })
 }
 beforeEach(() => {
   vi.useFakeTimers()
