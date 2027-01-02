@@ -1,3 +1,5 @@
+import type { RankedProofStore } from '@/application/ports/rankedProofStore'
+import type { RankedRecovery } from '@/application/progression/rankedProofDelivery'
 import { expect, it, vi } from 'vitest'
 import { RankedRaceFlow, type RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { personalHash, type CloudAccount } from '@/application/progression/cloudProgress'
@@ -13,7 +15,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 const content = 'signed publication fixture'
 const track: Track = { ...createStarterTrack(asTrackId('imported'), 1), origin: 'imported', signedSource: content }
 const receipt = { leaderboardId: 'd'.repeat(64), timeMicros: 2_000_000 }
-async function fixture() {
+async function fixture(recovery?: RankedRecovery) {
   const publication = { trackId: 'a'.repeat(64), revision: await personalHash(content) }
   const ticket: RankedRaceTicket = { owner: '111', accountEpoch: 1, session: { ...publication,
     sessionId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', physicsVersion: 'c'.repeat(64),
@@ -32,7 +34,7 @@ async function fixture() {
   const changed = vi.fn<(status: RankedRunStatus) => void>()
   const flow = new RankedRaceFlow({ snapshot: (): CloudAccount => ({ userId: owner, progress: null }),
     accountEpoch: () => epoch, issueRankedRace: issue, submitRankedRace: submit },
-    { snapshot: () => race, startProofCapture: start, proofCaptureResult: () => capture }, changed)
+    { snapshot: () => race, startProofCapture: start, proofCaptureResult: () => capture }, changed, recovery)
   const begin = () => flow.begin(track, publication, 'blue', () => open)
   const finish = (next: ProofCaptureResult = { status: 'complete', controls: [[120, 0, 1, 0, 0]] }) => {
     capture = next
@@ -180,4 +182,34 @@ it('backs up the exact owned track before capture and retains only its current v
   expect(flow.verifiedOwnedGhost()).toEqual({ originalContent: source, ticket, receipt })
   flow.cancel()
   expect(flow.verifiedOwnedGhost()).toBeUndefined()
+})
+
+it('retains a submitted replay across a rematch without attaching the recovered result to the next run', async () => {
+  const store = { save: vi.fn<RankedProofStore['save']>().mockResolvedValue(undefined),
+    list: vi.fn<RankedProofStore['list']>().mockResolvedValue([]),
+    remove: vi.fn<RankedProofStore['remove']>().mockResolvedValue(undefined) }
+  const { flow, begin, finish, submit, rematch, changed } = await fixture({ store, online: () => true })
+  await begin()
+  finish()
+  expect(store.save).not.toHaveBeenCalled()
+  expect(submit).not.toHaveBeenCalled()
+  vi.useFakeTimers()
+  try {
+    submit.mockRejectedValueOnce(new CloudHttpError('throttled', 429, Date.now() + 2000))
+    await Promise.all([flow.submit(), flow.submit()])
+    expect(flow.snapshot()).toEqual({ kind: 'queued' })
+    await flow.submit()
+    expect(store.save).toHaveBeenCalledOnce()
+    expect(submit).toHaveBeenCalledOnce()
+    rematch()
+    await vi.runAllTimersAsync()
+    expect(submit).toHaveBeenCalledTimes(2)
+    expect(submit.mock.calls[1]?.slice(0, 2)).toEqual(submit.mock.calls[0]?.slice(0, 2))
+    expect(store.remove.mock.calls).toEqual(store.save.mock.calls)
+    expect(flow.snapshot()).toEqual({ kind: 'idle' })
+    expect(changed).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'verified' }))
+  } finally {
+    flow.destroy()
+    vi.useRealTimers()
+  }
 })

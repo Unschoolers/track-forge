@@ -20,6 +20,7 @@ export interface AppControllerDependencies {
   readonly weeklyCupMenuStorage?: KeyValueStore
   readonly cupStore?: CupStore
   readonly cloudProgress?: CloudProgressPort
+  readonly rankedProofStore?: import('./ports/rankedProofStore').RankedProofStore
   readonly careerDiagnosticStorage?: KeyValueStore
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly cloudRewardQueue?: CloudRewardQueue

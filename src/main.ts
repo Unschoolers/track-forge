@@ -1,3 +1,4 @@
+import { IndexedDbRankedProofStore } from './infrastructure/storage/indexedDbRankedProofStore'
 import { BrowserDriftBestRepository } from './infrastructure/storage/driftBestRepository'
 import { BrowserDriftPublicationProofRepository } from './infrastructure/storage/driftPublicationProofRepository'
 import { driftPlayerId } from './application/race/driftAccess'
@@ -225,7 +226,8 @@ const controller = new AppController({
   cupStore,
   weeklyCupMenuStorage: storage,
   isOnline: () => navigator.onLine,
-  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage } : {}),
+  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage), careerDiagnosticStorage: storage,
+    rankedProofStore: new IndexedDbRankedProofStore(indexedDB) } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
   receivedGhosts,
