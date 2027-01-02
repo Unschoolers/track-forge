@@ -92,7 +92,7 @@ describe('DomUiHost', () => {
     vi.stubGlobal('WebGLRenderingContext', class {})
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
     const key = 'src/assets/avatars/s1-blue-legendary.webp'
-    const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn() }
+    const player = { tap: vi.fn(), dispose: vi.fn(), setPaused: vi.fn(), present: vi.fn(() => true) }
     const load = vi.spyOn(publishedRig, 'loadPublishedRacerRig').mockImplementation(async (_, url) => ({
       pkg: { manifest: { format: 'wheeligans-wheelrig', version: 1, source: {
         key, sha256: 'a'.repeat(64), width: 100, height: 200, image: 'original.webp',
@@ -115,18 +115,75 @@ describe('DomUiHost', () => {
     update({ ...state, quests })
     await host.homeRacer.prepareStartup()
     const canvas = requireFixture(root.querySelector('.home-racer-motion'))
+    const home = requireFixture(root.querySelector('.home-screen'))
+    const navigation = requireFixture(root.querySelector('.home-navigation'))
     host.homeRacer.enterGame()
     for (const readOnly of [true, false]) {
       update({ ...state, quests: { ...quests, readOnly } })
       expect(root.querySelector('.home-racer-motion')).toBe(canvas)
       expect(root.querySelector('.home-racer-avatar[data-rig-ready]')).not.toBeNull()
+      expect(root.querySelector('.home-screen')).toBe(home)
+      expect(root.querySelector('.home-navigation')).toBe(navigation)
     }
+    expect(player.present).toHaveBeenCalledTimes(2)
+    // An actual identity change still rebuilds the controls and presents the same rig.
+    update({ ...state, quests, preferences: { ...state.preferences, displayName: 'New driver' } })
+    expect(root.querySelector('.home-screen')).not.toBe(home)
+    expect(root.querySelector('[data-action="profile"]')?.getAttribute('aria-label')).toBe('Profile · New driver')
+    expect(root.querySelector('.home-racer-motion')).toBe(canvas)
+    expect(player.present).toHaveBeenCalledTimes(3)
     expect(load).toHaveBeenCalledOnce()
     expect(play).toHaveBeenCalledOnce()
     expect(player.dispose).not.toHaveBeenCalled()
     update({ ...state, quests, overlay: { type: 'options', returnTo: 'home' } })
     expect(player.dispose).toHaveBeenCalledOnce()
     expect(root.querySelector('.home-racer-motion')).toBeNull()
+  })
+
+  it('keeps the mounted Home controls across equivalent startup inventory and Cup updates', () => {
+    const { root, host, update } = setup()
+    const state = snapshot('home')
+    const quests = { ledger: newQuestLedger(0), source: 'cloud' as const, error: null }
+    try {
+      update({ ...state, quests, weeklyCupMenu: { week: 1, status: 'loading' } })
+      const home = requireFixture(root.querySelector('.home-screen'))
+      const tracks = requireFixture(root.querySelector<HTMLButtonElement>('[data-action="tracks"]'))
+      tracks.click()
+      expect(tracks.getAttribute('aria-expanded')).toBe('true')
+      update({ ...state, quests: { ...quests, ledger: newQuestLedger(0), readOnly: true, error: 'Synchronizing cloud inventory…' },
+        weeklyCupMenu: { week: 1, status: 'unavailable' } })
+      expect(root.querySelector('.home-screen')).toBe(home)
+      expect(root.querySelector('[data-action="tracks"]')).toBe(tracks)
+      expect(tracks.getAttribute('aria-expanded')).toBe('true')
+      update({ ...state, quests, preferences: { ...state.preferences, displayName: 'Updated driver' } })
+      expect(root.querySelector('.home-screen')).not.toBe(home)
+      expect(root.querySelector('[data-action="profile"]')?.getAttribute('aria-label')).toBe('Profile · Updated driver')
+    } finally { host.destroy() }
+  })
+
+  it('does not reuse Home across an account change or a changed social permission', () => {
+    let account: CloudAccount = { userId: 'first', progress: null, inboxAllowed: true }
+    let epoch = 1
+    const cloudProgress: CloudProgressPort = {
+      snapshot: () => account, accountEpoch: () => epoch, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
+      equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(),
+    }
+    const { root, host, update } = setup('home', { cloudProgress })
+    const state = snapshot('home')
+    try {
+      const first = requireFixture(root.querySelector('.home-screen'))
+      update(state)
+      expect(root.querySelector('.home-screen')).toBe(first)
+      account = { ...account, userId: 'second' }
+      epoch++
+      update(state)
+      const second = requireFixture(root.querySelector('.home-screen'))
+      expect(second).not.toBe(first)
+      account = { ...account, inboxAllowed: false }
+      update(state)
+      expect(root.querySelector('.home-screen')).not.toBe(second)
+      expect(root.querySelector('[data-action="inbox"]')).toBeNull()
+    } finally { host.destroy() }
   })
 
   it('updates the independent Friends shortcut from the shared Home badge and opens Requests', async () => {

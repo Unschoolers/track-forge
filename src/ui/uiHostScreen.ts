@@ -2,7 +2,9 @@ import { usesEditorApproach } from '@/application/race/raceSessionTypes'
 import { createPartyHeader } from './party/partyHud'
 import { createDriftHeader } from './screens/driftHud'
 import { createPlaygroundHeader } from './playground/hud'
-import { showForgeShortcut } from './forgePassPresenter'
+import { offerHomePromotion, showForgeShortcut } from './forgePassPresenter'
+import { homePresentation } from './screens/homePresentation'
+import type { UpdateGate } from './updateGate'
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import type { HomeRacerMotion } from './screens/homeRacerMotion'
 import { bindHomeDialogue } from './screens/homeDialogue'
@@ -132,6 +134,27 @@ export function mountHostScreen(
   } else context.homeRacer.clear()
 }
 
+const mountedHomePresentations = new WeakMap<HTMLElement, ReturnType<typeof homePresentation>>()
+
+/** Background account and Cup updates must not detach identical artwork, controls
+ * or Liquid Glass lenses. Real visual and account changes still remount normally. */
+export function reuseHostHome(
+  root: HTMLElement, state: AppSnapshot, controller: UiControllerPort, runtime: UiRuntime, updates: UpdateGate,
+): boolean {
+  if (state.mode !== 'home' || state.overlay.type !== 'none') return false
+  const screen = root.querySelector<HTMLElement>('[data-screen="home"]')
+  const mounted = screen && mountedHomePresentations.get(screen)
+  if (!screen || !mounted) return false
+  const next = homePresentation(state, runtime.cloudProgress, {
+    availableUpdate: Boolean(updates.available), canSelectBackground: Boolean(controller.selectSeasonBackground),
+  })
+  if (mounted.key !== next.key || mounted.track !== next.track) return false
+  updateOptionsSyncBadge(screen, homeSyncStatus(runtime))
+  updates.check()
+  offerHomePromotion(state, controller, runtime.cloudProgress, () => root.contains(screen) && !updates.required)
+  return true
+}
+
 function homeAccountActions(context: ScreenContext) {
   const account = context.runtime.cloudProgress?.snapshot()
   const guest = account?.accountKind === 'guest'
@@ -197,6 +220,9 @@ function createHostHomeScreen(
           }) : undefined,
       })
   bindHomeIndicators(screen, context, state, stopArcade)
+  if (state.overlay.type === 'none') mountedHomePresentations.set(screen, homePresentation(state, context.runtime.cloudProgress, {
+    availableUpdate: context.availableUpdate, canSelectBackground: Boolean(selectBackground),
+  }))
   return screen
 }
 

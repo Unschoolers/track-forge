@@ -73,7 +73,7 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { ToastNotifications } from '@/ui/toast'
 import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
-import { createHostScreen, mountHostScreen } from './uiHostScreen'
+import { createHostScreen, mountHostScreen, reuseHostHome } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
 import { isProgressOverlay, isTrackOverlay, returningThroughRaceSetup, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
@@ -326,7 +326,7 @@ export class DomUiHost implements UiHost {
     const required = state.mode === 'home' ? this.updates.required : null
     const shown = this.root.querySelector<HTMLElement>('[data-required-update]')
     if (required && shown?.dataset.requiredUpdate === required.version) return
-    if (!required && !shown && this.reuseExistingUi(previous, state)) return
+    if (!required && !shown && (reuseHostHome(this.root, state, this.controller, this.runtime, this.updates) || this.reuseExistingUi(previous, state))) return
 
     this.cleanupRenderedUi(state)
     const lobbyTrack = this.beginRender(state)
