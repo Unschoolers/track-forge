@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import { summarizeTuning } from '../../apps/api/src/admin/tuningAnalytics'
 import { DEFAULT_DRIFT_BUILD } from '@/domain/race/driftBuild'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { PLAYER_TUNING_REVISION } from '@/domain/race/playerTuningContract'
 import { decodeTuningReport, renderTuningAnalytics } from '@/ui/admin/tuningAnalytics'
-import { TUNING_DAY_MS as DAY } from '@/domain/race/tuningAnalytics'
+import { emptyTuningGroups, TUNING_DAY_MS as DAY, TUNING_WINDOWS, type TuningGroup, type TuningReport } from '@/domain/race/tuningAnalytics'
 const now = 20_000 * DAY
-const tuning = { revision: PLAYER_TUNING_REVISION, allocation: DEFAULT_PLAYER_BUILDS.blue }
-const report = summarizeTuning([
-  [{ mode: 'race', car: 'blue', at: now, tuning }, { mode: 'drift', car: 'blue', at: now - 2 * DAY, tuning: DEFAULT_DRIFT_BUILD }],
-  [{ mode: 'race', car: 'blue', at: now, tuning: null }],
-], now)
+const tuning = { revision: PLAYER_TUNING_REVISION, allocation: DEFAULT_PLAYER_BUILDS.blue } as const
+const report: TuningReport = {
+  report: 'tuning', caughtUpAt: now,
+  windows: TUNING_WINDOWS.map(days => ({
+    days,
+    players: { race: 2, drift: days === 1 ? 0 : 1 },
+    groups: emptyTuningGroups<TuningGroup>((mode, car) => {
+      const tuned = car === 'blue' && (mode === 'race' || days !== 1) ? 1 : 0
+      const stock = car === 'blue' && mode === 'race' ? 1 : 0
+      return { mode, car, stock, players: tuned + stock,
+        heat: Array.from({ length: mode === 'race' ? 5 : 4 }, () => [0, 0, 0, 0, tuned, 0, 0, 0, 0, 0]),
+        top: tuned ? [{ players: 1, setup: mode === 'race' ? { mode, tuning } : { mode, tuning: DEFAULT_DRIFT_BUILD } }] : [] }
+    }),
+  })),
+}
 
 it('renders unique drivers and heatmap percentages, filters independently by car, discipline and window', () => {
   const root = renderTuningAnalytics(report)
