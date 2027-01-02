@@ -16,6 +16,10 @@ it('selects runtime exceptions independently of ordinary failed HTTP counts', ()
   expect(query).toContain('code between (200 .. 299)')
   expect(query).toContain('join kind=leftouter http on OperationId, requestId')
   expect(query).not.toContain('outerMessage')
+  // Kusto reserves the unquoted type name time. Keep timestamp through both union branches.
+  expect(query).not.toMatch(/\btime\b/)
+  expect(query).toContain('project timestamp, category, route, timer, code, operationId, samples, diagnostic, hostType')
+  expect(query).toContain('order by timestamp desc')
   expect(query).toContain('take 31')
 })
 
