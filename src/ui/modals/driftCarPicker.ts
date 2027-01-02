@@ -17,8 +17,10 @@ export function driftCarPicker(initial: CarId, course: string, controller: Pick<
       update(car, controller.snapshot())
       selected(car)
     },
-    tune: { action: 'drift-tune', activate: car => controller.dispatch({ type: 'tune-drift', car }) },
-    appearance: { action: 'drift-appearance', activate: car => controller.dispatch({ type: 'appearance-drift', car }) },
+    garage: {
+      tune: { action: 'drift-tune', activate: car => controller.dispatch({ type: 'tune-drift', car }) },
+      appearance: { action: 'drift-appearance', activate: car => controller.dispatch({ type: 'appearance-drift', car }) },
+    },
   }, driftIndicators(state, course))
 
   function update(car: CarId, snapshot: AppSnapshot) {

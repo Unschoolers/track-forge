@@ -161,9 +161,7 @@
 }
 
 .nearby-lobby-modal .race-overview-legend { max-width: calc(100% - 8rem); }
-.nearby-lobby-modal .setup-car-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.nearby-lobby-modal .garage-setup-link { width: auto; min-height: 44px; margin: 0; }
-@media (min-width: 640px) {
+@media (min-width: 640px), (min-width: 540px) and (orientation: landscape) {
   .nearby-lobby-modal .modal-card { width: min(60rem, 100%); }
   .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -171,6 +169,30 @@
     align-items: start;
   }
   .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-columns { display: contents; }
-  .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-picker { grid-area: 1 / 2 / 4 / 3; }
+  .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-picker { grid-area: 1 / 2 / 3 / 3; }
+  .nearby-lobby-modal .race-preparation-body:has(> .race-flyover-panel) .race-preparation-sections { grid-column: 1 / -1; }
+  .nearby-lobby-modal .nearby-lobby-players { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr)); }
   .nearby-lobby-modal .nearby-lobby-diagnostics { grid-column: 1 / -1; }
+}
+
+@media (max-width: 639px) and (orientation: portrait) {
+  .nearby-lobby-modal .modal-body, .nearby-lobby-modal .race-preparation-columns { gap: .5rem; }
+  .nearby-lobby-modal .race-preparation-picker, .nearby-lobby-modal .nearby-lobby-roster { padding: .55rem; }
+  .nearby-lobby-modal .race-flyover { height: clamp(7rem, 23svh, 14rem); }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .modal-overlay.nearby-lobby-modal {
+    padding-block: max(.25rem, env(safe-area-inset-top)) max(.25rem, env(safe-area-inset-bottom));
+  }
+  .nearby-lobby-modal .modal-header,
+  .nearby-lobby-modal .modal-body,
+  .nearby-lobby-modal .modal-footer { padding: .35rem .75rem; }
+  .nearby-lobby-modal .modal-footer { grid-template-columns: minmax(0, 1.5fr) minmax(7rem, 1fr) auto; }
+  .nearby-lobby-modal .nearby-lobby-feedback { grid-column: auto; }
+  .nearby-lobby-modal .modal-body { gap: .35rem; }
+  .nearby-lobby-modal .modal-title { font-size: 1.3rem; }
+  .nearby-lobby-modal .race-preparation-picker { padding: .4rem; gap: .35rem; }
+  .nearby-lobby-modal .car-silhouette { height: 1.8rem; }
+  .nearby-lobby-modal .car-choice { padding-block: .2rem; }
 }

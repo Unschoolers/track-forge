@@ -1,4 +1,5 @@
 import { raceFeedback } from '../fixtures/raceFeedback'
+import { DriftTrial } from '@/domain/race/driftTrial'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { raceCategory } from '@/application/race/raceRecords'
@@ -248,7 +249,21 @@ describe('RaceSession', () => {
     expect(ghostStore.record.mock.calls[0]).toEqual(expect.arrayContaining([track, expect.objectContaining({ playerTuning }), 12, expect.any(Array)]))
     session.restart()
     expect(session.snapshot().setup?.playerTuning).toEqual(playerTuning)
-    expect(() => session.start(track, { ...tunedSetup, mode: 'nearby' })).toThrow()
+    session.destroy()
+  })
+
+  it('applies Race tuning to Nearby races and rejects it in Nearby Drift and Boost Practice', () => {
+    const session = createScoredRace()
+    const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } })
+    const nearby = { ...setup, mode: 'nearby' as const, playerTuning }
+    session.start(track, nearby)
+    expect(session.snapshot().setup?.playerTuning).toEqual(playerTuning)
+    expect(session.snapshot().state?.playerPhysics).toBeDefined()
+    expect(session.snapshot().state?.vehicles).toHaveLength(1)
+    expect(() => session.start(track, { ...nearby, driftTrial: new DriftTrial(45) })).toThrow(/Race tuning/)
+    expect(() => session.start(track, { ...nearby, mode: 'boost-practice' })).toThrow(/Race tuning/)
+    session.destroy()
   })
 
   it('runs a skin trial with rivals but no personal or shareable replay, record or proof', () => {

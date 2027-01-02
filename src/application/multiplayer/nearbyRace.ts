@@ -825,7 +825,8 @@ export class NearbyRace {
     populateLineupRacers(lineup, { ...this.localCosmetics(), slot: this.slot }, this.racers)
     this.setPhase('staging')
     this.armTimeout('A player did not finish loading the race scene.')
-    this.starts.publish({ ...course, weather: course.weather ?? DEFAULT_WEATHER, gridSlot })
+    this.starts.publish({ ...course, weather: course.weather ?? DEFAULT_WEATHER, gridSlot,
+      ...(this.cup.total ? { stockCup: true } : {}) })
   }
 
   private scheduleHostCountdown(): void {

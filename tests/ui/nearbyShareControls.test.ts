@@ -1,11 +1,13 @@
 import { requireFixture } from '../fixtures/requireFixture'
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import type { RaceResult } from '@/application/race/raceSession'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { asTrackId } from '@/domain/model'
+import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
 import { createNearbyLeaveConfirmation, createNearbyRaceModal, createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { nearbyTrack } from '../fixtures/nearbyRace'
 
@@ -37,6 +39,15 @@ function nearbyActions(overrides: Partial<Parameters<typeof createNearbyRaceModa
 
 function resultActions(overrides: Partial<Parameters<typeof createNearbyRaceResults>[2]> = {}) {
   return { race: vi.fn(), selectTrack: vi.fn(), leave: vi.fn(), downloadDiagnostics: vi.fn(async () => true), ...overrides }
+}
+
+function lobbyRace(overrides: Partial<ReturnType<NearbyRace['snapshot']>>) {
+  const race = new NearbyRace(transport, () => true)
+  onTestFinished(() => race.destroy())
+  vi.spyOn(race, 'snapshot').mockReturnValue({
+    ...race.snapshot(), phase: 'lobby', role: 'host', localCar: 'red', ...overrides,
+  })
+  return race
 }
 
 describe('Nearby sharing and rematch controls', () => {
@@ -105,12 +116,26 @@ describe('Nearby sharing and rematch controls', () => {
     expect(downloadDiagnostics).toHaveBeenCalledOnce()
     await vi.waitFor(() => expect(details?.textContent).toContain('Diagnostic report saved.'))
     expect(modal.textContent).toContain('1/2 READY')
-    expect(modal.querySelector('.car-summary-title')?.textContent).toBe('Pavement specialist')
-    expect(modal.querySelectorAll('.car-stat')).toHaveLength(4)
+    expect(modal.querySelector('.car-summary')).toBeNull()
+    const tuning = modal.querySelectorAll<HTMLElement>('[data-car="red"] .car-tuning-stat')
+    expect([...tuning].map(stat => stat.dataset.attribute)).toEqual(['speed', 'acceleration', 'handling', 'braking', 'offroad'])
+    expect(modal.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
     modal.querySelector<HTMLButtonElement>('[data-action="car-green"]')?.click()
     expect(selectLobbyCar).toHaveBeenCalledWith('green')
     modal.querySelector<HTMLButtonElement>('[data-action="nearby-ready"]')?.click()
     expect(setLobbyReady).toHaveBeenCalledWith(true)
+  })
+
+  it('shows the four saved Drift attributes in each lobby car meter', () => {
+    const nearby = lobbyRace({ drift: { seconds: 45, laps: 2 } })
+    const modal = createNearbyRaceModal(nearby, nearbyActions(), undefined, undefined, {
+      preferences: { driftBuilds: { ...DEFAULT_DRIFT_BUILDS,
+        red: { steering: 7, rearGrip: 3, power: 6, braking: 4 } } },
+    })
+    const tuning = [...modal.querySelectorAll<HTMLElement>('[data-car="red"] .car-tuning-stat')]
+    expect(tuning.map(stat => [stat.dataset.attribute, Number(stat.dataset.points)])).toEqual([
+      ['steering', 7], ['rearGrip', 3], ['power', 6], ['braking', 4],
+    ])
   })
 
   it.each([
@@ -298,23 +323,49 @@ describe('Nearby sharing and rematch controls', () => {
   })
 })
 
-describe('multiplayer garage shortcut', () => {
-  it.each([
-    { phase: 'idle', localReady: false, readyPending: false, unlockPending: false, disabled: false },
-    { phase: 'lobby', localReady: false, readyPending: false, unlockPending: false, disabled: false },
-    { phase: 'lobby', localReady: true, readyPending: false, unlockPending: false, disabled: true },
-    { phase: 'lobby', localReady: true, readyPending: true, unlockPending: false, disabled: true },
-    { phase: 'lobby', localReady: false, readyPending: false, unlockPending: true, disabled: true },
-  ])('opens Garage only when $phase permits editing', state => {
+describe('multiplayer Garage access', () => {
+  it('opens Garage from the idle menu without forwarding the tap as a tab', () => {
     const garage = vi.fn()
-    const nearby = {
-      snapshot: () => ({ purpose: 'race', role: 'guest', localCar: 'red', lobbyPlayers: [], ...state }),
-      localSlot: () => 1,
-    } as unknown as NearbyRace
-    const modal = createNearbyRaceModal(nearby, nearbyActions({ garage }))
-    const shortcut = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-garage"]'))
-    expect(shortcut.disabled).toBe(state.disabled)
-    shortcut.click()
-    expect(garage).toHaveBeenCalledTimes(state.disabled ? 0 : 1)
+    const modal = createNearbyRaceModal(lobbyRace({ phase: 'idle' }), nearbyActions({ garage }))
+    requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-garage"]')).click()
+    expect(garage).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it.each([
+    { localReady: false, readyPending: false, unlockPending: false, disabled: false },
+    { localReady: true, readyPending: false, unlockPending: false, disabled: true },
+    { localReady: true, readyPending: true, unlockPending: false, disabled: true },
+    { localReady: false, readyPending: false, unlockPending: true, disabled: true },
+  ])('gates both lobby actions during ready transitions ($localReady, $readyPending, $unlockPending)', state => {
+    const garage = vi.fn<(tab?: 'paint') => void>()
+    const modal = createNearbyRaceModal(lobbyRace(state), nearbyActions({ garage }))
+    const tune = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-garage"]'))
+    const appearance = requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="nearby-appearance"]'))
+    expect(tune.disabled).toBe(state.disabled)
+    expect(appearance.disabled).toBe(state.disabled)
+    tune.click()
+    appearance.click()
+    expect(garage.mock.calls).toEqual(state.disabled ? [] : [[], ['paint']])
+  })
+
+  it.each([true, false])('offers appearance and displays the applicable tuning for a stock Cup (%s)', stock => {
+    const garage = vi.fn()
+    const cup = stock ? { index: 0, total: 2, finished: false, standings: [], nextTrack: null } : null
+    const red = transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.red, 'speed', 'handling')
+    const panel = createNearbyRaceModal(lobbyRace({ cup }), nearbyActions({ garage }), undefined, undefined, {
+      preferences: { playerBuilds: { ...DEFAULT_PLAYER_BUILDS, red } },
+    })
+    expect(panel.querySelector('[data-action="nearby-garage"]') === null).toBe(stock)
+    const speed = requireFixture(panel.querySelector<HTMLElement>('[data-car="red"] [data-attribute="speed"]'))
+    expect(Number(speed.dataset.points)).toBe(stock ? DEFAULT_PLAYER_BUILDS.red.speed : red.speed)
+    requireFixture(panel.querySelector<HTMLButtonElement>('[data-action="nearby-appearance"]')).click()
+    expect(garage).toHaveBeenCalledWith('paint')
+  })
+
+  it('locks only car choices when matching the host car before Ready', () => {
+    const nearby = lobbyRace({ role: 'guest', hostCar: 'red' })
+    const modal = createNearbyRaceModal(nearby, nearbyActions({ garage: vi.fn() }))
+    expect(modal.querySelectorAll('.race-preparation-picker .car-choice:disabled')).toHaveLength(4)
+    expect(modal.querySelectorAll('.setup-car-actions button:enabled')).toHaveLength(2)
   })
 })

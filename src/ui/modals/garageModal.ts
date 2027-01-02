@@ -115,27 +115,24 @@ interface GarageOptions {
   restoreShop?: ShopAppearance | undefined
   restoreTab?: 'paint' | 'collection' | undefined
   rematch?: GarageMode | undefined
-  multiplayer?: boolean | undefined
 }
 
 function initialGarageState(initial: PlayerBuilds | undefined, initialCar: CarId, actions: GarageActions,
-  mode: GarageModeView, { multiplayer, initialPaint, initialDraft, restoreTab, showCards, drift }: GarageOptions): GarageState {
-  const appearanceFirst = multiplayer || mode.stockCup
+  mode: GarageModeView, { initialPaint, initialDraft, restoreTab, showCards, drift }: GarageOptions): GarageState {
   return {
     equipment: new GarageEquipmentPanel(),
-    paintSnapshot: initialPaint, activeTab: restoreTab ?? (appearanceFirst ? 'paint' : showCards && !mode.tuneOnly && !mode.tunedCup ? 'outfits' : 'performance'),
+    paintSnapshot: initialPaint, activeTab: restoreTab ?? (mode.stockCup ? 'paint' : showCards && !mode.tuneOnly && !mode.tunedCup ? 'outfits' : 'performance'),
     history: undefined, historyRevision: actions.historyRevision?.(), historyReturn: 'collection',
-    tuning: new GarageTuningDraft(initial, initialDraft, mode.lockCar || multiplayer ? undefined : drift), selected: initialCar,
+    tuning: new GarageTuningDraft(initial, initialDraft, mode.lockCar ? undefined : drift), selected: initialCar,
     lifetime: new AbortController(), shopAvailability: new GarageShopAvailability(actions.loadShopTrialConfig), artKey: '', retrySaveRequired: false, reactionPanel: undefined, cardViewer: undefined,
   }
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId, actions: GarageActions,
   options: GarageOptions = {}): HTMLElement {
-  const { notice = null, showCards = false, restoreShop, rematch = false, multiplayer } = options
+  const { notice = null, showCards = false, restoreShop, rematch = false } = options
   const mode = garageModePresentation(rematch, initialCar)
-  const subtitle = multiplayer ? 'Multiplayer uses stock performance. Saved tuning applies to solo races.' : mode.subtitle
-  const frame = createModalFrame(mode.title, subtitle, () => requestGarageBack(context),
+  const frame = createModalFrame(mode.title, mode.subtitle, () => requestGarageBack(context),
     mode.resultRematch ? 'garage-modal garage-rematch-tune' : 'garage-modal', 'screen')
   const state = initialGarageState(initial, initialCar, actions, mode, options)
   const clearHistory = () => { state.history?.dispose(); state.history = undefined }

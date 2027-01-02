@@ -4,6 +4,8 @@ import type { CarId, Track } from '@/domain/model'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { circuit, sprint } from '@/domain/race/driftLayouts'
+import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { DriftTrial } from '@/domain/race/driftTrial'
 import { createRace } from '@/domain/race/raceFactory'
 import type { RaceSessionSnapshot } from '@/application/race/raceSession'
@@ -33,7 +35,7 @@ const driftTrack = trackFromDriftLayout(circuit, 'Parking loop')
 
 /** Supply only the presentation state. No room is opened and no game is started. */
 class FixtureNearbyRace extends NearbyRace {
-  constructor(private readonly view: 'hosting' | 'lobby' | 'racing', readonly previewCourse: Track = track) {
+  constructor(private readonly view: 'hosting' | 'lobby' | 'racing', readonly previewCourse: Track = track, private readonly stockCup = false) {
     super(adapter, () => false, () => 0)
   }
 
@@ -43,6 +45,7 @@ class FixtureNearbyRace extends NearbyRace {
       ...super.snapshot(), phase: this.view, role: 'host', room: 'Room 0421', track: this.previewCourse.name, drift: this.previewCourse.drift,
       routeKind: this.previewCourse.routeKind, lighting: 'night', laps: this.previewCourse.drift?.laps ?? 2,
       players: racers.length, canStart: this.view === 'hosting', canRematch: this.view === 'racing',
+      cup: this.stockCup ? { index: 1, total: 3, finished: false, standings: [], nextTrack: null } : null,
       lobbyTrack: lobby ? this.previewCourse : undefined,
       lobbyPlayers: lobby ? racers.map(({ name, car }, slot) => ({ name, car, slot, accepted: slot > 0, choice: 0 })) : [],
     }
@@ -61,11 +64,15 @@ function nearby(): HTMLElement {
   return onDispose(createNearbyRaceModal(race, actions, modes), () => race.destroy())
 }
 
-function lobby(course: Track = track): HTMLElement {
-  const race = new FixtureNearbyRace('lobby', course)
+function lobby(course: Track = track, stockCup = false): HTMLElement {
+  const race = new FixtureNearbyRace('lobby', course, stockCup)
+  const preferences = {
+    playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: { speed: 8, acceleration: 6, handling: 4, braking: 5, offroad: 2 } },
+    driftBuilds: { ...DEFAULT_DRIFT_BUILDS, blue: { steering: 8, rearGrip: 3, power: 7, braking: 2 } },
+  }
   const preview = new RaceFlyoverLifecycle()
   const view = preview.get(course, geometry.get(course), 'blue', { lighting: 'night', ghost: false })
-  return onDispose(createNearbyRaceModal(race, actions, undefined, view), () => {
+  return onDispose(createNearbyRaceModal(race, actions, undefined, view, { preferences }), () => {
     preview.destroy()
     race.destroy()
   })
@@ -107,6 +114,7 @@ function driftHud() {
 export const nearbyMenus = {
   nearby,
   'nearby-lobby': () => lobby(),
+  'nearby-cup-lobby': () => lobby(track, true),
   'nearby-drift-host': driftHosting,
   'nearby-drift-hud': driftHud,
   'nearby-drift-lobby': () => lobby(driftTrack),

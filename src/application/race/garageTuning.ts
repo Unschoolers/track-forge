@@ -7,9 +7,15 @@ import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES } from '@/
 type Garage = Extract<AppSnapshot['overlay'], { type: 'garage' }>
 type Save = Extract<AppCommand, { type: 'save-player-builds' }>
 
-export function allowsDriftTuning(state: AppSnapshot, overlay: Garage): boolean {
-  return !!state.driftAvailable && !overlay.stockCup && !overlay.weeklyCup && !overlay.tunedCup &&
-    (overlay.returnTo === 'home' || overlay.returnTo === 'race-setup' || overlay.returnTo === 'drift')
+const INITIAL_DISCIPLINE = {
+  home: 'race', 'race-setup': 'race', arcade: 'race', drift: 'drift', nearby: 'race',
+  cup: undefined, pause: undefined, results: undefined,
+} as const satisfies Record<Garage['returnTo'], 'race' | 'drift' | undefined>
+
+/** Both the editor and its save command use the same discipline policy. */
+export function garageDiscipline(state: AppSnapshot, overlay: Garage): 'race' | 'drift' | undefined {
+  if (!state.driftAvailable || overlay.stockCup || overlay.weeklyCup || overlay.tunedCup) return undefined
+  return overlay.returnTo === 'nearby' && overlay.nearbyDrift ? 'drift' : INITIAL_DISCIPLINE[overlay.returnTo]
 }
 
 /** Validate both allocations before making one preferences write. An untouched map stays absent. */

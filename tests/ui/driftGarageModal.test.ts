@@ -95,10 +95,15 @@ it('selects the discipline from the activity while preserving race-only locks', 
   const state = { ...menuState(), driftAvailable: true as const }
   const drift = { type: 'garage', returnTo: 'drift', editor: { type: 'drift' } } as const
   expect(garageDriftOptions(state, drift)?.initial).toBe('drift')
-  for (const returnTo of ['race-setup', 'home'] as const) {
+  const nearby = { type: 'garage', returnTo: 'nearby', nearbyDrift: true } as const
+  expect(garageDriftOptions(state, nearby)?.initial).toBe('drift')
+  expect(garageDriftOptions(state, { ...nearby, stockCup: true })).toBeUndefined()
+  const arcade = { type: 'garage', returnTo: 'arcade', arcadeReturn: { type: 'arcade' }, car: 'red' } as const
+  expect(garageDriftOptions(state, arcade)?.initial).toBe('race')
+  for (const returnTo of ['race-setup', 'home', 'nearby'] as const) {
     expect(garageDriftOptions(state, { type: 'garage', returnTo })?.initial).toBe('race')
   }
-  for (const returnTo of ['cup', 'pause', 'results', 'nearby'] as const) {
+  for (const returnTo of ['cup', 'pause', 'results'] as const) {
     expect(garageDriftOptions(state, { type: 'garage', returnTo })).toBeUndefined()
   }
   expect(garageDriftOptions({ ...state, driftAvailable: undefined }, drift)).toBeUndefined()

@@ -119,7 +119,7 @@ Nearby results keep the track, outcome, finish time, room status and Liquid Glas
 
 ## Live Drift
 
-Choose **Host race → Drift**, pick a saved course or a practice layout, then prepare the room as usual. Android Nearby and local Wi-Fi share the lobby, Ready checks, synchronized start, stock builds, cosmetics, reactions and rematches. The course sets laps and time. Bank the most points and finish before zero. Equal scores go to the earlier finish, then the lower room slot. Leaving without finishing or timing out earns no place. A host can switch between Race and Drift with **Select track**. Nearby Cups keep their existing Race lineup.
+Choose **Host race → Drift**, pick a saved course or a practice layout, then prepare the room as usual. Android Nearby and local Wi-Fi share the lobby, Ready checks, synchronized start, personal Drift tuning, cosmetics, reactions and rematches. The course sets laps and time. Bank the most points and finish before zero. Equal scores go to the earlier finish, then the lower room slot. Leaving without finishing or timing out earns no place. A host can switch between Race and Drift with **Select track**. Nearby Cups keep their existing Race lineup.
 
 The session runs the same Drift trial as Solo. Each device simulates one driver. Rivals are interpolated poses and never enter the local collision or scoring simulation. The HUD uses the shared GO clock even after a slow frame. The host ranks banked points on the existing eight-byte progress stream and accepts the final score and time together through reliable result delivery. These are casual peer results. They do not write Solo records, mastery, quests or verified Cup results.
 
@@ -129,17 +129,21 @@ For device QA, compare eight players on Medium at 120 Hz in a Race and on Parkin
 
 ## Garage in multiplayer
 
-The Multiplayer menu and an unready race lobby open the existing Garage.
-Returning restores the same room and lobby. Cancel Ready and wait for the host
-to confirm the change before opening Garage. The host's car-and-paint rule
-continues to apply when enabled. Ready captures each player’s committed equipment
-for the actual lobby car. The host uses these accepted choices to build the
-lineup, with its own paint applied when car-and-paint matching is enabled.
-Unready changes take effect on the next Ready. Rematches capture these choices
-again without replacing the room.
+The Multiplayer menu and an unready lobby open the shared Garage. **Tune**
+starts on the proposed event’s discipline. **Appearance** opens the paint
+panel for the lobby car. Returning keeps the room connected. Cancel Ready
+and wait for the host to confirm before changing either setup.
 
-Nearby and LAN races use stock vehicle performance. Garage tuning remains
-saved for solo races.
+Ready commits equipment for the current car. When the host matches cars and
+paint, everyone drives that car with the host’s paint. Each device applies
+its own saved build for the final car when the round stages. Race uses five
+Race stats and Drift uses four Drift stats. A rematch reads the new event
+and car again. Nearby Cups always use stock performance and offer Appearance
+only. The picker shows the same saved or stock values the driver will use.
+
+Tuning stays local. The existing peer protocol carries poses and results,
+so an older compatible client continues to drive stock. No tuning data crosses
+the network or enters the per-frame synchronization path.
 
 ## Shop appearance and cosmetic activity (race protocol v11)
 

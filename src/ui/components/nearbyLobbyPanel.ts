@@ -1,11 +1,9 @@
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
-import type { CarId } from '@/domain/model'
-import type { ShopAppearance } from '@/domain/progression/shopAppearance'
 import { weatherDefinition } from '@/domain/race/weather'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_SPECS } from '@/domain/config'
-import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
-import { addGarageShortcut, populateRacePreparation } from '@/ui/components/racePreparationLayout'
+import { nearbyGarageAvailable, nearbyGarageDiscipline } from '@/application/multiplayer/nearbyGaragePolicy'
+import { createPreparationCarPicker, mountRacePreparation, type PreparationCars } from '@/ui/components/racePreparationLayout'
 import { button, createUiSurface, element, statusText } from '@/ui/dom'
 import { describeDrift } from '@/ui/modals/driftSolo'
 import type { ModalFrame } from '@/ui/modals/modalFrame'
@@ -46,7 +44,7 @@ function lobbyMetadata(snapshot: LobbySnapshot): string[] {
     snapshot.lighting === 'night' ? 'Night race' : 'Day race',
     weatherDefinition(snapshot.weather).label,
     ...(snapshot.hostCar ? ['Host car'] : []),
-    ...(snapshot.cup ? [`Cup ${snapshot.cup.index + 1}/${snapshot.cup.total}`] : []),
+    ...(snapshot.cup ? [`Cup ${snapshot.cup.index + 1}/${snapshot.cup.total} · Stock`] : []),
   ]
   return metadata
 }
@@ -77,9 +75,11 @@ function lobbyPlayerRow(
   return row
 }
 
+export type NearbyGarage = (restoreTab?: 'paint') => void
+
 export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, {
-  preview, garage, appearances,
-}: { preview?: HTMLElement | undefined; garage?: (() => void) | undefined; appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined } = {}): void {
+  preview, garage, cars,
+}: { preview: HTMLElement | undefined; garage: NearbyGarage | undefined; cars: PreparationCars }): void {
   const localSlot = nearby.localSlot()
   const metadata = lobbyMetadata(snapshot)
   const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
@@ -93,16 +93,19 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   const roster = element('ol', 'nearby-lobby-players')
   for (const player of players) roster.append(lobbyPlayerRow(player))
   rosterPanel.append(heading, roster)
-  populateRacePreparation(frame.body, {
-    car: snapshot.localCar,
-    appearances,
-    selectCar: car => nearby.selectLobbyCar(car),
-    carLocked: Boolean(snapshot.hostCar) || snapshot.unlockPending || snapshot.localReady,
-    preview,
-    metadata: metadata.join(' · '),
-    sections: [rosterPanel],
+  const locked = !nearbyGarageAvailable(snapshot)
+  const picker = createPreparationCarPicker(snapshot.localCar, cars, {
+    discipline: nearbyGarageDiscipline(snapshot),
+    select: car => nearby.selectLobbyCar(car),
+    carLocked: Boolean(snapshot.hostCar) || locked,
+    garage: garage && {
+      tune: { action: 'nearby-garage', activate: () => garage() },
+      appearance: { action: 'nearby-appearance', activate: () => garage('paint') },
+      disabled: locked,
+    },
   })
-  addGarageShortcut(frame.body, garage, !nearbyGarageAvailable(snapshot), 'nearby-garage')
+  const details = element('p', 'modal-subtitle race-preparation-meta', metadata.join(' · '))
+  mountRacePreparation(frame.body, picker.vehicles, [rosterPanel], preview, details)
 
   const message = lobbyFeedback(snapshot)
   const feedback = statusText('nearby-lobby-feedback', message)

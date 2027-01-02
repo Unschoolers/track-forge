@@ -207,12 +207,15 @@ describe('Shared race preparation', () => {
     const sharedChoice = (choice: HTMLButtonElement) => ({
       car: choice.dataset.car, action: choice.dataset.action, active: choice.getAttribute('aria-pressed'),
       image: choice.querySelector('.car-silhouette')?.outerHTML,
+      tuning: [...choice.querySelectorAll<HTMLElement>('.car-tuning-stat')].map(stat => [stat.dataset.attribute, stat.dataset.points]),
     })
     expect(soloChoices.map(sharedChoice)).toEqual(multiChoices.map(sharedChoice))
     expect(solo.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
-    expect(multi.querySelectorAll('.car-choice-tuning')).toHaveLength(0)
+    expect(multi.querySelectorAll('.car-choice-tuning')).toHaveLength(4)
+    expect(multi.querySelectorAll('.car-tuning-stat')).toHaveLength(20)
     expect(solo.querySelector('.selected-race-car, .car-summary, .car-stat-meter')).toBeNull()
-    expect(multi.querySelectorAll('.car-stat-meter .car-stat-segment')).toHaveLength(20)
+    expect([...multi.querySelectorAll<HTMLElement>('.car-tuning-stat')].slice(0, 5).map(stat => stat.dataset.attribute))
+      .toEqual(['speed', 'acceleration', 'handling', 'braking', 'offroad'])
     expect(solo.querySelector('[data-action="setup-start"]')).not.toBeNull()
     const footerButtons = [...solo.querySelectorAll<HTMLButtonElement>('.modal-footer button')]
     expect(footerButtons).toHaveLength(1)

@@ -12,6 +12,7 @@ import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
 import { CUP_RANKING, PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { WeeklyCupMenuCache } from '@/application/race/weeklyCupMenuCache'
+import { playerTuningForBuild, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { raceAgainPreferences } from '@/application/race/raceSetup'
@@ -40,7 +41,7 @@ import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { TERRAIN_LIMITS } from '@/domain/config'
 import { NearbyRace, type NearbyStart } from '@/application/multiplayer/nearbyRace'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
-import { createNearbyPair, hostRaceRoom, joinNearbyRoom } from '../fixtures/scenarioNearby'
+import { createNearbyPair, hostRaceRoom, joinNearbyRoom, waitForStaging } from '../fixtures/scenarioNearby'
 import { cupWinningStandings, finishCupRounds } from '../fixtures/scenarioCup'
 import { nearbyTestSigner } from '../fixtures/nearbyRace'
 import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
@@ -910,6 +911,53 @@ describe('AppController', () => {
       expect(h.raceSession.snapshot().result).toBeNull()
       expect(g.raceSession.snapshot().result).toBeNull()
       await releaseNearbyCountdown(guest, h.controller, g.controller)
+    } finally {
+      h.controller.destroy()
+      g.controller.destroy()
+    }
+  })
+
+  it.each([false, true])('stages each player’s saved setup except in a stock Nearby Cup (Cup = %s)', async cup => {
+    const track = createStarterTrack(asTrackId('starter'), 1)
+    const { host, guest, h, g } = appNearbyPair(track)
+    const players = [
+      { ...h, allocation: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.yellow, 'handling', 'speed') },
+      { ...g, allocation: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS.yellow, 'braking', 'acceleration') },
+    ]
+    try {
+      for (const { controller, allocation } of players) {
+        controller.dispatch({ type: 'open-nearby' })
+        controller.dispatch({ type: 'open-garage', returnTo: 'nearby' })
+        controller.dispatch({ type: 'save-player-builds', car: 'yellow', builds: { ...DEFAULT_PLAYER_BUILDS, yellow: allocation } })
+        controller.dispatch({ type: 'close-overlay' })
+        expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+      }
+      if (cup) host.hostCup([track], 'yellow', 1)
+      else host.host({ track, car: 'yellow', laps: 1, lighting: 'day' })
+      await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
+      expect(host.setMatchHostCar(true)).toBe(true)
+      await joinNearbyRoom(guest, 'red')
+      await waitForUpdate(() => expect(host.snapshot().canStart).toBe(true))
+      host.start()
+      await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
+      if (cup) {
+        g.controller.dispatch({ type: 'open-garage', returnTo: 'nearby', restoreTab: 'paint' })
+        expect(g.controller.snapshot().overlay).toMatchObject({ type: 'garage', car: 'yellow', stockCup: true })
+        g.controller.dispatch({ type: 'save-player-builds', car: 'yellow', builds: DEFAULT_PLAYER_BUILDS })
+        expect(g.preferencesStore.save).toHaveBeenCalledTimes(1)
+        g.controller.dispatch({ type: 'close-overlay' })
+      }
+      host.setLobbyReady(true)
+      guest.setLobbyReady(true)
+      await waitForStaging(host, guest)
+      await releaseNearbyCountdown(guest, h.controller, g.controller)
+      for (const { raceSession, allocation } of players) {
+        const { setup, state } = raceSession.snapshot()
+        expect(setup).toMatchObject({ mode: 'nearby', car: 'yellow' })
+        const tuning = cup ? undefined : playerTuningForBuild('yellow', allocation)
+        expect(setup?.playerTuning).toEqual(tuning)
+        expect(state?.playerPhysics).toEqual(tuning && resolvePlayerTuning('yellow', tuning))
+      }
     } finally {
       h.controller.destroy()
       g.controller.destroy()
