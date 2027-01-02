@@ -35,6 +35,12 @@ describe('Android Back navigation', () => {
     expect(dispatch).toHaveBeenCalledWith(expected)
   })
 
+  it('still returns to the editor from a draft test drive', () => {
+    const dispatch = vi.fn()
+    handleAndroidBack({ ...state('race', { type: 'none' }), previewOrigin: 'editor' }, dispatch)
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'exit-editor-test-drive' })
+  })
+
   it('opens the shared exit confirmation on Home and dismisses it on a second Back', () => {
     const dispatch = vi.fn()
     expect(handleAndroidBack(state('home', { type: 'none' }), dispatch)).toBe(true)

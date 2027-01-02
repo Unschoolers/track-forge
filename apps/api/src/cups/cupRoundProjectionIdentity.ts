@@ -6,7 +6,8 @@ export function cupRoundProjectionId(row: OrderedCupAttempt, jobId: string): str
 }
 
 
-function projectionVersion({ calibration }: OrderedCupAttempt['attempt']) {
+function projectionVersion({ calibration, timing }: OrderedCupAttempt['attempt']) {
+  if (timing === 'microseconds') return 'official-cup-microsecond-score-v1'
   if (!calibration) return 'official-cup-score-v1'
   return 'rounds' in calibration ? 'official-cup-lineup-score-v2' : 'official-cup-mixed-score-v1'
 }

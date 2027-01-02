@@ -155,9 +155,12 @@ describe('Weekly Cup hero rank', () => {
     modal.innerHTML = `<button class="cup-featured" data-week="${week}"><strong class="cup-featured-rank">—</strong><small class="cup-featured-rank-label">World rank</small></button>`
     return modal
   }
+  const precise = { ...row, timeMs: 60_001, timeMicros: 60_001_470 }
   it.each([
     { personalBest: row, personalRank: 1576, entries: [], expected: '#1,576' },
     { personalBest: row, entries: [{ ...row, mine: false, timeMs: 70000 }, { ...row, mine: false }, row], expected: '#2' },
+    { personalBest: precise, entries: [{ ...precise, mine: false, timeMicros: 60_001_020 }, precise], expected: '#2' },
+    { personalBest: precise, entries: [{ ...precise, mine: false }, precise], expected: '#1' },
     { personalBest: null, entries: [], expected: 'Unranked' },
   ])('shows active weekly hero rank $expected', async ({ expected, ...result }) => {
     const modal = hero()

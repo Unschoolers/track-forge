@@ -11,6 +11,7 @@ import { isCarId } from '../../../../src/domain/carId.js'
 import { publicRankedRace } from './publicRankedRaceFactory.js'
 import { ownedTrackRace } from './ownedTrackRaceFactory.js'
 import { rankedAdmission } from './rankedAdmission.js'
+import { RankedProofHttpError } from './rankedProofHttpError.js'
 
 type Action = 'issue' | 'submit'
 type Scope = 'public' | 'owned'
@@ -87,6 +88,7 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
       })
     } catch (error) {
       logHttpHandlerFailure(context, 'Ranked submission unavailable', error)
+      if (error instanceof RankedProofHttpError) return response(error.status, { error: error.message, reason: error.reason }, origin)
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       return response(HTTP_STATUS.serviceUnavailable, { error: 'Ranked racing temporarily unavailable.' }, origin)
     }

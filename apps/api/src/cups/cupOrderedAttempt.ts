@@ -77,6 +77,7 @@ function validRounds(attempt: CupAttempt): boolean {
       round.driftSeconds === cupDriftSeconds(attempt.calibration, index))
 }
 function validDiscipline(attempt: CupAttempt): boolean {
+  if (attempt.timing !== undefined) return attempt.timing === 'microseconds' && attempt.calibration === undefined
   if (attempt.calibration === undefined) return true
   const calibration = decodeMixedCupCalibration(attempt.calibration)
   return !!calibration && attempt.playerTuning === undefined &&

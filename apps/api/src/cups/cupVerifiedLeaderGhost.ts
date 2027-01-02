@@ -10,7 +10,7 @@ import { HttpError } from '../http/httpError.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from '../moderation/publicContentSafety.js'
 import { isDigest, digest } from '../tracks/trackBackup.js'
 import { isVerifiedCup, type WeeklyCupConfiguration } from '../../../../src/domain/race/weeklyCupConfiguration.js'
-import { validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
+import { CUP_POINTS, validCupName } from '../../../../src/domain/race/cupLeaderboard.js'
 import { sameCupPlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { validCupAttemptTuning } from './cupAttempt.js'
 import { cupIdentityHidden, type CupContent } from './cupContentSafety.js'
@@ -24,7 +24,8 @@ import { readPartitionProof, requirePartitionGate } from './cupPartitionParticip
 import { readCupProofAdmission, type CupProofAdmissionJob } from './cupProofAdmissionStore.js'
 import { readVerifiedCupRoundGhost, validatedCupRoundGhost, type GhostRow } from './cupVerifiedRoundStore.js'
 import { validCupRoundReceipt, type CupRoundReceipt } from './cupProofVerification.js'
-import { sameCupRoundReceipt, verifiedCupRoundTimeMs, type VerifiedCupScore } from './cupVerifiedScore.js'
+import { sameCupRoundReceipt, verifiedRaceCupTimeMs, type VerifiedCupScore } from './cupVerifiedScore.js'
+import { publicCupTime } from './cupScoreTime.js'
 
 type Leader = VerifiedCupScore & CupContent & { readonly leaderboardId: string; readonly userId: string }
 export type VerifiedCupRival =
@@ -40,20 +41,25 @@ interface LeaderRequest {
   readonly now?: number
 }
 
+function validLeaderRounds(row: Leader, count: number): boolean {
+  return row.points === count * CUP_POINTS[0] && Array.isArray(row.rounds) && row.rounds.length === count
+}
+
 function validLeaderIdentity(row: Leader, configuration: WeeklyCupConfiguration): boolean {
   const cup = configuration.snapshot
   if (row.kind !== 'casual-cup-best' || !row._etag || !isDigest(row.projectionId) ||
       row.revision !== configuration.revision || row.car !== cup.car ||
       !isPlayerId(row.userId) || row.creatorKey !== creatorSafetyKey(row.userId) ||
-      !validCupName(row.name) || row.points !== cup.trackIds.length * 10 ||
-      !Array.isArray(row.rounds) || row.rounds.length !== cup.trackIds.length) return false
+      !validCupName(row.name) || !validLeaderRounds(row, cup.trackIds.length)) return false
   const address = verifiedCupScoreAddress(row.userId, cup.week)
   return address.id === row.id && address.leaderboardId === row.leaderboardId
 }
 
 function validLeader(row: Leader, configuration: WeeklyCupConfiguration): boolean {
-  return validLeaderIdentity(row, configuration) && validCupAttemptTuning(configuration.snapshot, row.playerTuning) && row.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt)) &&
-    row.timeMs === row.rounds.reduce((sum, entry) => sum + verifiedCupRoundTimeMs(entry.receipt.timeMicros), 0)
+  const { timing } = configuration.snapshot
+  return validLeaderIdentity(row, configuration) && row.timing === timing && validCupAttemptTuning(configuration.snapshot, row.playerTuning) &&
+    row.rounds.every(entry => isDigest(entry?.jobId) && validCupRoundReceipt(entry.receipt)) &&
+    row.timeMs === verifiedRaceCupTimeMs(row.rounds, timing)
 }
 
 async function rivalVisibility(config: ApiConfig, input: LeaderRequest, rows: readonly Leader[]) {
@@ -286,6 +292,6 @@ export async function readVerifiedLeaderGhost(config: ApiConfig, input: LeaderRe
     throw new HttpError(HTTP_STATUS.conflict, 'Cup rival changed. Refresh and retry.')
   const content = await resolveRound(storage, row, input)
   if (!await storage.stillPublic(row) || !await friendStillAvailable(config, input, row.userId)) return null
-  return { name: row.name, timeMs: row.timeMs, projectionId: row.projectionId,
+  return { name: row.name, timeMs: publicCupTime(row.timeMs, configuration.snapshot.timing).timeMs, projectionId: row.projectionId,
     revision: row.revision, roundIndex, trackId: configuration.snapshot.trackIds[roundIndex], content }
 }

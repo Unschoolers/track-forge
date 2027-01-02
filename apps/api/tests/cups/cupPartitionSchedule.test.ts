@@ -717,6 +717,57 @@ it('keeps the displayed rank and nearby ties aligned with dedicated Cup settleme
   expect(racerCardRarity(faster + 1, entrants)).toBe('Common')
 })
 
+it('ranks exact combined Race Cup times through personal best, leader replay and settlement', async () => {
+  const courses = ['first', 'second', 'third'].map(name => {
+    const id = `official-event-${digest(name)}`
+    const content = JSON.stringify({ id, origin: 'seeded', lighting: 'day', routeKind: 'circuit' })
+    return { trackId: id, content, contentDigest: digest(content) }
+  })
+  vi.mocked(readRemoteCupCourse).mockImplementation(async (_config, id) =>
+    requireFixture(courses.find(candidate => candidate.trackId === id)))
+  const settings = { laps: 1, lighting: 'day', weather: 'clear' } as const
+  await initializePartitionedCupSchedule(config, { ...competitive, timing: 'microseconds',
+    trackIds: courses.map(candidate => candidate.trackId), roundSettings: courses.map(() => settings) }, effectiveWindow, now)
+  const start = effectiveWindow.startsAt + 10_000
+  async function finishAttempt(userId: string, micros: readonly number[], startedAt: number) {
+    for (const [index, time] of micros.entries()) {
+      const { proofRef } = await finishRound(userId, time, startedAt + index * 5000)
+      await commitPartitionedCupOutcome(config, proofRef)
+    }
+  }
+  await finishAttempt('222', [20_000_490, 20_000_490, 20_000_490], start)
+  await finishAttempt('111', [20_000_510, 20_000_510, 20_000_000], start)
+  const leader = requireFixture(rows.get(verifiedCupScoreAddress('111', week).id))
+  const bestAddress = verifiedCupScoreAddress('222', week)
+  const firstBest = requireFixture(rows.get(bestAddress.id))
+  expect(leader.timeMs).toBe(60_001.02)
+  expect(firstBest.timeMs).toBe(60_001.47)
+  const board = requireFixture(decodeCupLeaderboard((await cupLeaderboardHandler(boardRequest('GET'), boardContext)).jsonBody))
+  expect(board).toMatchObject({ personalRank: 2, entries: [
+    { timeMs: 60_001, timeMicros: 60_001_020 }, { timeMs: 60_001, timeMicros: 60_001_470, mine: true },
+  ] })
+  expect((await cupLeaderboardHandler(boardRequest('GET', 'rank'), boardContext)).jsonBody).toMatchObject({ rank: 2 })
+  const ghostRequest = boardRequest('GET', 'verified-leader-ghost', undefined, { round: '0', rival: 'nearest' })
+  expect((await cupLeaderboardHandler(ghostRequest, boardContext)).jsonBody).toMatchObject({
+    leader: { timeMs: 60_001, projectionId: leader.projectionId },
+  })
+
+  const ref = { userId: '222', week }
+  await restartPartitionedCup(config, ref, requireFixture(typeof firstBest.attemptId === 'string' ? firstBest.attemptId : undefined), () => start + 20_000)
+  await finishAttempt('222', [20_000_500, 20_000_500, 20_000_300], start + 21_000)
+  expect(rows.get(bestAddress.id)?.timeMs).toBe(60_001.3)
+  await withdrawPartitionedCup(config, { userId: '111', week })
+  const withdrawn = await cupLeaderboardHandler(boardRequest('GET'), boardContext)
+  expect(withdrawn.jsonBody).toMatchObject({ personalRank: 2, entries: [
+    { name: 'Anonymous racer', timeMs: 60_001, timeMicros: 60_001_020 }, { timeMs: 60_001, timeMicros: 60_001_300, mine: true },
+  ] })
+  const closed = effectiveWindow.endsAt + 300_000
+  await expect(finalizePartitionedCup(config, week, () => closed)).resolves.toEqual([60_001.02, 60_001.3])
+  const placement = requireFixture(await claimPartitionedPlacement(config, ref, closed))
+  expect(frozenCupCounts(placement.frozenTimes, placement.timeMs)).toEqual({ entrants: 2, faster: 1 })
+  expect((await readSeasonChampionship(config, ref.userId, closed)).mine?.results).toMatchObject([{ week, place: 2 }])
+})
+
 it('selects the closest faster verified Cup result without using tied or hidden targets', async () => {
   await initializePartitionedCupSchedule(config, competitive, effectiveWindow, now)
   const time = effectiveWindow.startsAt + 10_000

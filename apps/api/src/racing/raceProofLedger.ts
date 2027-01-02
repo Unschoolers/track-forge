@@ -5,6 +5,7 @@ import { HttpError } from '../http/http.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
 import { decodeControls, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup } from '../verification/replayContract.js'
 import type { RaceProofSession } from '../verification/replayVerification.js'
+import { RankedProofHttpError } from './rankedProofHttpError.js'
 
 const DAY_MS = 86_400_000
 const SESSION_MS = 15 * 60_000
@@ -91,6 +92,23 @@ function updateEntry(ledger: RaceProofLedger, entry: Entry): RaceProofLedger {
   return { ...ledger, entries: ledger.entries.map(old => old.session.sessionId === entry.session.sessionId ? entry : old) }
 }
 
+function checkClaim({ session, submission }: Entry, hash: string, now: number): RaceProofReceipt | undefined {
+  if (submission && submission.fingerprint !== hash) {
+    throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race session is bound to a different proof.', 'proof-mismatch')
+  }
+  if (submission?.receipt) return submission.receipt
+  if (submission?.rejected) throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race proof was previously rejected.', 'proof-rejected')
+  if (now >= session.expiresAt) throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race session expired.', 'session-expired')
+  if (!submission) return undefined
+  if (now < submission.leaseUntil) {
+    throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race verification is already in progress.', 'verification-in-progress')
+  }
+  if (submission.attempts >= MAX_RANKED_ATTEMPTS) {
+    throw new RankedProofHttpError(HTTP_STATUS.tooManyRequests, 'Race verification retry limit reached.', 'attempts-exhausted')
+  }
+  return undefined
+}
+
 /** Internal persistence boundary. No public route invokes this service yet.
  * Issuance callers must authorize the exact revision before providing a server-created session.
  * A proof claim is NOT a verified race or permission to publish records. */
@@ -109,7 +127,7 @@ export class RaceProofSessions {
       const { next, result } = mutate(retained)
       if (!next || await this.store.write(next, current?.etag)) return result
     }
-    throw new HttpError(HTTP_STATUS.conflict, 'Race session changed; retry.')
+    throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race session changed; retry.', 'verification-contention')
   }
 
   async issue(session: RaceProofSession, now: number): Promise<void> {
@@ -133,12 +151,9 @@ export class RaceProofSessions {
     return this.change<Claim>(userId, now, ledger => {
       const entry = ledger.entries.find(item => item.session.sessionId === sessionId)
       if (!entry || now < entry.session.issuedAt) throw new HttpError(HTTP_STATUS.notFound, 'Race session not found.')
+      const receipt = checkClaim(entry, hash, now)
+      if (receipt) return { result: { status: 'complete', receipt } }
       const previous = entry.submission
-      if (previous && previous.fingerprint !== hash) throw new HttpError(HTTP_STATUS.conflict, 'Race session is bound to a different proof.')
-      if (previous?.receipt) return { result: { status: 'complete', receipt: previous.receipt } }
-      if (previous?.rejected || now >= entry.session.expiresAt) throw new HttpError(HTTP_STATUS.conflict, 'Race session closed or expired.')
-      if (previous && now < previous.leaseUntil) throw new HttpError(HTTP_STATUS.conflict, 'Race verification is already in progress.')
-      if (previous && previous.attempts >= MAX_RANKED_ATTEMPTS) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification retry limit reached.')
       const submission: Submission = { fingerprint: hash, receivedAt: previous?.receivedAt ?? now,
         leaseId, leaseUntil: now + LEASE_MS, attempts: (previous?.attempts ?? 0) + 1 }
       return { next: updateEntry(ledger, { ...entry, submission }),
@@ -150,7 +165,9 @@ export class RaceProofSessions {
     await this.change(userId, now, ledger => {
       const submission = ledger.entries.find(entry => entry.session.sessionId === sessionId)?.submission
       if (!submission || submission.leaseId !== leaseId || submission.receipt || submission.rejected ||
-          now < submission.receivedAt || now >= submission.leaseUntil) throw new HttpError(HTTP_STATUS.conflict, 'Race verification claim is no longer active.')
+          now < submission.receivedAt || now >= submission.leaseUntil) {
+        throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race verification claim is no longer active.', 'verification-contention')
+      }
       return { result: undefined }
     })
   }
@@ -163,12 +180,16 @@ export class RaceProofSessions {
     await this.change(userId, now, ledger => {
       const entry = ledger.entries.find(item => item.session.sessionId === sessionId)
       const submission = entry?.submission
-      if (!entry || !submission || submission.leaseId !== leaseId) throw new HttpError(HTTP_STATUS.conflict, 'Race verification claim changed.')
+      if (!entry || !submission || submission.leaseId !== leaseId) {
+        throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race verification claim changed.', 'verification-contention')
+      }
       if (submission.receipt || submission.rejected) {
         if (submission.rejected ? outcome === 'rejected' : JSON.stringify(submission.receipt) === JSON.stringify(outcome)) return { result: undefined }
-        throw new HttpError(HTTP_STATUS.conflict, 'Race receipt changed.')
+        throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race receipt changed.', submission.rejected ? 'proof-rejected' : 'verification-contention')
       }
-      if (now >= submission.leaseUntil) throw new HttpError(HTTP_STATUS.conflict, 'Race verification claim expired.')
+      if (now >= submission.leaseUntil) {
+        throw new RankedProofHttpError(HTTP_STATUS.conflict, 'Race verification claim expired.', 'verification-contention')
+      }
       const next = { ...submission, ...(outcome === 'rejected' ? { rejected: true as const } : { receipt: outcome }) }
       return { next: updateEntry(ledger, { ...entry, submission: next }), result: undefined }
     })

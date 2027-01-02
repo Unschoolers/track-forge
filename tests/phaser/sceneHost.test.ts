@@ -171,7 +171,7 @@ describe('PhaserSceneHost', () => {
     host.start('home')
     host.start('editor')
     const initialSnapshot = controller.snapshot()
-    vi.spyOn(controller, 'snapshot').mockReturnValue({ ...initialSnapshot, editorTestDrive: true })
+    vi.spyOn(controller, 'snapshot').mockReturnValue({ ...initialSnapshot, previewOrigin: 'editor' })
     sceneStop.mockClear()
     host.start('race')
     expect(sceneStart).toHaveBeenCalledWith('RaceScene')

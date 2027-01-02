@@ -39,7 +39,7 @@ import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChalleng
 import { interpolateRaceState } from '@/application/race/racePresentation'
 import { RaceDiagnosticsRecording, type RaceDiagnosticsReport } from '@/application/race/raceDiagnostics'
 import { createRaceResult, toRaceStanding, withoutPlayerFinish } from '@/application/race/raceResultRecorder'
-import { type DriftFeedbackCues, driftFeedbackForTick, routeRaceFeedback } from '@/application/race/raceFeedback'
+import { type DriftFeedbackCues, driftFeedbackForTick, routeRaceFeedback, routeFinishFeedback } from '@/application/race/raceFeedback'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 import type { ReplaySetup } from '@/domain/race/replayContract'
@@ -644,8 +644,7 @@ export class RaceSession implements RaceSessionPort {
       result = { ...result, rivalsFinishing: true }
     }
     result = this.saveFinishedGhost(result, state)
-    this.dependencies.feedback.silenceContinuous()
-    if (result.outcome !== 'abandoned' && result.outcome !== 'timeout') this.dependencies.feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
+    routeFinishFeedback(this.dependencies.feedback, result, this.current.setup?.playground)
     this.recording = null
     return result
   }

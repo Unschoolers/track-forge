@@ -10,7 +10,7 @@ The title shows the current game. Edit the road, scenery and objectives on one c
 
 | Game | In the editor | During play |
 | --- | --- | --- |
-| Time Bomb | Draw a point-to-point route with usable checkpoints. Open **Times**. Tap a road section or use the Race Analysis arrows to highlight it and set its seconds. Choose **Checkpoints** to change the gates. Allow up to 300 seconds in total. | Start with the first section’s seconds. Each checkpoint adds the next section’s seconds to the unused time. Beat the fuse to defuse the bomb. |
+| Time Bomb | Draw a point-to-point route with usable checkpoints. Open **Times**. Tap a road section or use the Race Analysis arrows to highlight it and set its seconds. Choose **Checkpoints** to change the gates. The 300-second total includes every checkpoint, even with default times. | Start with the first section’s seconds. Each checkpoint adds the next section’s seconds to the unused time. Beat the fuse to defuse the bomb. |
 | Coin Rush | Open **Props → Coins** and tap to place up to 64 coins, including off the road. On an empty draft a temporary starting strip provides a spawn. | Collect as many different coins as possible. Cross the finish line forward with at least one coin to end the run, even if you skipped checkpoints. With zero coins you can keep driving. Collecting every coin or running out of time also ends the run. |
 | Precision Jump | Draw a valid jump ramp and place the bullseye with **Props → Target**. | The first ramp landing scores the distance from the car’s center to the bullseye. The default target radius is 80 world units. |
 
@@ -55,14 +55,16 @@ The game sends the course kind, publication revision and a bounded control recor
 
 ### Compatibility
 
-Deploy the API before the client. Version 3 Arcade proofs apply only to Coin Rush on authored point-to-point tracks. The server checks the finish crossing and counts pickups through the line, including a first coin on the stripe. The last pickup still breaks ties. Empty drafts with a temporary starting strip and existing circuits keep their previous rules. Versions 1 and 2 continue past the line during verification, just as they did when recorded. Roll back the client before removing version 3 support.
+Deploy the API before the client. New Coin Rush recordings use Arcade proof version 4. The last simulation step counts pickups strictly before the deadline. On authored point-to-point tracks, crossing the finish with a coin ends collection at the line, including a first pickup on the stripe. Crossing empty leaves the run live. Temporary starting strips and circuits have no finish stripe. The last pickup still breaks ties. Only successful Arcade runs play the victory cue.
+
+Versions 1–3 retain their original end-of-step timeout. Version 3 checks the finish stripe on authored point-to-point tracks. Versions 1 and 2 continue past the stripe. Keep these verifiers available for recorded runs and roll back the client first if necessary.
 
 Version 2 Arcade proofs include the build and support reversing. Version 1 proofs retain stock Blue and the original brake behavior on courses with legacy clocks. Existing levels keep their uniform checkpoint grants or 60-second defaults. Regular race proofs and physics versions are unchanged. No old board entries need migration. Before rolling back the API, withdraw courses using new clocks or resized objectives and restore the previous client.
 
 ## Execution boundaries
 
 - Starting a game imports the launch code, which uses the editor test-drive checks, selected car and tuning. Attempts use the existing practice-only lifecycle. They produce no race records, ghosts, replay submissions, rewards or currency.
-- The session binds one step at startup. Ordinary sessions keep their existing step function. Only mini-games wrap the deterministic race step. The wrapper consumes simulation events and elapsed time, independent of the rendering frame rate. Free driving ignores checkpoint order and missed gates while retaining vehicle physics and water recovery. Only the Coin Rush version 3 policy checks the physical finish stripe.
+- The session binds one step at startup. Ordinary sessions keep their existing step function. Only mini-games wrap the deterministic race step. The wrapper consumes simulation events and elapsed time, independent of the rendering frame rate. Free driving ignores checkpoint order and missed gates while retaining vehicle physics and water recovery. Coin Rush checks the physical finish stripe under the version and course rules above.
 - The scene loads the objective renderer only for games that use it. Coins share one graphics object. Collection changes trigger a redraw and scene shutdown removes the listener. Time Bomb reuses the standard checkpoint renderer. Only an expired fuse plays the scene-owned blast at the final car position. Its particles and shader run after the last simulation tick. Reduced motion removes camera shake and flying fragments. The objective HUD and map belong to the active preview.
 - Keep the shared race tick, normal scene update and regular HUD update free of game lookups, event scans and per-frame branches. Keep rules outside the track format, physics version and competitive replay contracts.
 

@@ -3,7 +3,7 @@ import type { KeyValueStore } from '../ports/storage'
 import type { CloudProgressPort } from './cloudProgressWire'
 import { CloudHttpError } from './cloudHttp'
 import { definitiveCareerFailure, PendingFinishRecovery } from './careerFinishRecovery'
-import { decodePendingDrift, driftProofLayout, type DriftVerification, type SoloDriftFinish, type SoloDriftReceipt } from './soloDriftTransport'
+import { decodePendingDrift, driftProofLayout, hasNewerDriftProof, type DriftVerification, type SoloDriftFinish, type SoloDriftReceipt } from './soloDriftTransport'
 import { DEFAULT_DRIFT_BUILD, type DriftBuild } from '@/domain/race/driftBuild'
 import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
 import type { Layout } from '@/domain/race/driftLayouts'
@@ -46,7 +46,7 @@ export class SoloDriftProgress {
     const client = cloud?.soloDrift
     this.recovery = new PendingFinishRecovery<SoloDriftFinish, SoloDriftReceipt>(storage, cloud, online,
       (owner, receipt, rejected) => this.settle(owner, receipt, rejected), {
-        key: 'trackforge-solo-drift-pending-v1', decode: decodePendingDrift, definitive,
+        key: 'trackforge-solo-drift-pending-v1', decode: decodePendingDrift, hasNewerVersion: hasNewerDriftProof, definitive,
         send: client?.finish.bind(client),
       })
   }

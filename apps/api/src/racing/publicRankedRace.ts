@@ -5,6 +5,7 @@ import { isDigest } from '../tracks/trackBackup.js'
 import { leaderboardIdentity } from './rankedIdentity.js'
 import { createRaceProofSession, decodeRaceProof, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
+import { RankedProofHttpError } from './rankedProofHttpError.js'
 import type { RaceProofSessions, RaceProofReceipt } from './raceProofLedger.js'
 import type { VerifiedProof, ReplayVerifier } from '../verification/replayVerifier.js'
 
@@ -43,9 +44,12 @@ export class PublicRankedRace {
     try {
       result = await workers.verify({ session, userId, content, raw, receivedAt: claim.receivedAt })
     } catch (error) {
+      if (error instanceof HttpError && error.status === HTTP_STATUS.tooManyRequests) {
+        throw new RankedProofHttpError(error.status, error.message, 'verification-busy')
+      }
       if (!(error instanceof ReplayProofRejected)) throw error
       await sessions.finish(userId, sessionId, claim.leaseId, now(), 'rejected')
-      throw new HttpError(HTTP_STATUS.badRequest, `Race proof rejected: ${error.message}`)
+      throw new RankedProofHttpError(HTTP_STATUS.badRequest, `Race proof rejected: ${error.message}`, 'proof-rejected')
     }
     const expectedProofHash = raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls)
     requireMatchingProof(result, session, claim.receivedAt, expectedProofHash)

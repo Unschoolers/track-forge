@@ -2,6 +2,7 @@ import { profileReadFailure } from '../infrastructure/httpFailureTelemetry.js'
 import { relationshipId } from '../../../../src/domain/progression/friends.js'
 import { readVerifiedLeaderGhost, type VerifiedCupRival } from './cupVerifiedLeaderGhost.js'
 import { isVerifiedCup } from '../../../../src/domain/race/weeklyCupConfiguration.js'
+import type { CupTiming } from '../../../../src/domain/race/cupTiming.js'
 import { cupScoreCeiling, isScoredCup, type ScoredCup, MIXED_ROUND_UNITS } from '../../../../src/domain/race/mixedCup.js'
 import { retireOfficialCupAttempt } from './cupOrderedAttemptRetirement.js'
 import { isRetiredCupScore } from './cupScoreRecordKinds.js'
@@ -27,7 +28,7 @@ import { cupIdentityHidden, cupRevision, legacyCupCreator, readCupContent, type 
 import { isDigest } from '../tracks/trackBackup.js'
 import { cupPlayerName } from '../auth/playerNames.js'
 import { awardWeeklyCupCompletion, registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
-import { CUP_POINTS, CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isSoloFixedCupBoard, isWeeklyCupBoard, type CupBoard, type CupSubmission, type CupBoardEntry } from '../../../../src/domain/race/cupLeaderboard.js'
+import { CUP_POINTS, CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, MAX_ROUND_MS, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isSoloFixedCupBoard, isWeeklyCupBoard, type CupBoard, type CupSubmission, type CupBoardEntry } from '../../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { decodeCupPlayerTuning, type PlayerTuning } from '../../../../src/domain/race/replayContract.js'
 import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
@@ -37,6 +38,7 @@ import { createCupRepository } from './cupPartitionRepository.js'
 import { requirePartitionGate } from './cupPartitionParticipant.js'
 import { withdrawPartitionedCup } from './cupPartitionOutcome.js'
 import { withCupScoreWriter, type CupRecordWrite } from './cupScoreWriter.js'
+import { publicCupTime, validStoredCupTime } from './cupScoreTime.js'
 
 interface CupRecord extends CupContent {
   leaderboardId: string
@@ -61,12 +63,12 @@ function entry(row: CupRecord, id: string, hidden: boolean, board: ScoreBoard, a
   const mine = row.id === id
   const playerTuning = decodeCupPlayerTuning(row.playerTuning)
   if (row.playerTuning !== undefined && !playerTuning) throw new Error('Invalid Cup leaderboard tuning.')
-  return { name: hidden ? 'Hidden racer' : row.name, car: row.car, timeMs: row.timeMs, mine, ...entryPoints(row, board),
+  return { name: hidden ? 'Hidden racer' : row.name, car: row.car, ...publicCupTime(row.timeMs, board.timing), mine, ...entryPoints(row, board),
     ...(!hidden && avatar ? { avatar } : {}), ...(!hidden && playerTuning ? { playerTuning } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
 
-interface ScoreBoard { readonly scoring?: ScoredCup; readonly rounds: number }
+interface ScoreBoard { readonly scoring?: ScoredCup; readonly timing: CupTiming | undefined; readonly rounds: number }
 
 function mixedPointsFromSortKey(timeMs: number, board: ScoreBoard): number {
   if (!board.scoring) throw new Error('Missing Cup scoring contract.')
@@ -84,7 +86,7 @@ function entryPoints(row: CupRecord, board: ScoreBoard) {
 }
 
 function anonymousEntry(row: Pick<CupRecord, 'car' | 'timeMs'>, board: ScoreBoard): CupBoardEntry {
-  return { name: 'Anonymous racer', car: row.car, points: 0, timeMs: row.timeMs, mine: false,
+  return { name: 'Anonymous racer', car: row.car, points: 0, ...publicCupTime(row.timeMs, board.timing), mine: false,
     ...(board.scoring ? { mixedPoints: mixedPointsFromSortKey(row.timeMs, board) } : {}) }
 }
 function requireCupDifficulty(board: CupBoard, difficulty: CupSubmission['difficulty']) {
@@ -124,8 +126,9 @@ function boardAddress(category: CupCategory, userId: string) {
 
 function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string, now: number, category: CupCategory, reader: BoardReader) {
   const { board, difficulty, currentWeek, week, requiredCar, configuration } = category
-  const scoring = board === SOLO_WEEKLY_BOARD ? configuration?.snapshot.scoring : undefined
-  const ranking = isScoredCup(scoring) ? scoring : CUP_RANKING
+  const snapshot = board === SOLO_WEEKLY_BOARD ? configuration?.snapshot : undefined
+  const ranking = isScoredCup(snapshot?.scoring) ? snapshot.scoring : CUP_RANKING
+  const timing = snapshot?.timing
   const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
   const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
   const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]
@@ -156,7 +159,7 @@ function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string
     }, 1)
     if (!row || row.kind === WITHDRAWN_CUP_RANK) return null
     if (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag ||
-        !isCarId(row.car) || !Number.isSafeInteger(row.timeMs) || row.timeMs < 1 || row.timeMs > MAX_CUP_ROUNDS * 3_600_000) {
+        !isCarId(row.car) || !validStoredCupTime(row.timeMs, timing) || row.timeMs > MAX_CUP_ROUNDS * MAX_ROUND_MS) {
       throw new Error('Invalid Cup record.')
     }
     return row
@@ -169,7 +172,7 @@ function createCupReadStore(config: ReturnType<typeof getConfig>, userId: string
     if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
     return total
   }
-  return { config, userId, now, board, difficulty, currentWeek, week, configuration, ranking, eligible, eligibilityClause, eligibilityParameters,
+  return { config, userId, now, board, difficulty, currentWeek, week, configuration, ranking, timing, eligible, eligibilityClause, eligibilityParameters,
     leaderboardId, id, safety, hiddenForViewer, read, readRankRecord, count, standingsClause, standingsParameters, queryRows: reader.queryRows, readContent: reader.readContent }
 }
 
@@ -409,7 +412,7 @@ async function publishCup(store: CupStore, body: Record<string, unknown>) {
 }
 
 function boardRules(store: CupReadStore): ScoreBoard {
-  return { rounds: store.configuration?.snapshot.trackIds.length ?? 0,
+  return { rounds: store.configuration?.snapshot.trackIds.length ?? 0, timing: store.timing,
     ...(isScoredCup(store.ranking) ? { scoring: store.ranking } : {}) }
 }
 

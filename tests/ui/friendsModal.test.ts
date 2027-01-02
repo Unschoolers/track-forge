@@ -159,6 +159,31 @@ it('refreshes activity on foreground without polling or updating a disposed dial
   }
 })
 
+it('refreshes on native resume, coalesces concurrent visibility events and leaves search alone', async () => {
+  const list = vi.fn(async () => [incoming])
+  const modal = createFriendsModal({ list, act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  const resume = () => window.dispatchEvent(new Event('trackforge:resume'))
+  const ready = () => vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="friends-add"]')?.disabled).toBe(false))
+  document.body.append(modal.element)
+  try {
+    await ready()
+    resume()
+    expect(list).toHaveBeenCalledTimes(2)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await ready()
+    expect(list).toHaveBeenCalledTimes(2)
+    modal.element.querySelector<HTMLButtonElement>('[data-action="friends-add"]')?.click()
+    expect(modal.element.querySelector('#friend-search-name')).not.toBeNull()
+    resume()
+    expect(list).toHaveBeenCalledTimes(2)
+  } finally {
+    modal.dispose()
+    modal.element.remove()
+  }
+  resume()
+  expect(list).toHaveBeenCalledTimes(2)
+})
+
 it('opens a modal exact-name search and returns to friends', async () => {
   const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
   document.body.append(modal.element)

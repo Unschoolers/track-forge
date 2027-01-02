@@ -258,14 +258,14 @@ export class RaceScene extends Phaser.Scene {
 
   private initializeView(initialPlayer: RaceVehicle | undefined, snapshot: AppSnapshot) {
     this.recordRendererDimensions()
-    if (snapshot.editorTestDrive && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
+    if (snapshot.previewOrigin && this.game.scene.isActive('EditorScene')) this.game.scene.sleep('EditorScene')
     if (initialPlayer) this.raceCamera = createRaceCamera(initialPlayer, {
       comfortMode: snapshot.preferences.comfortCameraEnabled === true, viewport: this.logicalCameraViewport(),
     })
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
-    if ((this.snapshot?.editorTestDrive || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, {
+    if ((this.snapshot?.previewOrigin || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, {
       removeVehicle: () => {
         this.disposeVehicles()
         this.vehicleGraphics?.clear()

@@ -5,9 +5,9 @@ import type { AppCommand, AppSnapshot } from '@/application/appState'
  * on-screen navigation. Home opens the shared exit confirmation.
  */
 export function androidBackCommand(
-  state: Pick<AppSnapshot, 'mode' | 'overlay' | 'preferences' | 'editorTestDrive'>,
+  state: Pick<AppSnapshot, 'mode' | 'overlay' | 'preferences' | 'previewOrigin'>,
 ): AppCommand | null {
-  if (state.editorTestDrive) return { type: 'exit-editor-test-drive' }
+  if (state.previewOrigin === 'editor') return { type: 'exit-editor-test-drive' }
   if (state.overlay.type === 'pause') return { type: 'resume-race' }
   // The first-launch name is required. Back must not bypass that screen.
   if (state.overlay.type === 'player-name' && !state.overlay.returnTo && !state.preferences.displayName) return null
@@ -19,7 +19,7 @@ export function androidBackCommand(
 }
 
 export function handleAndroidBack(
-  state: Pick<AppSnapshot, 'mode' | 'overlay' | 'preferences' | 'editorTestDrive'>,
+  state: Pick<AppSnapshot, 'mode' | 'overlay' | 'preferences' | 'previewOrigin'>,
   dispatch: (command: AppCommand) => void,
 ): boolean {
   const command = androidBackCommand(state)

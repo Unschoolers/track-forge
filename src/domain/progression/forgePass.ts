@@ -41,14 +41,14 @@ export function forgeLevel(progress: Pick<ForgeProgress, 'days' | 'cups' | 'rehe
     (progress.rehearsal?.dailyDays.length ?? 0) + (progress.rehearsal?.adminLevels ?? 0) : 0
 }
 
-function enrollForgePass(season: SeasonDefinition): ForgeProgress {
+export function newForgeProgress(season: SeasonDefinition): ForgeProgress {
   return { seasonId: season.id, days: [], spins: [] }
 }
 
 /** Use after a qualifying activity. Granting the resulting rewards remains server-only. */
 export function advanceForgeProgress(current: ForgeProgress | undefined, daily: QuestProgress, now: number, season: SeasonDefinition = winterSeason): ForgeProgress | undefined {
   if ((current && current.seasonId !== season.id) || !isForgeActive(now, season) || daily.id !== periodIds(now).daily) return current
-  const pass = current ?? enrollForgePass(season)
+  const pass = current ?? newForgeProgress(season)
   if (forgeLevel(pass) >= season.levels || pass.days.includes(daily.id) ||
       completedQuests(daily, 'daily') < FORGE_DAILY_QUESTS) return pass
   return { ...pass, days: [...pass.days, daily.id] }
@@ -56,7 +56,7 @@ export function advanceForgeProgress(current: ForgeProgress | undefined, daily: 
 
 export function advanceForgeCupProgress(current: ForgeProgress | undefined, cup: number, receivedAt: number, season: SeasonDefinition = winterSeason): ForgeProgress | undefined {
   if ((current && current.seasonId !== season.id) || !isForgeActive(receivedAt, season) || !isWeeklyCupId(cup)) return current
-  const pass = current ?? enrollForgePass(season)
+  const pass = current ?? newForgeProgress(season)
   if (forgeLevel(pass) >= season.levels || pass.cups?.includes(cup)) return pass
   return { ...pass, cups: [...(pass.cups ?? []), cup] }
 }

@@ -2,7 +2,7 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { beginCupFinalization, commitCupFinalization, reapUnstartedCupWriters, validFrozenCupTimes, MAX_FROZEN_CUP_TIMES, type CupWriter } from '../../../../src/domain/race/cupLifecycle.js'
 import { CupFinalizingError } from './cupEffectiveSchedule.js'
 import { createCupRepository, type CupRepository } from './cupPartitionRepository.js'
-import { commitPartitionedCupMutation } from './cupPartitionSchedule.js'
+import { commitPartitionedCupMutation, type ObservedCupGate } from './cupPartitionSchedule.js'
 import { partitionSelection, requirePartitionGate, PARTITION_RETRIES, readPartitionProof } from './cupPartitionParticipant.js'
 import { WITHDRAWN_CUP_RANK } from './cupScoreRecordKinds.js'
 import { processPartitionedCupProof, type PartitionProofRef } from './cupPartitionProof.js'
@@ -10,6 +10,7 @@ import { commitPartitionedCupOutcome } from './cupPartitionOutcome.js'
 import { cupVerificationAvailable } from './cupProofVerification.js'
 import { cupProofReservation } from './cupProofAdmissionStore.js'
 import { sameCupProofReservation, type CupProofReservation } from '../../../../src/domain/race/cupProofReservation.js'
+import { validStoredCupTime } from './cupScoreTime.js'
 
 /** Close admission first, then drain accepted work. A gate read's session
  * token covers all earlier score commits because every mutation CASes that
@@ -29,18 +30,24 @@ export async function finalizePartitionedCup(config: ApiConfig, week: number, cl
       continue
     }
     if (state.writers.length) throw new CupFinalizingError()
-    const selection = await partitionSelection(repository, gate)
-    const times = await repository.query<number>({
-      query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
-      parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK },
-        { name: '@car', value: selection.snapshot.car }],
-    }, { sessionToken: gate.sessionToken })
-    if (!validFrozenCupTimes(times)) throw new Error('Invalid frozen Cup standings.')
+    const times = await readFinalStandings(repository, gate)
     const next = commitCupFinalization(state, identity, times)
     if (!next) throw new CupFinalizingError()
     if (await commitPartitionedCupMutation(repository, gate, next, [])) return times
   }
   throw new CupFinalizingError()
+}
+
+async function readFinalStandings(repository: CupRepository, gate: ObservedCupGate) {
+  const selection = await partitionSelection(repository, gate)
+  const times = await repository.query<number>({
+    query: `SELECT TOP ${MAX_FROZEN_CUP_TIMES + 1} VALUE c.timeMs FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car ORDER BY c.timeMs ASC`,
+    parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK },
+      { name: '@car', value: selection.snapshot.car }],
+  }, { sessionToken: gate.sessionToken })
+  if (!validFrozenCupTimes(times) || !times.every(time => validStoredCupTime(time, selection.snapshot.timing)))
+    throw new Error('Invalid frozen Cup standings.')
+  return times
 }
 
 const MAX_RECOVERY_JOBS = 2

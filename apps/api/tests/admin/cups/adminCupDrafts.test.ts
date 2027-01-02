@@ -5,7 +5,7 @@ import type { StudioRecord } from '../../../../../src/domain/contentStudio/catal
 import { readStudio } from '../../../src/admin/contentStudioStore.js'
 import { requirePublishedRacer } from '../../../src/admin/racerStore.js'
 import { expect, it, vi } from 'vitest'
-import { prepareCupDraft, draftSummary, saveCupDraft, deleteCupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
+import { cupDraftRevision, prepareCupDraft, draftSummary, saveCupDraft, deleteCupDraft } from '../../../src/admin/cups/adminCupDrafts.js'
 import { snapshotFromDraft } from '../../../src/admin/cups/adminCupPublicationPreview.js'
 import { cupSnapshotRevision } from '../../../src/cups/historicalCupManifest.js'
 import { cosmosContainer } from '../../../src/infrastructure/cloudCosmos.js'
@@ -115,6 +115,13 @@ it('freezes tuned scoring in a distinct future draft without modifying stock dra
   const tuned = await prepareCupDraft({ ...input, scoring: TUNED_CUP_SCORING }, now, validate)
   expect(tuned.definition.scoring).toBe(TUNED_CUP_SCORING)
   expect(stock.definition.scoring).toBe(VERIFIED_CUP_SCORING)
+  expect(snapshotFromDraft(stock).timing).toBe('microseconds')
+  expect(snapshotFromDraft(tuned).timing).toBe('microseconds')
+  const { timing, ...oldDefinition } = stock.definition
+  expect(timing).toBe('microseconds')
+  const historical = { ...stock, definition: oldDefinition, id: cupDraftRevision(oldDefinition, stock.tracks) }
+  expect(snapshotFromDraft(historical).timing).toBeUndefined()
+  expect(historical.id).not.toBe(stock.id)
   expect(tuned.id).not.toBe(stock.id)
   await expect(prepareCupDraft({ ...input, scoring: 'unsupported' }, now, validate)).rejects.toMatchObject({ status: 400 })
 })
@@ -126,6 +133,7 @@ it('binds calibrations to the exact two-round mixed draft and published revision
   const draft = await prepareCupDraft(mixed, now, validate)
   const snapshot = snapshotFromDraft(draft)
   expect(snapshot).toMatchObject({ scoring: MIXED_CUP_SCORING, calibration, roundSettings })
+  expect(snapshot.timing).toBeUndefined()
   const changed = await prepareCupDraft({ ...mixed, calibration: { ...calibration, driftPoints: 121 } }, now, validate)
   expect(changed.id).not.toBe(draft.id)
   expect(cupSnapshotRevision(snapshotFromDraft(changed))).not.toBe(cupSnapshotRevision(snapshot))

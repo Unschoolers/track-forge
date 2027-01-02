@@ -6,7 +6,7 @@ import { type RaceEvent, type RaceStep, type RaceStepResult, stepRace } from '@/
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { coinRadius, PLAYGROUND_SECONDS, targetRadius, type ObjectivePoint, type PlaygroundProgress, type PlaygroundRules, type PlaygroundRun } from './model'
 import { createPlaygroundDrive } from './drive'
-import { COIN_FINISH_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION, type ArcadeProofVersion } from './proof'
+import { COIN_DEADLINE_PROOF_VERSION, COIN_FINISH_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION, type ArcadeProofVersion } from './proof'
 
 const CLOCK_EPSILON = 1e-9
 
@@ -14,6 +14,7 @@ interface PlaygroundTick {
   readonly frame: RaceStepResult
   readonly before: RaceVehicle
   readonly player: RaceVehicle
+  readonly startedAt: number
 }
 
 interface PlaygroundPolicy {
@@ -51,22 +52,35 @@ function timeBomb({ seconds, bonus, gateSeconds }: Extract<PlaygroundRules, { ki
   } }
 }
 
-function coinIsInReach(coin: ObjectivePoint, before: RaceVehicle, player: RaceVehicle, until: number): boolean {
+interface CoinSweep {
+  readonly until: number
+  readonly includeEnd: boolean
+}
+
+const FULL_COIN_SWEEP: CoinSweep = { until: 1, includeEnd: true }
+
+function inCoinSweep(fraction: number, { until, includeEnd }: CoinSweep): boolean {
+  return fraction < until || (fraction === until && includeEnd)
+}
+
+function coinIsInReach(coin: ObjectivePoint, before: RaceVehicle, player: RaceVehicle, sweep: CoinSweep): boolean {
   const radius = coinRadius(coin)
-  if (!before.grounded) return until === 1 && distance(coin, player) <= radius
+  if (!before.grounded) return inCoinSweep(1, sweep) && distance(coin, player) <= radius
   const dx = player.x - before.x
   const dy = player.y - before.y
   const squaredLength = dx * dx + dy * dy
   if (squaredLength === 0) return distance(coin, player) <= radius
-  const position = clamp(((coin.x - before.x) * dx + (coin.y - before.y) * dy) / squaredLength, 0, until)
-  return distance(coin, { x: before.x + position * dx, y: before.y + position * dy }) <= radius
+  const position = clamp(((coin.x - before.x) * dx + (coin.y - before.y) * dy) / squaredLength, 0, sweep.until)
+  const closest = distance(coin, { x: before.x + position * dx, y: before.y + position * dy })
+  // If the car is inside the pickup radius at the cutoff, it entered earlier.
+  return closest < radius || (closest === radius && inCoinSweep(position, sweep))
 }
 
-function collectCoins(coins: readonly ObjectivePoint[], collected: ReadonlySet<number>, { player, before }: PlaygroundTick, until = 1): ReadonlySet<number> {
+function collectCoins(coins: readonly ObjectivePoint[], collected: ReadonlySet<number>, { player, before }: PlaygroundTick, sweep: CoinSweep): ReadonlySet<number> {
   if (!player.grounded) return collected
   let next: Set<number> | undefined
   for (const [index, coin] of coins.entries()) {
-    if (collected.has(index) || !coinIsInReach(coin, before, player, until)) continue
+    if (collected.has(index) || !coinIsInReach(coin, before, player, sweep)) continue
     next ??= new Set(collected)
     next.add(index)
   }
@@ -84,20 +98,43 @@ function coinFinishFraction({ frame, before, player }: PlaygroundTick): number |
   })
 }
 
-function coinRush(coins: readonly ObjectivePoint[], seconds: number, useFinish: boolean): PlaygroundPolicy {
+function coinSweepBeforeDeadline(seconds: number, remaining: number, tick: PlaygroundTick, sweepFinalTick: boolean): CoinSweep | undefined {
+  if (remaining > 0) return FULL_COIN_SWEEP
+  if (!sweepFinalTick) return
+  const startRemaining = timeLeft(seconds, tick.startedAt)
+  if (startRemaining === 0) return
+  const duration = tick.frame.state.elapsed - tick.startedAt
+  return { until: Math.min(1, (startRemaining - CLOCK_EPSILON) / duration), includeEnd: false }
+}
+
+function coinTimeout(count: number): 'complete' | 'timeout' {
+  return count > 0 ? 'complete' : 'timeout'
+}
+
+function playerRecovered({ frame, player }: PlaygroundTick): boolean {
+  return frame.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)
+}
+
+function coinRush(coins: readonly ObjectivePoint[], seconds: number, { useFinish, sweepFinalTick }: {
+  readonly useFinish: boolean
+  readonly sweepFinalTick: boolean
+}): PlaygroundPolicy {
   return { seconds, freeDrive: true, advance(progress, tick) {
     const remaining = timeLeft(seconds, tick.frame.state.elapsed)
-    if (remaining === 0) return { ...progress, remaining, outcome: progress.count > 0 ? 'complete' : 'timeout' }
-    if (tick.frame.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === tick.player.id)) {
-      return { ...progress, remaining }
+    const sweep = coinSweepBeforeDeadline(seconds, remaining, tick, sweepFinalTick)
+    if (!sweep || playerRecovered(tick)) {
+      return remaining === 0 ? { ...progress, remaining, outcome: coinTimeout(progress.count) } : { ...progress, remaining }
     }
     const crossing = useFinish ? coinFinishFraction(tick) : undefined
-    let collected = collectCoins(coins, progress.collected, tick, crossing)
-    const finished = crossing !== undefined && collected.size > 0
-    // A zero-coin pass stays live. A later pickup in this tick cannot finish it retroactively.
-    if (crossing !== undefined && !finished) collected = collectCoins(coins, collected, tick)
+    if (crossing !== undefined && inCoinSweep(crossing, sweep)) {
+      const collected = collectCoins(coins, progress.collected, tick, { until: crossing, includeEnd: true })
+      if (collected.size > 0) return { remaining, count: collected.size, collected, outcome: 'complete' }
+    }
+    // A zero-coin pass stays live, so later pickups can count through the clock.
+    const collected = collectCoins(coins, progress.collected, tick, sweep)
     const count = collected.size
-    return { remaining, count, collected, outcome: finished || count === coins.length ? 'complete' : undefined }
+    const outcome = remaining === 0 ? coinTimeout(count) : count === coins.length ? 'complete' : undefined
+    return { remaining, count, collected, outcome }
   } }
 }
 
@@ -112,10 +149,13 @@ function precisionJump(target: ObjectivePoint, seconds: number): PlaygroundPolic
   } }
 }
 
-function playgroundPolicy(rules: PlaygroundRules, version: ArcadeProofVersion): PlaygroundPolicy {
+function playgroundPolicy(rules: PlaygroundRules, version: ArcadeProofVersion, hasCoinFinish: boolean): PlaygroundPolicy {
   switch (rules.kind) {
     case 'time-bomb': return timeBomb(rules)
-    case 'coin-rush': return coinRush(rules.coins, rules.seconds ?? PLAYGROUND_SECONDS, version === COIN_FINISH_PROOF_VERSION)
+    case 'coin-rush': return coinRush(rules.coins, rules.seconds ?? PLAYGROUND_SECONDS, {
+      useFinish: version === COIN_FINISH_PROOF_VERSION || (version === COIN_DEADLINE_PROOF_VERSION && hasCoinFinish),
+      sweepFinalTick: version === COIN_DEADLINE_PROOF_VERSION,
+    })
     case 'precision-jump': return precisionJump(rules.target, rules.seconds ?? PLAYGROUND_SECONDS)
   }
 }
@@ -162,10 +202,10 @@ function playerIn(state: RaceState): RaceVehicle | undefined {
   return state.vehicles.find(vehicle => vehicle.player)
 }
 
-export function createPlaygroundRun(rules: PlaygroundRules, version: ArcadeProofVersion = COIN_FINISH_PROOF_VERSION): PlaygroundRun {
+export function createPlaygroundRun(rules: PlaygroundRules, version: ArcadeProofVersion = COIN_FINISH_PROOF_VERSION, hasCoinFinish = false): PlaygroundRun {
   const drive = version === LEGACY_ARCADE_PROOF_VERSION ? undefined : createPlaygroundDrive()
   const advance = drive?.step ?? stepRace
-  const policy = playgroundPolicy(rules, version)
+  const policy = playgroundPolicy(rules, version, hasCoinFinish)
   const initial = (): PlaygroundProgress => ({ remaining: policy.seconds, count: 0, collected: new Set() })
   let progress = initial()
   const step: RaceStep = (state, input, deltaSeconds, random, observeAiDecision) => {
@@ -175,7 +215,7 @@ export function createPlaygroundRun(rules: PlaygroundRules, version: ArcadeProof
     const before = playerIn(state)
     const player = playerIn(frame.state)
     if (!before || !player) return frame
-    const tick = { frame, before, player }
+    const tick = { frame, before, player, startedAt: state.elapsed }
     if (hasWaterFinish(frame.events)) {
       const remaining = timeLeft(progress.remaining, frame.state.elapsed - state.elapsed)
       progress = { ...progress, remaining, outcome: 'water' }

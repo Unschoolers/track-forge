@@ -33,7 +33,7 @@ export interface CupDraft {
   readonly userId: typeof partition
   readonly kind: 'admin-cup-draft'
   readonly state: 'draft'
-  readonly definition: WeeklyEventDefinition & Pick<CupSnapshot, 'scoring' | 'calibration'> & { readonly racerReward?: RacerRef }
+  readonly definition: WeeklyEventDefinition & Pick<CupSnapshot, 'scoring' | 'calibration' | 'timing'> & { readonly racerReward?: RacerRef }
   readonly tracks: readonly DraftTrack[]
   readonly createdAt: number
   readonly certificationSources?: readonly DraftCertificationSource[]
@@ -99,12 +99,12 @@ function mixedDraftCalibration(scoring: unknown, value: unknown, settings: reado
   return targets
 }
 
-function draftRules(body: Record<string, unknown>, settings: readonly CupRoundSettings[] | undefined): Pick<CupSnapshot, 'scoring' | 'calibration'> {
+function draftRules(body: Record<string, unknown>, settings: readonly CupRoundSettings[] | undefined): Pick<CupSnapshot, 'scoring' | 'calibration' | 'timing'> {
   const { scoring, calibration } = body
   if (isScoredCup(scoring)) return { scoring, calibration: mixedDraftCalibration(scoring, calibration, settings) }
   if (calibration !== undefined || (scoring !== undefined && scoring !== VERIFIED_CUP_SCORING && scoring !== TUNED_CUP_SCORING))
     throw new HttpError(HTTP_STATUS.badRequest, 'Invalid Cup scoring contract.')
-  return scoring === undefined ? {} : { scoring }
+  return scoring === undefined ? {} : { scoring, timing: 'microseconds' }
 }
 
 async function draftRacerReward(value: unknown): Promise<RacerRef | undefined> {

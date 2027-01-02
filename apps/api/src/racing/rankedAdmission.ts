@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from '../http/httpStatus.js'
-import { HttpError } from '../http/http.js'
+import { RankedProofHttpError } from './rankedProofHttpError.js'
 
 /** Per-process bulkhead. Never queue requests or acquire cloud resources while
  * saturated. Host-level admission and deployment isolation remain separate. */
@@ -11,7 +11,9 @@ export class RankedAdmission {
   }
 
   async run<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.active >= this.capacity) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Ranked racing is busy. Retry later.')
+    if (this.active >= this.capacity) {
+      throw new RankedProofHttpError(HTTP_STATUS.tooManyRequests, 'Ranked racing is busy. Retry later.', 'verification-busy')
+    }
     this.active++
     try { return await operation() }
     finally { this.active-- }

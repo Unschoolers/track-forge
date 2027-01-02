@@ -360,7 +360,7 @@ it('publishes the missing Blue successor before Red closes and exposes the next 
 
   const selected = await gate(nextWeek)
   const { configuration, manifest: { racerReward } } = await partitionSelectionWithReward(repository(nextWeek), selected)
-  expect(configuration.snapshot).toMatchObject({ week: nextWeek, car: 'blue', scoring: TUNED_CUP_SCORING })
+  expect(configuration.snapshot).toMatchObject({ week: nextWeek, car: 'blue', scoring: TUNED_CUP_SCORING, timing: 'microseconds' })
   expect(configuration.snapshot.trackIds.every(id => /^official-event-[a-f0-9]{64}$/.test(id))).toBe(true)
   expect(configuration.snapshot.extraReward).toBeUndefined()
   expect(configuration.rewardOverride).toBeUndefined()
@@ -537,7 +537,7 @@ it('selects the existing stock contract when tuned clients are not yet released'
   try {
     await expect(maintainVerifiedCupFallback(config, () => currentWindow.endsAt - 240_000)).resolves.toBe(nextWeek)
     const selected = await partitionSelection(repository(nextWeek), await gate(nextWeek))
-    expect(selected.snapshot.scoring).toBe(VERIFIED_CUP_SCORING)
+    expect(selected.snapshot).toMatchObject({ scoring: VERIFIED_CUP_SCORING, timing: 'microseconds' })
   } finally {
     vi.mocked(cupTunedReleasePolicy).mockReturnValue({ github: '5000.1', play: null })
   }

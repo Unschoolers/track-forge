@@ -1,3 +1,4 @@
+import { validCupElapsedMs } from './cupTiming.js'
 import { decodeCalendarAdjustments, type CupCalendarAdjustment } from './cupCalendarAdjustment.js'
 import { isWeeklyCupId, WEEKLY_CUP_START } from './cupLeaderboard.js'
 import type { EarlyCupAdvance, CupScheduleSlot } from './cupEarlyAdvance.js'
@@ -83,7 +84,7 @@ export const MAX_FROZEN_CUP_TIMES = 50_000
 
 export function validFrozenCupTimes(value: unknown): value is readonly number[] {
   return Array.isArray(value) && value.length <= MAX_FROZEN_CUP_TIMES && value.every((time, index) =>
-    Number.isSafeInteger(time) && time > 0 && time <= 14_400_000 && (index === 0 || time >= value[index - 1]))
+    validCupElapsedMs(time) && (index === 0 || time >= value[index - 1]))
 }
 
 function decodeCommit(value: unknown, week: number): CupLifecycle['committed'] | undefined {

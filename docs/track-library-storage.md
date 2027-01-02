@@ -8,6 +8,8 @@ The repository reads legacy course collections on demand. A successful explicit 
 
 Saved Drift tracks use the existing personal track sync. The client requests `driftTrackSync=1` and requires confirmation on every page before transferring Drift courses. Old clients see ordinary tracks only. Drift uploads use `driftContent` and a versioned road layout so old servers reject the write and old decoders cannot silently turn a course into a standard race. A conflicting ID cannot replace a standard race or a legacy course. Regular score and ghost sync never includes Drift personal bests or publication evidence.
 
+Automatic sync respects a retained legacy receipt when the saved Drift row is missing. **Recover missing cloud data** can restore the verified account's backup under its original ID. The write checks the receipt and both track keys in the same transaction, leaves the receipt and legacy source intact, and preserves any existing track. Repeating recovery leaves the restored course in place without creating a duplicate.
+
 Deploy the API to all instances before releasing Drift-capable clients. After the first Drift backup, any rollback must retain the listing filter for clients that have not opted in. A server without this filter could return a Drift row to an older client and interrupt that client’s backup.
 
 ### Client rollback

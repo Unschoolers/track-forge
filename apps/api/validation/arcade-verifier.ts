@@ -5,9 +5,9 @@ import { normalizeRouteKind, type Track, type Vector2 } from '@/domain/model'
 import { resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { MAX_ARCADE_LEVEL_BYTES, validArcadeBuild, type ArcadeBuild, type ArcadeScore } from '@/domain/playground/arcade'
 import { isPlaygroundRules } from '@/domain/playground/levels'
-import { PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundProgress, type PlaygroundRules } from '@/domain/playground/model'
-import { ARCADE_BUILD, BUILD_ARCADE_PROOF_VERSION, COIN_FINISH_PROOF_VERSION, LEGACY_ARCADE_PROOF_VERSION,
-  arcadeProofVersion, type ArcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
+import { hasCoinFinish, PLAYGROUND_SECONDS, totalFuse, type PlaygroundLevel, type PlaygroundProgress, type PlaygroundRules } from '@/domain/playground/model'
+import { ARCADE_BUILD, BUILD_ARCADE_PROOF_VERSION, COIN_DEADLINE_PROOF_VERSION, COIN_FINISH_PROOF_VERSION,
+  LEGACY_ARCADE_PROOF_VERSION, type ArcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
 import { ARCADE_COIN_PERCENT, ARCADE_FUSE_SECONDS } from '@/domain/progression/featuredQuests'
 import { createPlaygroundRun } from '@/domain/playground/run'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
@@ -119,7 +119,8 @@ function arcadeControls(value: unknown): ArcadeTape | undefined {
   const build = replayBuild(value)
   if (!build) return
   const version = value.version
-  if (version !== LEGACY_ARCADE_PROOF_VERSION && version !== BUILD_ARCADE_PROOF_VERSION && version !== COIN_FINISH_PROOF_VERSION) return
+  if (version !== LEGACY_ARCADE_PROOF_VERSION && version !== BUILD_ARCADE_PROOF_VERSION &&
+      version !== COIN_FINISH_PROOF_VERSION && version !== COIN_DEADLINE_PROOF_VERSION) return
   try {
     const tape = decodeControls(value.controls)
     if (tape.controls.every(([, , , , recover]) => recover === 0)) return { ...tape, version, build }
@@ -163,7 +164,7 @@ function verifiedScore(rules: PlaygroundRules, progress: PlaygroundProgress, sta
 }
 
 function replay(level: PlaygroundLevel, initial: RaceState, { controls, ticks, version, build }: ArcadeTape): VerifiedArcadeRun | null {
-  const game = createPlaygroundRun(level.rules, version)
+  const game = createPlaygroundRun(level.rules, version, hasCoinFinish(level))
   const random = replayRandom(ARCADE_BUILD.seed)
   let state = initial
   let collected = 0
@@ -196,7 +197,8 @@ export function verifyArcadeRun(value: unknown, proof: unknown): VerifiedArcadeR
   const level = decodeLevel(value)
   if (!level) return null
   if (tape.version === LEGACY_ARCADE_PROOF_VERSION && !legacyClock(level.rules)) return null
-  if (tape.version === COIN_FINISH_PROOF_VERSION && arcadeProofVersion(level) !== tape.version) return null
+  if (tape.version === COIN_FINISH_PROOF_VERSION && !hasCoinFinish(level)) return null
+  if (tape.version === COIN_DEADLINE_PROOF_VERSION && level.rules.kind !== 'coin-rush') return null
   const state = spawn(level, tape.build)
   return state && withinRunBudget(level.rules, state) ? replay(level, state, tape) : null
 }

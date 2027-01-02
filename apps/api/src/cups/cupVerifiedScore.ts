@@ -1,5 +1,6 @@
 import type { ApiConfig } from '../infrastructure/config.js'
-import { cupScore, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
+import { cupScore, CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY } from '../../../../src/domain/race/cupLeaderboard.js'
+import type { CupTiming } from '../../../../src/domain/race/cupTiming.js'
 import { cupScoring, decodeMixedCupCalibration, scoredCupResult, type MixedCupCalibration, type ScoredCup } from '../../../../src/domain/race/mixedCup.js'
 import { isVerifiedCup, type CupSnapshot } from '../../../../src/domain/race/weeklyCupConfiguration.js'
 import { sameCupPlayerTuning, type CupReplayContext, type PlayerTuning } from '../../../../src/domain/race/replayContract.js'
@@ -19,6 +20,12 @@ export function verifiedCupRoundTimeMs(timeMicros: number): number {
   return Math.max(1, Math.round(timeMicros / MICROS_PER_MS))
 }
 
+export function verifiedRaceCupTimeMs(rounds: readonly OrderedCupReceipt[], timing: CupTiming | undefined): number {
+  if (timing === 'microseconds')
+    return rounds.reduce((sum, { receipt }) => sum + receipt.timeMicros, 0) / MICROS_PER_MS
+  return rounds.reduce((sum, { receipt }) => sum + verifiedCupRoundTimeMs(receipt.timeMicros), 0)
+}
+
 export interface VerifiedCupScore {
   readonly attemptId: string
   readonly revision: string
@@ -31,6 +38,7 @@ export interface VerifiedCupScore {
   readonly timeMs: number
   readonly rankKey: number
   readonly scoring?: ScoredCup
+  readonly timing?: CupTiming
 }
 
 function sameDriftQuest(left: CupRoundReceipt['driftQuest'], right: CupRoundReceipt['driftQuest']): boolean {
@@ -91,7 +99,7 @@ export function assertCupScoringManifest(row: OrderedCupAttempt, snapshot: CupSn
   const attempt = row.attempt
   if (!isVerifiedCup(snapshot) || revision !== attempt.revision || snapshot.car !== attempt.car ||
       !validCupAttemptTuning(snapshot, attempt.playerTuning) || snapshot.trackIds.length !== attempt.rounds.length ||
-      !sameCalibration(attempt.calibration, snapshot.calibration) ||
+      attempt.timing !== snapshot.timing || !sameCalibration(attempt.calibration, snapshot.calibration) ||
       attempt.rounds.some((round, index) => round.courseId !== snapshot.trackIds[index]))
     throw new Error('Verified Cup scoring revision differs from its manifest.')
 }
@@ -125,13 +133,21 @@ export function scoreVerifiedAttempt(row: OrderedCupAttempt): VerifiedCupScore {
   const attempt = row.attempt
   if (!completedAttempt(row))
     throw new Error('Verified Cup attempt is not complete.')
-  const score = attempt.calibration ? scoreMixedAttempt(row, attempt.calibration) : cupScore({
-    board: SOLO_WEEKLY_BOARD, week: attempt.week, difficulty: SOLO_CUP_DIFFICULTY, car: attempt.car,
-    rounds: row.receipts.map(({ receipt }) => ({ points: 10, timeMs: verifiedCupRoundTimeMs(receipt.timeMicros) })),
-  })
+  const score = attempt.calibration ? scoreMixedAttempt(row, attempt.calibration) : scoreRaceAttempt(row)
   return { ...score, attemptId: attempt.id, revision: attempt.revision, physicsVersion: attempt.physicsVersion,
     projectionId: finalCupProjectionId(row), rounds: row.receipts, car: attempt.car,
     ...(attempt.playerTuning ? { playerTuning: attempt.playerTuning } : {}) }
+}
+
+function scoreRaceAttempt({ attempt, receipts }: OrderedCupAttempt) {
+  if (attempt.timing === 'microseconds') {
+    const timeMs = verifiedRaceCupTimeMs(receipts, attempt.timing)
+    return { points: CUP_POINTS[0] * receipts.length, timeMs, rankKey: timeMs, timing: attempt.timing }
+  }
+  return cupScore({
+    board: SOLO_WEEKLY_BOARD, week: attempt.week, difficulty: SOLO_CUP_DIFFICULTY, car: attempt.car,
+    rounds: receipts.map(({ receipt }) => ({ points: CUP_POINTS[0], timeMs: verifiedCupRoundTimeMs(receipt.timeMicros) })),
+  })
 }
 
 function scoreMixedAttempt(row: OrderedCupAttempt, calibration: MixedCupCalibration) {

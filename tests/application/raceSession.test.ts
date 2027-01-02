@@ -4,6 +4,9 @@ import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/player
 import { raceCategory } from '@/application/race/raceRecords'
 import { describe, expect, it, vi } from 'vitest'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
+import { prepareArcadeAttempt } from '@/application/playground/arcadeRun'
+import { starterLevel } from '@/domain/playground/levels'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { RaceSession } from '@/application/race/raceSession'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
@@ -1010,6 +1013,27 @@ describe('RaceSession', () => {
     ).toEqual([
       [{ type: 'finish', place: 1, newRecord: false }],
     ])
+  })
+
+  it.each([
+    ['time-bomb', 0, 'timeout'],
+    ['coin-rush', 0, 'timeout'],
+    ['coin-rush', 1, 'complete'],
+  ] as const)('routes %s finish feedback for throttle %i and outcome %s', (kind, throttle, outcome) => {
+    const geometry = new TrackGeometryService()
+    const level = starterLevel(kind, 'grass')
+    const prepared = prepareArcadeAttempt({ ...level, rules: { ...level.rules, seconds: 5 } }, geometry, { car: 'blue' })
+    if ('error' in prepared) throw new Error(prepared.error)
+    const feedback = raceFeedback()
+    const session = createScoredRace({ geometry, feedback })
+    session.start(prepared.track, { ...prepared.setup, arcade: true })
+    for (let frame = 0; frame < 100 && !session.snapshot().result; frame++) session.advance(0.125, { ...noInput, throttle })
+    expect(session.snapshot().result).toBeTruthy()
+    expect(prepared.setup.playground.read().outcome).toBe(outcome)
+    const finish = expect.objectContaining({ type: 'finish' })
+    if (outcome === 'complete') expect(feedback.handle).toHaveBeenCalledWith(finish)
+    else expect(feedback.handle).not.toHaveBeenCalledWith(finish)
+    session.stop()
   })
 
   it('includes the player car and cornering load in engine feedback', () => {

@@ -5,6 +5,7 @@ import { gameUser, registeredGameUser } from '../../src/auth/auth.js'
 import { HttpError } from '../../src/http/http.js'
 import { publicRankedRace } from '../../src/racing/publicRankedRaceFactory.js'
 import { ownedTrackRace } from '../../src/racing/ownedTrackRaceFactory.js'
+import { RankedProofHttpError } from '../../src/racing/rankedProofHttpError.js'
 import { rankedSubmissionHandler } from '../../src/racing/publicRankedRoutes.js'
 import { MAX_REPLAY_BYTES } from '../../src/verification/replayContract.js'
 import { VerifierUnavailable } from '../../src/verification/verifierFailure.js'
@@ -95,14 +96,16 @@ it('rejects client-supplied authority fields, invalid IDs and malformed or exces
   expect(submit).not.toHaveBeenCalled()
 })
 
-it('preserves explicit retry and rejection statuses without logging proof contents', async () => {
+it.each(['public', 'owned'] as const)('preserves retry and rejection reasons for the %s proof route without logging proof contents', async scope => {
   const { submit } = enabled()
-  submit.mockRejectedValueOnce(new HttpError(409, 'Verification already in progress.'))
-  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 409 })
-  submit.mockRejectedValueOnce(new HttpError(429, 'Quota reached.'))
-  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 429 })
+  vi.mocked(ownedTrackRace).mockImplementation(publicRankedRace)
+  const handler = rankedSubmissionHandler('submit', scope)
+  submit.mockRejectedValueOnce(new RankedProofHttpError(409, 'Verification already in progress.', 'verification-in-progress'))
+  expect(await handler(request(proof), context)).toMatchObject({ status: 409, jsonBody: { reason: 'verification-in-progress' } })
+  submit.mockRejectedValueOnce(new RankedProofHttpError(429, 'Quota reached.', 'attempts-exhausted'))
+  expect(await handler(request(proof), context)).toMatchObject({ status: 429, jsonBody: { reason: 'attempts-exhausted' } })
   submit.mockRejectedValueOnce(new Error(proof))
-  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
+  expect(await handler(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
   expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', expect.stringContaining('"errorType":"Error"'))
   expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain(sessionId)
 })
@@ -131,7 +134,7 @@ it('sheds excess ranked traffic before authentication and releases capacity on f
   const second = handler(request(proof), context)
   try {
     expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(429)
-    expect((await handler(request(proof), context)).status).toBe(429)
+    expect(await handler(request(proof), context)).toMatchObject({ status: 429, jsonBody: { reason: 'verification-busy' } })
     expect(gameUser).toHaveBeenCalledTimes(2)
     expect(issue).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(releases).toHaveLength(2))

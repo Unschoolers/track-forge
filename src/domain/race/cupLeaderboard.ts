@@ -1,4 +1,5 @@
 import { type ScoredCup, isScoredCup, cupScoreCeiling, LINEUP_CUP_SCORING } from './mixedCup.js'
+import { matchesCupDisplayTime } from './cupTiming.js'
 import { MAX_CUP_ROUNDS } from './cupLineup.js'
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
@@ -68,6 +69,8 @@ export function isCupRanking(value: unknown): value is CupRanking {
   return value === CUP_RANKING || isScoredCup(value)
 }
 export const MAX_ROUND_MS = 3_600_000
+const SCORE_SCALE_MS = 1_000_000_000
+const SCORE_SCALE_MICROS = 1_000_000_000_000
 export function isCupBoard(value: unknown): value is CupBoard {
   return value === 'weekly-v1' || value === SOLO_WEEKLY_BOARD || (typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value))
 }
@@ -101,6 +104,7 @@ export interface CupBoardEntry {
   readonly car: CarId
   readonly points: number
   readonly timeMs: number
+  readonly timeMicros?: number
   readonly mixedPoints?: number
   readonly mine: boolean
   readonly moderation?: CupEntryModeration
@@ -175,10 +179,14 @@ export function decodeCupSubmission(value: unknown, resolve: ResolveWeeklyCup = 
   if (!rounds) return undefined
   return { board, difficulty, car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
 }
-/** Display score only: rank and personal-best replacement use exact elapsed milliseconds. */
-export function cupPerformanceScore(timeMs: number): number {
+/** Rank and bests use elapsed time directly. The score is only for display. */
+export function cupPerformanceScore(timeMs: number, timeMicros?: number): number {
+  if (timeMicros !== undefined) {
+    if (!matchesCupDisplayTime(timeMicros, timeMs)) throw new Error('Invalid Cup elapsed time.')
+    return Math.floor(SCORE_SCALE_MICROS / timeMicros)
+  }
   if (!Number.isSafeInteger(timeMs) || timeMs <= 0) throw new Error('Invalid Cup elapsed time.')
-  return Math.floor(1_000_000_000 / timeMs)
+  return Math.floor(SCORE_SCALE_MS / timeMs)
 }
 export function cupScore(submission: CupSubmission) {
   const points = submission.rounds.reduce((sum, round) => sum + round.points, 0)
@@ -204,7 +212,9 @@ function decodeEntryIdentity(value: Record<string, unknown>) {
   const { name, car, points, timeMs, mine } = value
   if (!validCupName(name) || !isCarId(car) || !boundedInteger(points, 0, MAX_CUP_ROUNDS * CUP_POINTS[0]) ||
       !boundedInteger(timeMs, 1, MAX_CUP_ROUNDS * MAX_ROUND_MS) || typeof mine !== 'boolean') return undefined
-  return { name, car, points, timeMs, mine }
+  const { timeMicros } = value
+  if (timeMicros !== undefined && !matchesCupDisplayTime(timeMicros, timeMs)) return undefined
+  return { name, car, points, timeMs, mine, ...(timeMicros === undefined ? {} : { timeMicros }) }
 }
 
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
@@ -221,6 +231,9 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
     ...(mixedPoints === undefined ? {} : { mixedPoints }), ...identity }
 }
 function validLeaderboardMetrics(entries: readonly CupBoardEntry[], ranking: unknown) {
+  const exact = entries[0]?.timeMicros !== undefined
+  if (exact && ranking !== CUP_RANKING) return false
+  if (entries.some(entry => (entry.timeMicros !== undefined) !== exact)) return false
   return entries.every(entry => isScoredCup(ranking)
     ? entry.mixedPoints !== undefined && entry.timeMs === cupScoreCeiling(ranking) + 1 - entry.mixedPoints
     : entry.mixedPoints === undefined)

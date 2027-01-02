@@ -3,6 +3,7 @@ import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { personalHash, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
+import { RankedProofFailure } from '@/application/progression/rankedProofFailure'
 import type { RankedRaceTicket, RankedRaceReceipt } from '@/application/progression/rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
@@ -36,9 +37,11 @@ interface CaptureSource {
 
 function retryableSubmission(error: unknown): boolean {
   if (!(error instanceof CloudHttpError)) return false
-  return ['network', 'timeout', 'server', 'conflict', 'throttled', 'invalid-payload'].includes(error.category)
+  if (error.cause instanceof RankedProofFailure) return error.cause.retryable
+  return ['network', 'timeout', 'server', 'throttled', 'invalid-payload'].includes(error.category)
 }
 function message(error: unknown): string {
+  if (error instanceof CloudHttpError && error.cause instanceof RankedProofFailure) return error.cause.message
   return error instanceof Error ? error.message : 'Ranked racing is unavailable.'
 }
 

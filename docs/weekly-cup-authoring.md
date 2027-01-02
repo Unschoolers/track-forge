@@ -14,6 +14,8 @@ Each round has the same 1,000-point ceiling. Matching a target earns 500 points.
 
 For example, a Drift, Race, Drift lineup pays 1,500 points for matching all three targets. The two Drift rounds contribute twice as much together as the one Race round. New lineups use the same scoring even when all rounds are Race. Previously saved Cups keep their original rules and leaderboard. Reusing their courses creates a separately calibrated draft.
 
+The automatic schedule and new verified stock or tuned time trials use elapsed time. Their frozen revision records the microsecond timing rule. Each verified round contributes its full time to the total. Existing drafts and published Cups retain the timing rule of their saved revision.
+
 ## Reading calibration evidence
 
 Open a round’s attempt count for the finish, invalid, cut-short and duplicate counts. Cut-short candidates include slower lines that could no longer beat the current time. They do not count as recoveries. The latest improvement and recent gain measure the search. They cannot predict player completion rates or prove a globally optimal line.

@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { handleAndroidBack } from '@/application/androidBackNavigation'
 import { AppController } from '@/application/appController'
 import type { AppCommand } from '@/application/appState'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -98,7 +99,7 @@ async function launch(app: AppController): Promise<void> {
   app.dispatch(openDrift)
   expect(app.snapshot().overlay).toEqual({ type: 'drift' })
   app.dispatch(startDrift)
-  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } }))
+  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor', overlay: { type: 'none' } }))
 }
 
 async function startPreset(app: AppController): Promise<void> {
@@ -106,7 +107,7 @@ async function startPreset(app: AppController): Promise<void> {
   app.dispatch({ type: 'new-drift-course', route: 'point-to-point' })
   expect(app.snapshot().overlay).toMatchObject({ type: 'drift', solo: true, layout: sprint })
   app.dispatch(startDrift)
-  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true,
+  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'solo-drift',
     overlay: { type: 'none' } }))
 }
 
@@ -143,7 +144,7 @@ async function launchSavedSolo(app: AppController, track: Track, car: 'blue' | '
   const overlay = app.snapshot().overlay
   if (overlay.type !== 'drift' || !overlay.layout) throw new Error('Saved Drift course did not open.')
   app.dispatch({ type: 'start-drift', layout: overlay.layout, car })
-  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'solo-drift' }))
 }
 
 async function launchSavedEditor(app: AppController, track: Track): Promise<void> {
@@ -153,7 +154,7 @@ async function launchSavedEditor(app: AppController, track: Track): Promise<void
   const snapshot = app.snapshot()
   if (snapshot.editor.drift) expect(matchesDriftLayout(track, layoutFromRoad(snapshot.editor, snapshot.editor.drift))).toBe(true)
   app.dispatch({ type: 'test-drive-editor' })
-  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+  await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor' }))
 }
 
 describe('player Solo Drift preview', () => {
@@ -190,6 +191,24 @@ describe('player Solo Drift preview', () => {
     await vi.dynamicImportSettled()
     expect(app.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'drift' } })
     expect(race.snapshot().state).toBeNull()
+  })
+
+  it('pauses and resumes the same Solo Drift run with Android Back', async () => {
+    const { app, race } = fixture()
+    await startPreset(app)
+    race.advance((race.snapshot().state?.countdown ?? 0) + 0.2, input)
+    const { runId, state, setup } = race.snapshot()
+    const back = () => handleAndroidBack(app.snapshot(), command => app.dispatch(command))
+    expect(back()).toBe(true)
+    expect(app.snapshot().overlay.type).toBe('pause')
+    race.advance(0.25, input)
+    expect(race.snapshot().state?.tick).toBe(state?.tick)
+    expect(back()).toBe(true)
+    expect(app.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' } })
+    expect(race.snapshot().runId).toBe(runId)
+    expect(race.snapshot().setup?.driftTrial).toBe(setup?.driftTrial)
+    race.advance(0.1, input)
+    expect(race.snapshot().state?.tick).toBeGreaterThan(state?.tick ?? 0)
   })
 
   it('launches from Home, pauses, restarts and restores the previous course without writes', async () => {
@@ -695,7 +714,7 @@ describe('unified Drift tracks', () => {
     app.dispatch({ type: 'select-track-for-edit', id: track.id })
     app.dispatch({ type: 'editor', command: { type: 'set-drift-rules', seconds: 26, laps: 1 } })
     app.dispatch({ type: 'test-drive-editor' })
-    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor' }))
     driveDriftSprint(race)
     app.dispatch({ type: 'exit-editor-test-drive' })
     expect(app.snapshot().mode).toBe('editor')
@@ -741,7 +760,7 @@ describe('unified Drift tracks', () => {
     app.dispatch({ type: 'editor', command: { type: 'set-drift-rules', seconds: 60, laps: 4 } })
     const before = app.snapshot()
     app.dispatch({ type: 'test-drive-editor' })
-    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true }))
+    await vi.waitFor(() => expect(app.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor' }))
     expect(app.snapshot().editorUi.testCar).toBe('green')
     expect(app.snapshot().driftEditor).toMatchObject({ seconds: 60, laps: 4 })
     expect(race.snapshot().setup).toMatchObject({ car: 'green', editorTestDrive: true })

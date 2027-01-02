@@ -142,3 +142,13 @@ it('decodes published racer previews without changing the competition revision',
   for (const invalid of [null, {}, { ...racerReward, revision: 'invalid' }, { ...racerReward, extra: true }])
     expect(decodeWeeklyCupConfiguration({ ...config, racerReward: invalid })).toBeUndefined()
 })
+
+it.each([VERIFIED_CUP_SCORING, TUNED_CUP_SCORING])('binds exact timing to a distinct %s revision', scoring => {
+  const previous = { ...cup, scoring }
+  const precise = { ...previous, timing: 'microseconds' as const }
+  expect(decodeCupSnapshot(precise)).toEqual(precise)
+  expect(cupSnapshotRevisionPayload(precise)).not.toBe(cupSnapshotRevisionPayload(previous))
+  expect(decodeCupSnapshot({ ...precise, timing: 'milliseconds' })).toBeUndefined()
+  expect(decodeCupSnapshot({ ...cup, timing: 'microseconds' })).toBeUndefined()
+  expect(decodeCupSnapshot({ ...precise, calibration: {} })).toBeUndefined()
+})

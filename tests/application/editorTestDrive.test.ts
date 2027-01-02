@@ -329,10 +329,10 @@ describe('editor test drive', () => {
     const rules = { kind: 'coin-rush', coins: [{ x: 140, y: 150 }] } as const
     controller.dispatch({ type: 'editor', command: { type: 'set-objectives', rules } })
     controller.dispatch({ type: 'test-drive-editor' })
-    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } }))
+    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor', overlay: { type: 'none' } }))
     expect(race.snapshot().setup?.playground?.rules).toEqual(rules)
     for (let frame = 0; frame < 200 && controller.snapshot().mode !== 'editor'; frame++) race.advance(0.125, input)
-    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, editorTestDrive: undefined,
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, previewOrigin: undefined,
       editor: { objectives: rules } })
   })
 
@@ -365,7 +365,7 @@ describe('editor test drive', () => {
 
     controller.dispatch({ type: 'test-drive-editor' })
     const launched = race.snapshot()
-    expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, editorTestDrive: true })
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, previewOrigin: 'editor' })
     expect(controller.snapshot().currentTrack).toBe(launched.track)
     expect(launched.track).toMatchObject({ name: 'Untitled track', routeKind: 'point-to-point', recoveryCheckpoints: [expect.any(Number)] })
     expect(launched.track?.points).toBe(before.currentTrack?.points)
@@ -409,7 +409,7 @@ describe('editor test drive', () => {
 
     controller.dispatch({ type: 'test-drive-editor', ...(startIndex === undefined ? {} : { startIndex }) })
 
-    expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, editorUi: { testCar: 'green' } })
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor', editorUi: { testCar: 'green' } })
     expect(race.snapshot().setup).toMatchObject({ car: 'green', editorTestDrive: true })
     expect(race.snapshot().state?.vehicles).toMatchObject([{ player: true, car: 'green' }])
     expect(controller.snapshot().preferences).toBe(prefs)
@@ -441,11 +441,11 @@ describe('editor test drive', () => {
     expect(controller.snapshot()).toMatchObject({ paused: false, overlay: { type: 'none' } })
     controller.dispatch({ type: 'start-race' })
     controller.dispatch({ type: 'open-cup' })
-    expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } })
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor', overlay: { type: 'none' } })
 
     controller.dispatch({ type: 'pause-race' })
     expect(handleAndroidBack(controller.snapshot(), command => controller.dispatch(command))).toBe(true)
-    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, editorTestDrive: undefined, paused: false })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, previewOrigin: undefined, paused: false })
     expect(controller.snapshot().currentTrack).toBe(edited.currentTrack)
     expect(race.snapshot().track).toBeNull()
     for (const write of writes) expect(write).not.toHaveBeenCalled()
@@ -613,7 +613,7 @@ describe('editor test drive', () => {
     controller.dispatch({ type: 'editor', command: { type: 'end-gesture' } })
     const drawn = controller.snapshot()
     controller.dispatch({ type: 'test-drive-editor' })
-    expect(controller.snapshot().editorTestDrive).toBe(true)
+    expect(controller.snapshot().previewOrigin).toBe('editor')
     controller.dispatch({ type: 'exit-editor-test-drive' })
     expect(controller.snapshot().editor).toBe(drawn.editor)
   })
@@ -838,7 +838,7 @@ describe('Arcade editor previews', () => {
     const unbind = bindPlaygroundFinish(game, (car, done) => { position = { x: car.x, y: car.y }; finish = done })
     try {
       timeOutPreview(race, game)
-      expect(controller.snapshot()).toMatchObject({ mode: 'race', editorTestDrive: true, overlay: { type: 'none' } })
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', previewOrigin: 'editor', overlay: { type: 'none' } })
       expect(finish).toBeTypeOf('function')
       expect(position).toEqual({ x: expect.any(Number), y: expect.any(Number) })
       const remaining = game.read().remaining
@@ -847,7 +847,7 @@ describe('Arcade editor previews', () => {
       expect(controller.snapshot().mode).toBe('race')
 
       finish?.()
-      expect(controller.snapshot()).toMatchObject({ mode: 'editor', editorTestDrive: undefined,
+      expect(controller.snapshot()).toMatchObject({ mode: 'editor', previewOrigin: undefined,
         overlay: { type: 'none' }, notice: 'Boom! The fuse ran out.' })
       expect(race.snapshot().state).toBeNull()
       const returned = controller.snapshot()
@@ -941,7 +941,7 @@ describe('Arcade editor previews', () => {
     expect(game.read().outcome).toBe('complete')
     expect(game.read().remaining).toBeGreaterThan(0)
     if (context === 'editor') expect(controller.snapshot()).toMatchObject({ mode: 'editor', notice: expect.stringContaining('Finished!') })
-    else expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'arcade', card, proof: { version: 3 } } })
+    else expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'arcade', card, proof: { version: 4 } } })
     for (const write of writes) expect(write).not.toHaveBeenCalled()
   })
 
@@ -954,7 +954,7 @@ describe('Arcade editor previews', () => {
     controller.dispatch({ type: 'play-arcade', card, level, car: 'red' })
     await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', arcade: card, overlay: { type: 'none' } }))
     expect(race.snapshot().setup).toMatchObject({ arcade: true, editorTestDrive: true, playground: { rules: level.rules } })
-    expect(controller.snapshot().editorTestDrive).toBeUndefined()
+    expect(controller.snapshot().previewOrigin).toBeUndefined()
 
     controller.dispatch({ type: 'pause-race' })
     const firstRun = race.snapshot().runId

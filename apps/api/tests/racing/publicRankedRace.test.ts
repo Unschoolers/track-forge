@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { HttpError } from '../../src/http/httpError.js'
 import { PublicRankedRace } from '../../src/racing/publicRankedRace.js'
 import { RaceProofSessions, type RaceProofLedger, type RaceProofLedgerStore } from '../../src/racing/raceProofLedger.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
@@ -88,6 +89,20 @@ it('keeps the original receipt timestamp across transient commit failure and ret
   expect(commit.mock.calls[0]?.[0]).toEqual(commit.mock.calls[1]?.[0])
 })
 
+it('reports temporary worker throttling while the same proof is still eligible and expiry after its lease ends', async () => {
+  const { service, verify, commit, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(session.expiresAt - 15_000)
+  verify.mockRejectedValueOnce(new HttpError(429, 'Worker is busy.'))
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 429, reason: 'verification-busy' })
+  setTime(session.expiresAt - 5_000)
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 409, reason: 'verification-in-progress' })
+  setTime(session.expiresAt + 45_000)
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 409, reason: 'session-expired' })
+  expect(verify).toHaveBeenCalledOnce()
+  expect(commit).not.toHaveBeenCalled()
+})
+
 it('closes a definitively rejected proof but leaves infrastructure failures retryable', async () => {
   const { service, verify, commit, setTime } = fixture()
   await service.issue('111', trackId, revision, 'blue')
@@ -96,9 +111,9 @@ it('closes a definitively rejected proof but leaves infrastructure failures retr
   await expect(service.submit('111', session.sessionId, raw)).rejects.toThrow('Worker crashed')
   setTime(started + 63_000)
   verify.mockRejectedValueOnce(new ReplayProofRejected('Replay ended before finish.'))
-  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 400 })
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 400, reason: 'proof-rejected' })
   setTime(started + 124_000)
-  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 409 })
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 409, reason: 'proof-rejected' })
   expect(commit).not.toHaveBeenCalled()
 })
 

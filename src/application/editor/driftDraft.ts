@@ -13,7 +13,7 @@ export function driftLayout(state: Pick<AppSnapshot, 'editor'>, { seconds, laps 
 
 /** The editor owns the road, history and rules. This projection supplies the Drift dock and its inline guidance. */
 export function driftPresentation(state: AppSnapshot, previous: AppSnapshot): AppSnapshot {
-  if (state.editorTestDrive) return state
+  if (state.previewOrigin) return state
   const { editor } = state
   if (state.mode !== 'editor' || !editor.drift) {
     return state.driftEditor ? { ...state, driftEditor: undefined } : state
@@ -29,7 +29,7 @@ export function driftPresentation(state: AppSnapshot, previous: AppSnapshot): Ap
 }
 
 function enteringDrift(state: AppSnapshot, previous: AppSnapshot) {
-  return !state.driftEditor || (!previous.editorTestDrive && previous.currentTrack?.id !== state.currentTrack?.id)
+  return !state.driftEditor || (!previous.previewOrigin && previous.currentTrack?.id !== state.currentTrack?.id)
 }
 
 function unchangedRoad(previous: EditorState, editor: EditorState) {

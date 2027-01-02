@@ -3,11 +3,19 @@ import { clamp } from '@/domain/geometry/math'
 import { DRIFT_FEEDBACK_TIMING, type DriftScore } from '@/domain/race/driftScoring'
 import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import type { RaceStep } from '@/domain/race/raceEngine'
+import type { RaceResult, RaceSetup } from './raceSessionTypes'
 import type { FeedbackPort } from '@/application/ports/feedback'
 
 const GRIP_HAPTICS = { minimumSpeed: 70, onsetSlipRatio: 0.085, fullSlipRatio: 0.26 }
 const CHAIN_WARNING_FRACTION = 0.8
 const CHAIN_WARNING_AT_TICK = Math.floor(DRIFT_FEEDBACK_TIMING.link * CHAIN_WARNING_FRACTION)
+
+export function routeFinishFeedback(feedback: FeedbackPort, result: RaceResult, game: RaceSetup['playground']): void {
+  feedback.silenceContinuous()
+  if (result.outcome === 'abandoned' || result.outcome === 'timeout') return
+  if (game && game.read().outcome !== 'complete') return
+  feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
+}
 
 export interface DriftFeedbackCues {
   readonly qualified: boolean

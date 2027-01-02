@@ -13,7 +13,8 @@ import { renderLeaderboardPodium, showPodiumStatus } from './leaderboardPodium'
 function rankedEntries(result: CupLeaderboard) {
   let rank = 0
   return result.entries.map((entry, index) => {
-    if (result.entries[index - 1]?.timeMs !== entry.timeMs) rank = index + 1
+    const previous = result.entries[index - 1]
+    if (!previous || previous.timeMs !== entry.timeMs || previous.timeMicros !== entry.timeMicros) rank = index + 1
     return { entry, rank }
   })
 }
@@ -182,7 +183,7 @@ function rankBest(entry: CupBoardEntry): HTMLElement {
   identity.append(createRacerPortrait(entry.name, entry.avatar), element('strong', 'cup-rank-player', entry.name))
   const metrics = element('div', 'cup-rank-metrics')
   if (entry.mixedPoints !== undefined) metrics.append(rankMetric('Cup points', formatMixedCupScore(entry.mixedPoints)))
-  else metrics.append(rankMetric('Cup score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US')),
+  else metrics.append(rankMetric('Cup score', cupPerformanceScore(entry.timeMs, entry.timeMicros).toLocaleString('en-US')),
     rankMetric('Best total time', formatRaceTime(entry.timeMs / MS_PER_SECOND)))
   const best = element('div', 'cup-rank-best')
   best.append(identity, metrics)
@@ -318,7 +319,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
     const row = createStandingRow(entry, rank, entry.mixedPoints !== undefined ? {
       score: `${formatMixedCupScore(entry.mixedPoints)} Cup pts`, detail: '',
     } : {
-      score: `${cupPerformanceScore(entry.timeMs).toLocaleString('en-US')} score`,
+      score: `${cupPerformanceScore(entry.timeMs, entry.timeMicros).toLocaleString('en-US')} score`,
       detail: ` · ${formatRaceTime(entry.timeMs / MS_PER_SECOND)}`,
     })
     if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
@@ -358,7 +359,7 @@ function createLeaderboardStandings(state: LeaderboardState, cloud: CloudProgres
       if (ownRank === undefined) personal.append(element('p', 'cup-format-note', 'Worldwide rank unavailable until the server is updated.'))
       if (result.neighbors?.length && ownRank !== undefined) {
         nearbyHeading.hidden = nearby.hidden = false
-        const neighbors = [...result.neighbors, { ...result.personalBest, rank: ownRank }].sort((a, b) => a.timeMs - b.timeMs)
+        const neighbors = [...result.neighbors, { ...result.personalBest, rank: ownRank }].sort((a, b) => a.rank - b.rank)
         nearby.append(...neighbors.map(entry => rowFor(entry, entry.rank)))
       }
     } else personal.append(element('p', 'cup-format-note', 'Finish and publish a Cup to earn your rank.'))

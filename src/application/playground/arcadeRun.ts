@@ -1,6 +1,6 @@
 import type { Preferences } from '@/application/ports/storage'
 import type { ArcadeBuild } from '@/domain/playground/arcade'
-import type { PlaygroundLevel, PlaygroundRun } from '@/domain/playground/model'
+import { hasCoinFinish, type PlaygroundLevel, type PlaygroundRun } from '@/domain/playground/model'
 import { ARCADE_BUILD, arcadeProofVersion, scoreableArcadeRun } from '@/domain/playground/proof'
 import { createPlaygroundRun } from '@/domain/playground/run'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
@@ -10,7 +10,7 @@ import { preparePlayground } from './prepare'
 
 function recordArcadeRun(level: PlaygroundLevel, build: ArcadeBuild): { game: PlaygroundRun; proof: () => unknown } {
   const version = arcadeProofVersion(level)
-  const game = createPlaygroundRun(level.rules, version)
+  const game = createPlaygroundRun(level.rules, version, hasCoinFinish(level))
   const setup = { ...ARCADE_BUILD, ...build }
   let capture = new ProofCapture(setup)
   let fixedTicks = true

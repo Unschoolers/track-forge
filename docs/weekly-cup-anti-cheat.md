@@ -271,6 +271,26 @@ Retain pinned verifier artifacts during deployment. Rollback must continue
 serving any admitted tuned attempts with their original verifier build; revert
 client/server code only before a tuned Cup has been published.
 
+## Exact elapsed-time standings for new verified Race Cups
+
+New stock and tuned Race Cups bind `timing: 'microseconds'` into the selected
+revision. The same rule applies to new automatic successors. The server adds
+the verified integer microseconds for all completed rounds. The standings
+index uses that total in milliseconds with up to three decimal places. Best
+attempts, rival selection, live rank, frozen rank and settlement all use the
+exact total. Exact ties share rank. The leaderboard rounds the combined time
+once to the nearest millisecond for display. Cup Score uses the exact total.
+
+Before the first such Cup starts, promote a client that reads `timeMicros`
+through the existing minimum-build process. Older clients can show a false
+tie on a podium when only the rounded times match. The server still assigns
+the correct ranks and rewards. Schedule deployment ahead of the automatic
+successor window.
+
+Published verified elapsed-time revisions without the timing field retain
+their original round-by-round millisecond rule. Calibrated Cups keep their
+points rules.
+
 ## Scored Weekly Cup lineups
 
 New Studio drafts use `verified-lineup-v2`. The revision binds 1–12 ordered course IDs, settings and targets. Each target specifies Race microseconds or Drift points and a 10–300 second clock. The featured stock car is fixed. Only clients advertising `mixedContract=2` can enter these Cups. Each ticket, certificate and replay must match the frozen discipline and clock at its round index. Certification and publication require evidence for every target. The server sums the integer round contributions below and uses `12_000_001 - sum` for ascending order. The constant offset covers twelve rounds without rescaling any player's score.
