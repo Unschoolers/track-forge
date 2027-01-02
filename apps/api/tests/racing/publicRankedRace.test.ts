@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { HttpError } from '../../src/http/httpError.js'
 import { PublicRankedRace } from '../../src/racing/publicRankedRace.js'
 import { RaceProofSessions, type RaceProofLedger, type RaceProofLedgerStore } from '../../src/racing/raceProofLedger.js'
+import { ReservedReplayVerifier } from '../../src/verification/raceVerifier.js'
 import { ReplayProofRejected } from '../../src/verification/replayErrors.js'
 import { decodeRaceProof, raceProofHash, type RaceProofSession } from '../../src/verification/replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from '../../src/verification/replayWorker.js'
@@ -42,10 +43,11 @@ function fixture() {
   const sessions = new RaceProofSessions(store)
   const authorize = vi.fn(async () => ({ content }))
   const verify = vi.fn(async (request: ReplayWorkerRequest) => verified(request))
+  const workers = new ReservedReplayVerifier({ verify })
   const commit = vi.fn(async (_result: VerifiedProof, _now: number) => {})
   const createSession = vi.fn(async () => session)
-  const service = new PublicRankedRace({ sessions, authorize, workers: { verify }, commit, createSession, now: () => time })
-  return { service, sessions, authorize, verify, commit, createSession, setTime: (next: number) => { time = next } }
+  const service = new PublicRankedRace({ sessions, authorize, workers, commit, createSession, now: () => time })
+  return { service, sessions, authorize, verify, workers, commit, createSession, setTime: (next: number) => { time = next } }
 }
 
 it('authorizes before issuing and commits only the worker result; a retry reads its receipt', async () => {
@@ -101,6 +103,63 @@ it('reports temporary worker throttling while the same proof is still eligible a
   await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 409, reason: 'session-expired' })
   expect(verify).toHaveBeenCalledOnce()
   expect(commit).not.toHaveBeenCalled()
+})
+
+it('leaves the ranked proof unclaimed when direct replay jobs fill the pool', async () => {
+  const { service, sessions, workers, verify, authorize, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(started + 3000)
+  const claim = vi.spyOn(sessions, 'claim')
+  const release = Promise.withResolvers<VerifiedProof>()
+  verify.mockReturnValueOnce(release.promise).mockReturnValueOnce(release.promise)
+  const input = { session, userId: '111', content, raw, receivedAt: started + 3000 }
+  const direct = [workers.verify(input), workers.verify(input)]
+  try {
+    await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 429, reason: 'verification-busy' })
+    expect(claim).not.toHaveBeenCalled()
+    expect(authorize).toHaveBeenCalledTimes(1)
+  } finally {
+    release.resolve(verified(input))
+    await Promise.all(direct)
+  }
+  setTime(started + 4000)
+  await expect(service.submit('111', session.sessionId, raw)).resolves.toMatchObject({ timeMicros: 2_000_000 })
+  expect(claim).toHaveBeenCalledExactlyOnceWith('111', session.sessionId, raw, started + 4000)
+  expect(verify).toHaveBeenLastCalledWith({ ...input, receivedAt: started + 4000 })
+})
+
+it('shares ranked reservation capacity with direct replay jobs and releases it before record commit', async () => {
+  const { service, workers, verify, commit } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  const input = { session, userId: '111', content, raw, receivedAt: started }
+  const result = verified(input)
+  const enteredVerifier = Promise.withResolvers<void>()
+  const releaseRanked = Promise.withResolvers<VerifiedProof>()
+  const releaseDirect = Promise.withResolvers<VerifiedProof>()
+  const enteredCommit = Promise.withResolvers<void>()
+  const releaseCommit = Promise.withResolvers<void>()
+  verify.mockImplementationOnce(() => {
+    enteredVerifier.resolve()
+    return releaseRanked.promise
+  }).mockReturnValueOnce(releaseDirect.promise)
+  commit.mockImplementationOnce(async () => {
+    enteredCommit.resolve()
+    await releaseCommit.promise
+  })
+  const ranked = service.submit('111', session.sessionId, raw)
+  await enteredVerifier.promise
+  const direct = workers.verify(input)
+  try {
+    await expect(workers.verify(input)).rejects.toMatchObject({ status: 429 })
+    releaseRanked.resolve(result)
+    await enteredCommit.promise
+    await expect(workers.verify(input)).resolves.toEqual(result)
+  } finally {
+    releaseRanked.resolve(result)
+    releaseDirect.resolve(result)
+    releaseCommit.resolve()
+    await Promise.all([ranked, direct])
+  }
 })
 
 it('closes a definitively rejected proof but leaves infrastructure failures retryable', async () => {

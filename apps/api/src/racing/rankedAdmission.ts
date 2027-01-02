@@ -12,7 +12,7 @@ export class RankedAdmission {
 
   async run<T>(operation: () => Promise<T>): Promise<T> {
     if (this.active >= this.capacity) {
-      throw new RankedProofHttpError(HTTP_STATUS.tooManyRequests, 'Ranked racing is busy. Retry later.', 'verification-busy')
+      throw new RankedProofHttpError(HTTP_STATUS.tooManyRequests, 'Race verification is busy. Retry later.', 'verification-busy')
     }
     this.active++
     try { return await operation() }
@@ -20,4 +20,5 @@ export class RankedAdmission {
   }
 }
 
-export const rankedAdmission = new RankedAdmission(2)
+const RANKED_REQUEST_CAPACITY = 2
+export const rankedAdmission = new RankedAdmission(RANKED_REQUEST_CAPACITY)

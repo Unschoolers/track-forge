@@ -11,19 +11,19 @@ export type ReplayWorkerReply = { readonly kind: 'verified'; readonly result: Ve
 export type ReplayWorkerJob = { readonly id: number; readonly request: ReplayWorkerRequest }
 export type ReplayWorkerResponse = { readonly id: number; readonly reply: ReplayWorkerReply }
 export const REPLAY_WORKER_TIMEOUT_MS = 10_000
-const MAX_WORKERS = 2
+export const REPLAY_WORKER_CAPACITY = 2
 const MAX_JOBS_PER_WORKER = 32
 
 /** Internal worker boundary. The worker receives only a trusted persisted session.
  * No queuing of unbounded input and no new worker after a slot is exhausted. */
 export class ReplayWorkerPool implements ReplayVerifier {
   private active = 0
-  private readonly slots = Array.from({ length: MAX_WORKERS }, () => new ReplayWorkerSlot())
+  private readonly slots = Array.from({ length: REPLAY_WORKER_CAPACITY }, () => new ReplayWorkerSlot())
   constructor(private readonly run?: (request: ReplayWorkerRequest) => Promise<VerifiedProof>) {}
   async verify(request: ReplayWorkerRequest): Promise<VerifiedProof> {
     if (request.content.length > MAX_TRACK_CHARS || Buffer.byteLength(request.content, 'utf8') > MAX_TRACK_BYTES ||
         Buffer.byteLength(request.raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Race verification input exceeds its limit.')
-    if (this.active >= MAX_WORKERS) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification is busy. Retry later.')
+    if (this.active >= REPLAY_WORKER_CAPACITY) throw new HttpError(HTTP_STATUS.tooManyRequests, 'Race verification is busy. Retry later.')
     this.active++
     try { return await (this.run ? this.run(request) : this.runIsolated(request)) }
     finally { this.active-- }
