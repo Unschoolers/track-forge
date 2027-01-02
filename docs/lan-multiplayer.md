@@ -107,8 +107,12 @@ keeping one admission in flight, spacing fresh samples by at least half a period
 and skipping missed slots without catch-up bursts. The Google Nearby bridge
 must not repeat that rate gate: arrival times can shift across the JS/native
 boundary. Keep the one-outstanding-payload window per peer and stream, and
-native adaptive rate limits for degraded peers (15 Hz down to 1 Hz). Progress
-pacing and reliable control messages are unchanged. Compare accepted pose rate,
+native adaptive rate limits for degraded peers (15 Hz down to 1 Hz). Only pose
+failures or congested pose deliveries lower the movement rate. Ranking and Drift
+score updates keep their existing pacing and cannot change movement recovery.
+Each step back up requires at least one second and consecutive pose deliveries
+within 160 ms (three at 1–4 Hz, eight at 8–15 Hz). A late delivery breaks the
+streak. Reliable control messages are unchanged. Compare accepted pose rate,
 sequence gaps and native congestion counters in matched host/guest captures.
 
 ## Post-race reactions
