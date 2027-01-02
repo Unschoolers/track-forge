@@ -35,7 +35,7 @@ export type DriftBoostPhase = 'charging' | 'ready' | 'active' | 'returning'
 export interface DriftBoostSnapshot {
 	readonly charge: number
 	readonly phase: DriftBoostPhase
-	/** Remaining fixed simulation ticks while active or returning. */
+	/** Fixed simulation ticks still to apply in the current active or returning phase. */
 	readonly remainingTicks: number
 	/** Internal continuity timer, in seconds; UI consumers can ignore it. */
 	readonly continuousDriftSeconds?: number
@@ -58,6 +58,18 @@ export interface DriftBoostStep {
 }
 
 const FIXED_STEP_SECONDS = 1 / 60
+
+function returnDurationTicks(rules: DriftBoostRules): number {
+	return Math.ceil(rules.returnSeconds / FIXED_STEP_SECONDS)
+}
+
+export function driftBoostSpeedCeiling(rules: DriftBoostRules, snapshot: DriftBoostSnapshot): number {
+	if (snapshot.phase === 'active') return rules.speedCeilingMultiplier
+	if (snapshot.phase === 'returning') {
+		return 1 + (rules.speedCeilingMultiplier - 1) * snapshot.remainingTicks / returnDurationTicks(rules)
+	}
+	return 1
+}
 
 export function initialDriftBoostSnapshot(): DriftBoostSnapshot {
 	return {
@@ -159,18 +171,16 @@ export function advanceDriftBoost(
 }
 
 function advanceActiveBoost(current: DriftBoostSnapshot, rules: DriftBoostRules, sample: DriftBoostSample): DriftBoostStep {
-	const remainingTicks = Math.max(0, current.remainingTicks - 1)
-	if (boostInterrupted(sample) || !(remainingTicks > 0)) {
+	if (current.remainingTicks > 0 && !boostInterrupted(sample)) {
 		return {
-			snapshot: {
-				...current,
-				phase: 'returning',
-				remainingTicks: Math.ceil(rules.returnSeconds / FIXED_STEP_SECONDS),
-			},
+			snapshot: { ...current, remainingTicks: current.remainingTicks - 1 },
 			activated: false,
 		}
 	}
-	return { snapshot: { ...current, remainingTicks }, activated: false }
+	return {
+		snapshot: { ...current, phase: 'returning', remainingTicks: returnDurationTicks(rules) - 1 },
+		activated: false,
+	}
 }
 
 function advanceReturningBoost(current: DriftBoostSnapshot): DriftBoostStep {

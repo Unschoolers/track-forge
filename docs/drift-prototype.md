@@ -10,7 +10,7 @@ Sign in or continue as a guest. Open **Tracks → Choose track**. The orange ski
 
 - The timer covers the entire course. Beat the deadline at the last gate or the end of the final lap. A zero-point finish counts. Reaching the line at zero or running out of time is a DNF.
 - The result shows the banked score, elapsed time, scoring time and best slide. Scoring time counts the qualifying ticks of banked slides exactly once, regardless of the multiplier. Forfeited slides contribute nothing. A DNF shows any banked points for feedback.
-- **Retry** restarts the same course and car with a fresh score and clock. **Setup** returns to car selection. Back returns to the course list. Touch Pause, the mapped keyboard or gamepad Pause action and Android Back pause a Solo run. Android Back resumes a paused run. **Pause → Back to course** leaves without a result.
+- **Retry** restarts the same course and car with a fresh score and clock. **Pause → Restart Run** requests a fresh Solo verification ticket for the same car, course and tuning, even if the earlier start failed. **Setup** returns to car selection. Back returns to the course list. Touch Pause, the mapped keyboard or gamepad Pause action and Android Back pause a Solo run. Android Back resumes a paused run. **Pause → Back to course** leaves without a result.
 - Solo and editor test drives use the same isolated race session. Only a valid Solo finish can set a local personal best. Both stay out of regular race history. Solo has its own local ghost and verified mastery. Editor test drives only qualify a saved draft for publication. The current account and session are checked at selection, launch, during a drive and on return. Signing out or switching players closes the previous session. Rehearsal sessions are excluded. Arcade publishing permissions are separate.
 
 The production Phaser race scene supplies the car, camera, audio, minimap, effects and touch controls. It uses regular steering and pedal preferences. Drift replaces the standard road, off-road contact, racing objectives and timer with flat parking asphalt, a cone corridor, a points display and a deadline. Cityscape starts on a repeating parking surface. Other environments use their regular ground. The cone layer caches a bounded region around the camera on large courses, so expansion does not require a track-sized texture.
@@ -45,6 +45,8 @@ Weekly Cup mastery keeps its original calibration thresholds. Track mastery show
 
 Online guests and registered players can earn Solo mastery. A run needs a server-authorized start and online finish. The server verifies the actual controls, car, tune, route, laps and deadline. If submission is interrupted, the app retries the saved online finish under the same account. You can keep driving while verification is pending. Local-only runs, old personal bests, editor sessions, training, quits and timeouts grant no mastery.
 
+A slide keeps its earned multiplier for objective credit until it banks or is lost, even when the next-bend timer expires first. Only the highest banked tier of each chain counts. This leaves the driving score, replay inputs and personal best keys unchanged.
+
 A verified scoring finish can also progress [Daily Drift and Drift Hunter](quests.md#drift-and-arcade). The server observes banked scoring ticks in the existing replay. These repeatable quests are separate from track mastery.
 
 ## Creating and sharing tracks
@@ -52,7 +54,7 @@ A verified scoring finish can also progress [Daily Drift and Drift Hunter](quest
 Choose **Tracks → Create → New track → Circuit / Point to point → Drift → Create track**. In Creator Workshop, tap a saved course to edit it or choose a practice layout as a starting point. **Open** in the editor returns to the Workshop. In Solo, choose a course and tap **Edit course**.
 
 - **Road** accepts a finger stroke or individual taps. Choose **Select** to move points, **Add point** to insert one on a segment, or **Erase** to remove one. Race and Drift use the same stroke sampling, live road preview, control handles, spacing on release and circuit snapping at every zoom level. The shared editor handles pan, zoom, Fit, undo and redo. Clear can be undone. Tap **Flip** to reverse direction.
-- A sprint needs two distinct points and a circuit needs three. Switching a closed circuit to point-to-point removes the repeated start point and resets the lap count to one. Undo restores the loop. Draw in any direction and use **View → Expand 2×** to scale the layout. The usual road length budget includes the closing edge. Sprint start and finish gates must be more than 95 world units apart. Interior controls can be closer together. The validator measures distance along the route to distinguish nearby points on one bend from overlapping cone corridors. Bring the last point back to the starting point to snap a circuit closed. Incomplete or invalid strokes keep the road preview and stay editable. The editor validates on release and uses the same cones and gates as the test drive.
+- A sprint needs two distinct points and a circuit needs three. The editor and file importer both allow up to 2,000 road points, including the repeated point that closes a circuit. Oversized layouts stay editable without losing points. Switching a closed circuit to point-to-point removes the repeated start point and resets the lap count to one. Undo restores the loop. Draw in any direction and use **View → Expand 2×** to scale the layout. The usual road length budget includes the closing edge. Sprint start and finish gates must be more than 95 world units apart. Interior controls can be closer together. The validator measures distance along the route to distinguish nearby points on one bend from overlapping cone corridors. Bring the last point back to the starting point to snap a circuit closed. Incomplete or invalid strokes keep the road preview and stay editable. The editor validates on release and uses the same cones and gates as the test drive.
 - In the editor menu choose Cityscape, Grass, Desert or Kids’ Room. **Textures**, **Zones** and **Props** use the shared editor tools. Switch back to an environment to restore its paint and zones. The clock and laps return when you select Road.
 - Scenery is decorative. Every course uses flat street traction. Ground art, trees and props cannot slow or stop the car. Leaving the cones loses the current slide and resets its multiplier. Banked points stay safe. No barriers, obstacles, ramps, terrain edits, surface changes or alternate routes are enabled.
 - Set the time limit directly in the editor from 10 to 300 seconds. Circuits also take a lap count from 1 to 10. Choose your test car in the menu and tap **Play** to try the current draft. Finishing or quitting returns to the editor with the drawing and undo history intact. All four cars use their own Drift setups and the regular pedal preference.
@@ -76,6 +78,10 @@ The setup lives in the same device-local, atomic player preferences as the race 
 | Rear grip | 8% more grip recovery as slip builds. |
 | Power | 2.5% more acceleration, retaining Yellow’s low-speed torque curve. |
 | Brake bite | Adds 0.05 to the initial pressure scale on a turning tap. Full braking is unchanged. |
+
+## Boost Practice
+
+Boost Practice is a separate, unranked Race mode. Uninterrupted boost lasts 60 physics ticks, including activation. The next 24 ticks use normal engine power while the speed ceiling tapers back to stock. This does not grant boost in scored Drift.
 
 ## Driving
 

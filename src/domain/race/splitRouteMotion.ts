@@ -2,7 +2,7 @@ import { ROAD_GEOMETRY } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
-import { mappedSplitIndex, SPLIT_CONTACT_WINDOW, splitRoutes, splitSample, type SplitRoute } from '@/domain/race/splitRouteGeometry'
+import { mappedSplitIndex, SPLIT_CONTACT_WINDOW, SPLIT_JUNCTION_WINDOW, splitRoutes, splitSample, type SplitRoute } from '@/domain/race/splitRouteGeometry'
 import type { VehicleStepContext } from '@/domain/race/trackContext'
 import { nearestPathPoint } from '@/domain/track/pathBuilder'
 import { roadGateGeometry, tangentAt } from '@/domain/track/trackGeometry'
@@ -62,8 +62,10 @@ function prefersAlternate(original: NearestPathPoint, alternate: NearestPathPoin
 /** Compare centerlines at the same swept cross-section before locking either arm. */
 function armChoice(route: SplitRoute, crossing: Vector2, direction: number, motion: Vector2): Omit<MouthChoice, 'time'> | undefined {
   const mouth = direction < 0 ? route.reverse : route.forward
-  const original = nearestPathPoint(route.original, crossing, mouth.originalIndex, SPLIT_CONTACT_WINDOW)
-  const alternate = nearestPathPoint(route.alternate, crossing, mouth.alternateIndex, SPLIT_CONTACT_WINDOW)
+  // A steep detour can cross the gate well before its separation sample.
+  // Compare both roads across the junction, then use the small contact window once locked.
+  const original = nearestPathPoint(route.original, crossing, mouth.originalIndex, SPLIT_JUNCTION_WINDOW)
+  const alternate = nearestPathPoint(route.alternate, crossing, mouth.alternateIndex, SPLIT_JUNCTION_WINDOW)
   if (!original || !alternate) return undefined
   const originalAlignment = armAlignment(route.original, original.index, motion, direction)
   const alternateAlignment = armAlignment(route.alternate, alternate.index, motion, direction)

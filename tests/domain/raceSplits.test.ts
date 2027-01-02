@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
 import { recoverRacePlayer, stepRace, stepRaceTick, stepSoloReplayTick } from '@/domain/race/raceEngine'
-import type { RaceState } from '@/domain/race/raceState'
+import type { Vector2 } from '@/domain/model'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { buildRoadPath, nearestPathPoint } from '@/domain/track/pathBuilder'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { raceProgress } from '@/domain/race/ranking'
+import { validateTrack } from '@/domain/track/trackValidation'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
+import { splitRoutes } from '@/domain/race/splitRouteGeometry'
 import { planRivalSplit } from '@/domain/race/splitRouteGuidance'
 import { requireFixture } from '../fixtures/requireFixture'
 import { splitStage } from '../fixtures/splitStage'
@@ -41,6 +44,29 @@ function course(reversed: boolean) {
 function sendMotion(race: RaceState, point: { x: number; y: number }): RaceState {
   motion.set('player', point)
   return stepRace(race, input, 1 / 60, random).state
+}
+
+function steerStage(driver: RaceVehicle, line: readonly Vector2[], sharp: boolean, excursion: number) {
+  const target = requireFixture(line.find(point => point.x >= driver.x + (sharp ? 12 : 24)) ?? line.at(-1))
+  // Leave the selected arm on its outer edge, then steer back well before the merge.
+  const offset = excursion * Math.max(0, Math.min(1, (target.x - 570) / 93, (960 - target.x) / 93))
+  const heading = Math.atan2(target.y + offset - driver.y, Math.max(sharp ? 1 : 14, target.x - driver.x))
+  const delta = heading - driver.angle
+  const steering = Math.max(-1, Math.min(1, Math.atan2(Math.sin(delta), Math.cos(delta)) * 2.7))
+  return { steering, throttle: driver.speed < (sharp ? 45 : 88) ? 1 : 0, braking: false }
+}
+
+function observeExcursion(driver: RaceVehicle, evidence: { leftRoad: boolean; rejoined: boolean }): void {
+  if (!driver.splitArm) return
+  if (driver.currentSurface === 'grass') evidence.leftRoad = true
+  if (evidence.leftRoad && driver.x > 1050 && driver.currentSurface === 'street') evidence.rejoined = true
+}
+
+function stageTrack(sharp: boolean) {
+  const track = splitStage()
+  const split = requireFixture(track.splits?.[0])
+  const interior = [320, 650].map(x => ({ x, y: 100, surface: 'street' as const }))
+  return sharp ? { ...track, splits: [{ ...split, interior }] } : track
 }
 
 describe('split route simulation', () => {
@@ -78,6 +104,10 @@ describe('split route simulation', () => {
     const expected = raceProgress({ ...beforeCut, splitProgressIndex: undefined, pathIndex: (entryIndex + exitIndex) / 2 }, start.path.points.length, 0, reversed)
     expect(Math.abs(raceProgress(beforeCut, start.path.points.length, 0, reversed) - expected)).toBeLessThan(1)
 
+    const justPastMerge = requireFixture(start.path.points[reversed ? entryIndex - 1 : exitIndex + 1])
+    expect(sendMotion(halfway, justPastMerge).vehicles[0]).toMatchObject({
+      currentSurface: 'grass', splitArm: beforeCut.splitArm,
+    })
     const pastMerge = requireFixture(start.path.points[reversed ? entryIndex - 8 : exitIndex + 8])
     const cut = sendMotion(halfway, pastMerge)
     expect(cut.vehicles[0]).toMatchObject({ currentSurface: 'grass', splitArm: beforeCut.splitArm })
@@ -108,11 +138,18 @@ describe('split route simulation', () => {
     expect(current.vehicles[0]?.finishedAt).not.toBeNull()
   })
 
-  it('finishes the alternate stage with the same real controls and timing on live and replay entry points', () => {
-    const track = freezeCupCourse(splitStage(), `official-event-${'b'.repeat(64)}`)
+  it.each([
+    { arm: 'alternate', sharp: false, excursion: 0 },
+    { arm: 'alternate', sharp: true, excursion: 0 },
+    { arm: 'alternate', sharp: false, excursion: -65 },
+    { arm: 'original', sharp: false, excursion: 65 },
+  ])('finishes on $arm with live/replay parity (sharp=$sharp, excursion=$excursion)', ({ arm, sharp, excursion }) => {
+    const track = freezeCupCourse(stageTrack(sharp), `official-event-${'b'.repeat(64)}`)
     const path = buildTrackGeometry(track).path
     const branch = requireFixture(path.splits?.[0])
-    const steeringLine = [...path.points.slice(0, branch.entryIndex), ...branch.path.points, ...path.points.slice(branch.exitIndex + 1)]
+    expect(validateTrack(track, path.totalLength, path).ready).toBe(true)
+    const steeringLine = arm === 'original' ? path.points :
+      [...path.points.slice(0, branch.entryIndex), ...branch.path.points, ...path.points.slice(branch.exitIndex + 1)]
     const race = createRace({ path, routeKind: 'point-to-point', playerCar: 'blue',
       difficulty: 'normal', laps: 1, recoveryCheckpoints: track.recoveryCheckpoints })
     const car = requireFixture(race.vehicles[0])
@@ -120,26 +157,43 @@ describe('split route simulation', () => {
     let solo = live
     const visited = new Set<string>()
     const crossed = []
+    const evidence = { leftRoad: false, rejoined: false }
     for (let tick = 1; tick <= 3600 && live.phase === 'running'; tick++) {
       const driver = requireFixture(live.vehicles[0])
-      const target = requireFixture(steeringLine.find(point => point.x >= driver.x + 24) ?? steeringLine.at(-1))
-      const heading = Math.atan2(target.y - driver.y, Math.max(14, target.x - driver.x))
-      const delta = heading - driver.angle
-      const steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(delta), Math.cos(delta)) * 2.7))
-      const frame = { tick, controls: { player: { steering: steer, throttle: driver.speed < 88 ? 1 : 0, braking: false } } }
+      const frame = { tick, controls: { player: steerStage(driver, steeringLine, sharp, excursion) } }
+      observeExcursion(driver, evidence)
       const rendered = stepRaceTick(live, frame, random)
       const verified = stepSoloReplayTick(solo, frame, random)
       expect(rendered.state.vehicles).toEqual(verified.state.vehicles)
       expect(rendered.events).toEqual(verified.events)
-      const arm = rendered.state.vehicles[0]?.splitArm?.arm
-      if (arm) visited.add(arm)
+      const selected = rendered.state.vehicles[0]?.splitArm?.arm
+      if (selected) visited.add(selected)
       crossed.push(...rendered.events.filter(event => event.type === 'gate-crossed').map(event => event.gate))
       live = rendered.state
       solo = verified.state
     }
-    expect([...visited]).toEqual(['alternate'])
+    expect([...visited]).toEqual([arm])
+    expect(evidence.leftRoad).toBe(excursion !== 0)
+    expect(evidence.rejoined).toBe(excursion !== 0)
     expect(crossed).toEqual([1, 2])
     expect(live.vehicles[0]?.finishedAt ?? null).not.toBeNull()
+  })
+
+  it('chooses the steep detour at the mirrored mouth of a reversed circuit', () => {
+    const stage = splitStage()
+    const split = requireFixture(stage.splits?.[0])
+    const interior = [850, 1180].map(x => ({ x, y: 100, surface: 'street' as const }))
+    const returnRoad = [road(1600, 750), road(0, 750), road(0, 0)].map((point, i) => ({ ...point, id: `return-${i}` }))
+    const track = { ...stage, routeKind: 'circuit' as const, start: { ratio: 0, reversed: true },
+      points: [...stage.points, ...returnRoad], splits: [{ ...split, interior }] }
+    const { path } = buildTrackGeometry(track)
+    expect(validateTrack(track, path.totalLength, path).ready).toBe(true)
+    const { reverse, split: compiled } = requireFixture(splitRoutes(path).get(split.id))
+    const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1, reversed: true })
+    const player = { ...requireFixture(race.vehicles[0]), gridApproach: false, pathIndex: compiled.exitIndex,
+      x: reverse.center.x + 1, y: 9 }
+    const crossed = sendMotion({ ...race, phase: 'running', vehicles: [player] }, { x: reverse.center.x - 1, y: 9 })
+    expect(crossed.vehicles[0]).toMatchObject({ currentSurface: 'street', splitArm: { arm: 'alternate' } })
   })
 
   it('does not award an earlier checkpoint when an off-road approach reaches a split', () => {

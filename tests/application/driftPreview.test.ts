@@ -213,6 +213,40 @@ describe('player Solo Drift preview', () => {
     expect(race.snapshot().state?.tick).toBeGreaterThan(state?.tick ?? 0)
   })
 
+  it('re-authorizes Solo Drift after a lost start and finishes only with the restarted ticket', async () => {
+    const restartedRaceId = '00000000-0000-4000-8000-000000000002'
+    const build = { ...DEFAULT_DRIFT_BUILD, braking: 4 }
+    const restartResponse = Promise.resolve(restartedRaceId)
+    const client: SoloDriftClient = {
+      start: vi.fn<SoloDriftClient['start']>().mockRejectedValueOnce(new Error('Lost start response')).mockReturnValueOnce(restartResponse),
+      finish: vi.fn<SoloDriftClient['finish']>(async () => ({ raceId: restartedRaceId, course: driftMasteryCourse(sprint), car: 'blue',
+        score: 1130, stars: 1, newStars: 0, xp: 0 })),
+    }
+    const { app, race } = fixture(true, { ...manualPreferences, driftBuilds: { ...DEFAULT_DRIFT_BUILDS, blue: build } },
+      undefined, driftBestStore(), client)
+    await startPreset(app)
+    await vi.waitFor(() => expect(client.start).toHaveBeenCalledOnce())
+    app.dispatch({ type: 'pause-race' })
+    app.dispatch({ type: 'restart-race' })
+    await vi.waitFor(() => expect(client.start).toHaveBeenCalledTimes(2))
+    const authorizedStart = expect.objectContaining({
+      layout: { routeKind: sprint.routeKind, laps: sprint.laps, seconds: sprint.seconds,
+        points: sprint.points.map(({ x, y }) => ({ x, y })) },
+      car: 'blue', build,
+    })
+    expect(client.start).toHaveBeenNthCalledWith(1, authorizedStart, expect.any(AbortSignal))
+    expect(client.start).toHaveBeenNthCalledWith(2, authorizedStart, expect.any(AbortSignal))
+    await restartResponse
+    driveDriftSprint(race)
+    await vi.waitFor(() => expect(client.finish).toHaveBeenCalledOnce())
+    expect(client.finish).toHaveBeenCalledWith(expect.objectContaining({
+      raceId: restartedRaceId, proof: expect.objectContaining({ car: 'blue', build }),
+    }))
+    await vi.waitFor(() => expect(app.snapshot().overlay).toMatchObject({
+      result: { finished: true, score: 1130, verification: { kind: 'confirmed', receipt: { raceId: restartedRaceId } } },
+    }))
+  })
+
   it('launches from Home, pauses, restarts and restores the previous course without writes', async () => {
     const driftBests = driftBestStore()
     const { app, race, writes, ghosts } = fixture(true, preferences, undefined, driftBests)

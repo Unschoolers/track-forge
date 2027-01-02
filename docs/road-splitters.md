@@ -16,6 +16,10 @@ A track supports up to eight independent pairs and 2,000 controls in total. Keep
 
 The shared simulation resolves steering from swept motion at the fork. It delays commitment while the two roads overlap. Once committed, a car uses local road contact, surfaces, steering guidance and recovery until it crosses a legal end. The alternate's physical length governs driving. Standings use its fraction of the original interval. A merge grants no lap or checkpoint credit. Nearby rounds both local and remote progress to Float32 for ranking.
 
+At the fork, the simulation compares the full junction window on both roads. A steep detour can cross the decision line several samples before its point of separation. After commitment, the usual four-sample contact search stays local. When a player leaves that window, the existing spatial index can restore contact only on the chosen road. Both arm indexes prepare during loading. A distant endpoint alone cannot grant a rejoin, and a car still needs a legal merge and all common timing gates.
+
+This correction uses the normal verifier build digest. Keep older verifiers pinned to their Cup sessions. Replay inputs, exported layouts, ghost frames and saved courses keep their existing formats. A rollback restores the previous verifier for new sessions and retains the artifacts required by outstanding tickets.
+
 The editor, racing renderer, minimap, flyover and catalog consume the same compiled arms. Road strips and direction marks are built with static road geometry. No route combinations are enumerated. Split controls and links participate in course identity. Visual paint is excluded.
 
 Split exports use version 7, or 8 for a signed original. Stored split layouts use a versioned roadLayout object to keep older readers from opening a partial course. Ordinary exports and frozen courses retain their original layout. The verifier bundle changes with this feature. Existing Cup sessions must continue using their pinned verifier.

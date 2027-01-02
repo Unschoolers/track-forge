@@ -7,7 +7,7 @@ import { roadGateGeometry } from '@/domain/track/trackGeometry'
 
 const SPLIT_APPROACH_SAMPLES = 40
 export const SPLIT_CONTACT_WINDOW = 4
-const SPLIT_JUNCTION_WINDOW = 10
+export const SPLIT_JUNCTION_WINDOW = 10
 const MOUTH_SEPARATION = ROAD_GEOMETRY.onRoadRadius * 1.45
 
 export type SplitArm = 'original' | 'alternate'

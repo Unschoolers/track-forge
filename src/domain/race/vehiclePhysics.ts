@@ -25,6 +25,7 @@ import {
 
 // An exponential response reaches about 95% of the new grip in 0.15 s.
 const SURFACE_GRIP_TIME_CONSTANT = 0.05
+const FLAT_ROAD_GRADE_LIMIT = 0.025
 
 /** Initial arcade practice tuning; ordinary race handling stays unchanged. */
 export const BRAKE_TAP_DRIFT_TUNING = {
@@ -234,18 +235,27 @@ function dynamicsSpeedParameters(
   { motion, speedAssist, boost }: PreparedVehicleMotion,
 ): Pick<DynamicsParameters, 'maxSpeed' | 'steeringReferenceSpeed' | 'absoluteSpeedLimit' | 'accelerationMultiplier' | 'safetySpeed'> {
   const { car } = motion
+  const activeBoost = boost?.active
+  const assistedAcceleration = speedAssist?.accelerationMultiplier
   return {
     maxSpeed: motion.maxSpeed,
     steeringReferenceSpeed: speedAssist ? motion.stockMaxSpeed : undefined,
-    // On flat road, an AI must not carry forward velocity above its current
-    // engine allowance after catch-up shrinks or expires. Preserve the shared
-    // gravity and airborne model elsewhere; player physics is unchanged.
-    absoluteSpeedLimit: boost || (!vehicle.player && vehicle.grounded && context.onRoad && Math.abs(context.grade) < 0.025)
-      ? motion.maxSpeed : undefined,
-    accelerationMultiplier: boost?.active || speedAssist?.accelerationMultiplier !== undefined
-      ? (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1) : undefined,
+    absoluteSpeedLimit: absoluteSpeedLimit(vehicle, context, motion, boost),
+    accelerationMultiplier: activeBoost ? boost.rules.accelerationMultiplier * (assistedAcceleration ?? 1) : assistedAcceleration,
     safetySpeed: Math.min(motion.physicsSpeedLimit, context.surface === 'street' ? car.max : car.looseSafetySpeed ?? car.max),
   }
+}
+
+function absoluteSpeedLimit(
+  vehicle: RaceVehicle, context: VehicleStepContext, motion: VehicleMotionSetup, boost: BoostInput | undefined,
+): number | undefined {
+  // Stock engine power resumes immediately. Only the speed ceiling tapers.
+  if (boost) {
+    if (boost.active) return motion.maxSpeed
+    return Math.min(motion.physicsSpeedLimit, motion.stockMaxSpeed * boost.speedCeilingMultiplier)
+  }
+  // On flat road, an AI must respect its current engine allowance when catch-up expires.
+  return !vehicle.player && vehicle.grounded && context.onRoad && Math.abs(context.grade) < FLAT_ROAD_GRADE_LIMIT ? motion.maxSpeed : undefined
 }
 
 function buildDynamicsParameters(

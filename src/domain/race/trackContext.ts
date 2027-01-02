@@ -16,6 +16,7 @@ import {
   hasSafeOverpassSupport,
   isSafeRoadRecoverySample,
 } from '@/domain/track/waterExposure'
+import { splitRoutes } from '@/domain/race/splitRouteGeometry'
 import { SUPPORT_HEIGHT_EPSILON } from '@/domain/race/vehicleVerticalDynamics'
 
 export interface VehicleStepContext {
@@ -294,6 +295,12 @@ function* buildContactGroups(path: RoadPath): Generator<void, ContactGroup[]> {
 
 /** Only completed indexes are shared. Abandoning a preview cannot publish a partial route. */
 export function* prepareRoadContacts(path: RoadPath): Generator<void> {
+  if (path.splits?.length) {
+    for (const route of splitRoutes(path).values()) {
+      yield* prepareRoadContacts(route.original)
+      yield* prepareRoadContacts(route.alternate)
+    }
+  }
   if (path.closed) {
     if (!circuitGroups.has(path)) yield* buildContactGroups(path)
   } else if (!openRoadContactCells.has(path)) {

@@ -7,7 +7,7 @@ import { gradeForTravel, getVehicleStepContext, hasContinuousRoadSupport, type V
 import { stepVehicle, type SpeedAssist } from '@/domain/race/vehiclePhysics'
 import { stepVehicleVerticalDynamics } from '@/domain/race/vehicleVerticalDynamics'
 import { findJumpTakeoff } from '@/domain/race/jumpTakeoff'
-import { advanceDriftBoost } from '@/domain/race/driftBoost'
+import { advanceDriftBoost, driftBoostSpeedCeiling } from '@/domain/race/driftBoost'
 import { activeSplitContact, transitionSplitArm } from '@/domain/race/splitRouteMotion'
 import { alternativeForkSupport, splitRoadContact } from '@/domain/race/splitRouteContact'
 import { planRivalSplit, rivalRouteGuidance } from '@/domain/race/splitRouteGuidance'
@@ -29,15 +29,6 @@ export function raceVehicleContext(race: RaceState, vehicle: RaceVehicle, previo
     ? getVehicleStepContext(race.path, vehicle, previous, radius, localOnly)
     : cachedRaceRoadContact(race, vehicle, radius, localOnly)
   return localOnly ? alternativeForkSupport(race, vehicle, context) : context
-}
-
-function boostSpeedCeiling(rules: NonNullable<RaceState['driftBoostRules']>, snapshot: ReturnType<typeof advanceDriftBoost>['snapshot']): number {
-  switch (snapshot.phase) {
-    case 'active': return rules.speedCeilingMultiplier
-    case 'returning': return 1 + (rules.speedCeilingMultiplier - 1) *
-      snapshot.remainingTicks / Math.max(1, Math.ceil(rules.returnSeconds * 60))
-    default: return 1
-  }
 }
 
 function moveControlledVehicle(vehicle: RaceVehicle, race: RaceState, input: DriverInput, deltaSeconds: number, previousContext: VehicleStepContext): RaceVehicle {
@@ -64,7 +55,7 @@ function moveControlledVehicle(vehicle: RaceVehicle, race: RaceState, input: Dri
           rules,
           activated: boost.activated,
           active: boost.snapshot.phase === 'active',
-          speedCeilingMultiplier: boostSpeedCeiling(rules, boost.snapshot),
+          speedCeilingMultiplier: driftBoostSpeedCeiling(rules, boost.snapshot),
         }
       : undefined, playerPhysics: vehicle.player ? race.playerPhysics : undefined },
   )

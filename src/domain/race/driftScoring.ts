@@ -29,6 +29,8 @@ export interface DriftScore {
 	readonly pendingTicks: number
 	readonly bankedWeight: number
 	readonly pendingWeight: number
+	/** Peak earned by this slide, even if the link expires before settlement. */
+	readonly pendingMultiplier: number
 	readonly pendingCorner: number
 	readonly runCorner: number
 	readonly runTicks: number
@@ -47,6 +49,7 @@ const EMPTY_SCORE: DriftScore = {
 	pendingTicks: 0,
 	bankedWeight: 0,
 	pendingWeight: 0,
+	pendingMultiplier: 1,
 	pendingCorner: 0,
 	runCorner: 0,
 	runTicks: 0,
@@ -81,6 +84,7 @@ function bankSlide(score: DriftScore): DriftScore {
 		bankedWeight,
 		pending: 0,
 		pendingWeight: 0,
+		pendingMultiplier: 1,
 		pendingCorner: 0,
 	}
 }
@@ -101,13 +105,15 @@ function creditSlide(score: DriftScore, corner: number): DriftScore {
 		trackCorner && current.linkedCorners.length > 0 ? previousWeight + 1 : previousWeight
 	const creditedTicks = current.runTicks === MINIMUM_SLIDE_TICKS ? MINIMUM_SLIDE_TICKS : 1
 	const pendingWeight = current.pendingWeight + creditedTicks * multiplierWeight
+	const multiplier = multiplierWeight / BASE_MULTIPLIER_WEIGHT
 	return {
 		...current,
 		pending: wholePoints(current.bankedWeight + pendingWeight) - current.banked,
 		pendingWeight,
 		pendingTicks: current.pendingTicks + creditedTicks,
 		pendingCorner: corner || current.pendingCorner,
-		multiplier: multiplierWeight / BASE_MULTIPLIER_WEIGHT,
+		multiplier,
+		pendingMultiplier: Math.max(current.pendingMultiplier, multiplier),
 		linkedCorners: trackCorner ? [...current.linkedCorners, corner] : current.linkedCorners,
 		ticksSinceScore: 0,
 	}

@@ -9,7 +9,7 @@ const MULTIPLIER_STEP = 0.5
 
 function bankedTier(before: DriftScore, after: DriftScore): number {
   // A new corner banks the previous slide. Only the finish also banks the new corner.
-  const multiplier = after.finished ? Math.max(before.multiplier, after.multiplier) : before.multiplier
+  const multiplier = after.finished ? Math.max(before.pendingMultiplier, after.multiplier) : before.pendingMultiplier
   return 1 + (multiplier - DOUBLE_DRIFT_MULTIPLIER) / MULTIPLIER_STEP
 }
 
@@ -29,7 +29,10 @@ export function createDriftQuestTracker(course: Pick<DriftCourse, 'bendCount' | 
         creditedTier = tier
       }
     }
-    if (after.linkedCorners.length === 0) creditedTier = 0
+    // Keep the prior credit until a delayed slide banks or is lost. A new bend
+    // can settle it on the same tick that the next chain begins.
+    const settledExpired = before.pendingMultiplier > before.multiplier && after.bankedTicks > before.bankedTicks
+    if (settledExpired || (after.linkedCorners.length === 0 && !after.pendingTicks)) creditedTier = 0
   }
 
   function result(): DriftQuestEvidence {

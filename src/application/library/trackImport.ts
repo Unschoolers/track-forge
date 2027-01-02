@@ -7,6 +7,7 @@ import { CrossingWorkLimitError } from '@/domain/track/crossings'
 import { roadPointsForPreview } from '@/domain/track/roadLength'
 import { isRecoveryCheckpointRatio, MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { MAX_SCENERY_PROPS, normalizeSceneryProps } from '@/domain/track/trackEnvironment'
+import { MAX_ROAD_CONTROLS } from '@/domain/track/roadSplitLimits'
 import { decodeRaceTrack, withTrackAppearance, MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { mixedDriftGeometry } from '@/domain/race/mixedDriftLayout'
@@ -27,7 +28,6 @@ export type TrackImportResult =
   | { readonly ok: true; readonly track: Track; readonly signedSource?: string; readonly signedChallengeSource?: string }
   | { readonly ok: false; readonly message: string }
 
-const MAX_POINTS = 2_000
 const MAX_TREES = 5_000
 export const MAX_CROSSING_PAIR_CHECKS = 100_000
 const SIGNED_TRACK_VERSIONS: readonly unknown[] = [SIGNED_TRACK_FORMAT_VERSION, SIGNED_DRIFT_TRACK_FORMAT_VERSION,
@@ -165,22 +165,23 @@ function decodeTrackExport(parsed: unknown): TrackImportResult {
   return decodeTrackPayload(source)
 }
 
+function invalidSharedScenery(scenery: unknown): boolean {
+  return scenery !== undefined && (!Array.isArray(scenery) || scenery.length > MAX_SCENERY_PROPS ||
+    normalizeSceneryProps(scenery).length !== scenery.length)
+}
+
+function invalidSharedCheckpoints(checkpoints: unknown): boolean {
+  return checkpoints !== undefined && (!Array.isArray(checkpoints) || checkpoints.length > MAX_RECOVERY_CHECKPOINTS ||
+    !checkpoints.every(isRecoveryCheckpointRatio))
+}
+
 function hasInvalidSharedGeometry(source: Record<string, unknown>): boolean {
   const { points, trees } = source
   return typeof source.name !== 'string' || !source.name.trim() ||
-      !Array.isArray(points) || points.length > MAX_POINTS ||
+      !Array.isArray(points) || points.length > MAX_ROAD_CONTROLS ||
       !Array.isArray(trees) || trees.length > MAX_TREES ||
       !validSharedTerrain(source.terrain) ||
-      (source.scenery !== undefined && (
-        !Array.isArray(source.scenery) ||
-        source.scenery.length > MAX_SCENERY_PROPS ||
-        normalizeSceneryProps(source.scenery).length !== source.scenery.length
-      )) ||
-      (source.recoveryCheckpoints !== undefined && (
-        !Array.isArray(source.recoveryCheckpoints) ||
-        source.recoveryCheckpoints.length > MAX_RECOVERY_CHECKPOINTS ||
-        !source.recoveryCheckpoints.every(isRecoveryCheckpointRatio)
-      )) ||
+      invalidSharedScenery(source.scenery) || invalidSharedCheckpoints(source.recoveryCheckpoints) ||
       (source.autoCheckpoints !== undefined && typeof source.autoCheckpoints !== 'boolean')
 }
 

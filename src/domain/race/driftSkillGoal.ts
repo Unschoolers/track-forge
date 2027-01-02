@@ -15,6 +15,6 @@ export function bankedDriftSkill(goal: DriftSkillGoal, before: DriftScore, after
   if (after.bankedTicks <= before.bankedTicks) return false
   const scoredOnLine = after.finished && after.bankedTicks > before.bankedTicks + before.pendingTicks
   if (goal === 'finish') return scoredOnLine
-  const bankedCombo = before.pendingTicks > 0 && before.multiplier >= DOUBLE_DRIFT_MULTIPLIER
+  const bankedCombo = before.pendingTicks > 0 && before.pendingMultiplier >= DOUBLE_DRIFT_MULTIPLIER
   return bankedCombo || (scoredOnLine && after.multiplier >= DOUBLE_DRIFT_MULTIPLIER)
 }
