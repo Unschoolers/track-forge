@@ -1,3 +1,5 @@
+import { raceTuning } from '../fixtures/garageTuningContract'
+import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
@@ -17,6 +19,8 @@ const original = createStarterTrack(asTrackId('local-track'), 1)
 const ids = ['1', '2', '3'].map(value => `official-event-${value.repeat(64)}`)
 const tracks = ids.map(id => freezeCupCourse(original, id))
 const snapshot = { ...weeklyCup(WEEKLY_CUP_START), trackIds: ids }
+
+const practiceBuild = transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[snapshot.car], 'braking', 'speed')
 
 async function fixture(owner = true) {
   const courses = await Promise.all(tracks.map(async track => {
@@ -61,7 +65,8 @@ async function fixture(owner = true) {
     { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
     { t: 12, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
   ] }) } as unknown as RaceSessionPort
-  let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null, preferences: {}, notice: null } as unknown as AppSnapshot
+  let state = { mode: 'home', overlay: { type: 'cup' }, currentTrack: original, cup: null,
+    preferences: { playerBuilds: { ...DEFAULT_PLAYER_BUILDS, [snapshot.car]: practiceBuild } }, notice: null } as unknown as AppSnapshot
   const flow = new CupPracticeFlow({ cloud, race, snapshot: () => state, update: next => { state = next } })
   function finish(track: Track) {
     const setup = { car: snapshot.car, difficulty: 'normal', laps: 1, mode: 'time-trial', cupPractice: true }
@@ -80,7 +85,9 @@ it('runs all three ordered private rounds and saves only the practice receipt', 
   f.flow.dispatch({ type: 'start-cup-practice', draftId })
   await vi.waitFor(() => expect(f.state().cupPractice?.status).toBe('racing'))
   for (const [index, track] of tracks.entries()) {
-    expect(f.start).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({ id: track.id }), expect.objectContaining({ cupPractice: true, car: snapshot.car, laps: 1 }))
+    expect(f.start).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({ id: track.id }), expect.objectContaining({
+      cupPractice: true, car: snapshot.car, laps: 1, playerTuning: raceTuning(practiceBuild),
+    }))
     f.finish(track)
     expect(f.state().cupPractice?.status).toBe('ready')
     f.flow.dispatch({ type: 'next-cup-practice' })
@@ -120,6 +127,7 @@ it('certifies every private round using server seed and stock capture, never leg
     if (index < tracks.length - 1) f.flow.dispatch({ type: 'next-cup-practice' })
   }
   expect(f.startProofCapture).toHaveBeenCalledTimes(tracks.length)
+  for (const [, setup] of f.startProofCapture.mock.calls) expect(setup.playerTuning).toBeUndefined()
   expect(f.startProofCapture).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined, 'private')
   expect(f.request.mock.calls.filter(([body]) => body.action === 'complete')).toHaveLength(0)
   expect(f.state().notice).toContain('All Cup rounds server-certified')

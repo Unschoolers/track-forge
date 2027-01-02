@@ -68,6 +68,22 @@ Each car has a Race build and a Drift build. Race uses five attributes and 25 po
 
 Performance and Paint use one car selector and shared preview. Paint unlock/equip is an immediate atomic wallet transaction (80/50/30/15 matching cans according to rarity; owned colors equip for free). Performance edits stay in a separate draft across wallet refreshes and tab switches. Home no longer has a separate Paint Shop. Both Home and Race Setup use the unified garage.
 
+### Current tuning rules by mode
+
+| Entry or run | Build used |
+| --- | --- |
+| Normal, Ghost, Time Trial and career races | The selected car’s saved Race build. A friend challenge fixes the car. |
+| Solo Drift and Drift test drives | The selected car’s Drift calibration, independent of its Race points. |
+| Nearby Race and Drift | Each local driver’s saved build for the final lobby car and discipline. Nearby Cups stay stock. |
+| Arcade and editor previews | Published games use the selected Arcade car’s Race build. Previews use the test car’s build for the discipline. |
+| Boost Practice, Classic, Curated and Custom Cups | Stock, even when that car has a modified build. |
+| Weekly Cup | Legacy solo uses the featured car’s build. Verified tuned attempts freeze the issued build. Verified stock, mixed and lineup events stay stock. |
+| Cup Training | Tuned events use the active attempt’s build or the current saved build before a run. Other events use stock. |
+| Private Cup practice and certification | Practice uses the featured car’s saved Race build. Certification uses the server’s stock ticket. |
+| Shop, skin and sector trials | Shop previews can use the unsaved draft. Skin trials use the skin car’s build. Sector practice retains the source setup. |
+
+Results accepts tuning saves only for the car that finished. A valid save merges that car’s allocation with the latest saved builds, so stale values for other cars cannot overwrite them. Pause keeps the full car selector. Retrying from Pause applies the build of the original race car.
+
 ## Garage-v2 tuning envelope
 
 Ten points target +15% and one point -15% relative to each car's factory value, anchored at factory. Combined chassis and terrain modifiers can stack; Red's dirt/grass ceiling and Yellow's floor preserve a strict advantage for the truck in effective speed, acceleration and grip across legal allocations. Ice retains separate identity. This protects physical parameters, not guaranteed lap outcomes. Garage-v1 snapshots use their old mapping; saved allocations need no migration. The optimization lab exercises all five 10-point allocations and a combined speed/off-road extreme using the v2 resolver. Inspect lap and recovery evidence before merging; a 15% parameter target does not imply 15% faster laps.

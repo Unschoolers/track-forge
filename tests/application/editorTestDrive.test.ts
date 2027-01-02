@@ -1,8 +1,9 @@
+import { expectRaceTuning, garageBuilds, raceTuning } from '../fixtures/garageTuningContract'
 import { splitStage } from '../fixtures/splitStage'
 import { requireFixture } from '../fixtures/requireFixture'
 import { createEditorPreviewRace, previewAccount } from '../fixtures/scenarioEditorPreview'
 import type { PlaygroundRun } from '@/domain/playground/model'
-import type { ArcadeCard } from '@/domain/playground/arcade'
+import { ARCADE_KINDS, type ArcadeCard } from '@/domain/playground/arcade'
 import type { PlaygroundStore, SavedPlayground } from '@/application/ports/playgroundStore'
 import { verifyArcadeScore } from '@/application/playground/arcadeVerification'
 import { createArcadeClient } from '@/application/playground/arcadeClient'
@@ -724,6 +725,41 @@ function exerciseRetry(controller: AppController, race: RaceSession, game: Playg
   expect(race.snapshot().setup?.playground?.read()).toMatchObject({ remaining: seconds, count: 0 })
   expect(controller.snapshot()).toMatchObject({ paused: false, overlay: { type: 'none' } })
 }
+
+describe('Garage tuning in Arcade and test drives', () => {
+  it.each(ARCADE_KINDS)('uses the selected car’s saved build in published %s and on retry', async kind => {
+    const { controller, race } = createFixture()
+    const card: ArcadeCard = { kind, name: 'Tuning test', revision: 'r-garage' }
+    controller.dispatch({ type: 'open-arcade', card })
+    controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car: 'green' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'arcade', car: 'green' })
+    controller.dispatch({ type: 'save-player-builds', car: 'green', builds: garageBuilds })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot()).toMatchObject({ overlay: { type: 'arcade', card }, preferences: { car: 'red' } })
+    controller.dispatch({ type: 'play-arcade', card, car: 'green', level: starterLevel(kind, 'grass') })
+    await vi.waitFor(() => expect(controller.snapshot().arcade).toEqual(card))
+    const run = race.snapshot()
+    expect(run.setup?.playground?.rules.kind).toBe(kind)
+    expectRaceTuning(run, 'green', raceTuning(garageBuilds.green))
+    controller.dispatch({ type: 'pause-race' })
+    controller.dispatch({ type: 'restart-race' })
+    expect(race.snapshot().runId).not.toBe(run.runId)
+    expectRaceTuning(race.snapshot(), 'green', raceTuning(garageBuilds.green))
+  })
+
+  it.each(['race', ...ARCADE_KINDS] as const)('uses the current car’s build in the %s editor', async kind => {
+    const { controller, race } = createFixture()
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch({ type: 'save-player-builds', car: 'red', builds: garageBuilds })
+    controller.dispatch({ type: 'close-overlay' })
+    if (kind === 'race') controller.dispatch({ type: 'open-editor' })
+    else controller.dispatch({ type: 'edit-arcade-track', saved: savedArcade(kind) })
+    controller.dispatch({ type: 'test-drive-editor' })
+    await vi.waitFor(() => expect(race.snapshot().setup?.editorTestDrive).toBe(true))
+    expect(race.snapshot().setup?.playground?.rules.kind).toBe(kind === 'race' ? undefined : kind)
+    expectRaceTuning(race.snapshot(), 'red', raceTuning(garageBuilds.red))
+  })
+})
 
 describe('Arcade editor previews', () => {
   it('keeps the exact ordinary race step and never activates a game outside an editor preview', () => {

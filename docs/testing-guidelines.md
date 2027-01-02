@@ -82,6 +82,14 @@ Do **not** blindly cartesian-product every car/track/difficulty/mode. Choose rep
 - Be careful with `requireFixture`: an invalid fixture should fail loudly, not be silently replaced with a fallback.
 - No global mutable setup shared across tests. Clean up subscriptions, touch contacts, storage, Phaser objects and fake timers.
 
+### Cross-mode contracts
+
+For a feature shared across game modes, exercise each real entry path and reuse the assertion at the point where the feature takes effect. Include a non-default input in restricted modes so the test can detect a setting leaking through.
+
+The [Garage rules](player-car-tuning.md#current-tuning-rules-by-mode) are the first example. Use `expectRaceTuning` or `expectDriftTuning` from `tests/fixtures/garageTuningContract.ts` with a live session snapshot. Supply the expected car and build from the test scenario. Deriving them from the resulting session would hide a wrong selection.
+
+When adding a mode, update the applicable typed cases in `garageTuningModes.test.ts`, `cupTrainingFlow.test.ts` and `driftGarageModal.test.ts`. Arcade iterates the published game kinds. Keep multiplayer, retry and ticket assertions beside the fixtures that exercise those flows.
+
 ### Shared scenarios
 
 - In `tests/fixtures`, use `scenarioNearby` for individual room transitions and `scenarioRaceSession` for a real session. Stop before the transition under test. Keep the injected clock and unusual input sequences visible in the case.

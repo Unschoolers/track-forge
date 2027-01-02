@@ -4,7 +4,8 @@ import { expect, it, vi } from 'vitest'
 import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
-import { garageDriftOptions } from '@/ui/garageLaunchActions'
+import type { AppOverlay } from '@/application/appState'
+import { garageDriftOptions, garageRematchMode } from '@/ui/garageLaunchActions'
 import { menuState } from '../../qa/visual/menus/fixtures'
 import { requireFixture } from '../fixtures/requireFixture'
 
@@ -91,20 +92,51 @@ it('retains both drafts across cars, wallet refreshes and a failed save without 
   expect(button('garage-save').disabled).toBe(true)
 })
 
-it('selects the discipline from the activity while preserving race-only locks', () => {
+type Garage = Extract<AppOverlay, { type: 'garage' }>
+interface GarageCase {
+  overlay: Garage
+  initial: 'race' | 'drift' | undefined
+  locked: boolean
+}
+
+// Adding a Garage entry point requires deciding its controls and car selection.
+const entries = {
+  home: { overlay: { type: 'garage', returnTo: 'home' }, initial: 'race', locked: false },
+  'race-setup': { overlay: { type: 'garage', returnTo: 'race-setup' }, initial: 'race', locked: false },
+  drift: { overlay: { type: 'garage', returnTo: 'drift', editor: { type: 'drift' } }, initial: 'drift', locked: false },
+  nearby: { overlay: { type: 'garage', returnTo: 'nearby' }, initial: 'race', locked: false },
+  arcade: { overlay: { type: 'garage', returnTo: 'arcade', arcadeReturn: { type: 'arcade' }, car: 'red' },
+    initial: 'race', locked: false },
+  cup: { overlay: { type: 'garage', returnTo: 'cup' }, initial: undefined, locked: true },
+  pause: { overlay: { type: 'garage', returnTo: 'pause' }, initial: undefined, locked: false },
+  results: { overlay: { type: 'garage', returnTo: 'results' }, initial: undefined, locked: true },
+} satisfies { [K in Garage['returnTo']]: GarageCase & { overlay: { returnTo: K } } }
+
+const cases: GarageCase[] = [
+  ...Object.values(entries),
+  { overlay: { ...entries.nearby.overlay, nearbyDrift: true }, initial: 'drift', locked: false },
+  { overlay: { ...entries.nearby.overlay, nearbyDrift: true, stockCup: true }, initial: undefined, locked: true },
+  { overlay: { ...entries.cup.overlay, stockCup: true }, initial: undefined, locked: true },
+  { overlay: { ...entries.cup.overlay, tunedCup: true }, initial: undefined, locked: true },
+]
+
+it.each(cases)('renders Garage controls for $overlay', ({ overlay, initial, locked }) => {
   const state = { ...menuState(), driftAvailable: true as const }
-  const drift = { type: 'garage', returnTo: 'drift', editor: { type: 'drift' } } as const
-  expect(garageDriftOptions(state, drift)?.initial).toBe('drift')
-  const nearby = { type: 'garage', returnTo: 'nearby', nearbyDrift: true } as const
-  expect(garageDriftOptions(state, nearby)?.initial).toBe('drift')
-  expect(garageDriftOptions(state, { ...nearby, stockCup: true })).toBeUndefined()
-  const arcade = { type: 'garage', returnTo: 'arcade', arcadeReturn: { type: 'arcade' }, car: 'red' } as const
-  expect(garageDriftOptions(state, arcade)?.initial).toBe('race')
-  for (const returnTo of ['race-setup', 'home', 'nearby'] as const) {
-    expect(garageDriftOptions(state, { type: 'garage', returnTo })?.initial).toBe('race')
-  }
-  for (const returnTo of ['cup', 'pause', 'results'] as const) {
-    expect(garageDriftOptions(state, { type: 'garage', returnTo })).toBeUndefined()
-  }
-  expect(garageDriftOptions({ ...state, driftAvailable: undefined }, drift)).toBeUndefined()
+  const drift = garageDriftOptions(state, overlay)
+  expect(drift?.initial).toBe(initial)
+  const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save: vi.fn() },
+    { drift, rematch: garageRematchMode(overlay) })
+  // Results omits both arrows. Cup preparation keeps them hidden.
+  const arrows = modal.querySelectorAll('[data-action="garage-next"]:not([hidden]), [data-action="garage-previous"]:not([hidden])')
+  expect(arrows).toHaveLength(locked ? 0 : 2)
+  const driftTab = modal.querySelector('[data-action="garage-tune-drift"]')
+  if (initial) {
+    expect(driftTab?.getAttribute('aria-pressed')).toBe(String(initial === 'drift'))
+    expect(modal.querySelector('[data-action="garage-tune-race"]')?.getAttribute('aria-pressed')).toBe(String(initial === 'race'))
+  } else expect(driftTab).toBeNull()
+  if (overlay.stockCup) expect(modal.querySelector('[data-action="garage-minus-braking"]')).toBeNull()
+})
+
+it('keeps Drift controls unavailable without a Drift profile', () => {
+  expect(garageDriftOptions({ ...menuState(), driftAvailable: undefined }, entries.drift.overlay)).toBeUndefined()
 })

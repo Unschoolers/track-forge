@@ -1,3 +1,4 @@
+import { expectRaceTuning } from '../fixtures/garageTuningContract'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { AppController } from '@/application/appController'
 import type { Preferences } from '@/application/ports/storage'
@@ -77,6 +78,7 @@ it('starts at the preceding checkpoint and isolates the timed sector through ret
   expect(session.snapshot()).toMatchObject({ setup: { sectorPractice: { gate: 2, source }, car: source.car,
     mode: 'time-trial', laps: 1, playerTuning: source.playerTuning, weather: 'snowstorm', lighting: 'night' }, result: null,
     state: { vehicles: [{ player: true, speed: 0 }] } })
+  expectRaceTuning(session.snapshot(), source.car, requireFixture(source.playerTuning))
   expect(Math.abs(playerX(session) - start.x)).toBeLessThan(35)
   const runId = session.snapshot().runId
   const practice = driveToFinish(session)
