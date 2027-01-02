@@ -1,6 +1,7 @@
 import type {
   FeedbackEvent,
   FeedbackPort,
+  HornDirection,
   UiSound,
 } from '@/application/ports/feedback'
 import type { CarId, SurfaceId } from '@/domain/model'
@@ -25,6 +26,90 @@ const SHIFT_RATE = { blue: 1, red: 1.12, green: .96, yellow: .82 }
 const CHAIN_WARNING = { seconds: 0.068, pitch: 1550, resonance: 1.2, gain: 0.065, endGain: 0.001 }
 const JUMP_LANDING = { compressionGain: 0.06, decaySeconds: 0.055, tirePitchDrop: 210 }
 
+const END_GAIN = .0001
+const HORN_DURATION = .23
+const HORN = {
+  voices: [
+    { frequency: 405, duration: HORN_DURATION, type: 'sawtooth' },
+    { frequency: 510, duration: HORN_DURATION, type: 'triangle' },
+  ],
+  gain: .042,
+  stereoBias: .35,
+  cutoff: { front: 9_000, rear: 650 },
+} as const
+
+interface Tone {
+  readonly frequency: number
+  readonly duration: number
+  readonly type: OscillatorType
+}
+
+function scheduleTone(context: AudioContext, output: AudioNode, tone: Tone, volume: number, startsAt: number) {
+  const oscillator = context.createOscillator()
+  const gain = context.createGain()
+  oscillator.frequency.value = tone.frequency
+  oscillator.type = tone.type
+  const endsAt = startsAt + tone.duration
+  gain.gain.setValueAtTime(volume, startsAt)
+  gain.gain.exponentialRampToValueAtTime(END_GAIN, endsAt)
+  oscillator.connect(gain).connect(output)
+  oscillator.start(startsAt)
+  oscillator.stop(endsAt)
+  return { oscillator, gain }
+}
+
+function startSpatialHorn(
+  context: AudioContext,
+  output: AudioNode,
+  direction: HornDirection,
+  volume: number,
+  onEnd: (stop: () => void) => void,
+): () => void {
+  const panner = context.createPanner()
+  panner.panningModel = 'HRTF'
+  panner.positionX.value = direction.right
+  panner.positionZ.value = -direction.forward
+  // The horn event already carries the distance fade.
+  panner.rolloffFactor = 0
+
+  const filter = context.createBiquadFilter()
+  filter.type = 'lowpass'
+  // Rearward horns also lose brightness on speakers that sum the stereo output.
+  const rear = Math.max(0, -direction.forward)
+  filter.frequency.value = HORN.cutoff.front * (HORN.cutoff.rear / HORN.cutoff.front) ** rear
+  // Short horns can finish while the browser is still loading the HRTF data.
+  // Preserve the initial bearing even if the 3D stage starts out centered.
+  const balance = context.createStereoPanner()
+  balance.pan.value = direction.right * HORN.stereoBias
+  filter.connect(panner).connect(balance).connect(output)
+
+  const startsAt = context.currentTime
+  const voices = HORN.voices.map(tone => scheduleTone(context, filter, tone, volume, startsAt))
+  let remaining = voices.length
+  const release = () => {
+    for (const { oscillator, gain } of voices) {
+      oscillator.onended = null
+      oscillator.disconnect()
+      gain.disconnect()
+    }
+    filter.disconnect()
+    panner.disconnect()
+    balance.disconnect()
+    onEnd(stop)
+  }
+  const stop = () => {
+    for (const { oscillator } of voices) oscillator.stop()
+    release()
+  }
+  for (const { oscillator } of voices) {
+    oscillator.onended = () => {
+      remaining -= 1
+      if (remaining === 0) release()
+    }
+  }
+  return stop
+}
+
 interface MusicMix {
   duck(cue: string): void
   clearDuck(): void
@@ -44,6 +129,7 @@ export interface ToneSink {
     type: OscillatorType,
     delaySeconds?: number,
   ): void
+  playSpatialHorn?(direction: HornDirection, volume: number): void
   playLanding(strength: number, jump?: true): void
   playConeHit?(strength: number): void
   playBoostIgnition?(): void
@@ -90,6 +176,7 @@ export class BrowserToneSink implements ToneSink {
   private rival: EngineLoop | undefined
   private rivalSince = -Infinity
   private rivalPan: StereoPannerNode | undefined
+  private readonly activeHorns = new Set<() => void>()
 
   get muted(): boolean {
     return !this.foreground || this.volume === 0
@@ -222,16 +309,20 @@ export class BrowserToneSink implements ToneSink {
     const context = this.context
     const output = this.output
     if (!context || !output) return
-    const oscillator = context.createOscillator()
-    const gain = context.createGain()
-    oscillator.frequency.value = frequency
-    oscillator.type = type
     const startsAt = context.currentTime + Math.max(0, delaySeconds)
-    gain.gain.setValueAtTime(volume, startsAt)
-    gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + duration)
-    oscillator.connect(gain).connect(output)
-    oscillator.start(startsAt)
-    oscillator.stop(startsAt + duration)
+    scheduleTone(context, output, { frequency, duration, type }, volume, startsAt)
+  }
+
+  playSpatialHorn(direction: HornDirection, volume: number): void {
+    const context = this.context
+    const output = this.output
+    if (!context || !output) return
+    const stop = startSpatialHorn(context, output, direction, volume, release => this.activeHorns.delete(release))
+    this.activeHorns.add(stop)
+  }
+
+  private stopSpatialHorns(): void {
+    for (const stop of this.activeHorns) stop()
   }
 
   playBoostIgnition(): void {
@@ -452,6 +543,7 @@ export class BrowserToneSink implements ToneSink {
   silenceContinuous(): void {
     const context = this.context
     if (!context) return
+    this.stopSpatialHorns()
     this.layers?.reset()
     this.samples?.silence()
     this.music?.clearDuck()
@@ -471,6 +563,7 @@ export class BrowserToneSink implements ToneSink {
   }
 
   destroy(): void {
+    this.stopSpatialHorns()
     this.samples?.destroy()
     this.samples = undefined
     this.layers = undefined
@@ -556,12 +649,14 @@ function playImpact(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'landi
   else sink.playLanding(event.strength)
 }
 
-const HORN = { low: 405, high: 510, duration: .23, gain: .042 }
-function playHorn(sink: ToneSink, volume: number) {
-  const gain = HORN.gain * Math.min(1, Math.max(0, volume))
+function playHorn(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'horn' }>): void {
+  const gain = HORN.gain * Math.min(1, Math.max(0, event.volume))
   if (!(gain > 0)) return
-  sink.play(HORN.low, HORN.duration, gain, 'sawtooth')
-  sink.play(HORN.high, HORN.duration, gain, 'triangle')
+  if (event.direction && sink.playSpatialHorn) {
+    sink.playSpatialHorn(event.direction, gain)
+    return
+  }
+  for (const { frequency, duration, type } of HORN.voices) sink.play(frequency, duration, gain, type)
 }
 
 function playOneShot(
@@ -606,7 +701,7 @@ export class WebAudioAdapter implements FeedbackPort {
   handle(event: FeedbackEvent): void {
     if (!this.enabled || !this.unlocked || !this.sink || this.sink.muted) return
     switch (event.type) {
-      case 'horn': playHorn(this.sink, event.volume); break
+      case 'horn': playHorn(this.sink, event); break
       case 'engine':
         this.sink.setBoost?.(event.boost)
         this.sink.setEngine(event.car, event.speedRatio, event.throttle, event.cornering)

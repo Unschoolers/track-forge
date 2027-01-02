@@ -6,8 +6,9 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 
-const { sceneStart, sceneStop, isActive, wake, isSleeping, onBoot, draw } = vi.hoisted(() => ({
+const { getScene, sceneStart, sceneStop, isActive, wake, isSleeping, onBoot, draw } = vi.hoisted(() => ({
   isActive: vi.fn(() => true),
+  getScene: vi.fn(() => ({ cameras: { main: { rotation: .75 } } })),
   onBoot: vi.fn<(game: FrameLimitedGame) => void>(),
   draw: vi.fn(),
   wake: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('phaser', () => ({
       isRunning = true
       loop = { rawDelta: 16 }
       events = { emit: vi.fn() }
-      scene = { start: sceneStart, stop: sceneStop, isActive, wake, isSleeping, update: vi.fn() }
+      scene = { getScene, start: sceneStart, stop: sceneStop, isActive, wake, isSleeping, update: vi.fn() }
       canvas = document.createElement('canvas')
       renderer = { on: vi.fn(), off: vi.fn(), snapshotState: {} }
       scale = { width: 0, height: 0, resize: vi.fn() }
@@ -86,6 +87,17 @@ describe('PhaserSceneHost', () => {
     }
     return { game, draws }
   }
+
+  it('reads the displayed camera rotation only while the race scene is active', () => {
+    const { host } = fixture()
+    host.start('race')
+    try {
+      isActive.mockReturnValueOnce(false)
+      expect(host.raceCameraRotation()).toBeUndefined()
+      expect(host.raceCameraRotation()).toBe(.75)
+      expect(getScene).toHaveBeenCalledExactlyOnceWith('RaceScene')
+    } finally { host.destroy() }
+  })
 
   it('holds Home and local pause, keeping the editor, Nearby and unpaused sessions live', () => {
     const { host, app, round } = fixture()

@@ -1,6 +1,7 @@
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
+import type { UiRuntime } from '../uiHostPorts'
 import { HORN_COOLDOWN_MS } from '@/application/multiplayer/nearbyParty'
-import type { FeedbackPort } from '@/application/ports/feedback'
+import { nearbyHorn } from '@/presentation/nearbyHorn'
 import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { outlineIcon } from '../components/outlineIcon'
 import { button, element } from '../dom'
@@ -8,22 +9,20 @@ import { raceActionButton, setDisabledIfChanged, setHiddenIfChanged, setTextIfCh
 import { paintIcon, paintPanel } from './paintPanel'
 
 const HORN_PATH = 'M3 9h4l9-5v16l-9-5H3z M7 9v6 M19 9q3 3 0 6 M21 6q5 6 0 12'
-const HEARING_RADIUS = 850
-const MIN_VOLUME = .18
-
-export interface DrivingAudio {
-  feedback: FeedbackPort
-  nearby?: NearbyRace | undefined
+export type DrivingAudio = Pick<UiRuntime, 'feedback' | 'raceCameraRotation'> & {
+  readonly nearby?: Pick<NearbyRace, 'party' | 'localSlot' | 'partyPose'> | undefined
 }
 
 function hornControl(session: RaceSessionPort, audio: DrivingAudio) {
   const room = session.snapshot().setup?.mode === 'nearby' ? audio.nearby : undefined
   let next = 0
   function sound(slot?: number) {
-    const car = session.snapshot().state?.vehicles[0]
-    const peer = room && slot !== undefined && slot !== room.localSlot() ? room.partyPose(slot) : undefined
-    const range = peer && car ? Math.hypot(car.x - peer.x, car.y - peer.y) : 0
-    audio.feedback.handle({ type: 'horn', volume: Math.max(MIN_VOLUME, 1 - range / HEARING_RADIUS) })
+    if (!room || slot === undefined || slot === room.localSlot()) {
+      audio.feedback.handle({ type: 'horn', volume: 1 })
+      return
+    }
+    const listener = session.snapshot().state?.vehicles[0]
+    audio.feedback.handle(nearbyHorn(listener, room.partyPose(slot), audio.raceCameraRotation?.()))
   }
   function activate() {
     const now = performance.now()

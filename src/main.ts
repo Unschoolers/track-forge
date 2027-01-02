@@ -289,6 +289,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
   raceControls,
   feedback,
   frameDiagnostics: captureRacePerformance,
+  raceCameraRotation: () => sceneHost.raceCameraRotation(),
   geometry,
   editorViewport: {
     camera: () => sceneHost.editorCameraSnapshot(),
