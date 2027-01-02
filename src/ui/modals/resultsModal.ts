@@ -322,20 +322,29 @@ function canSubmitRanked(status: RankedRunStatus): boolean {
   return status.kind === 'ready' || (status.kind === 'failed' && status.retryable)
 }
 
+const MICROS_PER_SECOND = 1_000_000
+
+function rankedResultMessage(status: RankedRunStatus): string {
+  switch (status.kind) {
+    case 'verified': return `Server verified · ${formatRaceTime(status.receipt.timeMicros / MICROS_PER_SECOND)}`
+    case 'saving': return 'Saving your replay. Stay here until it’s saved.'
+    case 'queued': return 'Replay saved on this device. Verification will retry automatically.'
+    case 'submitting': return 'Verifying replay on the server…'
+    case 'failed': return status.saved ? `Replay saved on this device. ${status.message}` : `Not verified · ${status.message}`
+    default: return 'Ready to submit your exact race replay.'
+  }
+}
+
 function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
   const status = actions.ranked
   if (!status || status.kind === 'idle' || status.kind === 'issuing' || status.kind === 'running') return
   const region = element('div', 'ranked-result-status')
-  const text = status.kind === 'verified' ? `Server verified · ${formatRaceTime(status.receipt.timeMicros / 1_000_000)}`
-    : status.kind === 'submitting' ? 'Verifying replay on the server…'
-    : status.kind === 'failed' ? `Not verified · ${status.message}`
-    : 'Ready to submit your exact race replay.'
-  const message = statusText('modal-subtitle', text)
+  const message = statusText('modal-subtitle', rankedResultMessage(status))
   region.append(element('h3', 'results-heading', 'Ranked time trial'), message)
   if (actions.submitRanked && canSubmitRanked(status)) {
     region.append(button(status.kind === 'ready' ? 'Submit ranked time' : 'Retry verification', 'results-submit-ranked', actions.submitRanked, 'button'))
   }
-  if (status.kind !== 'verified') region.append(element('p', 'modal-subtitle', 'Leaving or restarting discards this proof.'))
+  if (status.kind === 'ready') region.append(element('p', 'modal-subtitle', 'Leaving or restarting discards this proof.'))
   region.append(element('p', 'modal-subtitle', 'Other actions are casual.'))
   frame.body.append(region)
 }
@@ -370,7 +379,9 @@ function appendSoloActions(frame: ModalFrame, result: RaceResult, actions: Resul
     } else if (key === 'retry') primary.append(control)
     else more.append(control)
   }
-  const retry = button('RETRY', 'retry-race', actions.retry)
+  const retry = button(actions.ranked ? 'RACE AGAIN' : 'RETRY', 'retry-race', actions.retry)
+  home.disabled = actions.ranked?.kind === 'saving'
+  retry.disabled = home.disabled
   retry.prepend(createRaceIcon('restart', 'result-icon'))
   place(retry, 'retry')
   if (share) place(button('SEND BACK MY TIME', 'share-challenge-result', share), 'share')

@@ -1,3 +1,4 @@
+import type { RankedRecovery } from '@/application/progression/rankedProofDelivery'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { MarketplaceRaceCandidate } from '@/application/library/trackLibraryTransactions'
@@ -6,6 +7,7 @@ import { RankedRaceFlow, type RankedRunStatus } from './rankedRaceFlow'
 
 interface RankedGameDependencies {
   readonly cloudProgress: CloudProgressPort | undefined
+  readonly recovery?: RankedRecovery
   readonly raceSession: RaceSessionPort
   readonly snapshot: () => AppSnapshot
   readonly update: (state: AppSnapshot) => void
@@ -19,7 +21,7 @@ export class RankedGameCoordinator {
 
   constructor(private readonly dependencies: RankedGameDependencies) {
     const cloud = dependencies.cloudProgress
-    this.rankedFlow = cloud ? new RankedRaceFlow(cloud, dependencies.raceSession, status => this.onRankedStatus(status)) : undefined
+    this.rankedFlow = cloud ? new RankedRaceFlow(cloud, dependencies.raceSession, status => this.onRankedStatus(status), dependencies.recovery) : undefined
   }
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
@@ -31,6 +33,10 @@ export class RankedGameCoordinator {
   observe(snapshot: RaceSessionSnapshot): void {
     this.rankedFlow?.observe(snapshot)
   }
+
+  retryPending(): void { this.rankedFlow?.retryPending() }
+
+  destroy(): void { this.rankedFlow?.destroy() }
 
   cancel(): void {
     this.rankedFlow?.cancel(false)

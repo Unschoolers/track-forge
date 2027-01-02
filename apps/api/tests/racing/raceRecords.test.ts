@@ -89,6 +89,34 @@ it('preserves the old best when ghost or metadata persistence fails', async () =
   expect(await service.commit(race(39, 'server-session-0002'), now)).toMatchObject({ improved: true })
 })
 
+it.each(['create', 'replace'] as const)('recovers the same verified result when the best pointer %s acknowledgement is lost', async operation => {
+  const { service, rows, blobs, create, replace } = fixture()
+  const candidate = race(39, 'server-session-0002')
+  if (operation === 'replace') {
+    await service.commit(race(42), now)
+    const write = replace.getMockImplementation()
+    if (!write) throw new Error('Missing replacement implementation.')
+    replace.mockImplementationOnce(async (record, etag) => {
+      if (!await write(record, etag)) throw new Error('Expected best pointer CAS to succeed.')
+      throw new Error('Best pointer acknowledgement lost.')
+    })
+  } else {
+    const write = create.getMockImplementation()
+    if (!write) throw new Error('Missing creation implementation.')
+    create.mockImplementationOnce(async record => {
+      if (!await write(record)) throw new Error('Expected best pointer creation to succeed.')
+      throw new Error('Best pointer acknowledgement lost.')
+    })
+  }
+  await expect(service.commit(candidate, now)).rejects.toThrow('Best pointer acknowledgement lost.')
+  const persisted = [...rows.values()][0]
+  await expect(service.commit(candidate, now)).resolves.toMatchObject({ improved: false, best: { time: 39 } })
+  expect([...rows.values()]).toEqual([persisted])
+  expect(blobs.size).toBe(operation === 'replace' ? 2 : 1)
+  expect(create).toHaveBeenCalledOnce()
+  expect(replace).toHaveBeenCalledTimes(operation === 'replace' ? 1 : 0)
+})
+
 it('detects corrupted ghosts and invalid verifier output', async () => {
   const { service, blobs } = fixture()
   await service.commit(race(42), now)

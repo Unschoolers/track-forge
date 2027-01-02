@@ -66,6 +66,9 @@ export class AppController {
     this.driver = this.createDriverFlow()
     this.mastery = this.createMasteryRecommendations()
     this.ranked = new RankedGameCoordinator({
+      ...(dependencies.rankedProofStore ? { recovery: {
+        store: dependencies.rankedProofStore, online: dependencies.isOnline ?? (() => true),
+      } } : {}),
       cloudProgress: dependencies.cloudProgress,
       raceSession: dependencies.raceSession,
       ...stateAccess,
@@ -247,7 +250,7 @@ export class AppController {
   destroy(): void {
     this.destroyed = true
     this.unsubscribeRehearsal?.()
-    this.ranked.cancel()
+    this.ranked.destroy()
     this.driver.destroy()
     this.race.soloDrift.destroy()
     this.transactions.destroy()
@@ -318,6 +321,7 @@ export class AppController {
   retryCareerFinish(): void {
     this.driver.retryPending()
     this.race.soloDrift.retryPending()
+    this.ranked.retryPending()
   }
 
   private createMasteryRecommendations(): MasteryRecommendations {

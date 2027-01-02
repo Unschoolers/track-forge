@@ -2,9 +2,9 @@ import type { Track, CarId } from '@/domain/model'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { personalHash, type CloudProgressPort } from '@/application/progression/cloudProgress'
-import { CloudHttpError } from '@/application/progression/cloudHttp'
-import { RankedProofFailure } from '@/application/progression/rankedProofFailure'
-import type { RankedRaceTicket, RankedRaceReceipt } from '@/application/progression/rankedRaceTransport'
+import { RankedProofDelivery, type DeliveryStatus, type RankedRecovery } from '@/application/progression/rankedProofDelivery'
+import { rankedFailureMessage } from '@/application/progression/rankedProofRetry'
+import type { RankedRaceTicket } from '@/application/progression/rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { RaceSessionPort, RaceSessionSnapshot } from './raceSession'
 import { isRaceTestDrive } from './raceSessionTypes'
@@ -15,9 +15,7 @@ export type RankedRunStatus =
   | { readonly kind: 'issuing' }
   | { readonly kind: 'running' }
   | { readonly kind: 'ready' }
-  | { readonly kind: 'submitting' }
-  | { readonly kind: 'verified'; readonly receipt: RankedRaceReceipt }
-  | { readonly kind: 'failed'; readonly message: string; readonly retryable: boolean }
+  | DeliveryStatus
 
 type ActiveRun = {
   readonly ticket: RankedRaceTicket
@@ -26,7 +24,7 @@ type ActiveRun = {
   readonly controls?: readonly ReplayControl[]
   readonly originalContent?: string
 }
-type Cloud = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'issueRankedRace' | 'submitRankedRace' |
+type Cloud = Pick<CloudProgressPort, 'rehearsalKey' | 'snapshot' | 'accountEpoch' | 'issueRankedRace' | 'submitRankedRace' |
   'issueOwnedGhostRace' | 'submitOwnedGhostRace' | 'backupTrack'>
 type Session = Pick<RaceSessionPort, 'snapshot' | 'startProofCapture' | 'proofCaptureResult'>
 interface CaptureSource {
@@ -35,26 +33,28 @@ interface CaptureSource {
   readonly owned: boolean
 }
 
-function retryableSubmission(error: unknown): boolean {
-  if (!(error instanceof CloudHttpError)) return false
-  if (error.cause instanceof RankedProofFailure) return error.cause.retryable
-  return ['network', 'timeout', 'server', 'throttled', 'invalid-payload'].includes(error.category)
-}
-function message(error: unknown): string {
-  if (error instanceof CloudHttpError && error.cause instanceof RankedProofFailure) return error.cause.message
-  return error instanceof Error ? error.message : 'Ranked racing is unavailable.'
-}
-
-/** One transient ranked run at a time. The application supplies the current
- * navigation fence and calls observe after a physics snapshot. No background
- * submissions, reward grants or persisted ranked tickets. */
+/** The visible run is transient. Only an explicit submission transfers
+ * the proof to account-scoped delivery, which survives leaving results. */
 export class RankedRaceFlow {
   private status: RankedRunStatus = { kind: 'idle' }
   private operation: AbortController | undefined
   private active: ActiveRun | undefined
+  private readonly delivery: RankedProofDelivery
 
   constructor(private readonly cloud: Cloud, private readonly session: Session,
-    private readonly changed: (status: RankedRunStatus) => void) {}
+    private readonly changed: (status: RankedRunStatus) => void, recovery?: RankedRecovery) {
+    this.delivery = new RankedProofDelivery(cloud, (ticket, status) => {
+      const active = this.active
+      if (active?.ticket.session.sessionId === ticket.session.sessionId && this.matches(active, this.session.snapshot())) this.publish(status)
+    }, recovery)
+  }
+
+  retryPending(): void { this.delivery.resume() }
+
+  destroy(): void {
+    this.delivery.destroy()
+    this.cancel(false)
+  }
 
   snapshot(): RankedRunStatus { return this.status }
 
@@ -106,8 +106,7 @@ export class RankedRaceFlow {
     return { issue, start }
   }
 
-  private async beginCapture({ track, source, owned }: CaptureSource, car: CarId, isCurrent: () => boolean,
-    prepare: (owner: string, current: () => boolean) => Promise<RankedPublication>): Promise<void> {
+  private openCapture(owned: boolean, isCurrent: () => boolean) {
     if (this.operation || this.active) throw new Error('Another ranked race is active.')
     const { issue, start } = this.capturePorts(owned)
     const owner = this.cloud.snapshot()?.userId
@@ -118,6 +117,18 @@ export class RankedRaceFlow {
     this.publish({ kind: 'issuing' })
     const current = () => this.operation === operation && !operation.signal.aborted &&
       this.cloud.snapshot()?.userId === owner && this.cloud.accountEpoch?.() === epoch && isCurrent()
+    return { owner, epoch, operation, current, issue, start }
+  }
+
+  private finishIssuing(operation: AbortController): void {
+    if (this.operation !== operation) return
+    this.operation = undefined
+    if (this.status.kind === 'issuing') this.publish({ kind: 'idle' })
+  }
+
+  private async beginCapture({ track, source, owned }: CaptureSource, car: CarId, isCurrent: () => boolean,
+    prepare: (owner: string, current: () => boolean) => Promise<RankedPublication>): Promise<void> {
+    const { owner, epoch, operation, current, issue, start } = this.openCapture(owned, isCurrent)
     try {
       const publication = await prepare(owner, current)
       if (!current()) return
@@ -134,12 +145,9 @@ export class RankedRaceFlow {
       this.active = { ticket, runId, track, ...(owned ? { originalContent: source } : {}) }
       this.publish({ kind: 'running' })
     } catch (error) {
-      if (current()) this.publish({ kind: 'failed', message: message(error), retryable: false })
+      if (current()) this.publish({ kind: 'failed', message: rankedFailureMessage(error), retryable: false })
     } finally {
-      if (this.operation === operation) {
-        this.operation = undefined
-        if (this.status.kind === 'issuing') this.publish({ kind: 'idle' })
-      }
+      this.finishIssuing(operation)
     }
   }
 
@@ -162,23 +170,7 @@ export class RankedRaceFlow {
     if (!active?.controls || this.operation ||
         (this.status.kind !== 'ready' && !(this.status.kind === 'failed' && this.status.retryable))) return
     if (!this.matches(active, this.session.snapshot())) { this.cancel(); return }
-    const submit = active.ticket.scope === 'owned' ? this.cloud.submitOwnedGhostRace : this.cloud.submitRankedRace
-    if (!submit) throw new Error('Ranked submission unavailable.')
-    const operation = new AbortController()
-    this.operation = operation
-    this.publish({ kind: 'submitting' })
-    const current = () => this.operation === operation && this.matches(active, this.session.snapshot())
-    try {
-      const receipt = await submit.call(this.cloud, active.ticket, active.controls, operation.signal)
-      if (current()) this.publish({ kind: 'verified', receipt })
-    } catch (error) {
-      if (current()) this.publish({ kind: 'failed', message: message(error), retryable: retryableSubmission(error) })
-    } finally {
-      if (this.operation === operation) {
-        this.operation = undefined
-        if (this.snapshot().kind === 'submitting') this.cancel()
-      }
-    }
+    await this.delivery.submit(active.ticket, active.controls)
   }
 
   private matches(active: ActiveRun, race: RaceSessionSnapshot): boolean {

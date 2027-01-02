@@ -1,3 +1,4 @@
+import { RankedProofTiming } from '../../src/racing/rankedProofTiming.js'
 import { expect, it, vi } from 'vitest'
 import { HttpError } from '../../src/http/httpError.js'
 import { PublicRankedRace } from '../../src/racing/publicRankedRace.js'
@@ -32,13 +33,15 @@ function verified(request: ReplayWorkerRequest): VerifiedProof {
 function fixture() {
   let row: { ledger: RaceProofLedger; etag: string } | null = null
   let version = 0, time = started
+  const persist: RaceProofLedgerStore['write'] = async (ledger, etag) => {
+    if (row?.etag !== etag) return false
+    row = { ledger: structuredClone(ledger), etag: String(++version) }
+    return true
+  }
+  const write = vi.fn(persist)
   const store: RaceProofLedgerStore = {
     async read(userId) { return structuredClone(row?.ledger.userId === userId ? row : null) },
-    async write(ledger, etag) {
-      if (row?.etag !== etag) return false
-      row = { ledger: structuredClone(ledger), etag: String(++version) }
-      return true
-    },
+    write,
   }
   const sessions = new RaceProofSessions(store)
   const authorize = vi.fn(async () => ({ content }))
@@ -47,7 +50,8 @@ function fixture() {
   const commit = vi.fn(async (_result: VerifiedProof, _now: number) => {})
   const createSession = vi.fn(async () => session)
   const service = new PublicRankedRace({ sessions, authorize, workers, commit, createSession, now: () => time })
-  return { service, sessions, authorize, verify, workers, commit, createSession, setTime: (next: number) => { time = next } }
+  return { service, sessions, authorize, verify, workers, commit, createSession, write, persist,
+    readLedger: () => row?.ledger, setTime: (next: number) => { time = next } }
 }
 
 it('authorizes before issuing and commits only the worker result; a retry reads its receipt', async () => {
@@ -56,13 +60,18 @@ it('authorizes before issuing and commits only the worker result; a retry reads 
   expect(issued).not.toHaveProperty('userId')
   expect(createSession).toHaveBeenCalledWith('111', trackId, revision, { car: 'blue', laps: 1 }, started)
   setTime(started + 3000)
-  const receipt = await service.submit('111', session.sessionId, raw)
+  const timing = new RankedProofTiming()
+  const receipt = await service.submit('111', session.sessionId, raw, timing)
+  const stages = timing.headers()['Server-Timing'].split(', ').map(part => part.split(';')[0])
+  expect(stages.sort()).toEqual(['ranked-authorize', 'ranked-claim', 'ranked-ledger', 'ranked-save', 'ranked-slot', 'ranked-verify'])
   const result = verified({ session, userId: '111', content, raw, receivedAt: started + 3000 })
   expect(receipt).toEqual({ leaderboardId: leaderboardIdentity(result.category), timeMicros: 2_000_000 })
   expect(commit).toHaveBeenCalledExactlyOnceWith(result, started + 3000)
   expect(authorize).toHaveBeenCalledTimes(2)
   setTime(started + 4000)
-  expect(await service.submit('111', session.sessionId, raw)).toEqual(receipt)
+  const duplicate = new RankedProofTiming()
+  expect(await service.submit('111', session.sessionId, raw, duplicate)).toEqual(receipt)
+  expect(duplicate.headers()['Server-Timing']).toMatch(/^ranked-ledger;dur=\d+$/)
   expect(verify).toHaveBeenCalledTimes(1)
   expect(commit).toHaveBeenCalledTimes(1)
 })
@@ -91,6 +100,41 @@ it('keeps the original receipt timestamp across transient commit failure and ret
   expect(commit.mock.calls[0]?.[0]).toEqual(commit.mock.calls[1]?.[0])
 })
 
+it('returns the existing receipt after its confirmed write loses the response', async () => {
+  const { service, commit, verify, write, persist, readLedger, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(started + 3000)
+  write.mockImplementationOnce(persist).mockImplementationOnce(async (ledger, etag) => {
+    if (!await persist(ledger, etag)) throw new Error('Expected receipt CAS to succeed.')
+    throw new Error('Receipt acknowledgement lost.')
+  })
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toThrow('Receipt acknowledgement lost.')
+  const saved = readLedger()?.entries[0]?.submission
+  expect(saved?.attempts).toBe(1)
+  setTime(started + 4000)
+  await expect(service.submit('111', session.sessionId, raw)).resolves.toEqual(saved?.receipt)
+  expect(verify).toHaveBeenCalledOnce()
+  expect(commit).toHaveBeenCalledOnce()
+  expect(write).toHaveBeenCalledTimes(3)
+})
+
+it('does not verify an ambiguous claim and recovers the same tape after its lease expires', async () => {
+  const { service, commit, verify, write, persist, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(started + 3000)
+  write.mockImplementationOnce(async (ledger, etag) => {
+    if (!await persist(ledger, etag)) throw new Error('Expected claim CAS to succeed.')
+    throw new Error('Claim acknowledgement lost.')
+  })
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toThrow('Claim acknowledgement lost.')
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ reason: 'verification-in-progress' })
+  expect(verify).not.toHaveBeenCalled()
+  setTime(started + 63_000)
+  await expect(service.submit('111', session.sessionId, raw)).resolves.toMatchObject({ timeMicros: 2_000_000 })
+  expect(verify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ receivedAt: started + 3000 }))
+  expect(commit).toHaveBeenCalledOnce()
+})
+
 it('reports temporary worker throttling while the same proof is still eligible and expiry after its lease ends', async () => {
   const { service, verify, commit, setTime } = fixture()
   await service.issue('111', trackId, revision, 'blue')
@@ -106,26 +150,123 @@ it('reports temporary worker throttling while the same proof is still eligible a
 })
 
 it('leaves the ranked proof unclaimed when direct replay jobs fill the pool', async () => {
-  const { service, sessions, workers, verify, authorize, setTime } = fixture()
+  const { service, workers, verify, authorize, write, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(session.expiresAt - 2000)
+  const release = Promise.withResolvers<VerifiedProof>()
+  verify.mockReturnValueOnce(release.promise).mockReturnValueOnce(release.promise)
+  const input = { session, userId: '111', content, raw, receivedAt: session.expiresAt - 2000 }
+  const direct = [workers.verify(input), workers.verify(input)]
+  try {
+    await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 429, reason: 'verification-busy' })
+    expect(write).toHaveBeenCalledOnce()
+    expect(authorize).toHaveBeenCalledTimes(2)
+  } finally {
+    release.resolve(verified(input))
+    await Promise.all(direct)
+  }
+  setTime(session.expiresAt - 1000)
+  await expect(service.submit('111', session.sessionId, raw)).resolves.toMatchObject({ timeMicros: 2_000_000 })
+  expect(verify).toHaveBeenLastCalledWith({ ...input, receivedAt: session.expiresAt - 1000 })
+})
+
+it('serves an exact completed receipt even when both replay slots are busy', async () => {
+  const { service, workers, verify, authorize, commit, write, setTime } = fixture()
   await service.issue('111', trackId, revision, 'blue')
   setTime(started + 3000)
-  const claim = vi.spyOn(sessions, 'claim')
+  const receipt = await service.submit('111', session.sessionId, raw)
   const release = Promise.withResolvers<VerifiedProof>()
   verify.mockReturnValueOnce(release.promise).mockReturnValueOnce(release.promise)
   const input = { session, userId: '111', content, raw, receivedAt: started + 3000 }
   const direct = [workers.verify(input), workers.verify(input)]
   try {
-    await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 429, reason: 'verification-busy' })
-    expect(claim).not.toHaveBeenCalled()
-    expect(authorize).toHaveBeenCalledTimes(1)
+    setTime(session.expiresAt + 1000)
+    await expect(service.submit('111', session.sessionId, raw)).resolves.toEqual(receipt)
+    await expect(service.submit('111', session.sessionId, raw.replace('120', '121')))
+      .rejects.toMatchObject({ status: 409, reason: 'proof-mismatch' })
+    expect(authorize).toHaveBeenCalledTimes(2)
+    expect(commit).toHaveBeenCalledOnce()
+    expect(write).toHaveBeenCalledTimes(3)
+    expect(verify).toHaveBeenCalledTimes(3)
   } finally {
     release.resolve(verified(input))
     await Promise.all(direct)
   }
-  setTime(started + 4000)
-  await expect(service.submit('111', session.sessionId, raw)).resolves.toMatchObject({ timeMicros: 2_000_000 })
-  expect(claim).toHaveBeenCalledExactlyOnceWith('111', session.sessionId, raw, started + 4000)
-  expect(verify).toHaveBeenLastCalledWith({ ...input, receivedAt: started + 4000 })
+})
+
+it('keeps verifier slots available during authorization and honors a proof received before expiry', async () => {
+  const { service, workers, verify, authorize, readLedger, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  const receivedAt = session.expiresAt - 2000
+  setTime(receivedAt)
+  const authEntered = Promise.withResolvers<void>()
+  const auth = Promise.withResolvers<{ content: string }>()
+  authorize.mockImplementationOnce(() => { authEntered.resolve(); return auth.promise })
+  const ranked = service.submit('111', session.sessionId, raw)
+  await authEntered.promise
+  const release = Promise.withResolvers<VerifiedProof>()
+  verify.mockReturnValueOnce(release.promise).mockReturnValueOnce(release.promise)
+  const input = { session, userId: '111', content, raw, receivedAt }
+  const direct = [workers.verify(input), workers.verify(input)]
+  try {
+    await expect(workers.verify(input)).rejects.toMatchObject({ status: 429 })
+    expect(readLedger()?.entries[0]?.submission).toBeUndefined()
+    setTime(session.expiresAt + 1000)
+  } finally {
+    release.resolve(verified(input))
+    await Promise.all(direct)
+    auth.resolve({ content })
+  }
+  await expect(ranked).resolves.toMatchObject({ timeMicros: 2_000_000 })
+  expect(verify).toHaveBeenLastCalledWith(input)
+})
+
+it.each([['same', 'verification-in-progress'], ['changed', 'proof-mismatch']])('revalidates a %s tape after a competing CAS wins', async (tape, reason) => {
+  const { service, verify, authorize, commit, readLedger, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(started + 3000)
+  const authEntered = Promise.withResolvers<void>()
+  const auth = Promise.withResolvers<{ content: string }>()
+  authorize.mockImplementationOnce(() => { authEntered.resolve(); return auth.promise })
+  const competitor = service.submit('111', session.sessionId, tape === 'same' ? raw : raw.replace('120', '121'))
+  const rejected = expect(competitor).rejects.toMatchObject({ status: 409, reason })
+  await authEntered.promise
+  const verifierEntered = Promise.withResolvers<ReplayWorkerRequest>()
+  const release = Promise.withResolvers<VerifiedProof>()
+  verify.mockImplementationOnce(request => { verifierEntered.resolve(request); return release.promise })
+  const winner = service.submit('111', session.sessionId, raw)
+  const request = await verifierEntered.promise
+  try {
+    auth.resolve({ content })
+    await rejected
+    expect(readLedger()?.entries[0]?.submission?.attempts).toBe(1)
+    expect(verify).toHaveBeenCalledOnce()
+  } finally {
+    release.resolve(verified(request))
+    await winner
+  }
+  expect(commit).toHaveBeenCalledOnce()
+})
+
+it('retries a stale CAS without overwriting a newly issued session', async () => {
+  const { service, sessions, authorize, verify, readLedger, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  const receivedAt = started + 3000
+  setTime(receivedAt)
+  const authEntered = Promise.withResolvers<void>()
+  const auth = Promise.withResolvers<{ content: string }>()
+  authorize.mockImplementationOnce(() => { authEntered.resolve(); return auth.promise })
+  const ranked = service.submit('111', session.sessionId, raw)
+  await authEntered.promise
+  const second = { ...session, sessionId: 'c21e4d60-4cb9-4da5-9dcb-2bd776086e55', issuedAt: receivedAt, expiresAt: session.expiresAt + 3000 }
+  try { await sessions.issue(second, receivedAt) }
+  finally { auth.resolve({ content }) }
+  await expect(ranked).resolves.toMatchObject({ timeMicros: 2_000_000 })
+  expect(readLedger()?.entries).toEqual([
+    expect.objectContaining({ session, submission: expect.objectContaining({ attempts: 1, receivedAt }) }),
+    { session: second },
+  ])
+  expect(verify).toHaveBeenCalledOnce()
 })
 
 it('shares ranked reservation capacity with direct replay jobs and releases it before record commit', async () => {

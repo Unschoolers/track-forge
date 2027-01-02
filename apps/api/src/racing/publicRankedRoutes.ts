@@ -1,3 +1,4 @@
+import { RankedProofTiming } from './rankedProofTiming.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logHttpHandlerFailure } from '../infrastructure/httpFailureTelemetry.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -10,7 +11,7 @@ import { MAX_REPLAY_BYTES } from '../verification/replayContract.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { publicRankedRace } from './publicRankedRaceFactory.js'
 import { ownedTrackRace } from './ownedTrackRaceFactory.js'
-import { rankedAdmission } from './rankedAdmission.js'
+import { rankedIssueAdmission } from './rankedAdmission.js'
 import { RankedProofHttpError } from './rankedProofHttpError.js'
 
 type Action = 'issue' | 'submit'
@@ -81,9 +82,11 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
         throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Race verification is not available.')
       }
       if (request.method !== 'POST') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
-      return await rankedAdmission.run(async () => {
+      const processRequest = async () => {
         const config = getConfig()
-        const owner = await (scope === 'public' ? registeredGameUser : gameUser)(request, config.googleClientId)
+        const timing = new RankedProofTiming()
+        const authenticate = scope === 'public' ? registeredGameUser : gameUser
+        const owner = await timing.measure('auth', () => authenticate(request, config.googleClientId))
         const factory = scope === 'owned' ? ownedTrackRace : publicRankedRace
         if (action === 'issue') {
           const input = issueRequest(await readRankedBody(request, MAX_RANKED_SETUP_BYTES))
@@ -92,8 +95,12 @@ export function rankedSubmissionHandler(action: Action, scope: Scope = 'public')
         const sessionId = request.params.sessionId ?? ''
         if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(sessionId)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race session.')
         const raw = await readRankedBody(request, MAX_REPLAY_BYTES)
-        return response(HTTP_STATUS.ok, await factory(config).submit(owner, sessionId, raw), origin)
-      })
+        const receipt = await factory(config).submit(owner, sessionId, raw, timing)
+        const reply = response(HTTP_STATUS.ok, receipt, origin)
+        return { ...reply, headers: { ...reply.headers, ...timing.headers(origin) } }
+      }
+      // Proof routes already have their own registered request budget.
+      return await (action === 'issue' ? rankedIssueAdmission.run(processRequest) : processRequest())
     } catch (error) {
       logHttpHandlerFailure(context, 'Ranked submission unavailable', error)
       if (error instanceof RankedProofHttpError) return rankedError(error, origin)

@@ -1,16 +1,18 @@
+import { RankedProofTiming } from './rankedProofTiming.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isCarId, type CarId } from '../../../../src/domain/carId.js'
 import { HttpError } from '../http/http.js'
 import { isDigest } from '../tracks/trackBackup.js'
 import { leaderboardIdentity } from './rankedIdentity.js'
-import { createRaceProofSession, decodeRaceProof, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
+import { createRaceProofSession, raceProofHash, type RaceProofSession } from '../verification/replayVerification.js'
 import { ReplayProofRejected } from '../verification/replayErrors.js'
 import { RankedProofHttpError } from './rankedProofHttpError.js'
-import type { RaceProofSessions, RaceProofReceipt } from './raceProofLedger.js'
-import type { VerifiedProof, ReplayVerifier } from '../verification/replayVerifier.js'
+import { parseRankedProof, RACE_LEDGER_CAS_TRIES, raceProofContention, type PreparedProof, type ProofClaim, type RaceProofSessions, type RaceProofReceipt } from './raceProofLedger.js'
+import type { ReplayControl } from '../verification/replayContract.js'
+import type { VerifiedProof, ReplayVerifier, ReplayWorkerRequest } from '../verification/replayVerifier.js'
 
 interface PublicRankedDependencies {
-  readonly sessions: Pick<RaceProofSessions, 'issue' | 'claim' | 'requireActive' | 'finish'>
+  readonly sessions: Pick<RaceProofSessions, 'issue' | 'prepareClaim' | 'requireActive' | 'finish'>
   readonly authorize: (userId: string, trackId: string, revision: string) => Promise<{ content: string }>
   readonly workers: { withReservation<T>(operation: (verifier: ReplayVerifier) => Promise<T>): Promise<T> }
   readonly commit: (result: VerifiedProof, now: number) => Promise<unknown>
@@ -18,9 +20,7 @@ interface PublicRankedDependencies {
   readonly createSession?: typeof createRaceProofSession
 }
 
-type Claim = Awaited<ReturnType<RaceProofSessions['claim']>>
-type Verification = Extract<Claim, { status: 'complete' }> |
-  (Extract<Claim, { status: 'verify' }> & { readonly result: VerifiedProof | ReplayProofRejected })
+type Verification = ProofClaim & { readonly result: VerifiedProof | ReplayProofRejected }
 
 /** Trusted internal orchestration only. No request may supply a session descriptor,
  * server clock, physics override or verified record. */
@@ -37,42 +37,60 @@ export class PublicRankedRace {
     return { sessionId, trackId, revision, physicsVersion, setup, issuedAt, expiresAt }
   }
 
-  async submit(userId: string, sessionId: string, raw: string): Promise<RaceProofReceipt> {
-    const { sessions, workers, commit, now } = this.dependencies
-    // Reserve replay capacity before a ledger claim spends an attempt.
-    const claim = await workers.withReservation(verifier => this.claimAndVerify(verifier, userId, sessionId, raw))
-    if (claim.status === 'complete') return claim.receipt
+  async submit(userId: string, sessionId: string, raw: string, timing = new RankedProofTiming()): Promise<RaceProofReceipt> {
+    const { sessions, now } = this.dependencies
+    const receivedAt = now()
+    const proof = parseRankedProof(sessionId, raw)
+    for (let attempt = 0; attempt < RACE_LEDGER_CAS_TRIES; attempt++) {
+      const prepared = await timing.measure('ledger', () => sessions.prepareClaim(userId, proof, receivedAt, now()))
+      if (prepared.status === 'complete') return prepared.receipt
+      const claim = await this.claimAndVerify(prepared, raw, timing)
+      if (claim) return this.finalize(claim, proof.controls, timing)
+    }
+    throw raceProofContention()
+  }
+
+  private async finalize(claim: Verification, controls: readonly ReplayControl[], timing: RankedProofTiming): Promise<RaceProofReceipt> {
+    const { sessions, commit, now } = this.dependencies
     const { session, result } = claim
+    const { userId, sessionId } = session
     if (result instanceof ReplayProofRejected) {
       await sessions.finish(userId, sessionId, claim.leaseId, now(), 'rejected')
       throw new RankedProofHttpError(HTTP_STATUS.badRequest, `Race proof rejected: ${result.message}`, 'proof-rejected')
     }
-    const expectedProofHash = raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls)
+    const expectedProofHash = raceProofHash(session, controls)
     requireMatchingProof(result, session, claim.receivedAt, expectedProofHash)
-    await sessions.requireActive(userId, sessionId, claim.leaseId, now())
-    await commit(result, now())
+    await timing.measure('ledger', () => sessions.requireActive(userId, sessionId, claim.leaseId, now()))
+    await timing.measure('save', () => commit(result, now()))
     const receipt = { leaderboardId: leaderboardIdentity(result.category), timeMicros: result.timeMicros }
-    await sessions.finish(userId, sessionId, claim.leaseId, now(), receipt)
+    await timing.measure('ledger', () => sessions.finish(userId, sessionId, claim.leaseId, now(), receipt))
     return receipt
   }
 
-  private async claimAndVerify(verifier: ReplayVerifier, userId: string, sessionId: string, raw: string): Promise<Verification> {
-    const { sessions, authorize, now } = this.dependencies
-    const claim = await sessions.claim(userId, sessionId, raw, now())
-    if (claim.status === 'complete') return claim
-    const session = claim.session
+  private async claimAndVerify(prepared: Extract<PreparedProof, { status: 'ready' }>, raw: string, timing: RankedProofTiming): Promise<Verification | undefined> {
+    const { authorize, workers, now } = this.dependencies
+    const { session } = prepared
+    const { userId } = session
     if (session.setup.cup) throw new Error('Cup sessions cannot publish ranked race records.')
-    const { content } = await authorize(userId, session.trackId, session.revision)
-    try {
-      const result = await verifier.verify({ session, userId, content, raw, receivedAt: claim.receivedAt })
+    const { content } = await timing.measure('authorize', () => authorize(userId, session.trackId, session.revision))
+    // Reserve replay capacity before a ledger claim spends an attempt.
+    return workers.withReservation(verifier => timing.measure('slot', async () => {
+      const claim = await timing.measure('claim', () => prepared.claim(now()))
+      if (!claim) return undefined
+      const result = await timing.measure('verify', () => verifyClaim(verifier, { session, userId, content, raw, receivedAt: claim.receivedAt }))
       return { ...claim, result }
-    } catch (error) {
-      if (error instanceof HttpError && error.status === HTTP_STATUS.tooManyRequests) {
-        throw new RankedProofHttpError(error.status, error.message, 'verification-busy')
-      }
-      if (error instanceof ReplayProofRejected) return { ...claim, result: error }
-      throw error
+    }))
+  }
+}
+
+async function verifyClaim(verifier: ReplayVerifier, request: ReplayWorkerRequest): Promise<VerifiedProof | ReplayProofRejected> {
+  try { return await verifier.verify(request) }
+  catch (error) {
+    if (error instanceof HttpError && error.status === HTTP_STATUS.tooManyRequests) {
+      throw new RankedProofHttpError(error.status, error.message, 'verification-busy')
     }
+    if (error instanceof ReplayProofRejected) return error
+    throw error
   }
 }
 
