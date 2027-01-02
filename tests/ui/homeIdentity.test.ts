@@ -44,7 +44,9 @@ it('opens the equipped profile and career independently with unclaimed rewards',
       ?.querySelector('[role="progressbar"]')
       ?.getAttribute('aria-valuenow'),
   ).toBe('0')
-  expect(shortcut?.querySelector('.home-identity-claim')).not.toBeNull()
+  const gift = shortcut?.querySelector('svg.home-identity-claim')
+  expect(gift?.getAttribute('aria-hidden')).toBe('true')
+  expect(gift?.querySelector('path')).toBeTruthy()
   portrait?.click()
   expect(profile).toHaveBeenCalledOnce()
   expect(career).not.toHaveBeenCalled()

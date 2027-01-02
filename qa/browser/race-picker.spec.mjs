@@ -168,10 +168,15 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
     const base = menuState()
     const screen = createHomeScreen({
       ...base, preferences: { ...base.preferences, displayName: 'JulienQC' }, raceAgainTrackName: 'Harbor Grid',
-      career: { owner: 'preview', readOnly: false, error: null, progress: { totalXp: 3300, claimedLevels: [2], mastery: {} } },
-      quests: { ledger: newQuestLedger(Date.now()), error: null, ownedOutfits: ['blue:podium-racer'], equippedOutfits: { blue: 'blue:podium-racer' } },
+      career: { owner: 'preview', readOnly: false, error: null, progress: {
+        totalXp: 43550, claimedLevels: Array.from({ length: 19 }, (_, index) => index + 1), mastery: {},
+      } },
+      quests: { ledger: newQuestLedger(Date.now()), error: null, source: 'cloud', profileAvatarId: 'blue:s1-legendary',
+        ownedOutfits: ['blue:s1-legendary'], equippedOutfits: { blue: 'blue:s1-legendary' } },
     }, {
-      profile: noop, career: noop, inbox: noop, unreadInbox: 2, friends: noop, pendingFriends: 3, options: noop, forgePass: noop,
+      profile: () => { screen.dataset.lastIdentityAction = 'profile' }, career: () => { screen.dataset.lastIdentityAction = 'career' },
+      inbox: noop, unreadInbox: 2, friends: noop, pendingFriends: 3, options: noop, forgePass: noop,
+      bindArcade: update => update(3, async () => undefined),
       race: noop, raceAgain: noop, cup: noop, nearby: noop, edit: noop, garage: noop, collection: noop, quests: noop, shop: noop,
     })
     const root = document.querySelector('#ui-root')
@@ -183,7 +188,7 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
     attachMenuGlass(root, screen)
     await document.fonts.ready
     const image = screen.querySelector('.home-racer-avatar')
-    await image.decode()
+    await Promise.all([image.decode(), screen.querySelector('.racer-portrait img').decode()])
     const exchange = composeExchange({ voice: 'bold', topic: 'racing' }, [], () => 0)
     const chat = new HomeConversation(exchange, () => true, () => true)
     showHomeDialogue(screen, chat, image, new AbortController().signal)
@@ -192,6 +197,9 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
   await expect(pass).toHaveAttribute('data-liquid-glass', '')
   const profile = page.locator('[data-action="profile"]')
   const career = page.locator('[data-action="open-career"]')
+  const portrait = profile.locator('.racer-portrait')
+  const identity = page.locator('.home-identity')
+  const reward = career.locator('svg.home-identity-claim')
   const friends = page.getByRole('button', { name: 'Friends · 3 requests' })
   const toast = page.locator('.toast')
   const balloon = page.locator('.driver-balloon')
@@ -199,6 +207,14 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
   await expect(balloon).toHaveCSS('text-transform', 'none')
   await expect(career).toHaveAttribute('data-liquid-glass', '')
   await expect(page.locator('.home-identity > lg-panel')).toHaveCount(0)
+  await expect(portrait).toHaveAttribute('data-rarity', 'Legendary')
+  await expect(profile).toHaveAccessibleName('Profile · JulienQC')
+  await expect(career).toHaveAccessibleName('Career, level 21, 2 unclaimed rewards')
+  await expect(reward).toBeVisible()
+  const progress = career.locator('[role="progressbar"]')
+  expect(await progress.getAttribute('aria-valuenow')).toBe('1550')
+  expect(await progress.getAttribute('aria-valuemax')).toBe('3100')
+  await expect(page.getByRole('button', { name: 'Arcade', exact: true })).toBeVisible()
   // Check the computed glyphs, not just their CSS source bytes.
   expect(await toast.locator('.toast-dismiss').evaluate(node => getComputedStyle(node, '::after').content)).toBe('"\u00d7"')
   expect(await pass.locator('.reward-progress-count').evaluate(node => getComputedStyle(node, '::after').content)).toBe('"\u203a"')
@@ -214,7 +230,31 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
     expect(words).toBeLessThanOrEqual(16)
     expect(words).toBeGreaterThanOrEqual(13)
     expect(profileBounds.y + profileBounds.height).toBeLessThanOrEqual(careerBounds.y)
-    expect(careerBounds.height).toBeGreaterThanOrEqual(44)
+    for (const target of [profileBounds, careerBounds]) {
+      expect(target.height).toBeGreaterThanOrEqual(44)
+      expect(target.width).toBeGreaterThanOrEqual(44)
+    }
+    await expect(profile).toBeInViewport({ ratio: 1 })
+    await expect(career).toBeInViewport({ ratio: 1 })
+    await expect(portrait).toBeInViewport({ ratio: 1 })
+    const avatar = await portrait.boundingBox()
+    const name = await profile.locator('.home-identity-name').boundingBox()
+    const level = await career.locator('.home-identity-level').boundingBox()
+    expect(avatar.x + avatar.width).toBeLessThan(careerBounds.x)
+    expect(name.x).toBeCloseTo(careerBounds.x, 0)
+    const lens = await career.locator(':scope > lg-panel').boundingBox()
+    expect(lens.height).toBeLessThan(careerBounds.height)
+    expect(avatar.y).toBeLessThanOrEqual(name.y + name.height / 2)
+    expect(avatar.y + avatar.height).toBeGreaterThanOrEqual(level.y + level.height / 2)
+    const progressBounds = await progress.boundingBox()
+    const fill = await progress.locator('.career-progress-fill').boundingBox()
+    expect(fill.width).toBeGreaterThan(0)
+    expect(fill.width).toBeLessThan(progressBounds.width)
+    for (const badge of [page.locator('.inbox-badge'), page.locator('.friends-request-badge')]) {
+      await expect(badge).toBeInViewport({ ratio: 1 })
+      expect((await badge.boundingBox()).height).toBeLessThanOrEqual(17)
+    }
+    await expect(reward).toBeInViewport({ ratio: 1 })
     expect((await friends.boundingBox()).width).toBeGreaterThanOrEqual(44)
     if (viewport.width < viewport.height) {
       expect(toastBounds.y).toBeGreaterThanOrEqual(passBounds.y + passBounds.height - 1)
@@ -255,6 +295,38 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
     expect(shortcut.y + shortcut.height).toBeLessThan(modes.y)
     await expect(page.locator('.home-navigation')).toBeInViewport({ ratio: 1 })
   }
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(career).toBeInViewport({ ratio: 1 })
+  await expect(friends).toBeInViewport({ ratio: 1 })
+  await testInfo.attach('home-clarity-1280x800', { body: await page.screenshot(), contentType: 'image/png' })
+
+  // Exercise the visible lower half of the portrait, beyond the name row's
+  // button box, then the separate Career action using real pointer input.
+  await page.setViewportSize({ width: 640, height: 320 })
+  const avatar = await portrait.boundingBox()
+  const screen = page.locator('.home-screen')
+  await page.mouse.click(avatar.x + avatar.width / 2, avatar.y + avatar.height * .75)
+  await expect(screen).toHaveAttribute('data-last-identity-action', 'profile')
+  await career.click()
+  await expect(screen).toHaveAttribute('data-last-identity-action', 'career')
+
+  // Stress the same layout after capturing the ordinary four screenshots.
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.evaluate(async () => {
+    const { updateHomeBadges } = await import('/src/ui/screens/homeScreen.ts')
+    document.querySelector('.home-identity-name strong').textContent = 'WWWWWWWWWWWWWWWWWWWWWWWW'
+    updateHomeBadges(document.querySelector('.home-screen'), 8, 8)
+  })
+  await expect(page.getByRole('button', { name: 'Friends · 8+ requests' })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: 'Inbox · 8+ unread' })).toBeInViewport({ ratio: 1 })
+  await expect(profile).toBeInViewport({ ratio: 1 })
+  await expect(portrait).toBeInViewport({ ratio: 1 })
+  await expect(career).toBeInViewport({ ratio: 1 })
+  await expect(reward).toBeInViewport({ ratio: 1 })
+  const name = await profile.locator('.home-identity-name strong').boundingBox()
+  const box = await identity.boundingBox()
+  expect(name.x + name.width).toBeLessThanOrEqual(box.x + box.width)
 })
 
 test('track library keeps its layout, cards and scroll across filters', async ({ page }) => {
