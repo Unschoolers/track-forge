@@ -1,14 +1,12 @@
-interface TauriWindows {
-  readonly core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> }
-}
+import { desktopBridge, isPortableDesktop } from './desktopDistribution'
 
 export function isPortableWindows(): boolean {
-  return typeof (window as Window & { __TAURI__?: TauriWindows }).__TAURI__?.core?.invoke === 'function'
+  return isPortableDesktop()
 }
 
 /** Open the official EXE URL via Windows ShellExecute/Explorer, never modify the running binary. */
 export async function downloadWindowsUpdate(version: string): Promise<void> {
-  const invoke = (window as Window & { __TAURI__?: TauriWindows }).__TAURI__?.core?.invoke
-  if (!invoke) throw new Error('Windows desktop update bridge is unavailable.')
-  await invoke('desktop_download_update', { tag: version })
+  const bridge = desktopBridge()
+  if (!isPortableDesktop() || !bridge?.invoke) throw new Error('Windows desktop update bridge is unavailable.')
+  await bridge.invoke('desktop_download_update', { tag: version })
 }

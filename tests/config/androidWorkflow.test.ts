@@ -671,3 +671,18 @@ it('publishes the verified signed Play bundle by ID before advancing the latest 
   expect(check).toBeGreaterThan(publish.indexOf('gh release create'))
   expect(publish.indexOf('gh release edit')).toBeGreaterThan(check)
 })
+
+it('builds the Steam SDK variant from the same verified web artifact without publishing it to GitHub or Steam', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8').replace(/\r\n/g, '\n')
+  const steam = workflow.split('\n  steam-depot:\n')[1]?.split('\n  lanes:')[0] ?? ''
+  expect(steam).toContain('needs: [web-build, web-assets]')
+  expect(steam).toContain(`artifact-ids: \${{ needs.web-assets.outputs.web_artifact_id }}`)
+  expect(steam).toContain('cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --features steam-distribution')
+  expect(steam).toContain("if: github.ref == 'refs/heads/main' && needs.web-assets.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
+  expect(steam).toContain('cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features steam-distribution')
+  expect(steam).toContain('steam-depot/Wheeligans.exe')
+  expect(steam).toContain('steam-depot/steam_api64.dll')
+  expect(steam).not.toContain('steam_appid.txt')
+  expect(steam).not.toContain('gh release')
+  expect(steam).not.toContain('steamcmd')
+})

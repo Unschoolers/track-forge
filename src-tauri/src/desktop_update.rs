@@ -11,6 +11,9 @@ fn valid_release_tag(tag: &str) -> bool {
 
 #[tauri::command]
 pub fn desktop_download_update(tag: String) -> Result<(), String> {
+    if cfg!(feature = "steam-distribution") {
+        return Err("Steam manages updates for this build.".to_owned());
+    }
     if !valid_release_tag(&tag) {
         return Err("Invalid Wheeligans release identifier".to_owned());
     }

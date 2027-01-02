@@ -36,3 +36,14 @@ it('blocks unreleased Play online access without affecting GitHub APK or EXE, th
   expect(() => requireCurrentClient(requestFor('play/10049'))).toThrow(expect.objectContaining({ status: 426 }))
   expect(() => requireCurrentClient(requestFor('play/10050'))).not.toThrow()
 })
+
+it('keeps Steam online release and version enforcement independent of GitHub and Play', () => {
+  const configured = { ...minimums, steam: '3700.1' }
+  expect(clientVersion('steam/3700.1', minimums)).toEqual({ required: true, unreleased: true })
+  expect(clientVersion('steam/3700.1', {})).toEqual({ required: true, unreleased: true })
+  expect(clientVersion('steam/3700.1', configured)).toEqual({ required: false, minimum: '3700.1' })
+  expect(clientVersion('steam/3699.99', configured).required).toBe(true)
+  expect(clientVersion('github/3648.2', configured).required).toBe(false)
+  expect(clientVersion('play/10050', configured).required).toBe(false)
+  expect(() => clientVersion('steam/3700.1', { steam: 'invalid' })).toThrow('Invalid release policy.')
+})

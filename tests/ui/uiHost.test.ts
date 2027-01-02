@@ -725,9 +725,11 @@ describe('DomUiHost', () => {
   })
 
   it('shows Windows Updates and opens the verified EXE download without self-overwriting', async () => {
-    const invoke = vi.fn().mockResolvedValue(undefined)
+    const invoke = vi.fn().mockImplementation(async (command: string) => command === 'desktop_distribution' ? 'portable' : undefined)
     vi.stubGlobal('__TAURI__', { core: { invoke } })
     try {
+      const { initializeDesktopDistribution } = await import('@/infrastructure/updates/desktopDistribution')
+      await initializeDesktopDistribution()
       const { createOptionsModal } = await import('@/ui/modals/optionsModal')
       const frame = createOptionsModal({
         ...snapshot('home'), overlay: { type: 'options', returnTo: 'home', tab: 'updates' },

@@ -4,6 +4,7 @@ import { androidRelease } from '@/infrastructure/updates/androidRelease'
 import { discardFailedPendingReplySaves, retryPendingReplySaves } from '@/ui/components/savedChallengeReplyActions'
 import { hasPendingUpdateWrites } from '@/application/updates/updatePersistenceGate'
 import { GitHubUpdateProvider, type UpdateInfo } from '@/application/updates/updateProvider'
+import { isSteamDesktop } from '@/infrastructure/updates/desktopDistribution'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { button, element, statusText } from '@/ui/dom'
 import type { ModalFrame } from './modalFrame'
@@ -101,6 +102,10 @@ export function appendUpdateOptions(frame: ModalFrame, navigation: OptionsNaviga
   // The static Play build guard also strips the APK installer UI from the bundle.
   if (import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && release && release.channel !== 'play') {
     appendAndroidUpdates(frame, navigation.availableUpdate, release)
+    return true
+  }
+  if (isSteamDesktop()) {
+    frame.body.append(statusText('modal-subtitle', `Steam installs and updates ${GAME_NAME}. Manage updates in your Steam Library.`))
     return true
   }
   if (isPortableWindows()) {
