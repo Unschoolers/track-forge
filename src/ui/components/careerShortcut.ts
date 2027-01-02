@@ -1,4 +1,5 @@
 import { claimableDriverLevels, driverLevel, MAX_DRIVER_LEVEL, type DriverLevel, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
+import { createHomeNavigationIcon } from '@/ui/components/homeNavigationIcon'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
@@ -33,8 +34,8 @@ export function createCareerShortcut(progress: DriverProgressSnapshot, open: () 
   control.append(element('strong', 'home-identity-level', `LV ${level}`), createCareerProgressBar(xp, required),
     element('small', 'career-xp-copy', control.title))
   if (pending) {
-    const badge = element('span', 'home-identity-claim', '!')
-    badge.setAttribute('aria-hidden', 'true')
+    const badge = createHomeNavigationIcon('quests')
+    badge.classList.add('home-identity-claim')
     control.append(badge)
   }
   const chevron = element('span', 'home-career-chevron', '›')

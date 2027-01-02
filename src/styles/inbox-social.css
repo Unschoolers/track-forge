@@ -1,7 +1,5 @@
 /* Inbox and Friends keep the common Liquid Glass frame and controls. Their
    repeated content is dense list material, never a stack of smaller lenses. */
-.home-quest-badge.inbox-badge { width: auto; min-width: 20px; padding-inline: 3px; }
-.home-quest-badge.inbox-badge[hidden] { display: none; }
 .inbox-modal .inbox-status {
   min-height: 1.2rem;
   margin: 0;

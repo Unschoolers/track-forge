@@ -1,38 +1,45 @@
-/* The portrait is a direct artwork action; Career is a separate native glass action. */
+/* One portrait spans the Profile and Career rows. Size it against the space
+   left by the header actions, including on short landscape screens. */
 .home-identity {
-  --identity-portrait: clamp(44px, 12vw, 56px);
+  --identity-portrait: clamp(50px, 32cqi, 72px);
+  --identity-indent: calc(var(--identity-portrait) + clamp(6px, 4cqi, 12px));
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: .22rem;
   min-width: 0;
   max-width: 21rem;
 }
 .home-identity-profile {
-  display: grid;
-  grid-template-columns: var(--identity-portrait) minmax(0, 1fr);
+  position: relative;
+  display: flex;
   align-items: center;
-  column-gap: .45rem;
   min-width: 0;
-  min-height: var(--identity-portrait);
-  padding: 0;
+  min-height: 44px;
+  padding: .65rem 0 0 var(--identity-indent);
   border: 0;
   background: transparent;
   color: #fff;
   text-align: left;
   cursor: pointer;
+  overflow: visible;
 }
 .home-identity-profile .racer-portrait {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  transform: translateY(-50%);
   width: var(--identity-portrait);
   height: var(--identity-portrait);
   font-size: 1.5rem;
 }
+.home-identity-profile:only-child { min-height: var(--identity-portrait); padding-top: 0; }
+.home-identity-profile:only-child .racer-portrait { top: 50%; }
 .home-identity-name {
   display: flex;
   align-items: center;
   gap: .2rem;
   min-width: 0;
-  font: italic 800 clamp(.95rem, 4.4vw, 1.45rem)/1.15 'Track Forge Title', system-ui, sans-serif;
+  font: italic 800 clamp(1rem, 10cqi, 1.45rem)/1.15 var(--home-display);
   text-shadow: 0 1px 5px #000b;
 }
 .home-identity-name strong {
@@ -40,37 +47,35 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.home-identity-chevron { font: 700 1.1em/1 system-ui, sans-serif; }
+.home-identity-chevron { font: 700 1em/1 system-ui, sans-serif; }
 #app .home-screen .home-identity-career.tf-menu-action {
   --menu-neutral-tint: rgb(7 14 23 / 63%);
-  display: flex;
+  margin-inline-start: var(--identity-indent);
   justify-content: flex-start;
-  gap: .35rem;
+  gap: clamp(2px, 2cqi, 6px);
   min-width: 0;
   min-height: 44px;
-  padding: .25rem .45rem;
-  border-radius: var(--menu-control-rounding);
+  padding: 0 clamp(4px, 3.3cqi, 10px);
   color: var(--menu-control-ink);
   text-align: left;
   white-space: nowrap;
 }
+/* Inset the shared lens, preserving the native button's full hit area. */
+#app .home-screen .home-identity-career.tf-menu-action[data-liquid-glass] { padding-bottom: 8px; }
+#app .home-screen .home-identity-career[data-liquid-glass] > lg-panel { inset-block: 2px 10px; }
 .home-identity-level {
   flex: none;
-  font: 700 .78rem/1 var(--menu-control-font);
+  font: 700 clamp(.7rem, 6.5cqi, .8rem)/1 var(--menu-control-font);
 }
-.home-career-chevron { flex: none; font: 700 1.05rem/1 system-ui, sans-serif; }
+.home-career-chevron { flex: none; font: 700 1rem/1 system-ui, sans-serif; }
 .home-identity-career .career-progress { flex: 1; min-width: .75rem; }
-.home-identity-claim {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: #ff925c;
-  color: #20110a;
-  font: 850 .75rem/1 system-ui, sans-serif;
+.home-identity-career .home-identity-claim {
+  width: 16px;
+  height: 16px;
+  color: #ffda8b;
+  stroke-width: 2;
 }
+.home-identity-profile:focus-visible .racer-portrait,
 .home-identity-profile:focus-visible, .home-identity-career:focus-visible {
   outline: 2px solid #ffd4a4;
   outline-offset: 2px;

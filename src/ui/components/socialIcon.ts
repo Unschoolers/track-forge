@@ -17,7 +17,7 @@ export function createSocialMoreIcon(): SVGSVGElement {
 
 const helmet = 'M2 19v-5a8 8 0 0 1 16 0v5H2Zm15-8H8l2 4h8'
 const lines = {
-  friends: 'M1 20v-5a7 7 0 0 1 14 0v5H1Zm13-7H6l2 3h7M9 5a8 8 0 0 1 14 7v4h-5m4-7h-5l1 3h5',
+  friends: 'M12.5 7.5a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 1 1 7.5 0ZM2 20v-1.5A4.5 4.5 0 0 1 6.5 14H11a4.5 4.5 0 0 1 4.5 4.5V20M16 4a3.75 3.75 0 0 1 0 7.25M18 14.2a4.5 4.5 0 0 1 4 4.5V20',
   add: `${helmet} M20 2v6m-3-3h6`,
   refresh: 'M21 5v6h-6M3 19v-6h6M4 9a8.5 8.5 0 0 1 16-1l1 3M3 13l1 3a8.5 8.5 0 0 0 16-1',
   challenge: 'M4 22 9 3h14l-3 12H6M2 8h2m-3 4h2',
