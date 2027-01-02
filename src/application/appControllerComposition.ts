@@ -9,6 +9,7 @@ import { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoord
 import { OfficialCupFlow } from '@/application/race/officialCupFlow'
 import { CupPracticeFlow } from '@/application/race/cupPracticeFlow'
 import { CupTrainingFlow } from '@/application/race/cupTrainingFlow'
+import { WeeklyCupReader } from '@/application/race/weeklyCupReader'
 import { CupFlow } from '@/application/race/cupFlow'
 import { RaceGameCoordinator } from '@/application/race/raceGameCoordinator'
 import { readShopTrialConfig } from '@/application/race/shopTrialConfig'
@@ -236,17 +237,18 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
   const { stateAccess } = wiring
   const { library, transactions, cloud, editor, trackFlow } = group
   const { identity, race } = player
+  const isOnline = () => dependencies.isOnline?.() ?? true
+  const weekly = new WeeklyCupReader({ ...stateAccess, now: wiring.now, cloud: dependencies.cloudProgress,
+    storage: dependencies.weeklyCupMenuStorage, isOnline })
   const cupFlow = new CupFlow({
-    ...stateAccess,
+    ...stateAccess, weekly, isOnline,
     tracks: () => library.list(),
     librarySnapshot: () => trackFlow.librarySnapshot(),
     goHome: () => wiring.dispatch({ type: 'go-home' }),
     rewardOwner: () => cloud.cloudOwner(),
     queueWeeklyReward: cup => cloud.queueWeeklyReward(cup),
     cupStore: dependencies.cupStore,
-    weeklyMenuStorage: dependencies.weeklyCupMenuStorage,
     cloud: dependencies.cloudProgress,
-    isOnline: () => dependencies.isOnline?.() ?? true,
     nearby: dependencies.nearby,
     raceSession: dependencies.raceSession,
     geometry: dependencies.geometry,
@@ -254,7 +256,7 @@ export function createSessionCoordinators(dependencies: AppControllerDependencie
   const officialCup = new OfficialCupFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const cupPractice = new CupPracticeFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession })
   const cupTraining = new CupTrainingFlow({ ...stateAccess, cloud: dependencies.cloudProgress, race: dependencies.raceSession,
-    geometry: dependencies.geometry, now: wiring.now, isOnline: () => dependencies.isOnline?.() ?? true,
+    geometry: dependencies.geometry, now: wiring.now, isOnline,
     nearbyBusy: () => (dependencies.nearby?.snapshot()?.phase ?? 'idle') !== 'idle' })
   const nearbyFlow = new NearbyGameCoordinator({
     nearby: dependencies.nearby,

@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { deferred } from '../fixtures/deferred'
 import { AppController } from '@/application/appController'
 import type { AppCommand } from '@/application/appState'
 import type { Preferences } from '@/application/ports/storage'
@@ -8,7 +9,7 @@ import { createCup } from '@/application/race/circuitCup'
 import { RaceSession } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 import { newQuestLedger } from '@/domain/progression/quests'
-import { SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, SOLO_CUP_DIFFICULTY, weeklyCup, type CupRankResponse } from '@/domain/race/cupLeaderboard'
 import { circuit, driftTrack } from '@/domain/race/driftLayouts'
 import { LINEUP_CUP_SCORING, MIXED_CUP_SCORING } from '@/domain/race/mixedCup'
 import { freezeCupCourse } from '@/domain/race/remoteCupCourse'
@@ -52,10 +53,7 @@ function finishSecondTick(state: RaceState, time: () => number) {
     vehicle.player ? { ...vehicle, finishedAt } : vehicle) }, events: [] }
 }
 
-async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; mixed?: boolean; lineup?: WeeklyCupConfiguration; finishTimes?: readonly number[] } = {}) {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(now)
-  onTestFinished(() => { vi.useRealTimers() })
+async function fixture(options: { clock?: () => number; rank?: Promise<CupRankResponse>; coursesReady?: Promise<void>; legacy?: boolean; tuned?: boolean; mixed?: boolean; lineup?: WeeklyCupConfiguration; finishTimes?: readonly number[] } = {}) {
   let epoch = 1
   const account: CloudAccount = {
     userId: 'driver', accountKind: 'registered', progress: {
@@ -67,7 +65,10 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
   const officialAttempt = vi.fn<NonNullable<CloudProgressPort['officialCupAttempt']>>()
   const rivalRound = vi.fn<NonNullable<CloudProgressPort['verifiedCupLeaderRound']>>()
     .mockResolvedValue({ rival: 'leader', leader: null })
+  const cupRank = vi.fn<NonNullable<CloudProgressPort['cupRank']>>()
+  if (options.rank !== undefined) cupRank.mockReturnValue(options.rank)
   const cloud: CloudProgressPort = {
+    ...(options.rank !== undefined && { cupRank }),
     snapshot: () => account, accountEpoch: () => epoch,
     signIn: accountMutation, refresh: accountMutation, initialize: accountMutation,
     equipOutfit: accountMutation, claim: accountMutation, paint: accountMutation, signOut: vi.fn(async () => undefined),
@@ -105,7 +106,7 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
   const start = vi.spyOn(race, 'start')
   const restart = vi.spyOn(race, 'restart')
   const app = new AppController({ cloudProgress: cloud, cloudActivityQueue: activity, geometry, trackStore, scoreStore: scores,
-    raceSession: race, cupStore, lastRaceStore, preferencesStore, now: () => Date.now() })
+    raceSession: race, cupStore, lastRaceStore, preferencesStore, now: options.clock ?? (() => now) })
   onTestFinished(() => app.destroy())
   app.setCloudForeground(false)
   app.dispatch({ type: 'open-cup' })
@@ -117,9 +118,30 @@ async function fixture(options: { coursesReady?: Promise<void>; legacy?: boolean
     cloud.issueRankedRace, cloud.submitRankedRace, cloud.publishCupResult, cloud.claimWeeklyCupReward,
     cupStore.save, scores.record, ghost.load, ghost.record, trackStore.save, storageWrite, lastRaceStore.save,
     preferencesStore.save, proof, drivingTicks, flushDrivingTime]
-  return { app, race, start, restart, rivalRound, progress, writes, cupStore, preferencesStore, officialAttempt,
+  return { app, race, start, restart, rivalRound, progress, writes, cupStore, preferencesStore, officialAttempt, cupRank,
     changeEpoch: () => { epoch += 1 } }
 }
+
+it.each(['current', 'new session', 'expired'] as const)('checks a late rank on return from training (%s)', async scenario => {
+  let time = now
+  const rank = deferred<CupRankResponse>()
+  const { app, cupRank, changeEpoch } = await fixture({ clock: () => time, rank: rank.promise, legacy: true })
+  expect(app.snapshot().weeklyCupMenu).toMatchObject({ rank: 'loading' })
+  app.dispatch(train)
+  const racing = app.snapshot()
+  expect(racing.mode).toBe('race')
+  rank.resolve({ ranking: CUP_RANKING, rank: 7 })
+  await rank.promise
+  expect(app.snapshot()).toBe(racing)
+  if (scenario === 'new session') changeEpoch()
+  if (scenario === 'expired') time = configuration.snapshot.endsAt
+  app.dispatch({ type: 'go-home' })
+  expect(app.snapshot().mode).toBe('home')
+  if (scenario === 'new session') expect(app.snapshot().weeklyCupMenu).toBeUndefined()
+  else if (scenario === 'expired') expect(app.snapshot().weeklyCupMenu).toEqual({ status: 'loading', week: week + 7 })
+  else expect(app.snapshot().weeklyCupMenu).toMatchObject({ status: 'ready', rank: 7 })
+  expect(cupRank).toHaveBeenCalledOnce()
+})
 
 it('trains a single Drift in the first slot with its frozen conditions, timer and no rival', async () => {
   const lineup: WeeklyCupConfiguration = { ...configuration, snapshot: { ...configuration.snapshot,
