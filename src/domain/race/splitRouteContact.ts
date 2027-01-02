@@ -6,7 +6,14 @@ import type { RoadPath } from '@/domain/track/roadPathTypes'
 
 export function splitRoadContact(track: { path: RoadPath }, vehicle: RaceVehicle, pathIndex: number): VehicleStepContext {
   const { x, y, z, player, grounded } = vehicle
-  return cachedRaceRoadContact(track, { x, y, z, player, grounded, pathIndex }, SPLIT_CONTACT_WINDOW, true)
+  // Only the committed arm may use its own spatial index after leaving the local window.
+  // Approach pavement stays local so nearby bends cannot make a fork decision.
+  const position = { x, y, z, player, grounded, pathIndex }
+  const contact = cachedRaceRoadContact(track, position, SPLIT_CONTACT_WINDOW, !vehicle.splitArm)
+  if (!contact.onRoad || Math.abs(contact.nearest.index - pathIndex) <= SPLIT_CONTACT_WINDOW) return contact
+  // A distant endpoint alone cannot count as rejoining before the merge.
+  if (contact.nearest.index > 0 && contact.nearest.index < track.path.points.length - 1) return contact
+  return cachedRaceRoadContact(track, position, SPLIT_CONTACT_WINDOW, true)
 }
 
 /** Let the car use the joined asphalt before either arm has a legal mouth crossing. */
