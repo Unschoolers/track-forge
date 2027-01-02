@@ -6,6 +6,7 @@ import { adminPlayersHandler } from '../../src/admin/adminPlayersRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
 import { authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { getConfig } from '../../src/infrastructure/config.js'
+import type { DriverProgress } from '../../src/progression/driverProgress.js'
 import { readPaintHistoryPage, readProgress } from '../../src/progression/repository.js'
 import { readPlayerLastConnectedAt } from '../../src/auth/playerPresence.js'
 import { registeredPlayerName, resolveChallengeRecipient } from '../../src/auth/playerNames.js'
@@ -62,6 +63,21 @@ it('supports numeric account ID lookup and filters private storage fields', asyn
   expect(response.jsonBody.progress).not.toHaveProperty('userId')
   expect(response.jsonBody.progress).not.toHaveProperty('_etag')
   expect(resolveChallengeRecipient).not.toHaveBeenCalled()
+})
+
+it('shows Career progress and authorization timing without exposing the active ticket ID', async () => {
+  const active = {
+    course: 'training-course', masteryEligible: true, car: 'blue', difficulty: 'easy', mode: 'normal',
+    personalGhost: false, issuedAt: 1_800_000_000_000, expiresAt: 1_800_001_800_000,
+  } as const
+  const ticketId = '1761130d-ecc2-4402-a608-4a679135d595'
+  const receipts = [{ raceId: '2546ea6c-caf5-4d7d-8d56-9694dae8c24c', xp: 5, newStars: 1, totalXp: 5 }]
+  const driverProgress: DriverProgress = { totalXp: 5, mastery: {}, receipts, active: { ...active, id: ticketId } }
+  vi.mocked(readProgress).mockResolvedValueOnce({ ...progress, id: 'progress', driverProgress })
+  const result = await adminPlayersHandler(request({ mode: 'name', value: 'Driver Name' }), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody.progress.driverProgress).toEqual({ totalXp: 5, mastery: {}, receipts, active })
+  expect(JSON.stringify(result.jsonBody)).not.toContain(ticketId)
 })
 
 it('requires owner authorization and reports absent names or progress', async () => {

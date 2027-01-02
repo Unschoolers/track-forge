@@ -9,6 +9,7 @@ export type CupManifest = Omit<HistoricalCupManifest, 'admission'> & {
   readonly admission: Admission
   readonly racerAwardDistribution?: 'pending' | 'started'
 }
+export type CupEditCommitted = (week: number, previousRevision: string) => Promise<void>
 export type StoredManifest = CupManifest & { readonly _etag: string }
 export type RevisionRecord = Omit<CupManifest, 'id' | 'kind' | 'admission' | 'racerAwardDistribution'> & {
   readonly id: string

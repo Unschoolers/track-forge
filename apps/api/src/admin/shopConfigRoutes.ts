@@ -1,3 +1,4 @@
+import { recordAdminAction } from './adminActionHistory.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { readBody, response } from '../http/http.js'
 import { getConfig } from '../infrastructure/config.js'
@@ -9,11 +10,13 @@ import { publishShopConfig, readShopConfigWorkspace } from './shopConfig.js'
 export const adminShopConfigHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'],
   errorMessage: 'Shop terms unavailable. Refresh and retry.',
-  async handle(request, _context, origin) {
+  async handle(request, context, origin) {
     const config = getConfig()
     if (request.method === 'GET') return response(HTTP_STATUS.ok, await readShopConfigWorkspace(config), origin)
     const body = await readBody(request)
-    return response(HTTP_STATUS.ok, await publishShopConfig(config, body, configuredAdminOwner().subject), origin)
+    const result = await publishShopConfig(config, body, configuredAdminOwner().subject)
+    await recordAdminAction(context, 'shop-published', [result.config.revision], result.history[0]?.publishedAt)
+    return response(HTTP_STATUS.ok, result, origin)
   },
 })
 

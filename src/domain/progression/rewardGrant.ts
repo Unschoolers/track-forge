@@ -132,3 +132,16 @@ export function decodeRewardGrant(raw: unknown): RewardGrant | undefined {
   if (!id || raw.id !== id) return
   return { ...input, id, kind: 'reward-provenance', schemaVersion: 1, ttl: -1 }
 }
+
+/** Account-free render model for a server-authorized support lookup. */
+export type RewardGrantDetails = Omit<RewardGrantInput, 'userId'> & { readonly id: string }
+
+export function decodeRewardGrantDetails(value: unknown): RewardGrantDetails | undefined {
+  if (!object(value) || typeof value.id !== 'string' || !/^[a-f0-9]{64}$/.test(value.id)) return
+  const { id, ...fields } = value
+  if (Object.hasOwn(fields, 'userId') || !hasOnlyKeys(fields, INPUT_KEYS)) return
+  const input = decodeInput({ ...fields, userId: 'support' })
+  if (!input) return
+  const { userId: _userId, ...details } = input
+  return { id, ...details }
+}

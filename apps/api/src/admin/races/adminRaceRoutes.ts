@@ -6,6 +6,9 @@ import { HTTP_STATUS } from '../../http/httpStatus.js'
 import { HttpError, readBody, response } from '../../http/http.js'
 import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { readProgress } from '../../progression/repository.js'
+import { isSupportBinding, supportBinding } from '../adminSupportRecipient.js'
+import { requireAccountNotDeleting } from '../../account/accountDeletionStore.js'
+import { verifiedRaceEvidence, type VerifiedSource } from './raceRecordSources.js'
 import { listRaceEvidence, raceEvidence, type RaceFilters } from './raceEvidence.js'
 
 const MAX_BODY_CHARS = 1024
@@ -41,8 +44,32 @@ function detailId(body: Record<string, unknown>): string {
 type Action = 'list' | 'detail'
 
 function validateKeys(body: Record<string, unknown>, action: Action): void {
-  const allowed = action === 'list' ? ['mode', 'value', 'course', 'raceMode', 'cursor'] : ['mode', 'value', 'raceId']
-  if (Object.keys(body).some(key => !allowed.includes(key))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race inspector request.')
+  const allowed = action === 'list' ? ['mode', 'value', 'binding', 'source', 'course', 'raceMode', 'cursor'] : ['mode', 'value', 'binding', 'raceId']
+  if (Object.keys(body).some(key => !allowed.includes(key)) || (body.binding !== undefined && !isSupportBinding(body.binding)))
+    throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race inspector request.')
+}
+
+function sourceOf(body: Record<string, unknown>): VerifiedSource | undefined {
+  const { source } = body
+  if (source === undefined || source === 'career') return
+  if (body.course !== undefined || body.raceMode !== undefined || body.cursor !== undefined)
+    throw new HttpError(HTTP_STATUS.badRequest, 'Career filters are unavailable for this evidence source.')
+  if (source === 'drift' || source === 'ranked' || source === 'cup' || source === 'arcade') return source
+  throw new HttpError(HTTP_STATUS.badRequest, 'Invalid race evidence source.')
+}
+
+async function raceOwner(config: ApiConfig, body: Record<string, unknown>) {
+  const owner = await lookupOwner(config, body)
+  if (body.binding !== undefined && (!owner || body.binding !== supportBinding(owner)))
+    throw new HttpError(HTTP_STATUS.conflict, 'Player lookup changed. Look up the player again.')
+  if (!owner) throw new HttpError(HTTP_STATUS.notFound, 'Player not found.')
+  return owner
+}
+
+function careerEvidence(progress: NonNullable<Awaited<ReturnType<typeof readProgress>>>['driverProgress'], owner: string,
+  query: ReturnType<typeof filters>, raceId: string | undefined) {
+  const now = Date.now()
+  return raceId === undefined ? listRaceEvidence(progress, { owner, ...query }, now) : raceEvidence(progress, raceId, now)
 }
 
 export function adminRaceHandler(action: Action) {
@@ -54,18 +81,18 @@ export function adminRaceHandler(action: Action) {
       const body = await readBody(request, MAX_BODY_CHARS)
       validateKeys(body, action)
       const raceId = action === 'detail' ? detailId(body) : undefined
+      const source = sourceOf(body)
       const query = action === 'list' ? filters(body) : {}
       const config = getConfig()
-      const owner = await lookupOwner(config, body)
-      if (!owner) throw new HttpError(HTTP_STATUS.notFound, 'Player not found.')
+      const owner = await raceOwner(config, body)
+      if (source || body.binding) await requireAccountNotDeleting(config, owner)
       const stored = await readProgress(config, owner)
       if (!stored) throw new HttpError(HTTP_STATUS.notFound, 'Player not found.')
-      const now = Date.now()
-      const evidence = raceId === undefined
-        ? listRaceEvidence(stored.driverProgress, { owner, ...query }, now)
-        : raceEvidence(stored.driverProgress, raceId, now)
+      if (stored.accountDeletionRequestedAt !== undefined) throw new HttpError(HTTP_STATUS.gone, 'This account is being deleted.')
+      const evidence = source ? { version: 1, ...await verifiedRaceEvidence(config, owner, stored, source) }
+        : careerEvidence(stored.driverProgress, owner, query, raceId)
       const displayName = await registeredPlayerName(config, owner)
-      return response(HTTP_STATUS.ok, { displayName, ...evidence }, origin)
+      return response(HTTP_STATUS.ok, { displayName, binding: supportBinding(owner), ...evidence }, origin)
     },
   })
 }

@@ -130,3 +130,29 @@ it('pages the full projected list while bounding and reusing title metadata read
   expect(readReviewMetadata).toHaveBeenCalledTimes(8)
   expect(maximumActive).toBeLessThanOrEqual(5)
 })
+
+it('paginates after global priority and monitoring filters while retaining full totals', async () => {
+  const now = Date.now()
+  const reports = Array.from({ length: 61 }, (_, index) => makeReport(`reporter-${index}`, {
+    kind: 'track', trackId: digest(`course-${index}`), createdAt: now - 10000 + index, reason: index < 10 ? 'spam' : 'harassment',
+  }))
+  mocks.pendingAll.mockResolvedValue(reports)
+  const readReviewMetadata = vi.fn(async () => undefined)
+  mocks.marketplace.mockReturnValue({ readReviewMetadata })
+  const request = { ...get(), query: new URLSearchParams({ page: '2', monitoring: '0' }) } as HttpRequest
+  const attention = await adminReviewHandler(request, context)
+  expect(attention).toMatchObject({ status: 200, jsonBody: { total: 61, needsReview: 51, page: 2, pageCount: 2,
+    items: [{ id: moderationCaseId(requireFixture(reports[60])), priority: 'urgent' }] } })
+  expect(readReviewMetadata).toHaveBeenCalledExactlyOnceWith(requireFixture(reports[60]).trackId)
+  request.query.set('monitoring', '1')
+  request.query.set('page', '99')
+  const all = await adminReviewHandler(request, context)
+  expect(all.jsonBody).toMatchObject({ total: 61, needsReview: 51, hasUrgent: true, page: 2, pageCount: 2 })
+  expect(all.jsonBody?.items).toHaveLength(11)
+  mocks.pendingAll.mockResolvedValue(reports.map((row, index) => index === 10
+    ? { ...row, createdAt: now - 3 * 86_400_000, reason: 'spam' } : row))
+  request.query.set('monitoring', '0')
+  expect(await adminReviewHandler(request, context)).toMatchObject({
+    jsonBody: { needsReview: 51, hasUrgent: true, items: [{ priority: 'review' }] },
+  })
+})

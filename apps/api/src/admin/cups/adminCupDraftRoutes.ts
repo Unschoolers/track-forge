@@ -1,3 +1,4 @@
+import { recordAdminAction } from '../adminActionHistory.js'
 import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
@@ -34,13 +35,27 @@ export async function canPrepareActiveReplacement(config: ApiConfig, draft: unkn
   return true
 }
 
-async function editScheduledReward(config: ApiConfig, body: Record<string, unknown>, origin: string) {
+async function editScheduledReward(config: ApiConfig, body: Record<string, unknown>, origin: string, context: InvocationContext) {
+  const committed = (week: number, revision: string) => recordAdminAction(context, 'cup-reward-changed', [week, revision])
   if (body.action === 'edit-racer-reward' || body.action === 'replace-legendary-artwork') {
-    const manifest = body.action === 'replace-legendary-artwork' ? await replaceCupLegendaryArtwork(config, body) : await editCupRacerReward(config, body)
+    const edit = body.action === 'replace-legendary-artwork' ? replaceCupLegendaryArtwork : editCupRacerReward
+    const manifest = await edit(config, body, undefined, committed)
     return response(HTTP_STATUS.ok, { week: manifest.snapshot.week, revision: manifest.revision, racerReward: manifest.racerReward ?? null }, origin)
   }
-  const manifest = await editScheduledCupReward(config, body)
+  const manifest = await editScheduledCupReward(config, body, undefined, committed)
   return response(HTTP_STATUS.ok, { week: manifest.snapshot.week, revision: manifest.revision, reward: cupExtraReward(manifest) ?? null }, origin)
+}
+
+async function reviewPublication(config: ApiConfig, body: Record<string, unknown>, context: InvocationContext, origin: string) {
+  if (body.action === 'rename-published') {
+    const rename = await mutateCupPublication(config, body,
+      (week, revision) => recordAdminAction(context, 'cup-renamed', [week, revision]))
+    return response(HTTP_STATUS.ok, rename, origin)
+  }
+  const result = await mutateCupPublication(config, body)
+  const action = body.action === 'publish' ? 'cup-published' : 'cup-cancelled'
+  await recordAdminAction(context, action, [result.week, result.revision, context.invocationId])
+  return response(HTTP_STATUS.ok, result, origin)
 }
 
 async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin: string, context: InvocationContext) {
@@ -51,18 +66,18 @@ async function handleDraftAction(request: HttpRequest, config: ApiConfig, origin
     return response(result?.status === 'pending' ? HTTP_STATUS.accepted : HTTP_STATUS.ok, result, origin)
   }
   if (['edit-racer-reward', 'edit-podium-reward', 'replace-legendary-artwork'].some(action => action === body.action))
-    return editScheduledReward(config, body, origin)
+    return editScheduledReward(config, body, origin, context)
   if (body.action === 'course-previews')
     return response(HTTP_STATUS.ok, await adminCupCoursePreviews(config, body, Date.now()), origin)
   if (body.action === 'track-list' || body.action === 'track-select')
     return response(HTTP_STATUS.ok, await cupTrackCatalog(config, body, context), origin)
   if (body.action === 'initialize-automatic') {
-    const manifest = await initializeAutomaticCup(config, body)
+    const manifest = await initializeAutomaticCup(config, body, undefined,
+      row => recordAdminAction(context, 'cup-initialized', [row.snapshot.week, row.revision]))
     return response(HTTP_STATUS.ok, { revision: manifest.revision, week: manifest.snapshot.week, title: manifest.snapshot.title }, origin)
   }
-  if (['publish', 'cancel-scheduled', 'rename-published'].some(action => action === body.action)) {
-    return response(HTTP_STATUS.ok, await mutateCupPublication(config, body), origin)
-  }
+  if (['publish', 'cancel-scheduled', 'rename-published'].some(action => action === body.action))
+    return reviewPublication(config, body, context, origin)
   return handleDraftRecordAction(config, body, origin, context)
 }
 

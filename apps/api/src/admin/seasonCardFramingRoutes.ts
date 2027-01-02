@@ -1,3 +1,4 @@
+import { recordAdminAction } from './adminActionHistory.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { decodeCardFraming, isSeasonCardRevision, legacySeasonCardFraming, type CardFraming } from '../../../../src/domain/progression/seasonCardFraming.js'
 import { decodeCardBackground, type CardBackground } from '../../../../src/domain/contentStudio/cardBackground.js'
@@ -35,9 +36,10 @@ function publishRequest(body: Record<string, unknown>, scenes: boolean): Publish
 
 export const adminSeasonCardFramingHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: 'Season card framing unavailable.',
-  async handle(request, _context, origin) {
+  async handle(request, context, origin) {
     const scenes = request.query?.get('scenes') === '1'
     const result = request.method === 'GET' ? await readSeasonCardFraming() : await publish(request, scenes)
+    if (request.method === 'POST') await recordAdminAction(context, 'season-card-changed', [result.revision])
     return response(HTTP_STATUS.ok, scenes ? result : legacySeasonCardFraming(result), origin)
   },
 })

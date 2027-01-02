@@ -1,5 +1,6 @@
 import { testContext, testRequest } from '../../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { recordAdminAction } from '../../../src/admin/adminActionHistory.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../../src/admin/adminIdentity.js'
 import { adminCupDraftHandler } from '../../../src/admin/cups/adminCupDraftRoutes.js'
 import { adminPublicationReadiness, mutateCupPublication } from '../../../src/admin/cups/adminCupPublicationActions.js'
@@ -11,6 +12,7 @@ import { editCupRacerReward, replaceCupLegendaryArtwork } from '../../../src/cup
 import { openManifest } from '../../../src/cups/cupManifestRecord.js'
 import { WEEKLY_CUP_START, weeklyCup } from '../../../../../src/domain/race/cupLeaderboard.js'
 
+vi.mock('../../../src/admin/adminActionHistory.js', () => ({ recordAdminAction: vi.fn() }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://admin.example', authorizeModerator: vi.fn() }))
 vi.mock('../../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
@@ -93,12 +95,16 @@ it('keeps the existing owner edit-racer action and null response when restoring 
   const expectedRacer = { id: 'champion', label: 'Champion', revision: 'a'.repeat(64), avatar: { car: 'yellow', rarity: 'Common' } } as const
   const body = { action: 'edit-racer-reward', confirmed: true, week: manifest.snapshot.week, revision: manifest.revision,
     expectedRacer, racerReward: null }
-  vi.mocked(editCupRacerReward).mockResolvedValue(manifest)
+  vi.mocked(editCupRacerReward).mockImplementationOnce(async (_config, _body, _clock, committed) => {
+    await committed?.(body.week, 'previous-etag')
+    return manifest
+  })
   vi.mocked(authorizeModerator).mockRejectedValueOnce(new HttpError(403, 'Administrator access required.'))
   expect((await adminCupDraftHandler(request(body), context)).status).toBe(403)
   expect(editCupRacerReward).not.toHaveBeenCalled()
   const result = await adminCupDraftHandler(request(body), context)
   expect(result.status).toBe(200)
-  expect(editCupRacerReward).toHaveBeenCalledWith(expect.anything(), body)
+  expect(editCupRacerReward).toHaveBeenCalledWith(expect.anything(), body, undefined, expect.any(Function))
+  expect(recordAdminAction).toHaveBeenCalledExactlyOnceWith(context, 'cup-reward-changed', [body.week, 'previous-etag'])
   expect(result.jsonBody).toEqual({ week: body.week, revision: body.revision, racerReward: null })
 })

@@ -1,5 +1,6 @@
+import { recordAdminAction } from '../adminActionHistory.js'
 import { registerHttp } from '../../infrastructure/monitoredFunctions.js'
-import { getConfig } from '../../infrastructure/config.js'
+import { getConfig, type ApiConfig } from '../../infrastructure/config.js'
 import { HTTP_STATUS } from '../../http/httpStatus.js'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { logBackendException } from '../../infrastructure/backendException.js'
@@ -11,21 +12,29 @@ import { activeMedia, changeMedia } from './media.js'
 import { readSeasonRegistry } from './registry.js'
 import { seasonWindows } from './windows.js'
 
+async function seasonWorkspace(config: ApiConfig) {
+  const [registry, windows] = await Promise.all([readSeasonRegistry(config, 'current'), seasonWindows(config, Date.now())])
+  return { items: registry?.records ?? [], windows, music: registry?.music ?? [], posters: registry?.posters ?? [],
+    ...(registry?.backgroundRewards?.length ? { backgroundRewards: registry.backgroundRewards } : {}) }
+}
+
+async function seasonCommand(config: ApiConfig, body: Record<string, unknown>, context: InvocationContext) {
+  if (body.action === 'music' || body.action === 'poster') {
+    const action = body.action === 'music' ? 'season-music-changed' : 'season-poster-changed'
+    return changeMedia(config, body, revision => recordAdminAction(context, action, [revision]))
+  }
+  const item = await changeSeason(config, body, configuredAdminOwner().subject)
+  if (typeof body.operationId === 'string' && (body.action === 'publish' || body.action === 'cancel'))
+    await recordAdminAction(context, body.action === 'publish' ? 'season-published' : 'season-cancelled', [body.operationId])
+  return { item }
+}
+
 export const adminSeasonsHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: 'Season Studio unavailable.',
-  async handle(request, _context, origin) {
+  async handle(request, context, origin) {
     const config = getConfig()
-    if (request.method === 'GET') {
-      const [registry, windows] = await Promise.all([readSeasonRegistry(config, 'current'), seasonWindows(config, Date.now())])
-      return response(HTTP_STATUS.ok, { items: registry?.records ?? [], windows,
-        music: registry?.music ?? [], posters: registry?.posters ?? [],
-        ...(registry?.backgroundRewards?.length ? { backgroundRewards: registry.backgroundRewards } : {}) }, origin)
-    }
-    const body = await readBody(request)
-    if (body.action === 'music' || body.action === 'poster')
-      return response(HTTP_STATUS.ok, await changeMedia(config, body), origin)
-    const item = await changeSeason(config, body, configuredAdminOwner().subject)
-    return response(HTTP_STATUS.ok, { item }, origin)
+    const result = request.method === 'GET' ? await seasonWorkspace(config) : await seasonCommand(config, await readBody(request), context)
+    return response(HTTP_STATUS.ok, result, origin)
   },
 })
 

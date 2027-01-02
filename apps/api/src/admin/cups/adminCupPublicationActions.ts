@@ -1,3 +1,4 @@
+import type { CupEditCommitted } from '../../cups/cupManifestRecord.js'
 import type { ApiConfig } from '../../infrastructure/config.js'
 import type { CupDraft } from './adminCupDrafts.js'
 import { readCupDraft } from './adminCupDrafts.js'
@@ -37,9 +38,9 @@ export async function adminPublicationReadiness(config: ApiConfig, draft: CupDra
     publicationAvailable: Boolean(releasePolicy && certification.complete && eligible && storageReady) }
 }
 
-export async function mutateCupPublication(config: ApiConfig, body: Record<string, unknown>) {
+export async function mutateCupPublication(config: ApiConfig, body: Record<string, unknown>, committed?: CupEditCommitted) {
   if (body.action === 'rename-published') {
-    const manifest = await renamePublishedCup(config, body)
+    const manifest = await renamePublishedCup(config, body, undefined, committed)
     return { revision: manifest.revision, week: manifest.snapshot.week, title: cupDisplayTitle(manifest) }
   }
   requireCupPublicationRelease(body)

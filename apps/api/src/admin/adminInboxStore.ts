@@ -95,7 +95,7 @@ export async function sendAnnouncement(config: ApiConfig, id: string, copy: Anno
   if (row.title !== title || row.body !== body || row.sprayCans !== sprayCans || JSON.stringify(row.challenge) !== JSON.stringify(copy.challenge)) throw new HttpError(HTTP_STATUS.conflict, 'Announcement ID already belongs to different content.')
   return publicAnnouncement(row)
 }
-export async function retractAnnouncement(config: ApiConfig, id: string, now: number): Promise<void> {
+export async function retractAnnouncement(config: ApiConfig, id: string, now: number, committed?: () => Promise<void>): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await get(config, id)
     if (!row || row.state === 'retracted') return
@@ -103,16 +103,23 @@ export async function retractAnnouncement(config: ApiConfig, id: string, now: nu
     try {
       await withCosmosRetry(() => address(config, id).replace({ ...old, state: 'retracted', title: '', body: '', ttl: ttl(row.expiresAt, now) },
         { accessCondition: { type: 'IfMatch', condition: _etag ?? '' } }))
-      return
-    } catch (error) { if (!isPreconditionFailedError(error)) throw error }
+    } catch (error) {
+      if (!isPreconditionFailedError(error)) throw error
+      continue
+    }
+    await committed?.()
+    return
   }
   throw new HttpError(HTTP_STATUS.conflict, 'Announcement changed. Refresh and retry.')
 }
 
+type AnnouncementEdit = { copy: AnnouncementText; previous: AnnouncementText }
+
 /** Edit content only. The original audience, attachment, expiry and recipient IDs are immutable. */
-export async function editAnnouncement(config: ApiConfig, id: string, copy: AnnouncementText, previous: AnnouncementText, now: number) {
-  const { title, body } = copy
-  const { title: previousTitle, body: previousBody } = previous
+export async function editAnnouncement(config: ApiConfig, id: string, edit: AnnouncementEdit, now: number,
+  committed?: (revision: string) => Promise<void>) {
+  const { title, body } = edit.copy
+  const { title: previousTitle, body: previousBody } = edit.previous
   const row = await liveAnnouncement(config, id, now)
   if (!row) throw new HttpError(HTTP_STATUS.conflict, 'Only active, sent announcements can be edited.')
   if (row.title === title && row.body === body) return publicAnnouncement(row)
@@ -124,5 +131,6 @@ export async function editAnnouncement(config: ApiConfig, id: string, copy: Anno
     if (!isPreconditionFailedError(error)) throw error
     throw new HttpError(HTTP_STATUS.conflict, 'Announcement changed. Refresh before editing.')
   }
+  if (_etag) await committed?.(_etag)
   return publicAnnouncement(next)
 }

@@ -117,13 +117,14 @@ async function submitArcade(request: HttpRequest, body: Record<string, unknown>,
   const course = await readArcadeCourse(config, body.kind, body.revision)
   const run = await verifyArcadeProof(course.level, body.proof)
   if (!run || run.evidence.kind !== course.kind) throw new HttpError(HTTP_STATUS.badRequest, 'Arcade proof was not verified.')
-  const current = await readArcadeCourse(config, course.kind, course.revision)
-  if (current.revision !== course.revision) throw new HttpError(HTTP_STATUS.conflict, 'Arcade publication changed during verification.')
-  await recordArcadeBest(config, current, owner, run.score)
+  const { live } = await readArcadeCatalog(config)
+  if (!live.some(item => item.kind === course.kind && item.revision === course.revision))
+    throw new HttpError(HTTP_STATUS.conflict, 'Arcade publication changed during verification.')
+  await recordArcadeBest(config, course, owner, run.score)
   // A retry may opt out of a new day's medals, never select a period or backdate credit.
   if (body.retryDay === undefined || body.retryDay === periodIds(submittedAt).daily)
     await recordArcadeQuest(config, owner, run.evidence, submittedAt)
-  return response(HTTP_STATUS.ok, await readArcadeBoard(config, current, owner), origin)
+  return response(HTTP_STATUS.ok, await readArcadeBoard(config, course, owner), origin)
 }
 
 async function postArcade(request: HttpRequest, origin: string | undefined) {

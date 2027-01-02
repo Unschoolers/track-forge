@@ -4,6 +4,7 @@ import { allowedOrigin, HttpError, readBody, response } from '../http/http.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
+import { recordAdminAction } from './adminActionHistory.js'
 import { createAdminRouteHandler } from './adminRoute.js'
 import { publishRacerPersonality, readRacerPersonality } from './racerPersonalityStore.js'
 
@@ -28,10 +29,11 @@ function decodeUpdate(id: string, body: Record<string, unknown>) {
 
 export const adminRacerPersonalityHandler = createAdminRouteHandler({
   methods: ['GET', 'POST'], errorMessage: unavailable,
-  async handle(request, _context, origin) {
+  async handle(request, context, origin) {
     const id = racerId(request)
     const record = request.method === 'GET' ? await readRacerPersonality(id) :
       await publishRacerPersonality(decodeUpdate(id, await readBody(request)))
+    if (request.method === 'POST') await recordAdminAction(context, 'racer-personality-changed', [id, record.revision])
     return response(HTTP_STATUS.ok, record, origin)
   },
 })

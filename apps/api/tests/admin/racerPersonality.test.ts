@@ -7,8 +7,9 @@ import { HttpError } from '../../src/http/http.js'
 
 type Row = { id: string; userId: string; kind: string; revision: number; personality: unknown; ttl: number; _etag: string }
 type Write = Omit<Row, '_etag'>
+type HistoryWrite = { userId: string; action: string }
 
-const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), reads: 0, writes: 0 }))
+const db = vi.hoisted(() => ({ rows: new Map<string, Row>(), reads: 0, writes: 0, history: [] as HistoryWrite[] }))
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unschoolers.github.io', authorizeModerator: vi.fn() }))
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: () => ({}) }))
@@ -32,7 +33,8 @@ vi.mock('../../src/infrastructure/cloudCosmos.js', () => ({ cosmosContainer: (_c
         },
       }
     },
-    items: { create: async (row: Write) => {
+    items: { create: async (row: Write | HistoryWrite) => {
+      if ('action' in row) { db.history.push(row); return }
       db.writes++
       if (db.rows.has(row.id)) throw { code: 409 }
       db.rows.set(row.id, { ...row, _etag: `revision-${row.revision}` })
@@ -63,6 +65,7 @@ beforeEach(() => {
   db.rows.clear()
   db.reads = 0
   db.writes = 0
+  db.history.length = 0
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', gameOrigin)
 })
@@ -137,6 +140,9 @@ it('preserves the winner on concurrent creation and replacement and rejects stal
   expect(replace.map(result => result.status).sort()).toEqual([200, 409])
   expect(db.writes).toBe(4)
   expect((await read()).jsonBody).toEqual(secondRecord)
+  expect(db.history).toEqual(Array.from({ length: 2 }, () => expect.objectContaining({
+    action: 'racer-personality-changed', userId: 'admin-action-history-v1',
+  })))
 })
 
 it('keeps invalid stored data private and blocks overwrites', async () => {

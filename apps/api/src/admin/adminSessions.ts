@@ -76,7 +76,8 @@ function issueAccess(row: AdminSession, now: number) {
   const secret = randomBytes(32).toString('base64url')
   const accessExpiresAt = Math.min(now + ACCESS_MS, row.expiresAt)
   const access = [...row.access.filter(item => item.expiresAt > now).slice(-7), { hash: digest(secret), expiresAt: accessExpiresAt }]
-  return { row: { ...row, access }, reply: { id: row.id, accessToken: `tfa1.${row.id}.${secret}`, accessExpiresAt, expiresAt: row.expiresAt } }
+  const ownerScope = digest(JSON.stringify(['studio-v1', row.audience, row.adminSubject]))
+  return { row: { ...row, access }, reply: { id: row.id, ownerScope, accessToken: `tfa1.${row.id}.${secret}`, accessExpiresAt, expiresAt: row.expiresAt } }
 }
 export async function createAdminSession(store: AdminSessionStore, owner: AdminOwner, key: unknown, now = Date.now()) {
   const row: AdminSession = {

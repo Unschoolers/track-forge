@@ -6,11 +6,10 @@ import type { ApiConfig } from '../infrastructure/config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { HttpError } from '../http/http.js'
 import { digest, isDigest } from '../tracks/trackBackup.js'
-import type { ModerationLookup, Report, ReportInput, ReviewAction } from './moderationContracts.js'
+import { CREATOR_SUSPENSION_PARTITION as registry, type ModerationLookup, type Report, type ReportInput, type ReviewAction } from './moderationContracts.js'
 export type { Report, ReportInput } from './moderationContracts.js'
 
 const blockId = 'public-content-blocks-v1'
-const registry = 'public-content-suspensions-v1'
 const maxBlocks = 200
 const quotaId = 'public-content-report-quota-v1'
 const maxReportsPerDay = 20

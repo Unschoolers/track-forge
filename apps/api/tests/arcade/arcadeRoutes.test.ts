@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   validateArcadeLevel: vi.fn(), verifyArcadeProof: vi.fn(), readArcadeCatalog: vi.fn(), readArcadeCourse: vi.fn(),
   readArcadeBoard: vi.fn(), recordArcadeBest: vi.fn(), recordArcadeQuest: vi.fn(), stageArcade: vi.fn(), readArcadeStudio: vi.fn(),
   readArcadeDraft: vi.fn(), readPublishedArcadeDrafts: vi.fn(), changeArcadePublication: vi.fn(), authorizeModerator: vi.fn(), registerHttp: vi.fn(),
+  recordAdminAction: vi.fn(),
 }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: mocks.gameUser, gamePrincipal: mocks.gamePrincipal, registeredGameUser: mocks.registeredGameUser }))
 vi.mock('../../src/progression/rehearsalOwner.js', () => ({ isRehearsalOwner: mocks.isRehearsalOwner }))
@@ -45,10 +46,10 @@ beforeEach(() => {
   mocks.readArcadeCourse.mockResolvedValue(course)
   mocks.readArcadeBoard.mockResolvedValue({ revision: course.revision, entries: [] })
   mocks.stageArcade.mockResolvedValue({ kind: 'time-bomb', name: 'Bomb', revision: 'b'.repeat(64), createdAt: 1 })
-  mocks.readArcadeStudio.mockResolvedValue({ live: [], drafts: [] })
+  mocks.readArcadeStudio.mockResolvedValue({ live: [], drafts: [], scheduled: [], catalogRevision: null })
   mocks.readArcadeDraft.mockResolvedValue(course)
   mocks.readPublishedArcadeDrafts.mockResolvedValue([{ draftKey, generation: 2 }])
-  mocks.changeArcadePublication.mockResolvedValue({ live: [], drafts: [] })
+  mocks.changeArcadePublication.mockResolvedValue(course.revision)
   mocks.authorizeModerator.mockResolvedValue(undefined)
 })
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllEnvs() })
@@ -151,6 +152,7 @@ it.each([
 it('credits a verified non-PB in its submission period when replay finishes after reset', async () => {
   const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
   const proof = { version: 1, controls: [] }
+  mocks.readArcadeCatalog.mockResolvedValueOnce({ live: [course] })
   const monday = Date.UTC(2026, 11, 28)
   const clock = vi.spyOn(Date, 'now').mockReturnValue(monday - 1)
   mocks.verifyArcadeProof.mockImplementationOnce(() => {
@@ -174,6 +176,7 @@ it('keeps a retry after Monday reset out of the new quest periods while posting 
   const { arcadeHandler } = await import('../../src/arcade/gameRoutes.js')
   const monday = Date.UTC(2026, 11, 28)
   vi.spyOn(Date, 'now').mockReturnValue(monday)
+  mocks.readArcadeCatalog.mockResolvedValueOnce({ live: [course] })
   const body = { action: 'submit', kind: 'time-bomb', revision: course.revision, proof: {}, retryDay: monday / 86_400_000 - 1 }
   const result = await arcadeHandler(request('POST', '', body), context)
   expect(result.status).toBe(200)
@@ -189,17 +192,39 @@ it('rejects client medal flags, failed proofs and stale revisions before writing
   expect((await arcadeHandler(request('POST', '', submit), context)).status).toBe(400)
   mocks.verifyArcadeProof.mockResolvedValueOnce({ ...run, evidence: { kind: 'coin-rush', medal: true } })
   expect((await arcadeHandler(request('POST', '', submit), context)).status).toBe(400)
-  mocks.readArcadeCourse.mockResolvedValueOnce(course).mockResolvedValueOnce({ ...course, revision: 'b'.repeat(64) })
+  mocks.readArcadeCatalog.mockResolvedValueOnce({ live: [{ ...course, revision: 'b'.repeat(64) }] })
   expect((await arcadeHandler(request('POST', '', submit), context)).status).toBe(409)
   expect(mocks.recordArcadeBest).not.toHaveBeenCalled()
   expect(mocks.recordArcadeQuest).not.toHaveBeenCalled()
 })
 
 it('keeps Arcade Studio behind owner auth for draft inspection and publication', async () => {
-  const { adminArcadeHandler } = await import('../../src/arcade/adminRoutes.js')
+  const { createAdminArcadeHandler } = await import('../../src/arcade/adminRoutes.js')
+  const adminArcadeHandler = createAdminArcadeHandler(mocks.recordAdminAction)
   const origin = 'https://unschoolers.github.io'
   expect((await adminArcadeHandler(request('GET', `draft=${course.revision}`, undefined, origin), context)).jsonBody).toEqual(course)
   expect(mocks.authorizeModerator).toHaveBeenCalledOnce()
   await adminArcadeHandler(request('POST', '', { action: 'publish', kind: 'time-bomb', expectedRevision: null, draft: 'b'.repeat(64) }, origin), context)
-  expect(mocks.changeArcadePublication).toHaveBeenCalledWith(expect.anything(), 'publish', 'time-bomb', null, 'b'.repeat(64))
+  expect(mocks.changeArcadePublication).toHaveBeenCalledWith(expect.anything(), {
+    action: 'publish', kind: 'time-bomb', expectedRevision: null, draft: 'b'.repeat(64),
+  })
+  expect(mocks.recordAdminAction).toHaveBeenCalledWith(context, 'arcade-published', [course.revision])
+})
+
+
+it('accepts only authorized schedule operations with an observed catalog revision', async () => {
+  const { createAdminArcadeHandler } = await import('../../src/arcade/adminRoutes.js')
+  const adminArcadeHandler = createAdminArcadeHandler(mocks.recordAdminAction)
+  const origin = 'https://unschoolers.github.io'
+  const schedule = { action: 'schedule', kind: 'time-bomb', expectedRevision: null, draft: course.revision, startsAt: 2_000_000_000_000 }
+  const post = (body: unknown) => adminArcadeHandler(request('POST', '', body, origin), context)
+  expect((await post(schedule)).status).toBe(400)
+  expect((await post({ ...schedule, startsAt: Number.MAX_SAFE_INTEGER, expectedCatalogRevision: null })).status).toBe(400)
+  mocks.authorizeModerator.mockRejectedValueOnce(new Error('Access denied'))
+  expect((await post({ ...schedule, expectedCatalogRevision: null })).status).not.toBe(200)
+  expect(mocks.changeArcadePublication).not.toHaveBeenCalled()
+  expect(mocks.recordAdminAction).not.toHaveBeenCalled()
+  expect((await post({ ...schedule, expectedCatalogRevision: null })).status).toBe(200)
+  expect(mocks.changeArcadePublication).toHaveBeenCalledWith(expect.anything(), { ...schedule, expectedCatalogRevision: null })
+  expect(mocks.recordAdminAction).toHaveBeenCalledWith(context, 'arcade-scheduled', [course.revision])
 })
