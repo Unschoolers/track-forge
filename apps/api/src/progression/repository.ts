@@ -552,7 +552,12 @@ function nextDocument(current: StoredProgress, next: PlayerProgress): StoredProg
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(soloDrift === undefined ? {} : { soloDrift }),
     ...(next.weeklyCupXp === undefined ? {} : { weeklyCupXp: next.weeklyCupXp }),
-    ...storedCareerRewards(next) };
+    ...storedCareerRewards(next), ...storedTuningUsage(current, next) };
+}
+
+function storedTuningUsage(current: StoredProgress, next: PlayerProgress) {
+  const tuningUsage = next.tuningUsage ?? current.tuningUsage;
+  return tuningUsage === undefined ? {} : { tuningUsage };
 }
 
 function storedCareerRewards(next: PlayerProgress) {

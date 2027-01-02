@@ -1,3 +1,4 @@
+import type { TuningObservation } from '../../../../src/domain/race/tuningAnalytics.js'
 import { compatibleShopWallet } from './shopCompatibility.js'
 import type { ShopPurchaseTiming } from './shopPurchaseTiming.js'
 import { emptyShopWallet, type ShopWallet } from '../../../../src/domain/progression/shopWallet.js'
@@ -61,6 +62,7 @@ export interface PlayerProgress {
   giftedAvatarRewards?: AvatarReward[];
   driverProgress?: DriverProgress;
   soloDrift?: DriverDriftSession;
+  tuningUsage?: readonly TuningObservation[];
   weeklyCupXp?: Readonly<Record<string, { readonly xp: number; readonly settled: boolean }>>;
   communityPolicyAcceptance?: { version: string; acceptedAt: number };
 }

@@ -1,3 +1,4 @@
+import type { PlayerTuning } from '@/domain/race/playerTuningContract'
 import type { GhostOrigin } from '@/domain/race/ghostRaceConditions'
 import { isGhostMasteryReason, validDriverCourse, type DriverXpBreakdown, type GhostMasteryReason } from '@/domain/progression/driverXp'
 import type { CarId, DifficultyId } from '@/domain/model'
@@ -8,6 +9,7 @@ export interface CareerRaceStart {
   readonly difficulty: DifficultyId
   readonly mode: 'normal' | 'ghost' | 'time-trial'
   readonly laps: number
+  readonly tuningUsed?: PlayerTuning | null
   readonly personalGhost: boolean
   readonly ghostOrigin?: GhostOrigin
   readonly ghostTime?: number

@@ -1,3 +1,4 @@
+import { recordTuningUsage } from '../../../../src/domain/race/tuningAnalytics.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomInt } from 'node:crypto'
 import { addRandomCans, paintTotal } from '../../../../src/domain/progression/carPaint.js'
@@ -27,7 +28,12 @@ export async function recordDriverFinish(config: ApiConfig, userId: string, race
   const current = await changeProgress(config, userId, player => {
     const progress = player.driverProgress ?? emptyDriverProgress()
     const next = finishDriverRace(progress, raceId, finish, now)
-    return next === progress ? player : { ...player, driverProgress: next }
+    if (next === progress) return player
+    const ticket = progress.active
+    const updated = { ...player, driverProgress: next }
+    if (!ticket || ticket.tuningUsed === undefined) return updated
+    return { ...updated, tuningUsage: recordTuningUsage(player.tuningUsage,
+      { mode: 'race', car: ticket.car, tuning: ticket.tuningUsed, at: now }) }
   }, undefined, now)
   const receipt = current.driverProgress && driverReceipt(current.driverProgress, raceId)
   if (!receipt) throw new Error('Driver XP receipt not stored.')

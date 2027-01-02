@@ -3,6 +3,7 @@ import { beatsGhost } from '../../../../src/domain/track/creatorGhostChallenge.j
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { randomUUID } from 'node:crypto'
 import { driverRaceAward, emptyTrackMastery, legacyDriverLevel, hasDriverMasteryCapacity, masteryObjectiveStates, validDriverCourse, type DriverProgressSnapshot, type DriverXpBreakdown, type GhostMasteryReason, type TrackMastery } from '../../../../src/domain/progression/driverXp.js'
+import type { PlayerTuning } from '../../../../src/domain/race/playerTuningContract.js'
 import type { CarId } from '../../../../src/domain/carId.js'
 import type { DifficultyId, GhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from '../http/httpError.js'
@@ -21,6 +22,7 @@ interface DriverXpRateEntry { readonly at: number; readonly xp: number }
  * handler. Never accept a client-selected mastery entitlement. */
 export interface DriverRaceSetup {
   readonly course: string
+  readonly tuningUsed?: PlayerTuning | null
   readonly masteryEligible: boolean
   readonly car: CarId
   readonly difficulty: DifficultyId

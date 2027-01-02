@@ -1,0 +1,35 @@
+.tuning-analytics, .tuning-results, .tuning-card { display: grid; gap: .6rem; min-width: 0; }
+.tuning-analytics :is(h2, h3, p) { margin: 0; }
+.tuning-mode, .tuning-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+.tuning-mode .tf-menu-action, .tuning-filters select { min-height: 44px; min-width: 0; }
+.tuning-mode [aria-pressed=true] { color: var(--tf-accent); border-color: currentColor; }
+.tuning-updated, .tuning-heading, .tuning-setup-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.tuning-heading { justify-content: flex-start; }
+.tuning-car-art { width: 4rem; height: 3rem; object-fit: contain; }
+.tuning-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); gap: .4rem; padding: .4rem; }
+.tuning-metrics :where(.admin-metric) strong { font-size: clamp(1.1rem, 5cqi, 1.8rem); }
+.tuning-card { padding: .65rem; }
+.tuning-heatmap { width: 100%; border-spacing: 2px; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.tuning-heatmap th { white-space: nowrap; overflow-wrap: normal; font-size: .68rem; font-weight: 600; color: var(--tf-muted); }
+.tuning-heatmap th:where(:first-child) { width: 5.5rem; text-align: left; overflow-wrap: anywhere; }
+.tuning-cell { white-space: nowrap; overflow-wrap: normal; padding: 0; text-align: center; font-size: clamp(.55rem, 2.35cqi, .82rem); height: 1.8rem; border-radius: .2rem; background: color-mix(in srgb, var(--tf-accent) var(--tuning-intensity, 0%), var(--color-panel-raised)); }
+.tuning-cell--strong { color: #111722; font-weight: 700; }
+.tuning-setup { display: grid; gap: .4rem; padding-block: .6rem; border-top: 1px solid var(--color-line); }
+.tuning-points { display: flex; gap: .3rem; flex-wrap: wrap; }
+.tuning-point { flex: 1 1 5.4rem; display: grid; gap: .15rem; font-size: .76rem; }
+.tuning-point strong { color: var(--tf-accent); font-size: 1rem; }
+@container (min-width: 38rem) {
+  .tuning-heatmap th:where(:first-child) { width: 8rem; }
+  .tuning-card { padding: 1rem; }
+}
+
+@container (max-width: 25rem) {
+  .tuning-heatmap { border-spacing: 1px; }
+  .tuning-heatmap th:where(:first-child) { width: 4rem; white-space: normal; }
+  .tuning-heatmap th { font-size: .6rem; padding: 0; }
+  .tuning-cell { font-size: .55rem; }
+}
+@container (min-width: 55rem) {
+  .tuning-results > .tuning-results { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
+  .tuning-metrics { grid-column: 1 / -1; }
+}

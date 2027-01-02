@@ -88,6 +88,16 @@ async function fixture() {
 }
 
 describe('Career race authorization', () => {
+  it('sends the actual frozen race setup, not a saved Garage preference', async () => {
+    const f = await fixture()
+    const tuning = { revision: 'garage-v5', allocation: { speed: 9, acceleration: 4, handling: 4, braking: 4, offroad: 4 } } as const
+    try {
+      f.session.start(track, { ...setup, playerTuning: tuning })
+      await f.allow()
+      expect(f.start).toHaveBeenCalledWith(expect.objectContaining({ car: 'yellow', tuningUsed: tuning }))
+    } finally { f.destroy() }
+  })
+
   it('never authorizes a skin test drive or submits career facts for it', async () => {
     const f = await fixture()
     f.session.start(track, { ...setup, skinTrial: 'yellow:vintage' })

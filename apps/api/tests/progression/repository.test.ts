@@ -592,7 +592,7 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
   await initializeProgress(config, '111', now)
   await initializeProgress(config, '222', now)
   const ticket = await authorizeDriverRace(config, '111', {
-    course: 'v3:0123456789abcdef', masteryEligible: true, car: 'blue', difficulty: 'hard', mode: 'normal', personalGhost: false,
+    course: 'v3:0123456789abcdef', masteryEligible: true, car: 'blue', difficulty: 'hard', mode: 'normal', personalGhost: false, tuningUsed: null,
   }, now)
   await expect(readDriverReceipt(config, '222', ticket.id)).rejects.toMatchObject({ status: 404 })
   const finish = { elapsedMs: 20_000, competitiveWin: true, recoveryFree: true, ghostBeaten: false }
@@ -607,6 +607,9 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
     .rejects.toMatchObject({ status: 409 })
   expect(await readDriverReceipt(config, '111', ticket.id)).toMatchObject({ xp: 865, totalXp: 865, newStars: 3 })
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(0)
+  await recordDriverFinish(config, '111', ticket.id, finish, now + 27_000)
+  expect((await readProgress(config, '111'))?.tuningUsage).toEqual([{ mode: 'race', car: 'blue', tuning: null, at: now + 25_000 }])
+  expect((await readProgress(config, '222'))?.tuningUsage).toBeUndefined()
   await expect(claimDriverLevel(config, '111', 2, now + 25_000)).rejects.toMatchObject({ status: 409 })
   await expect(claimDriverLevel(config, '222', 1, now + 25_000)).rejects.toMatchObject({ status: 409 })
   await expect(claimDriverLevel(config, '111', 1, now + 25_000)).rejects.toMatchObject({ status: 409 })
@@ -627,6 +630,7 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
   await commitVerifiedActivity(config, '111', now + 56_000, verifiedWin('unrelated-quest'))
   expect((await readProgress(config, '111'))?.driverProgress?.totalXp).toBe(1730)
+  expect((await readProgress(config, '111'))?.tuningUsage).toEqual([{ mode: 'race', car: 'blue', tuning: null, at: now + 25_000 }])
   expect((await readProgress(config, '222'))?.driverProgress).toBeUndefined()
 })
 

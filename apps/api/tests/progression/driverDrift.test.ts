@@ -151,12 +151,16 @@ it('awards the packaged replay result once across concurrent finishes and retain
   const progressBeforeRetry = readPlayer().ledger
   expect(readPlayer().soloDrift?.active).toBeUndefined()
   expect(publicProgress(readPlayer())).not.toHaveProperty('soloDrift')
+  expect(publicProgress(readPlayer())).not.toHaveProperty('tuningUsage')
+  const usage = [{ car: 'blue', mode: 'drift', tuning: proof.build, at: now + 15_000 }]
+  expect(readPlayer().tuningUsage).toEqual(usage)
 
   const verifyCount = vi.mocked(verifyDriverDriftFinish).mock.calls.length
   vi.mocked(Date.now).mockReturnValue(now + DRIVER_SESSION_MS)
   expect(await send(request(finish), context)).toMatchObject({ status: 200, jsonBody: result })
   expect((await send(request({ ...finish, proof: { ...proof, controls: [[1, 0, 1, 0, 0]] } }), context)).status).toBe(409)
   expect(readPlayer().ledger).toEqual(progressBeforeRetry)
+  expect(readPlayer().tuningUsage).toEqual(usage)
   expect(verifyDriverDriftFinish).toHaveBeenCalledTimes(verifyCount)
   expect(writes).toHaveBeenCalledTimes(3)
 })
