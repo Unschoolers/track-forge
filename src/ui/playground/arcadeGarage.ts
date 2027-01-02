@@ -10,9 +10,11 @@ export function arcadeGarage(state: AppSnapshot, initial: CarId, controller: Pic
       picker.update(car, state)
       select(car)
     },
-    tune: { action: 'arcade-tune', activate: car => controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car }) },
-    appearance: { action: 'arcade-appearance', activate: car =>
-      controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car, restoreTab: 'paint' }) },
+    garage: {
+      tune: { action: 'arcade-tune', activate: car => controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car }) },
+      appearance: { action: 'arcade-appearance', activate: car =>
+        controller.dispatch({ type: 'open-garage', returnTo: 'arcade', car, restoreTab: 'paint' }) },
+    },
   })
   picker.vehicles.classList.add('arcade-garage')
   return picker.vehicles

@@ -1,3 +1,4 @@
+import { isNearbyRoomOverlay } from './multiplayer/nearbyGaragePolicy'
 import { arcadeVerificationPending } from '@/application/playground/arcadeVerification'
 import { MasteryRecommendations } from '@/application/progression/masteryRecommendations'
 import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
@@ -367,7 +368,7 @@ export class AppController {
     const practice = this.isTransientPractice(training)
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home' && !practice
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
-    const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
+    const leavingLobby = isNearbyRoomOverlay(this.state.overlay) && !isNearbyRoomOverlay(normalizedEditor.overlay) && normalizedEditor.mode !== 'race'
     const closingNearby = leavingLobby || (leavingRace && !practice)
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,

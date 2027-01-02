@@ -20,8 +20,8 @@ export function skipMenuClick(button: HTMLButtonElement): void {
 }
 
 const OPEN_ACTIONS = new Set([
-  'garage', 'collection', 'setup-garage', 'setup-appearance', 'pause-garage', 'results-garage', 'nearby-garage',
-  'garage-collection-tab', 'quest-paint-collection',
+  'garage', 'collection', 'setup-garage', 'setup-appearance', 'pause-garage', 'results-garage', 'nearby-garage', 'nearby-appearance',
+  'drift-tune', 'drift-appearance', 'arcade-tune', 'arcade-appearance', 'garage-collection-tab', 'quest-paint-collection',
 ])
 const BACK_ACTIONS = new Set(['garage-collection-back', 'quest-collection-back'])
 

@@ -37,6 +37,8 @@ export interface Course {
 }
 
 export interface NearbyStart extends Course {
+  /** Local staging policy derived from the room's existing Cup schedule. */
+  readonly stockCup?: true
   readonly weather: WeatherId
   /** Unique physical start pad assigned by the host. */
   readonly gridSlot: number

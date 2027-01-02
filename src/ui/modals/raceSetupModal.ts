@@ -269,8 +269,10 @@ function populateSoloPreparation(frame: SetupFrame, state: AppSnapshot, actions:
 
   const picker = createPreparationCarPicker(state.preferences.car, state, {
     discipline: 'race', select: selectCar,
-    tune: actions.garage ? { action: 'setup-garage', activate: actions.garage } : undefined,
-    appearance: actions.appearance ? { action: 'setup-appearance', activate: actions.appearance } : undefined,
+    garage: actions.garage && actions.appearance ? {
+      tune: { action: 'setup-garage', activate: actions.garage },
+      appearance: { action: 'setup-appearance', activate: actions.appearance },
+    } : undefined,
   })
   const metadata = element('p', 'modal-subtitle race-preparation-meta setup-race-context')
   mountRacePreparation(frame.body, picker.vehicles, [settings, lightingSection], flyover, metadata)

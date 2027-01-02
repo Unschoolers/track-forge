@@ -280,9 +280,6 @@
   width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
   display: grid; place-items: center; font-size: 1.3rem;
 }
-.race-setup-modal .setup-car-heading {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-}
 .race-setup-modal .garage-setup-link { min-height: 44px; padding: .25rem .8rem; font-size: .8rem; }
 .race-setup-modal .setup-settings-group {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));

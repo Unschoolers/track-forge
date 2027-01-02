@@ -103,7 +103,8 @@ export interface GarageDriftDraft {
 type ArcadeOverlay = { readonly type: 'arcade'; readonly card?: ArcadeCard; readonly result?: PlaygroundProgress; readonly proof?: unknown }
 type StandardGarageReturn = 'home' | 'race-setup' | 'cup' | 'results' | 'pause' | 'nearby'
 
-type GarageOverlay = ({ readonly returnTo: StandardGarageReturn }
+type GarageOverlay = ({ readonly returnTo: Exclude<StandardGarageReturn, 'nearby'> }
+  | { readonly returnTo: 'nearby'; readonly nearbyDrift?: true }
   | { readonly returnTo: 'drift'; readonly editor: DriftOverlay }
   | { readonly returnTo: 'arcade'; readonly arcadeReturn: ArcadeOverlay; readonly car: CarId }) & {
   readonly driftDraft?: GarageDriftDraft

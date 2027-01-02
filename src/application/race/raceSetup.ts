@@ -121,7 +121,7 @@ export function garagePauseAvailable(race: RaceSessionSnapshot): boolean {
     race.setup.weeklyGhost === undefined && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
 }
 
-/** Retry the exact same event, replacing only the player's tuning. Factory resets remove the old override. */
+/** Apply the saved build for the event's actual car. Factory resets remove the old override. */
 export function retuneRaceSetup(setup: RaceSetup, preferences: Preferences): RaceSetup {
   const next = { ...setup }
   delete next.playerTuning

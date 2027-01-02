@@ -11,7 +11,13 @@ export function prepareFrozenDriftCourse(track: Track, laps: number, seconds: nu
   return { ...track, points: flat.points, terrain: flat.terrain }
 }
 
-export function prepareDriftPreview(layout: Layout, car: CarId, preferences: Pick<Preferences, 'driftBuilds' | 'pedalMode'>,
+type DriftPreferences = Pick<Preferences, 'driftBuilds' | 'pedalMode'>
+
+export function playerDriftTrial(seconds: number, car: CarId, preferences: DriftPreferences, capture?: DriftTrialInputCapture) {
+  return new DriftTrial(seconds, preferences.driftBuilds?.[car], preferences.pedalMode !== 'manual', capture)
+}
+
+export function prepareDriftPreview(layout: Layout, car: CarId, preferences: DriftPreferences,
   capture?: DriftTrialInputCapture, presentation?: Pick<RaceSetup, 'lighting' | 'weather'>) {
   if (!isCarId(car)) throw new RangeError('Unknown drift car')
   const track = driftTrack(layout)
@@ -19,7 +25,7 @@ export function prepareDriftPreview(layout: Layout, car: CarId, preferences: Pic
     car, difficulty: 'normal', laps: layout.laps, lighting: presentation?.lighting ?? track.lighting, mode: 'time-trial',
     ...(presentation?.weather ? { weather: presentation.weather } : {}),
     editorTestDrive: true,
-    driftTrial: new DriftTrial(layout.seconds, preferences.driftBuilds?.[car], preferences.pedalMode !== 'manual', capture),
+    driftTrial: playerDriftTrial(layout.seconds, car, preferences, capture),
   }
   return { track, setup }
 }

@@ -690,7 +690,7 @@ export class DomUiHost implements UiHost {
       ...this.garageHistoryActions(),
       registerCleanup: cleanup => { this.overlayCleanup = () => { trialController.abort(); cleanup() } },
     }, { drift: garageDriftOptions(state, overlay), initialDraft: overlay.draft, restoreShop: overlay.restoreShop, restoreTab: overlay.restoreTab,
-      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, multiplayer: overlay.returnTo === 'nearby', rematch: garageRematchMode(overlay) })
+      notice: state.notice, initialPaint: state.quests, showCards: overlay.showCards, rematch: garageRematchMode(overlay) })
   }
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
     if (!state.quests) return
@@ -793,7 +793,9 @@ export class DomUiHost implements UiHost {
       : undefined
     return createNearbyRaceModal(nearby, {
       close,
-      ...(!overlay.shareReturnTo ? { garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'nearby' }) } : {}),
+      ...(!overlay.shareReturnTo ? { garage: restoreTab => this.controller.dispatch({
+        type: 'open-garage', returnTo: 'nearby', ...(restoreTab ? { restoreTab } : {}),
+      }) } : {}),
       downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby),
       chooseTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' }),
       configureCup: () => this.controller.dispatch({ type: 'open-cup' }),
@@ -801,7 +803,7 @@ export class DomUiHost implements UiHost {
       connectByIp: (ip) => nearby.connectByIp(ip),
       saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
       declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
-    }, this.runtime.nearbyConnections, flyover, lobbyAppearances)
+    }, this.runtime.nearbyConnections, flyover, { preferences: state.preferences, raceShopAppearances: lobbyAppearances })
   }
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {

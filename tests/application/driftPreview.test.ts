@@ -20,6 +20,8 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import { BrowserDriftBestRepository } from '@/infrastructure/storage/driftBestRepository'
 import { driftSprintInputs, type DriftSegment } from '../fixtures/driftInputs'
 import { requireFixture } from '../fixtures/requireFixture'
+import { createNearbyPair, hostRaceRoom, joinWaitingGuests, waitForStaging } from '../fixtures/scenarioNearby'
+import { waitForUpdate } from '../fixtures/waitForUpdate'
 import { layoutFromRoad, matchesDriftLayout, trackFromDriftLayout } from '@/domain/track/driftTrack'
 import { memoryStorage } from '../fixtures/scenarioMemoryStorage'
 import { createEditorPreviewRace, previewAccount } from '../fixtures/scenarioEditorPreview'
@@ -544,6 +546,36 @@ describe('Drift garage', () => {
   const tune = { type: 'tune-drift', car: 'green' } satisfies AppCommand
   const save = { type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'green',
     driftBuilds: { ...DEFAULT_DRIFT_BUILDS, green: build } } satisfies AppCommand
+
+  it('lets a guest save Drift tuning for the lobby car and return to the same connected room', async () => {
+    const { host, guest } = createNearbyPair()
+    onTestFinished(() => host.destroy())
+    const { app, race, preferencesStore } = fixture('guest', preferences, guest)
+    app.dispatch({ type: 'open-nearby' })
+    await hostRaceRoom(host, { track: trackFromDriftLayout(circuit, 'Drift'), laps: circuit.laps, lighting: 'day', car: 'blue' })
+    await joinWaitingGuests([guest])
+    host.start()
+    await waitForUpdate(() => expect(guest.snapshot().phase).toBe('lobby'))
+    guest.selectLobbyCar('green')
+    await waitForUpdate(() => expect(guest.snapshot().unlockPending).toBe(false))
+    const room = guest.snapshot().room
+    app.dispatch({ type: 'open-garage', returnTo: 'nearby' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'nearby', car: 'green', nearbyDrift: true })
+    expect(guest.snapshot()).toMatchObject({ phase: 'lobby', room, localCar: 'green' })
+    app.dispatch(save)
+    expect(preferencesStore.save).toHaveBeenCalledExactlyOnceWith({ ...preferences, driftBuilds: save.driftBuilds })
+    app.dispatch({ type: 'close-overlay' })
+    expect(app.snapshot().overlay).toEqual({ type: 'nearby' })
+    expect(guest.snapshot()).toMatchObject({ phase: 'lobby', room, localCar: 'green', localReady: false })
+    app.dispatch({ type: 'open-garage', returnTo: 'nearby', restoreTab: 'paint' })
+    expect(app.snapshot().overlay).toMatchObject({ type: 'garage', car: 'green', restoreTab: 'paint', nearbyDrift: true })
+    app.dispatch({ type: 'close-overlay' })
+    guest.setLobbyReady(true)
+    host.setLobbyReady(true)
+    await waitForStaging(host, guest)
+    expect(race.snapshot().setup?.driftTrial?.read().calibration).toEqual(resolveDriftCalibration('green', build))
+    expect(race.snapshot().setup?.playerTuning).toBeUndefined()
+  })
 
   it('saves only the selected car, restores the same editor and uses that setup on the next run', async () => {
     const { app, race, preferencesStore, writes } = fixture(true, { ...preferences, playerBuilds: DEFAULT_PLAYER_BUILDS })

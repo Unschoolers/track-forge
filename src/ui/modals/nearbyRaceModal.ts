@@ -1,5 +1,4 @@
-import type { CarId } from '@/domain/model'
-import type { ShopAppearance } from '@/domain/progression/shopAppearance'
+import type { PreparationCars } from '@/ui/components/racePreparationLayout'
 import { GAME_NAME } from '@/domain/gameBrand'
 import type { RaceReaction } from '@/domain/progression/trackChallenge'
 import { createNearbyRaceSettings } from '@/ui/components/nearbyRaceSettings'
@@ -9,7 +8,7 @@ import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
 import type { RaceResult } from '@/application/race/raceSession'
 import { createNearbyReactionView } from '@/ui/components/nearbyReactionView'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
-import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
+import { populateNearbyLobby, type NearbyGarage } from '@/ui/components/nearbyLobbyPanel'
 import { button, createUiSurface, element, labelGroup, statusText } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
@@ -21,7 +20,7 @@ type NearbyModalActions = {
   close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void;
   saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
   downloadDiagnostics: () => Promise<boolean>;
-  garage?: () => void
+  garage?: NearbyGarage
 }
 type NearbyModalSnapshot = ReturnType<NearbyRace['snapshot']>
 type NearbyModalContext = {
@@ -29,7 +28,7 @@ type NearbyModalContext = {
   actions: NearbyModalActions
   connections: NearbyConnectionModes | undefined
   preview: HTMLElement | undefined
-  appearances: Readonly<Partial<Record<CarId, ShopAppearance>>> | undefined
+  cars: PreparationCars
   frame: ReturnType<typeof createModalFrame>
   snapshot: NearbyModalSnapshot
 }
@@ -71,7 +70,7 @@ export function createNearbyRaceModal(
   actions: NearbyModalActions,
   connections?: NearbyConnectionModes,
   preview?: HTMLElement,
-  appearances?: Readonly<Partial<Record<CarId, ShopAppearance>>>,
+  cars: PreparationCars = { preferences: {} },
 ): HTMLElement {
   const snapshot = nearby.snapshot()
   const { phase, room, track, error } = snapshot
@@ -81,9 +80,10 @@ export function createNearbyRaceModal(
     const message = statusText('modal-subtitle', error)
     frame.body.append(message)
   }
-  nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, appearances, frame, snapshot })
+  nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, cars, frame, snapshot })
   if (actions.garage && phase === 'idle') {
-    frame.footer.prepend(button('Garage', 'nearby-garage', actions.garage))
+    const open = actions.garage
+    frame.footer.prepend(button('Garage', 'nearby-garage', () => open()))
   }
   appendNearbyDiagnostics(frame, snapshot, error, actions.downloadDiagnostics)
   appendNearbyBackButton(frame, phase, actions.close)
@@ -247,8 +247,8 @@ function renderNearbyWaiting({ frame, snapshot }: NearbyModalContext): void {
         : 'Waiting for the host to start the race.'))
 }
 
-function renderNearbyLobby({ frame, nearby, snapshot, preview, actions, appearances }: NearbyModalContext): void {
-  populateNearbyLobby(frame, nearby, snapshot, { preview, garage: actions.garage, appearances })
+function renderNearbyLobby({ frame, nearby, snapshot, preview, actions, cars }: NearbyModalContext): void {
+  populateNearbyLobby(frame, nearby, snapshot, { preview, garage: actions.garage, cars })
 }
 
 function renderNearbyPreparing({ frame, snapshot }: NearbyModalContext): void {

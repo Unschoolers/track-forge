@@ -17,7 +17,7 @@ describe('garage modal', () => {
   it('opens the fixed stock Cup car in Appearance and closes without tuning', () => {
     const close = vi.fn()
     const save = vi.fn()
-    const modal = createGarageModal(undefined, 'yellow', { close, save }, { rematch: 'weekly-cup-stock' })
+    const modal = createGarageModal(undefined, 'yellow', { close, save }, { rematch: 'stock-cup' })
     expect(modal.dataset.garageView).toBe('paint')
     expect(modal.querySelector('.modal-subtitle')?.textContent).toContain('stock performance')
     expect(modal.querySelector('[data-action="garage-car-red"]')).toBeNull()
@@ -61,12 +61,16 @@ describe('garage modal', () => {
     expect(modal.querySelector<HTMLElement>('[data-action="start-weekly-cup"]')?.hidden).toBe(true)
   })
 
-  it('explains the stock-performance rule in multiplayer Garage', () => {
+  it('returns from Appearance to the requested Drift controls', () => {
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn() }, {
-      multiplayer: true, initialPaint: { ledger: newQuestLedger(0), error: null },
+      restoreTab: 'paint', drift: { initial: 'drift' }, initialPaint: { ledger: newQuestLedger(0), error: null },
     })
     expect(modal.dataset.garageView).toBe('paint')
-    expect(modal.textContent).toContain('Multiplayer uses stock performance. Saved tuning applies to solo races.')
+    requireFixture(modal.querySelector<HTMLButtonElement>('[data-action="garage-performance-tab"]')).click()
+    expect(modal.dataset.garageView).toBe('performance')
+    expect(modal.querySelector('[data-action="garage-tune-drift"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.querySelector('[data-action="garage-minus-steering"]')).not.toBeNull()
+    expect(modal.textContent).not.toContain('stock performance')
   })
 
   it.each([

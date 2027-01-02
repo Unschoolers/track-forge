@@ -151,6 +151,14 @@ const EMPTY_RACE: RaceSessionSnapshot = {
   track: null, setup: null, state: null, telemetry: EMPTY_TELEMETRY, standings: [], result: null,
 }
 
+function validatedTuning(setup: RaceSetup): RaceSetup {
+  if (!setup.playerTuning) return setup
+  if (setup.mode === 'boost-practice' || (setup.mode === 'nearby' && setup.driftTrial)) {
+    throw new Error('Race tuning is not available in this race mode')
+  }
+  return { ...setup, playerTuning: createPlayerTuning(setup.playerTuning) }
+}
+
 function landingImpact(before: RaceState['vehicles'][number] | undefined, after: RaceState['vehicles'][number] | undefined): number {
   return before && after && !before.grounded && after.grounded ? after.landingIntensity : 0
 }
@@ -338,11 +346,8 @@ export class RaceSession implements RaceSessionPort {
     this.diagnostics = nearby ? null : new RaceDiagnosticsRecording(state)
   }
 
-  private prepareSetup(setup: RaceSetup): RaceSetup | null {
-    if (setup.playerTuning) {
-      if (setup.mode === 'nearby' || setup.mode === 'boost-practice') throw new Error('Garage tuning is not available in this race mode')
-      setup = { ...setup, playerTuning: createPlayerTuning(setup.playerTuning) }
-    }
+  private prepareSetup(requested: RaceSetup): RaceSetup | null {
+    const setup = validatedTuning(requested)
     if (setup.mode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE) return null
     if (setup.mode === 'boost-practice' && setup.driftBoostRules && !setup.driftBoostRules.enabled) return null
     if (setup.mode === 'boost-practice' && !setup.driftBoostRules) {

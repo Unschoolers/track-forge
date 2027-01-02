@@ -2,12 +2,12 @@ import type { FeedbackPort } from '@/application/ports/feedback'
 import type { AppCommand, AppSnapshot, CupRivalChoice } from '@/application/appState'
 import { arcadeVerificationPending } from '@/application/playground/arcadeVerification'
 import type { Preferences, PreferencesStore } from '@/application/ports/storage'
-import { nearbyGarageAvailable } from '@/application/multiplayer/nearbyGaragePolicy'
+import { nearbyGarageAvailable, nearbyGarageDiscipline } from '@/application/multiplayer/nearbyGaragePolicy'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
-import { allowsDriftTuning, garagePreferences } from './garageTuning'
+import { garageDiscipline, garagePreferences } from './garageTuning'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { cupAllowsTuning, isVerifiedCup, type CupSnapshot } from '@/domain/race/weeklyCupConfiguration'
 import { carSwapAvailable, garagePauseAvailable, garageRematchAvailable, retuneRaceSetup, updateRaceAgainSelection } from '@/application/race/raceSetup'
@@ -42,7 +42,7 @@ export class GarageFlow {
       return
     }
     if (command.returnTo === 'nearby') {
-      this.openNearbyGarage()
+      this.openNearbyGarage(command.restoreTab)
       return
     }
     if (command.returnTo === 'arcade') {
@@ -73,10 +73,16 @@ export class GarageFlow {
     this.dependencies.cloud.refreshCloudGameplay()
   }
 
-  private openNearbyGarage(): void {
-    const car = this.nearbyGarageCar()
-    if (!car) return
-    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'nearby', car }, notice: null })
+  private openNearbyGarage(restoreTab?: 'paint'): void {
+    const { overlay, preferences } = this.state
+    const nearby = this.dependencies.nearby?.snapshot()
+    if (overlay.type !== 'nearby' || overlay.confirmLeave || overlay.shareReturnTo || !nearby || !nearbyGarageAvailable(nearby)) return
+    const car = nearby.phase === 'lobby' ? nearby.localCar : preferences.car
+    const discipline = nearbyGarageDiscipline(nearby)
+    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'nearby', car,
+      ...(discipline === 'drift' ? { nearbyDrift: true } : {}),
+      ...(discipline === 'stock' ? { stockCup: true } : {}),
+      ...(restoreTab ? { restoreTab } : {}) }, notice: null })
     this.dependencies.cloud.refreshCloudGameplay()
   }
 
@@ -213,7 +219,7 @@ export class GarageFlow {
     const overlay = this.state.overlay
     if (overlay.type !== 'garage' || overlay.stockCup || overlay.shop) return
     if (overlay.returnTo === 'cup' && overlay.car !== command.car) return
-    if (command.driftBuilds && (!allowsDriftTuning(this.state, overlay) || !this.dependencies.driftOwner?.())) return
+    if (command.driftBuilds && (!garageDiscipline(this.state, overlay) || !this.dependencies.driftOwner?.())) return
     return overlay
   }
 
@@ -243,14 +249,6 @@ export class GarageFlow {
     const selection = this.state.raceAgainSelection
     return returnTo === 'race-setup' && selection && selection.trackId === this.state.currentTrack?.id
       ? updateRaceAgainSelection(selection, { ...selection.choices, car }) : selection
-  }
-
-  private nearbyGarageCar(): Preferences['car'] | undefined {
-    const overlay = this.state.overlay
-    const nearby = this.dependencies.nearby?.snapshot()
-    if (overlay.type !== 'nearby' || overlay.confirmLeave || overlay.shareReturnTo || !nearby) return undefined
-    if (!nearbyGarageAvailable(nearby)) return undefined
-    return nearby.phase === 'lobby' ? nearby.localCar : this.state.preferences.car
   }
 
   private canOpenGarage(returnTo: 'home' | 'race-setup'): boolean {

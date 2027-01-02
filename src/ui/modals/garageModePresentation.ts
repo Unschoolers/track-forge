@@ -2,12 +2,12 @@ import type { CarId } from '@/domain/model'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { CAR_SPECS } from '@/domain/config'
 
-export type GarageMode = boolean | 'pause' | 'weekly-cup' | 'weekly-cup-stock' | 'weekly-cup-tuned'
+export type GarageMode = boolean | 'pause' | 'weekly-cup' | 'stock-cup' | 'weekly-cup-tuned'
 
 function garageSubtitle(mode: GarageMode, car: CarId): string {
   if (mode === true) return `${vehicleBodyLabel(car)} · ${CAR_SPECS[car].role}`
   if (mode === 'weekly-cup-tuned') return 'Tuning locks when a run starts.'
-  if (mode === 'weekly-cup-stock') return 'Weekly Cup uses stock performance.'
+  if (mode === 'stock-cup') return 'This Cup uses stock performance.'
   return mode === 'weekly-cup' ? 'Weekly Cup preparation' : ''
 }
 
@@ -18,7 +18,7 @@ function garageTitle(mode: GarageMode, car: CarId): string {
 
 export function garageModePresentation(mode: GarageMode, car: CarId) {
   const weeklyPreparation = mode === 'weekly-cup'
-  const stockCup = mode === 'weekly-cup-stock'
+  const stockCup = mode === 'stock-cup'
   const tunedCup = mode === 'weekly-cup-tuned'
   const resultRematch = mode === true
   const tuneOnly = resultRematch || weeklyPreparation

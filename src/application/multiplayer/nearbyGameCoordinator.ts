@@ -1,18 +1,31 @@
+import { isNearbyRoomOverlay } from './nearbyGaragePolicy'
 import { raceShopAppearance } from '@/application/race/raceShopAppearance'
 import { equippedVehicleSkin } from '@/domain/progression/vehicleSkins'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import type { RaceSessionPort } from '@/application/race/raceSession'
-import type { Persistence, TrackStore } from '@/application/ports/storage'
+import type { RaceSetup, RaceSessionPort } from '@/application/race/raceSession'
+import type { Persistence, Preferences, TrackStore } from '@/application/ports/storage'
 import type { TrackLibraryService } from '@/application/library/trackLibraryService'
 import { isNearbyQuestWin } from '@/application/progression/questService'
 import type { QuestEvent } from '@/domain/progression/quests'
 import { getCarPaint } from '@/domain/progression/carPaint'
-import { DriftTrial } from '@/domain/race/driftTrial'
+import { playerDriftTrial } from '@/application/race/driftPreview'
+import { retuneRaceSetup } from '@/application/race/raceSetup'
 import { gridPositionsForPlayer } from '@/domain/race/startGrid'
 import { createEditorState } from '@/domain/editor/editorState'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import type { Track } from '@/domain/model'
-import type { NearbyRace } from './nearbyRace'
+import type { NearbyRace, NearbyStart } from './nearbyRace'
+
+function nearbyRaceSetup(start: NearbyStart, preferences: Preferences): RaceSetup {
+  const { track, car, laps, lighting, weather, gridSlot } = start
+  const setup: RaceSetup = {
+    car, laps, lighting, weather, difficulty: preferences.difficulty, mode: 'nearby',
+    gridPositions: gridPositionsForPlayer(gridSlot),
+  }
+  if (start.stockCup) return setup
+  if (!track.drift) return retuneRaceSetup(setup, preferences)
+  return { ...setup, driftTrial: playerDriftTrial(track.drift.seconds, car, preferences) }
+}
 
 interface NearbyGameDependencies {
   readonly nearby: NearbyRace | undefined
@@ -73,17 +86,12 @@ export class NearbyGameCoordinator {
     dependencies.nearby?.setAppearanceProvider?.(car => raceShopAppearance(this.state, car))
     dependencies.nearby?.setSkinProvider?.(car => equippedVehicleSkin(this.state.quests, car))
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
-    this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, weather, gridSlot, startsAt }) => {
-      const overlay = this.state.overlay
-      const inNearbyGarage = overlay.type === 'garage' && overlay.returnTo === 'nearby'
-      if (overlay.type !== 'nearby' && !inNearbyGarage && !this.showingRaceResults) return
+    this.unsubscribeNearbyStart = dependencies.nearby?.onStart(start => {
+      if (!isNearbyRoomOverlay(this.state.overlay) && !this.showingRaceResults) return
       this.nearbyQuestWinRecorded = false
       if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
-      dependencies.raceSession.start(track, {
-        car, laps, lighting, weather, difficulty: this.state.preferences.difficulty, mode: 'nearby',
-        gridPositions: gridPositionsForPlayer(gridSlot),
-        ...(track.drift ? { driftTrial: new DriftTrial(track.drift.seconds, undefined, this.state.preferences.pedalMode !== 'manual') } : {}),
-      }, startsAt)
+      const { track, startsAt } = start
+      dependencies.raceSession.start(track, nearbyRaceSetup(start, this.state.preferences), startsAt)
       this.dependencies.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, cup: null, overlay: { type: 'none' }, notice: null })
     })
     this.unsubscribeNearbyCountdown = dependencies.nearby?.onCountdown((startsAt) => {
