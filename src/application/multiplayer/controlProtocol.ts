@@ -1,3 +1,5 @@
+import { isPartyState, type PartyState, type PartySetup } from '@/domain/party/rules'
+import { isPartyPaint } from '@/domain/party/paint'
 import { driftScore } from '@/domain/race/mixedCup'
 import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
@@ -17,12 +19,19 @@ export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
 export const NEARBY_WIRE_PROTOCOL_VERSION = 11
 export const NEARBY_DRIFT_PROTOCOL_VERSION = 12
 
-export function nearbyProtocol(drift: boolean) {
+export const NEARBY_PARTY_PROTOCOL_VERSION = 13
+const PARTY_FIELDS = { setup: 3, horn: 4, payload: 5 }
+const MAX_SEED = 0xffffffff
+const MAX_SEQUENCE = 65_535
+const MIN_PLAYERS = 2
+
+export function nearbyProtocol(drift: boolean, party?: PartySetup) {
+  if (party) return NEARBY_PARTY_PROTOCOL_VERSION
   return drift ? NEARBY_DRIFT_PROTOCOL_VERSION : NEARBY_WIRE_PROTOCOL_VERSION
 }
 
 export function supportedNearbyProtocol(version: unknown): boolean {
-  return version === NEARBY_WIRE_PROTOCOL_VERSION || version === NEARBY_DRIFT_PROTOCOL_VERSION
+  return version === NEARBY_WIRE_PROTOCOL_VERSION || version === NEARBY_DRIFT_PROTOCOL_VERSION || version === NEARBY_PARTY_PROTOCOL_VERSION
 }
 
 // Eight named racers may have full Studio IDs and independent equipped effects.
@@ -39,8 +48,14 @@ export interface LobbyPlayer {
   readonly appearance?: NearbyAppearance
 }
 
+export type PartyControl =
+  | { type: 'horn'; slot: number; round: number; sequence: number }
+  | { type: 'party-state'; slot: 0; round: number; sequence: number; state: PartyState }
+  | { type: 'party-paint'; slot: number; round: number; sequence: number; data: string }
+
 export type Control =
-  | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; weather?: WeatherId; hostCar?: CarId; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
+  | PartyControl
+  | { type: 'prepare'; party?: PartySetup; slot: number; laps: number; lighting: LightingMode; weather?: WeatherId; hostCar?: CarId; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
   | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; skin?: VehicleSkinId; neonColor?: PaintColor; appearance?: NearbyAppearance; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
   | { type: 'lobby'; round: number; revision: number; players: LobbyPlayer[] }
   | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[]; skins?: (VehicleSkinId | null)[]; neonColors?: (PaintColor | null)[]; appearances?: (NearbyAppearance | null)[] }
@@ -180,7 +195,26 @@ function isControlRecord(value: unknown): value is ControlRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function validPartySetup(message: ControlRecord) {
+  const party = message.party
+  if (message.protocolVersion !== NEARBY_PARTY_PROTOCOL_VERSION) return party === undefined
+  if (message.round === undefined || message.cupTotal !== undefined || message.laps !== 1) return false
+  return isControlRecord(party) && Object.keys(party).length === PARTY_FIELDS.setup && (party.mode === 'hide' || party.mode === 'potato') &&
+    isIntegerInRange(party.seed, 0, MAX_SEED) && isIntegerInRange(party.players, MIN_PLAYERS, MAX_PLAYERS)
+}
+
+function validPartyControl(message: ControlRecord) {
+  if (message.round === undefined || !isIntegerInRange(message.sequence, 1, MAX_SEQUENCE) ||
+      !isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1)) return false
+  const count = Object.keys(message).length
+  if (message.type === 'horn') return count === PARTY_FIELDS.horn
+  if (count !== PARTY_FIELDS.payload) return false
+  if (message.type === 'party-paint') return isPartyPaint(message.data)
+  return message.type === 'party-state' && message.slot === 0 && isPartyState(message.state)
+}
+
 function validPrepare(message: ControlRecord): boolean {
+  if (!validPartySetup(message)) return false
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1) &&
     isRaceLapCount(message.laps) &&
     (message.lighting === 'day' || message.lighting === 'night') &&
@@ -239,7 +273,7 @@ function validFinish(message: ControlRecord): boolean {
 function validReaction(message: ControlRecord): boolean {
   return Object.keys(message).length === 5 && message.round !== undefined &&
     isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
-    isIntegerInRange(message.sequence, 1, 65_535) && isRaceReaction(message.reaction)
+    isIntegerInRange(message.sequence, 1, MAX_SEQUENCE) && isRaceReaction(message.reaction)
 }
 
 function validLeft(message: ControlRecord): boolean {
@@ -272,6 +306,12 @@ function isControl(value: unknown): value is Control {
     case 'ready': return validReady(message)
     case 'lobby': return validLobby(message)
     case 'lineup': return validLineup(message)
+    default: return validRaceMessage(message)
+  }
+}
+
+function validRaceMessage(message: ControlRecord) {
+  switch (message.type) {
     case 'clock-probe': return message.round !== undefined && validProbe(message.probe)
     case 'clock-reply': return validClockReply(message)
     case 'ranking': return validRanking(message)
@@ -279,7 +319,7 @@ function isControl(value: unknown): value is Control {
     case 'finish': return validFinish(message)
     case 'reaction': return validReaction(message)
     case 'left': return validLeft(message)
-    default: return validCountdown(message)
+    default: return validCountdown(message) || validPartyControl(message)
   }
 }
 

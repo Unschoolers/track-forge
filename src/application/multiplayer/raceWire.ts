@@ -329,6 +329,12 @@ export class RemoteGhost {
     this.metrics.maxCorrectionDistance = Math.max(this.metrics.maxCorrectionDistance, distance)
   }
 
+  /** Host scoring always uses measured positions, never visual extrapolation. */
+  latestMeasured(now: number, maxAgeMs: number): Readonly<GhostPose> | undefined {
+    const last = this.frames.at(-1)
+    return last && now - last.t <= maxAgeMs ? last : undefined
+  }
+
   /** The trace samples this same clock without moving it or changing render metrics. */
   peekPose(now: number): GhostPose | null {
     const target = this.presentationTarget(now)

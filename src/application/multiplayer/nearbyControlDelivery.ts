@@ -1,4 +1,4 @@
-import { encodeControl, type Control } from './controlProtocol'
+import { encodeControl, type Control, type PartyControl } from './controlProtocol'
 import { LobbyDeliveryTimeoutError, withLobbyDeliveryDeadline } from './nearbyLobbyDelivery'
 import type { NearbyResultDelivery } from './nearbyResultDelivery'
 import type { NearbyTransport } from './nearbyRaceContracts'
@@ -14,25 +14,60 @@ interface ControlDeliveryPorts {
   fail(message: string, source?: string, error?: unknown): void
 }
 
-type Reaction = Extract<Control, { type: 'reaction' }>
+type LiveControl = Extract<Control, { type: 'reaction' }> | PartyControl
+
+const PARTY_SEND_TIMEOUT_MS = 500
+
+// A missed frame is superseded by the next one. One blocked native send must
+// not stall the same peer's clock or cues for the rest of the match.
+async function waitForPartySend(operation: Promise<void>, cancellations: Set<() => void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel = () => {}
+  const deadline = new Promise<void>((resolve, reject) => {
+    cancel = resolve
+    cancellations.add(cancel)
+    timer = setTimeout(() => reject(new Error('Party send timed out.')), PARTY_SEND_TIMEOUT_MS)
+  })
+  try {
+    await Promise.race([operation, deadline])
+  } finally {
+    cancellations.delete(cancel)
+    clearTimeout(timer)
+  }
+}
+
+function liveKey(message: LiveControl) { return `${message.type}:${message.slot}` }
 
 /** Sends reliable control messages, retaining existing generation and lobby-choice guards. */
 export class NearbyControlDelivery {
-  private reactionGeneration = -1
-  private readonly reactionQueues = new Map<string, Map<number, Reaction>>()
+  private partySends: Set<() => void> | undefined
+  private liveGeneration = -1
+  private readonly liveQueues = new Map<string, Map<string, LiveControl>>()
 
   constructor(private readonly ports: ControlDeliveryPorts) {}
 
+  setPartyActive(active: boolean) {
+    if (this.partySends) {
+      this.liveQueues.clear()
+      for (const cancel of this.partySends) cancel()
+    }
+    this.partySends = active ? new Set() : undefined
+  }
+
   send(ids: string[], message: Control): void {
     if (!ids.length) return
-    if (message.type === 'reaction') {
-      this.sendReaction(ids, message)
-      return
-    }
-    if (message.type === 'finish' || message.type === 'left') {
+    if (message.type === 'finish' || message.type === 'left' || (message.type === 'party-state' && message.state.phase === 'finished')) {
       for (const id of ids) this.ports.resultDelivery.deliver(id, message, 0)
       return
     }
+    if (message.type === 'reaction' || message.type === 'horn' || message.type === 'party-state' || message.type === 'party-paint') {
+      this.sendLive(ids, message)
+      return
+    }
+    this.sendReliable(ids, message)
+  }
+
+  private sendReliable(ids: string[], message: Control) {
     const active = this.ports.generation()
     this.ports.record('control', { kind: message.type, result: 'started', recipients: ids.length })
     const delivery = this.ports.transport.send(ids, encodeControl(message))
@@ -57,47 +92,49 @@ export class NearbyControlDelivery {
       } else this.ports.fail('A nearby race message could not be sent.')
     })
   }
-  /** Each peer drains independently; one pending newest reaction per racer. */
-  private sendReaction(ids: string[], message: Reaction): void {
+  /** Each peer drains independently; one pending newest event per racer and kind. */
+  private sendLive(ids: string[], message: LiveControl): void {
     const generation = this.ports.generation()
-    if (generation !== this.reactionGeneration) {
-      this.reactionGeneration = generation
-      this.reactionQueues.clear()
+    if (generation !== this.liveGeneration) {
+      this.liveGeneration = generation
+      this.liveQueues.clear()
     }
     for (const id of ids) {
-      const queue = this.reactionQueues.get(id)
+      const queue = this.liveQueues.get(id)
       if (queue) {
-        queue.set(message.slot, message)
-        this.ports.record('control', { kind: 'reaction', result: 'queued' })
+        queue.set(liveKey(message), message)
+        this.ports.record('control', { kind: message.type, result: 'queued' })
         continue
       }
-      const pending = new Map<number, Reaction>()
-      this.reactionQueues.set(id, pending)
-      void this.drainReactions(id, message, pending, generation)
+      const pending = new Map<string, LiveControl>()
+      this.liveQueues.set(id, pending)
+      void this.drainLive(id, message, pending, generation)
     }
   }
 
-  private async drainReactions(
-    id: string, first: Reaction, pending: Map<number, Reaction>, generation: number,
+  private async drainLive(
+    id: string, first: LiveControl, pending: Map<string, LiveControl>, generation: number,
   ): Promise<void> {
     // Defer native sends, retaining the existing room-generation cancellation boundary.
     await Promise.resolve()
-    let next: Reaction | undefined = first
-    while (next && generation === this.ports.generation()) {
-      if (next.round === this.ports.reactionRound()) await this.deliverReaction(id, next, generation)
+    let next: LiveControl | undefined = first
+    while (next && generation === this.ports.generation() && this.liveQueues.get(id) === pending) {
+      if (next.round === this.ports.reactionRound()) await this.deliverLive(id, next, generation)
       next = pending.values().next().value
-      if (next) pending.delete(next.slot)
+      if (next) pending.delete(liveKey(next))
     }
-    if (this.reactionQueues.get(id) === pending) this.reactionQueues.delete(id)
+    if (this.liveQueues.get(id) === pending) this.liveQueues.delete(id)
   }
 
-  private async deliverReaction(id: string, message: Reaction, generation: number): Promise<void> {
+  private async deliverLive(id: string, message: LiveControl, generation: number): Promise<void> {
     try {
-      await this.ports.transport.send([id], encodeControl(message))
-      if (generation === this.ports.generation()) this.ports.record('control', { kind: 'reaction', result: 'succeeded' })
+      const delivery = this.ports.transport.send([id], encodeControl(message))
+      if (this.partySends) await waitForPartySend(delivery, this.partySends)
+      else await delivery
+      if (generation === this.ports.generation()) this.ports.record('control', { kind: message.type, result: 'succeeded' })
     } catch (error: unknown) {
       if (generation === this.ports.generation()) this.ports.record('control', {
-        kind: 'reaction', result: 'failed', error: this.ports.errorKind(error),
+        kind: message.type, result: 'failed', error: this.ports.errorKind(error),
       })
     }
   }
