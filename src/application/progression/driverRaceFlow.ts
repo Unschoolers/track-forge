@@ -29,7 +29,7 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
   const mode = setup.mode ?? 'normal'
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
   return { content: trackFileContent(track), car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
-    ...careerGhostDetails(snapshot, mode) }
+    tuningUsed: setup.playerTuning ?? null, ...careerGhostDetails(snapshot, mode) }
 }
 
 function careerGhostDetails(snapshot: RaceSessionSnapshot, mode: CareerRaceStart['mode']) {

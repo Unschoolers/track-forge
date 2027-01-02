@@ -1,3 +1,4 @@
+import { decodeUsedSetup } from '../../../../src/domain/race/tuningAnalytics.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
 import { isCarId } from '../../../../src/domain/carId.js'
 import { isDifficultyId, isGhostOrigin } from '../../../../src/domain/race/ghostRaceConditions.js'
@@ -38,8 +39,13 @@ export async function decodeCareerStart(body: Record<string, unknown>): Promise<
   if (validated.routeKind === 'point-to-point' && laps !== 1) throw new HttpError(HTTP_STATUS.badRequest, 'Stage requires one run.')
   // Deliberately generous maximum average speed accommodates tuned cars and descents.
   const minimumElapsedMs = Math.max(10_000, Math.floor(validated.length * laps / 500 * 1000))
-  return { course: validated.course, masteryEligible: true,
+  return { course: validated.course, masteryEligible: true, ...careerTuning(body.tuningUsed),
     car, difficulty, mode, personalGhost, minimumElapsedMs, ...evidence }
+}
+
+function careerTuning(value: unknown) {
+  const observed = decodeUsedSetup({ mode: 'race', tuning: value })
+  return observed?.mode === 'race' ? { tuningUsed: observed.tuning } : {}
 }
 
 export function raceId(value: unknown): string {

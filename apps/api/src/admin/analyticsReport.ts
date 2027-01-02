@@ -1,3 +1,4 @@
+import { readTuningAnalytics } from './tuningAnalytics.js'
 import { readSeasonAnalytics } from './seasonAnalytics.js'
 import { readDrivingAnalytics } from './drivingAnalytics.js'
 import type { Container } from '@azure/cosmos'
@@ -81,6 +82,7 @@ export async function analyticsReport(store: Container, params: URLSearchParams,
   const report = params.get('report')
   if (report === 'season') return readSeasonAnalytics(store)
   if (report === 'cup') return readCupAnalytics(store)
+  if (report === 'tuning') return readTuningAnalytics(store)
   if (report === 'driving') return readDrivingAnalytics(store)
   const range = reportRange(params, now)
   if (report === 'economy') {

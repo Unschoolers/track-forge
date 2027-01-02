@@ -1,4 +1,5 @@
 import { button, createUiSurface, element, labelGroup, selectWithOptions } from '@/ui/dom'
+import { renderTuningAnalytics } from './tuningAnalytics'
 import { drivingPanel } from './drivingAnalytics'
 import { createAnalyticsPanel } from './analyticsPanel'
 import { decodeReport, type Report } from './analyticsData'
@@ -8,8 +9,9 @@ import { renderSeasonAnalytics } from './seasonAnalytics'
 import { renderPayments, type PaymentAction } from './payments'
 import './dataAnalytics.css'
 
-type View = Report | 'players' | 'cup' | 'season' | 'payments'
-const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['players', 'Players'], ['cup', 'Cups'], ['season', 'Season'], ['payments', 'Payments']] as const
+type View = Report | 'players' | 'cup' | 'season' | 'payments' | 'tuning'
+const views = [['economy', 'Economy'], ['activity', 'Gameplay'], ['tuning', 'Tuning'], ['players', 'Players'], ['cup', 'Cups'], ['season', 'Season'], ['payments', 'Payments']] as const
+const snapshotViews = new Set<View>(['cup', 'season', 'tuning'])
 const periods = [1, 7, 30]
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -63,7 +65,7 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
     picker.value = view
     actions.forEach((action, index) => { action.setAttribute('aria-pressed', String(views[index]?.[0] === view)) })
     windows.forEach((action, index) => { action.setAttribute('aria-pressed', String(periods[index] === days)) })
-    const snapshot = view === 'cup' || view === 'season'
+    const snapshot = snapshotViews.has(view)
     filters.hidden = snapshot || view === 'players'
     range.hidden = label.hidden = snapshot
     if (view === 'players') {
@@ -88,6 +90,7 @@ export function createDataAnalytics(read: (path: string) => Promise<unknown>, cu
   }
 
   function render(value: unknown, selected: Exclude<View, 'players'>, active: () => boolean) {
+    if (selected === 'tuning') return renderTuningAnalytics(value)
     if (selected === 'payments') return renderPayments(value, active, paymentAction)
     if (selected === 'cup') return renderCupAnalytics(value)
     if (selected === 'season') return renderSeasonAnalytics(value, active, metrics)

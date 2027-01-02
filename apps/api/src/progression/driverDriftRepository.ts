@@ -1,3 +1,4 @@
+import { recordTuningUsage } from '../../../../src/domain/race/tuningAnalytics.js'
 import { randomUUID } from 'node:crypto'
 import { driftMasteryStars } from '../../../../src/domain/progression/driftMastery.js'
 import { HttpError } from '../http/httpError.js'
@@ -52,7 +53,8 @@ function applyFinish(current: PlayerProgress, finish: DriverDriftFinish, verifie
     newStars: stars - driftMasteryStars(previous.driftMastery?.[course]), xp: driverProgress.totalXp - previous.totalXp }
   const receipts = [{ fingerprint, result }, ...(current.soloDrift?.receipts ?? [])].slice(0, MAX_RECENT_RECEIPTS)
   const earned = soloQuestProgress(current, awarded, finish, verified, now)
-  return { ...earned, soloDrift: { receipts } }
+  return { ...earned, soloDrift: { receipts }, tuningUsage: recordTuningUsage(current.tuningUsage,
+    { mode: 'drift', car, tuning: finish.proof.build, at: now }) }
 }
 
 function soloQuestProgress(current: PlayerProgress, awarded: PlayerProgress, finish: DriverDriftFinish,
