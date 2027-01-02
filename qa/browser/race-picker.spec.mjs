@@ -296,10 +296,19 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
     await expect(page.locator('.home-navigation')).toBeInViewport({ ratio: 1 })
   }
 
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(career).toBeInViewport({ ratio: 1 })
-  await expect(friends).toBeInViewport({ ratio: 1 })
-  await testInfo.attach('home-clarity-1280x800', { body: await page.screenshot(), contentType: 'image/png' })
+  for (const width of [896, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(career).toBeInViewport({ ratio: 1 })
+    await expect(friends).toBeInViewport({ ratio: 1 })
+    const notice = await toast.boundingBox()
+    const player = await identity.boundingBox()
+    const utilities = await page.locator('.home-header-actions').boundingBox()
+    expect(notice.x).toBeGreaterThan(player.x + player.width)
+    expect(notice.x + notice.width).toBeLessThan(utilities.x)
+    expect(notice.y + notice.height).toBeLessThan((await pass.boundingBox()).y)
+    await expect.poll(async () => (await balloon.boundingBox()).y).toBeGreaterThan(notice.y + notice.height)
+    await testInfo.attach(`home-clarity-${width}x800`, { body: await page.screenshot(), contentType: 'image/png' })
+  }
 
   // Exercise the visible lower half of the portrait, beyond the name row's
   // button box, then the separate Career action using real pointer input.

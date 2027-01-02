@@ -541,3 +541,12 @@
     right: max(.75rem, env(safe-area-inset-right));
   }
 }
+/* On wide Home screens the space between Profile and the utility buttons
+   keeps notices clear of the racer dialogue. Allow 1rem beside each group. */
+@media (min-width: 56rem) and (min-height: 521px) {
+  :where(.home-screen:not(:has(.home-conversation:not([data-step=greet])))) + .toast-stack {
+    top: calc(max(.5rem, env(safe-area-inset-top)) + 1.25rem);
+    left: calc(max(2rem, env(safe-area-inset-left)) + 22rem);
+    right: calc(max(2rem, env(safe-area-inset-right)) + 11rem);
+  }
+}
