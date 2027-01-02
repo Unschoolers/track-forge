@@ -35,9 +35,15 @@ function nativeGitHubStyleVersion(value: string, minimum: Build | undefined, lab
   return { required: installed[0] < minimum[0] || (installed[0] === minimum[0] && installed[1] < minimum[1]), minimum: label }
 }
 
-export function clientVersion(header: string | null, minimums: VersionMinimums) {
+function parsedMinimums(minimums: VersionMinimums) {
   const github = githubBuild(minimums.github), play = playBuild(minimums.play), steam = githubBuild(minimums.steam)
-  if ((minimums.github && !github) || (minimums.play && !play) || (minimums.steam && !steam)) throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Invalid release policy.')
+  if ((minimums.github && !github) || (minimums.play && !play) || (minimums.steam && !steam))
+    throw new HttpError(HTTP_STATUS.serviceUnavailable, 'Invalid release policy.')
+  return { github, play, steam }
+}
+
+export function clientVersion(header: string | null, minimums: VersionMinimums) {
+  const { github, play, steam } = parsedMinimums(minimums)
   if (header?.startsWith('steam/')) return nativeGitHubStyleVersion(header.slice(6), steam, minimums.steam)
   if (!github && !play && !steam) return { required: false }
   if (header?.startsWith('play/')) return playClientVersion(header.slice(5), play)

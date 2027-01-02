@@ -676,7 +676,7 @@ it('builds the Steam SDK variant from the same verified web artifact without pub
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8').replace(/\r\n/g, '\n')
   const steam = workflow.split('\n  steam-depot:\n')[1]?.split('\n  lanes:')[0] ?? ''
   expect(steam).toContain('needs: [web-build, web-assets]')
-  expect(steam).toContain('artifact-ids: ${{ needs.web-assets.outputs.web_artifact_id }}')
+  expect(steam).toContain(`artifact-ids: \${{ needs.web-assets.outputs.web_artifact_id }}`)
   expect(steam).toContain('cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --features steam-distribution')
   expect(steam).toContain("if: github.ref == 'refs/heads/main' && needs.web-assets.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(steam).toContain('cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features steam-distribution')

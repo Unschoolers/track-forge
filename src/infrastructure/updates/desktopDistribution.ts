@@ -18,16 +18,16 @@ export async function initializeDesktopDistribution(): Promise<void> {
   distribution = 'unknown'
   const bridge = desktopBridge()
   if (!bridge?.invoke) return
-  let timeout: ReturnType<typeof setTimeout> | undefined
+  let timeout: number | undefined
   try {
     const value = await Promise.race([bridge.invoke('desktop_distribution'), new Promise<undefined>(resolve => {
-      timeout = setTimeout(resolve, 1500)
+      timeout = window.setTimeout(resolve, 1500)
     })])
     distribution = value === 'portable' || value === 'steam' ? value : 'unknown'
   } catch {
     distribution = 'unknown'
   } finally {
-    clearTimeout(timeout)
+    window.clearTimeout(timeout)
   }
 }
 
