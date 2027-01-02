@@ -28,8 +28,7 @@ function loadRig(canvas: HTMLCanvasElement, manifest: LayeredRigManifest, images
 }
 
 export function createLayeredRigPreview(canvas: HTMLCanvasElement, onError: (error: unknown) => void) {
-  let motion: ReturnType<typeof createLayeredRigMotion> | undefined
-  let renderer: ReturnType<typeof createLayeredRacerRigRenderer> | undefined
+  let rig: ReturnType<typeof loadRig> | undefined
   let isolated: string | undefined
   let frameId: number | undefined
   let started: number | undefined
@@ -45,14 +44,14 @@ export function createLayeredRigPreview(canvas: HTMLCanvasElement, onError: (err
 
   function dispose() {
     cancel()
-    renderer?.dispose()
-    renderer = undefined
-    motion = undefined
+    rig?.renderer.dispose()
+    rig = undefined
     isolated = undefined
   }
 
   function draw(now: number) {
-    if (!motion || !renderer) return
+    if (!rig) return
+    const { motion, renderer } = rig
     if (started === undefined) motion.rest()
     else motion.sample(Math.max(0, now - started), tapAt)
     renderer.draw(isolated)
@@ -74,7 +73,7 @@ export function createLayeredRigPreview(canvas: HTMLCanvasElement, onError: (err
   }
 
   function play() {
-    if (!motion || !renderer || started !== undefined) return
+    if (!rig || started !== undefined) return
     started = performance.now()
     lastFrame = started - PREVIEW_FRAME_MS
     frameId = requestAnimationFrame(tick)
@@ -83,15 +82,13 @@ export function createLayeredRigPreview(canvas: HTMLCanvasElement, onError: (err
   return {
     load(manifest: LayeredRigManifest, images: ReadonlyMap<string, HTMLImageElement>) {
       dispose()
-      const loaded = loadRig(canvas, manifest, images)
-      motion = loaded.motion
-      renderer = loaded.renderer
+      rig = loadRig(canvas, manifest, images)
     },
     update(manifest: LayeredRigManifest) {
-      if (!renderer) throw new Error('Load layered rig artwork before editing its mesh.')
+      if (!rig) throw new Error('Load layered rig artwork before editing its mesh.')
       const next = createLayeredRigMotion(manifest)
-      renderer.setMeshes(next.meshes)
-      motion = next
+      rig.renderer.setMeshes(next.meshes)
+      rig.motion = next
       draw(performance.now())
     },
     isolate(id: string | undefined) {
