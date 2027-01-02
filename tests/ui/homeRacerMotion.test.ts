@@ -172,34 +172,38 @@ it('waits for the current Home rig if account state replaces Home while loading'
   expect(oldHome.image.dataset.rigReady).toBeUndefined()
 })
 
-it('allows entry when the rig times out, keeps the first Home static and retries on a later visit', async () => {
+it('bounds the startup wait but finishes the same slow rig on the current Home', async () => {
   const fixture = { pkg, artwork, sourceSha256: undefined }
   const slowRig = deferred<typeof fixture>()
   vi.mocked(loadPublishedRacerRig).mockReturnValueOnce(slowRig.promise)
   const firstHome = mount()
   await vi.waitFor(() => expect(loadPublishedRacerRig).toHaveBeenCalledOnce())
   vi.useFakeTimers()
-  const startup = motion.prepareStartup()
+  const ready = vi.fn()
+  const startup = motion.prepareStartup().then(ready)
   await vi.advanceTimersByTimeAsync(1500)
+  expect(ready).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(3500)
   await startup
 
   const requestSignal = vi.mocked(loadPublishedRacerRig).mock.calls[0]?.[2]
-  expect(requestSignal?.aborted).toBe(false)
   motion.enterGame()
-  expect(requestSignal?.aborted).toBe(true)
-  slowRig.resolve(fixture)
-  await Promise.resolve()
+  expect(requestSignal?.aborted).toBe(false)
   expect(firstHome.image.dataset.rigReady).toBeUndefined()
-  expect(createRacerRigPlayback).not.toHaveBeenCalled()
+  expect(firstHome.screen.querySelector('canvas')).toBeNull()
 
-  const refresh = mount()
-  expect(refresh.screen.querySelector('canvas')).toBeNull()
-  await motion.prepareStartup()
+  // Account refreshes must retain the in-flight request and latest placement.
+  const refresh = mount('player', '.45')
+  slowRig.resolve(fixture)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(refresh.image.dataset.rigReady).toBe('')
+  expect(refresh.screen.querySelector('canvas')?.style.getPropertyValue('--avatar-scale')).toBe('.45')
+  expect(firstHome.image.dataset.rigReady).toBeUndefined()
   expect(loadPublishedRacerRig).toHaveBeenCalledOnce()
-  motion.clear()
-  const nextHome = mount()
-  await motion.prepareStartup()
-  expect(nextHome.image.dataset.rigReady).toBe('')
+  expect(createRacerRigPlayback).toHaveBeenCalledOnce()
+  expect(vi.mocked(createRacerRigPlayback).mock.calls[0]?.[3].initiallyPaused).toBe(false)
+  expect(player.setPaused).toHaveBeenLastCalledWith(false)
+  expect(player.dispose).not.toHaveBeenCalled()
 })
 
 it('skips startup waiting when there is no eligible Home rig', async () => {
@@ -251,12 +255,27 @@ it('releases the old canvas for a changed revision and drops playback on image f
   expect(player.dispose).toHaveBeenCalledTimes(2)
 })
 
-it('disposes a late first frame if the player has already entered on static artwork', async () => {
+it('resumes a first frame that finishes preparation after entry', async () => {
+  const pending = deferred<typeof player>()
+  vi.mocked(createRacerRigPlayback).mockReturnValueOnce(pending.promise)
+  const { image } = mount()
+  await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
+  motion.enterGame()
+  expect(image.dataset.rigReady).toBeUndefined()
+  pending.resolve(player)
+  await vi.waitFor(() => expect(image.dataset.rigReady).toBe(''))
+  expect(vi.mocked(createRacerRigPlayback).mock.calls[0]?.[3].initiallyPaused).toBe(true)
+  expect(player.setPaused).toHaveBeenLastCalledWith(false)
+  expect(player.dispose).not.toHaveBeenCalled()
+})
+
+it('disposes a late first frame if Home closes after entry', async () => {
   const pending = deferred<typeof player>()
   vi.mocked(createRacerRigPlayback).mockReturnValueOnce(pending.promise)
   const { image, screen } = mount()
   await vi.waitFor(() => expect(createRacerRigPlayback).toHaveBeenCalledOnce())
   motion.enterGame()
+  motion.clear()
   pending.resolve(player)
   await vi.waitFor(() => expect(player.dispose).toHaveBeenCalledOnce())
   expect(image.dataset.rigReady).toBeUndefined()

@@ -4,7 +4,7 @@ import type { createRacerRigPlayback } from '@/presentation/racerMotion/layeredR
 type Playback = Awaited<ReturnType<typeof createRacerRigPlayback>>
 type Source = NonNullable<ReturnType<typeof homeRacerRigSource>>
 const HALF = .5
-const STARTUP_RIG_BUDGET_MS = 1500
+const STARTUP_RIG_BUDGET_MS = 5000
 
 function hitsArtwork(event: MouseEvent, image: HTMLImageElement): boolean {
   // Do not intercept the menu's actions, dialogue choices or placement gestures.
@@ -64,7 +64,7 @@ class HomeRig {
   }
 
   rebind(target: Target) {
-    // Failed or timed-out art stays static for this visit, including sync refreshes.
+    // Failed or unavailable art stays static for this visit, including sync refreshes.
     this.detach()
     this.target = target
     if (this.life.signal.aborted) return
@@ -74,7 +74,8 @@ class HomeRig {
 
   enterGame() {
     this.covered = false
-    if (!this.playback) return this.dispose()
+    // The startup deadline bounds the wait, not the rig lifetime. Keep preparing
+    // the current Home's art if entry happens before its first frame.
     this.synchronize()
   }
 

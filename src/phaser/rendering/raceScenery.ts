@@ -78,7 +78,8 @@ export function createDriftRaceGround(scene: Phaser.Scene, track: Track, path: R
     ? createParkingGround(scene, track, surface === 'wet')
     : createRaceGround(scene, surface)
   const markings = new DriftMarkings(scene, 'drift-course')
-  markings.setCourse(path, course, placeCone)
+  // Live checkpoint stripes are independently rendered by the race scene.
+  markings.setCourse(path, { gates: course.gates.filter(gate => gate.kind !== 'checkpoint') }, placeCone)
   return {
     render(view, night, environment, lowQuality, paint) {
       ground.render(view, night, environment, lowQuality, paint)

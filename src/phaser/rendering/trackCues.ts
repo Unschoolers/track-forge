@@ -1,6 +1,8 @@
 import type Phaser from 'phaser'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import type { Vector2 } from '@/domain/model'
+import type { DriftCourse } from '@/domain/race/driftCourse'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
@@ -52,7 +54,9 @@ function checkpointGate(path: RoadPath, index: number): CheckpointGate | undefin
   }
 }
 
-function paintRaceCheckpoint(graphics: Phaser.GameObjects.Graphics, { left, right }: CheckpointGate, active: boolean): void {
+type CheckpointSpan = Pick<CheckpointGate, 'left' | 'right'>
+
+function paintRaceCheckpoint(graphics: Phaser.GameObjects.Graphics, { left, right }: CheckpointSpan, active: boolean): void {
   const style = active ? ACTIVE_CHECKPOINT : INACTIVE_CHECKPOINT
   graphics.lineStyle(style.stripWidth, style.strip, style.stripAlpha)
   graphics.lineBetween(left.x, left.y, right.x, right.y)
@@ -101,7 +105,16 @@ export interface RaceCheckpointBatch {
   setActive(active: boolean): void
 }
 
-function checkpointBounds({ left, right }: CheckpointGate): WorldBounds {
+/** Avoid touching any graphics while the next checkpoint remains unchanged. */
+export function updateCheckpointBatches(batches: readonly RaceCheckpointBatch[], previous: number | undefined,
+  next: number | undefined): number | undefined {
+  if (next !== previous) {
+    for (const gate of batches) gate.setActive(gate.index === next)
+  }
+  return next
+}
+
+function checkpointBounds({ left, right }: CheckpointSpan): WorldBounds {
   const padding = CHECKPOINT_CULL_PADDING
   return {
     left: Math.min(left.x, right.x) - padding,
@@ -134,13 +147,12 @@ function checkpointGroundDepth(path: RoadPath, index: number): number {
 
 function createCheckpointBatch(
   scene: Phaser.Scene,
-  path: RoadPath,
-  gate: CheckpointGate,
+  gate: CheckpointSpan,
   index: number,
+  roadDepth: number,
   initiallyActive: boolean,
 ): RaceCheckpointBatch {
-  const depth = checkpointSurfaceDepth(path, index, gate) + CHECKPOINT_PAINT_DEPTH_OFFSET
-  const graphics = scene.add.graphics().setDepth(depth)
+  const graphics = scene.add.graphics().setDepth(roadDepth + CHECKPOINT_PAINT_DEPTH_OFFSET)
   let active = initiallyActive
   paintRaceCheckpoint(graphics, gate, active)
   return {
@@ -167,9 +179,31 @@ export function createRaceCheckpointBatches(
   for (const index of checkpoints) {
     if (batches.length === MAX_RECOVERY_CHECKPOINTS) break
     const gate = checkpointGate(path, index)
-    if (gate) batches.push(createCheckpointBatch(scene, path, gate, index, index === nextCheckpoint))
+    if (gate) batches.push(createCheckpointBatch(scene, gate, index, checkpointSurfaceDepth(path, index, gate), index === nextCheckpoint))
   }
   return batches
+}
+
+/** Drift uses its exact accepted-gate geometry on flat ground, not authored Race timing samples. */
+export function createDriftCheckpointBatches(scene: Phaser.Scene, course: DriftCourse, nextCheckpoint?: number): RaceCheckpointBatch[] {
+  const batches: RaceCheckpointBatch[] = []
+  for (const [index, gate] of course.gates.entries()) {
+    if (gate.kind === 'checkpoint') batches.push(createCheckpointBatch(scene, gate, index, ROAD_MARKINGS_DEPTH, index === nextCheckpoint))
+  }
+  return batches
+}
+
+/** Resolve the next displayed stripe from accepted gate progress, not the car's visual position. */
+export function nextCheckpointIndex(race: Pick<RaceState, 'phase' | 'timingGates'>, player: Pick<RaceVehicle, 'nextSector' | 'finishedAt'> | undefined,
+  driftCourse?: DriftCourse): number | undefined {
+  if (!player) return undefined
+  if (!driftCourse) return race.timingGates?.[player.nextSector - 1]
+  if (race.phase === 'finished' || player.finishedAt !== null) return undefined
+  // Drift nextSector is cumulative across laps; the start gate is already accepted.
+  const perLap = driftCourse.gates.length - 1
+  if (perLap <= 0) return undefined
+  const index = (player.nextSector - 1) % perLap + 1
+  return driftCourse.gates[index]?.kind === 'checkpoint' ? index : undefined
 }
 
 const TRANSITION_MARGIN = 3

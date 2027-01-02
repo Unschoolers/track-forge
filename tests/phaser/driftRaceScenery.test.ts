@@ -43,7 +43,7 @@ describe('Drift race ground', () => {
     expect(art.parking.render).toHaveBeenCalledExactlyOnceWith(view, false)
     expect(art.paint.render).not.toHaveBeenCalled()
     expect(art.standard.render).not.toHaveBeenCalled()
-    expect(art.markings.setCourse).toHaveBeenCalledExactlyOnceWith(path, course, placeCone)
+    expect(art.markings.setCourse).toHaveBeenCalledExactlyOnceWith(path, { gates: [course.gates[0], course.gates.at(-1)] }, placeCone)
     expect(art.markings.render).toHaveBeenCalledWith(view)
     ground.destroy()
     expect(art.parking.destroy).toHaveBeenCalledOnce()
