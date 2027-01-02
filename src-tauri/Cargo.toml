@@ -2,8 +2,12 @@
 name = "trackforge"
 version = "2.0.0"
 edition = "2021"
-description = "Wheeligans portable Windows racing game"
+description = "Wheeligans Windows racing game"
 build = "build.rs"
+
+[features]
+default = []
+steam-distribution = ["dep:steamworks"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -19,3 +23,6 @@ sha2 = "0.10"
 open = "5"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 keyring = { version = "3.6", features = ["windows-native"] }
+
+# The Steam build alone links the Steam SDK; standalone keeps no Steam dependency at runtime.
+steamworks = { version = "=0.13.1", optional = true }

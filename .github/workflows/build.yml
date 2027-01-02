@@ -368,6 +368,59 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # Steam uses the same verified web assets and release identity as the other clients,
+  # but its depot and publication are independent of GitHub's portable EXE.
+  steam-depot:
+    needs: [web-build, web-assets]
+    if: needs.web-assets.outputs.windows == 'true'
+    runs-on: windows-latest
+    env:
+      TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID }}
+      TRACKFORGE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve Steam native dependencies
+        run: cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: steam-${{ needs.web-assets.outputs.release == 'true' && 'release' || 'debug' }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.web-assets.outputs.web_artifact_id }}
+          path: dist
+          merge-multiple: true
+      - name: Test Steam native contracts
+        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --features steam-distribution
+      - name: Compile Steam desktop executable
+        if: github.ref == 'refs/heads/main' && needs.web-assets.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features steam-distribution --timings
+      - name: Stage Windows x64 Steam depot
+        if: github.ref == 'refs/heads/main' && needs.web-assets.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $exe = "src-tauri/target/release/trackforge.exe"
+          if (-not (Test-Path $exe -PathType Leaf) -or (Get-Item $exe).Length -lt 1MB) { throw "Steam executable was not produced" }
+          $dlls = @(Get-ChildItem "src-tauri/target/release/build/steamworks-sys-*/out/steam_api64.dll" -File)
+          if ($dlls.Count -ne 1) { throw "Expected exactly one SDK redistributable from Cargo" }
+          foreach ($file in @($exe, $dlls[0].FullName)) {
+            $magic = Get-Content -Path $file -AsByteStream -TotalCount 2
+            if ($magic[0] -ne 0x4D -or $magic[1] -ne 0x5A) { throw "Steam depot input is not a PE file" }
+          }
+          New-Item -ItemType Directory -Path steam-depot
+          Copy-Item $exe steam-depot/Wheeligans.exe
+          Copy-Item $dlls[0].FullName steam-depot/steam_api64.dll
+      - name: Upload Steam depot for private staging
+        if: github.ref == 'refs/heads/main' && needs.web-assets.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: wheeligans-steam-win64-${{ needs.web-assets.outputs.build_run }}-${{ needs.web-assets.outputs.build_attempt }}
+          path: steam-depot/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
   lanes:
     needs: build-scope
     if: needs.build-scope.outputs.lanes == 'true'

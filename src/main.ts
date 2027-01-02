@@ -13,6 +13,7 @@ import { createNativeCloudProgress, TRACKFORGE_API_BASE } from '@/infrastructure
 import { createBrowserCloudProgress } from '@/infrastructure/auth/browserCloudProgress'
 import { playOnlineAction } from '@/infrastructure/browserGame'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { initializeDesktopDistribution } from '@/infrastructure/updates/desktopDistribution'
 import { createInstalledUpdateProvider } from '@/infrastructure/updates/installedUpdateProvider'
 import { androidRelease, initializeAndroidRelease } from '@/infrastructure/updates/androidRelease'
 import { readGameVersion } from '@/infrastructure/gameVersion'
@@ -95,6 +96,8 @@ gameContainer.id = 'game-container'
 const uiRoot = document.createElement('div')
 uiRoot.id = 'ui-root'
 appRoot.replaceChildren(gameContainer, uiRoot)
+
+await initializeDesktopDistribution()
 
 const storage = new BrowserStorage()
 configurePromotionHistory(storage)

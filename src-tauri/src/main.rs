@@ -3,9 +3,11 @@
 mod lan;
 mod desktop_update;
 mod desktop_auth;
+mod desktop_steam;
 
 fn main() {
     tauri::Builder::default()
+        .manage(desktop_steam::SteamRuntime::initialize())
         .manage(lan::LanManager::default())
         .invoke_handler(tauri::generate_handler![
             lan::lan_host,
@@ -18,6 +20,11 @@ fn main() {
             lan::lan_stop,
             lan::lan_diagnostics,
             desktop_update::desktop_download_update,
+            desktop_steam::desktop_distribution,
+            desktop_steam::desktop_steam_ready,
+            desktop_steam::desktop_steam_ticket,
+            desktop_steam::desktop_steam_release_ticket,
+            desktop_steam::desktop_steam_authorization,
             desktop_auth::desktop_google_sign_in,
             desktop_auth::desktop_session_read,
             desktop_auth::desktop_session_write,
