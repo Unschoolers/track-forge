@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { decodeControl, encodeControl, type Control } from '@/application/multiplayer/controlProtocol'
+import { decodeControl, encodeControl, NEARBY_PARTY_PROTOCOL_VERSION, type Control } from '@/application/multiplayer/controlProtocol'
 import { HORN_COOLDOWN_MS } from '@/application/multiplayer/nearbyParty'
 import { NearbyRace, type NearbyStart } from '@/application/multiplayer/nearbyRace'
 import { Packet } from '@/application/multiplayer/raceWire'
@@ -46,17 +46,20 @@ async function play(mode: PartyMode | 'race', count = 2, network = new NearbyNet
     expect(host.setLighting('night')).toBe(true)
     expect(host.setWeather('thunderstorm')).toBe(true)
   }
+  expect(host.setHideSeconds(90)).toBe(mode === 'hide')
   await joinWaitingGuests(guests)
+  expect(requireFixture(guests[0]).setHideSeconds(120)).toBe(false)
   await startRound(host, guests)
   expect(host.party.sendHorn()).toBe(false)
   now += 5_000
   return { host, guests, guest: requireFixture(guests[0]), starts, network, advance: (ms: number) => { now += ms } }
 }
 
-const setup = { mode: 'hide', seed: 0, players: 2 } as const
-const prepare: Control = { type: 'prepare', slot: 1, party: setup, protocolVersion: 13, round: 0, laps: 1, lighting: 'day', weather: 'clear' }
+const setup = { mode: 'hide', seed: 0, players: 2, hideSeconds: 90 } as const
+const prepare: Control = { type: 'prepare', slot: 1, party: setup, protocolVersion: NEARBY_PARTY_PROTOCOL_VERSION, round: 0, laps: 1, lighting: 'day', weather: 'clear' }
 const horn: Control = { type: 'horn', slot: 1, sequence: 1, round: 0 }
 const paint: Control = { type: 'party-paint', slot: 1, sequence: 1, round: 0, data: EMPTY_PARTY_PAINT }
+const tap: Control = { type: 'party-tap', slot: 1, sequence: 1, round: 0, target: 2, x: 2048, y: -2048 }
 const state: Control = { type: 'party-state', slot: 0, sequence: 1, round: 0, state: initialParty(setup, [0, 1]) }
 
 function packet(value: unknown) {
@@ -67,9 +70,15 @@ function final(current: PartyState): PartyState {
   return { ...current, phase: 'finished', remaining: 0, fuse: 0, carrier: -1 }
 }
 
+async function beginHunt(host: NearbyRace, guest: NearbyRace, seekers: number[]) {
+  const hunt = { ...requireFixture(host.party.latest), phase: 'hunt' as const, seekers }
+  host.party.sendState(hunt)
+  await waitForUpdate(() => expect(guest.party.latest).toEqual(hunt))
+}
+
 describe('Nearby Party', () => {
   it('checks mode, generator settings, event bounds, snapshots and control sizes before staging', () => {
-    for (const value of [prepare, horn, paint, state]) {
+    for (const value of [prepare, horn, paint, tap, state]) {
       const bytes = encodeControl(value)
       expect(bytes.length).toBeLessThanOrEqual(4096)
       expect(decodeControl(bytes)).toEqual(value)
@@ -86,12 +95,40 @@ describe('Nearby Party', () => {
     }
   })
 
+  it('requires a supported hiding time on v14 Hide preparations and omits it from Potato', () => {
+    expect(NEARBY_PARTY_PROTOCOL_VERSION).toBe(14)
+    for (const hideSeconds of [30, 60, 90, 120]) {
+      const message = { ...prepare, party: { ...setup, hideSeconds } }
+      expect(decodeControl(packet(message))).toEqual(message)
+    }
+    for (const hideSeconds of [undefined, null, 0, 45, 90.5, 121, '90']) {
+      expect(decodeControl(packet({ ...prepare, party: { ...setup, hideSeconds } }))).toBeNull()
+    }
+    const potato = { mode: 'potato', seed: setup.seed, players: setup.players }
+    expect(decodeControl(packet({ ...prepare, party: potato }))).toEqual({ ...prepare, party: potato })
+    expect(decodeControl(packet({ ...prepare, party: { ...potato, hideSeconds: 90 } }))).toBeNull()
+    expect(decodeControl(packet({ ...prepare, party: potato, protocolVersion: 13 }))).toBeNull()
+    for (const protocolVersion of [11, 12]) {
+      expect(decodeControl(packet({ ...prepare, party: undefined, protocolVersion }))).toMatchObject({ protocolVersion })
+    }
+  })
+
+  it('rejects malformed tap coordinates, slots, sequences and round metadata', () => {
+    const patches = [
+      { x: -2048.01 }, { y: 2048.01 }, { x: Infinity }, { y: '-1' }, { x: undefined }, { y: null },
+      { slot: 8 }, { slot: 1.5 }, { target: 8 }, { target: -1 }, { target: tap.slot }, { target: '2' },
+      { round: undefined }, { round: -1 }, { round: 65_536 }, { sequence: 0 }, { sequence: 65_536 }, { extra: true },
+    ]
+    for (const patch of patches) expect(decodeControl(packet({ ...tap, ...patch }))).toBeNull()
+  })
+
   it.each(['hide', 'potato'] as const)('generates identical %s arenas per roster without shipping tracks, including rematch', async mode => {
     const { host, guest, guests, starts, network, advance } = await play(mode, 8)
     const original = requireFixture(starts[0])
     expect(starts).toHaveLength(8)
     expect(new Set(starts.map(start => start.gridSlot)).size).toBe(8)
     expect(original.party).toMatchObject({ mode, players: 8 })
+    expect(original.party?.hideSeconds).toBe(mode === 'hide' ? 90 : undefined)
     for (const start of starts) {
       expect(start.party).toEqual(original.party)
       expect(start.track).toEqual(original.track)
@@ -113,6 +150,8 @@ describe('Nearby Party', () => {
     expect(guest.party.finished).toBe(false)
     expect(guest.party.latest).toEqual(host.party.latest)
     expect(guest.snapshot().party?.seed).not.toBe(original.party?.seed)
+    expect(guest.snapshot().party?.hideSeconds).toBe(original.party?.hideSeconds)
+    expect(starts.slice(8).every(start => start.party?.hideSeconds === original.party?.hideSeconds)).toBe(true)
     await network.endpoint('host').send(['guest1'], encodeControl({ ...state, state: final(latest) }))
     expect(guest.party.finished).toBe(false)
     expect(host.snapshot().canRematch).toBe(false)
@@ -135,6 +174,89 @@ describe('Nearby Party', () => {
     await waitForUpdate(() => expect(heard.map(fn => fn.mock.calls.length)).toEqual([2, 2, 2]))
     expect(host.party.sendHorn()).toBe(true)
     await waitForUpdate(() => expect(heard.map(fn => fn.mock.lastCall)).toEqual([[0], [0], [0]]))
+  })
+
+  it('publishes host-local taps directly and delivers ordered guest taps only to the host', async () => {
+    const { host, guest, guests, network } = await play('hide', 4)
+    const seen = vi.fn()
+    const guestSeen = vi.fn()
+    const stop = host.party.onTap(seen)
+    for (const room of guests) room.party.onTap(guestSeen)
+    const point = { x: -60.5, y: 40 }
+    expect(guest.party.sendTap(2, point)).toBe(false)
+    await beginHunt(host, guest, [0, 1])
+    expect(host.party.sendTap(1, point)).toBe(false)
+    expect(host.party.sendTap(2, { ...point, y: NaN })).toBe(false)
+    expect(host.party.sendTap(2, point)).toBe(true)
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ ...point, slot: 0, target: 2 })
+
+    expect(guest.party.sendTap(2, point)).toBe(true)
+    expect(guest.party.sendTap(3, point)).toBe(true)
+    expect(guest.party.sendTap(2, { ...point, y: 42 })).toBe(true)
+    expect(guest.party.sendTap(3, { ...point, y: 43 })).toBe(true)
+    await waitForUpdate(() => expect(seen.mock.calls).toEqual([
+      [{ ...point, slot: 0, target: 2 }], [{ ...point, slot: 1, target: 2 }],
+      [{ ...point, slot: 1, target: 2, y: 42 }], [{ ...point, slot: 1, target: 3, y: 43 }],
+    ]))
+    const packets = network.packets.filter(packet => decodeControl(packet.bytes)?.type === 'party-tap')
+    expect(packets.map(({ from, to }) => ({ from, to }))).toEqual(Array(3).fill({ from: 'guest1', to: ['host'] }))
+    expect(guestSeen).not.toHaveBeenCalled()
+    stop()
+    expect(host.party.sendTap(2, point)).toBe(true)
+    expect(seen).toHaveBeenCalledTimes(4)
+  })
+
+  it('drops out-of-phase, forged, stale, spectator, inactive and non-seeker taps at the host', async () => {
+    const { host, guest, guests, network } = await play('hide', 4)
+    const seen = vi.fn()
+    const guestSeen = vi.fn()
+    host.party.onTap(seen)
+    const hider = requireFixture(guests[1])
+    hider.party.onTap(guestSeen)
+    const send = (patch: Partial<typeof tap>, from = 'guest1') => network.endpoint(from).send(['host'], encodeControl({ ...tap, sequence: 9, ...patch }))
+
+    await send({})
+    await beginHunt(host, guest, [1])
+    host.party.sendState({ ...requireFixture(host.party.latest), slots: [0, 1, 2] })
+    await waitForUpdate(() => expect(hider.party.latest?.slots).toEqual([0, 1, 2]))
+    expect(hider.party.sendTap(0, tap)).toBe(false)
+    await send({}, 'guest2')
+    await send({ slot: 2, target: 0 }, 'guest2')
+    await send({ target: 3 })
+    await send({ round: 1 })
+    await network.endpoint('host').send(['guest2'], encodeControl({ ...tap, target: 0 }))
+    expect(seen).not.toHaveBeenCalled()
+    expect(guestSeen).not.toHaveBeenCalled()
+
+    await send({ sequence: 2 })
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ slot: tap.slot, target: tap.target, x: tap.x, y: tap.y })
+    await send({ sequence: 2 })
+    await send({ sequence: 1 })
+    hider.close()
+    await waitForUpdate(() => expect(host.partySlots()).toEqual([0, 1, 3]))
+    await send({ target: 2 })
+    host.party.sendState(final(requireFixture(host.party.latest)))
+    await send({ target: 0 })
+    expect(seen).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets tap sequences in a rematch and ignores earlier-round packets', async () => {
+    const { host, guest, guests, advance, network } = await play('hide', 3)
+    const seen = vi.fn()
+    host.party.onTap(seen)
+    await beginHunt(host, guest, [1])
+    await network.endpoint('guest1').send(['host'], encodeControl({ ...tap, sequence: 5 }))
+    expect(seen).toHaveBeenCalledTimes(1)
+    host.party.sendState(final(requireFixture(host.party.latest)))
+    await waitForUpdate(() => expect(host.snapshot().canRematch).toBe(true))
+    await startRound(host, guests)
+    advance(5000)
+    await beginHunt(host, guest, [1])
+    await network.endpoint('guest1').send(['host'], encodeControl({ ...tap, sequence: 6 }))
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect(guest.party.sendTap(2, { x: 10, y: 20 })).toBe(true)
+    await waitForUpdate(() => expect(seen).toHaveBeenCalledTimes(2))
+    expect(seen).toHaveBeenLastCalledWith({ slot: 1, target: 2, x: 10, y: 20 })
   })
 
   it('uses measured, fresh peer positions and drops disconnected peers immediately', async () => {

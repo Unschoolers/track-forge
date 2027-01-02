@@ -3,13 +3,27 @@ import type { Vector2 } from '@/domain/model'
 import { NEARBY_START_GRID_SIZE } from '@/domain/race/startGrid'
 
 export type PartyMode = 'hide' | 'potato'
+const HIDE_PREP_SECONDS = { short: 30, standard: 60, long: 90, maximum: 120 } as const
+export const HIDE_TIMES = [HIDE_PREP_SECONDS.short, HIDE_PREP_SECONDS.standard, HIDE_PREP_SECONDS.long, HIDE_PREP_SECONDS.maximum] as const
+export type HideSeconds = typeof HIDE_TIMES[number]
+export const DEFAULT_HIDE_SECONDS: HideSeconds = HIDE_PREP_SECONDS.standard
+
+export function isHideSeconds(value: unknown): value is HideSeconds {
+  return HIDE_TIMES.some(seconds => seconds === value)
+}
+
 export interface PartySetup {
   readonly mode: PartyMode
   readonly seed: number
   readonly players: number
+  readonly hideSeconds?: HideSeconds
 }
 export interface PartyReveal extends Vector2 {
   readonly slot: number
+}
+export interface PartyTap extends Vector2 {
+  readonly slot: number
+  readonly target: number
 }
 export interface PartyState {
   readonly mode: PartyMode
@@ -25,17 +39,18 @@ export interface PartyState {
   readonly reveal?: readonly PartyReveal[]
 }
 
-const HIDE_SECONDS = 30
 const HUNT_SECONDS: Readonly<Record<number, number>> = { 2: 60, 3: 75, 4: 90, 5: 105, 6: 105, 7: 120, 8: 120 }
 const MIN_PLAYERS = 2
-const REVEAL_BOUND = 2048
+const PARTY_COORDINATE_BOUND = 2048
 const PARKED = { close: 90, range: 180, closePoints: 2, tolerance: 5, maxGap: .4 }
 const FUSE_MIX = 0x9e3779b1
 const FUSE_SHIFT = 16
 const POTATO_SECONDS = 90
 const PASS_LOCK_SECONDS = 2
 export const HORN_LOCK_SECONDS = 2
-const TAG_RADIUS = 36
+const CONTACT_RADIUS = 36
+const TAP_TOLERANCE = 36
+const HORN_MIN_RANGE = 36
 const HORN_RANGE = 450
 const MAX_HONK = 10
 const TAG_POINTS = 15
@@ -85,14 +100,18 @@ function validHide(s: Partial<PartyState>, players: number, seekers: number) {
   return s.phase === 'finished' || (s.phase === 'hunt' && seekers > 0 && seekers < players)
 }
 
-function validCoordinate(value: unknown) {
-  return typeof value === 'number' && Math.abs(value) <= REVEAL_BOUND
+export function isPartyCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Math.abs(value) <= PARTY_COORDINATE_BOUND
+}
+
+function validPoint(point: Partial<Vector2> | undefined): point is Vector2 {
+  return point !== undefined && isPartyCoordinate(point.x) && isPartyCoordinate(point.y)
 }
 
 function revealPoint(value: unknown): value is PartyReveal {
   if (!value || typeof value !== 'object') return false
   const point: Partial<PartyReveal> = value
-  return slotId(point.slot) && validCoordinate(point.x) && validCoordinate(point.y)
+  return slotId(point.slot) && validPoint(point)
 }
 
 function validReveal(s: Partial<PartyState>, slots: number[], seekers: number[]) {
@@ -121,7 +140,7 @@ export function initialParty(setup: PartySetup, slots: readonly number[]): Party
   const first = slots[setup.seed % slots.length] ?? 0
   const hide = setup.mode === 'hide'
   return {
-    mode: setup.mode, phase: hide ? 'hiding' : 'fuse', remaining: hide ? HIDE_SECONDS : POTATO_SECONDS,
+    mode: setup.mode, phase: hide ? 'hiding' : 'fuse', remaining: hide ? (setup.hideSeconds ?? DEFAULT_HIDE_SECONDS) : POTATO_SECONDS,
     fuse: hide ? 0 : fuseLength(setup.seed, 0), carrier: hide ? -1 : first, blast: 0, blastSlot: -1,
     slots: [...slots], seekers: hide ? [first] : [], scores: Array<number>(SLOT_COUNT).fill(0),
   }
@@ -149,8 +168,8 @@ function closest(from: number, candidates: readonly number[], pose: PartyPoses) 
 }
 
 export function honkPoints(range: number) {
-  if (!Number.isFinite(range) || range <= TAG_RADIUS || range >= HORN_RANGE) return 0
-  return Math.ceil(MAX_HONK * (HORN_RANGE - range) / (HORN_RANGE - TAG_RADIUS))
+  if (!Number.isFinite(range) || range <= HORN_MIN_RANGE || range >= HORN_RANGE) return 0
+  return Math.ceil(MAX_HONK * (HORN_RANGE - range) / (HORN_RANGE - HORN_MIN_RANGE))
 }
 
 function award(s: PartyState, slot: number, delta: number): PartyState {
@@ -198,25 +217,45 @@ export class PartyReferee {
   private nextPass = 0
   private readonly lastHorn = new Map<number, number>()
   private readonly parking = new Map<number, ParkingSample>()
+  private readonly hideSeconds: number
   private readonly huntDeadline: number
   private detonateAt: number
 
   constructor(private readonly setup: PartySetup, slots: readonly number[]) {
     this.state = initialParty(setup, slots)
-    this.huntDeadline = HIDE_SECONDS + (HUNT_SECONDS[setup.players] ?? MAX_TIME)
+    this.hideSeconds = this.state.mode === 'hide' ? this.state.remaining : 0
+    this.huntDeadline = this.hideSeconds + (HUNT_SECONDS[setup.players] ?? MAX_TIME)
     this.detonateAt = this.state.fuse
+  }
+
+  private liveHunt(at: number): boolean {
+    return this.state.phase === 'hunt' && Number.isFinite(at) && at >= this.lastTime && at < this.huntDeadline
   }
 
   /** Horn callbacks can arrive between physics ticks. Score against synchronized host time. */
   honk(slot: number, pose: PartyPoses, at = this.lastTime): number {
     const s = this.state
-    if (s.phase !== 'hunt' || !s.slots.includes(slot) || s.seekers.includes(slot)) return 0
-    if (!Number.isFinite(at) || at < this.lastTime || at >= this.huntDeadline) return 0
+    if (!this.liveHunt(at) || !s.slots.includes(slot) || s.seekers.includes(slot)) return 0
     if (at < (this.lastHorn.get(slot) ?? -Infinity) + HORN_LOCK_SECONDS) return 0
     this.lastHorn.set(slot, at)
     const points = honkPoints(closest(slot, s.seekers, pose).range)
     if (points) this.state = award(s, slot, points)
     return points
+  }
+
+  /** Accept a selected hider near the world point using the host's fresh poses. */
+  tap(tap: PartyTap, pose: PartyPoses, at = this.lastTime): boolean {
+    const s = this.state
+    const { slot, target } = tap
+    if (!this.liveHunt(at) || !s.slots.includes(slot) || !s.seekers.includes(slot) ||
+        !s.slots.includes(target) || s.seekers.includes(target) || !validPoint(tap)) return false
+    const car = pose(target)
+    if (!validPoint(pose(slot)) || !validPoint(car) || distance(tap, car) > TAP_TOLERANCE) return false
+
+    this.parking.delete(target)
+    const next = award({ ...s, seekers: [...s.seekers, target] }, slot, TAG_POINTS)
+    this.state = next.seekers.length === s.slots.length ? finish(next) : next
+    return true
   }
 
   advance(seconds: number, slots: readonly number[], pose: PartyPoses): PartyState {
@@ -231,20 +270,14 @@ export class PartyReferee {
   }
 
   private hide(s: PartyState, pose: PartyPoses): PartyState {
-    if (this.lastTime < HIDE_SECONDS) return { ...s, remaining: HIDE_SECONDS - this.lastTime }
+    if (this.lastTime < this.hideSeconds) return { ...s, remaining: this.hideSeconds - this.lastTime }
     if (this.lastTime >= this.huntDeadline) return endHunt(s)
     let next: PartyState = { ...s, phase: 'hunt', remaining: this.huntDeadline - this.lastTime }
-    // A newly recruited seeker starts tagging on the next tick, regardless of slot order.
     for (const slot of s.slots) {
       if (s.seekers.includes(slot)) continue
-      const { nearest, range, origin } = closest(slot, s.seekers, pose)
-      if (range <= TAG_RADIUS) {
-        this.parking.delete(slot)
-        next = award({ ...next, seekers: [...next.seekers, slot] }, nearest, TAG_POINTS)
-      } else {
-        const bonus = this.parkedBonus(slot, origin, range)
-        if (bonus) next = award(next, slot, bonus)
-      }
+      const { range, origin } = closest(slot, s.seekers, pose)
+      const bonus = this.parkedBonus(slot, origin, range)
+      if (bonus) next = award(next, slot, bonus)
     }
     return next.seekers.length === s.slots.length ? finish(next) : next
   }
@@ -288,7 +321,7 @@ export class PartyReferee {
     }
     if (at >= this.nextPass) {
       const { nearest, range } = closest(s.carrier, s.slots, pose)
-      if (range <= TAG_RADIUS) {
+      if (range <= CONTACT_RADIUS) {
         this.nextPass = at + PASS_LOCK_SECONDS
         s = { ...s, carrier: nearest }
       }

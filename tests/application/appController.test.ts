@@ -909,6 +909,7 @@ describe('AppController', () => {
       for (const client of [h, g]) client.controller.dispatch({ type: 'open-nearby' })
       host.hostParty(mode, 'blue')
       await waitForUpdate(() => expect(host.snapshot().phase).toBe('hosting'))
+      if (mode === 'hide') expect(host.setHideSeconds(30)).toBe(true)
       await readyAppNearbyPair(host, guest)
       await waitForStaging(host, guest)
       await releaseNearbyCountdown(guest, h.controller, g.controller)

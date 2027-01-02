@@ -1,18 +1,18 @@
-/** One full paint snapshot fits a Nearby control frame. Index zero is always the stock body. */
-export const PAINT_COLUMNS = 64
-export const PAINT_ROWS = 32
+export const PAINT_COLUMNS = 96
+export const PAINT_ROWS = 48
 const CELL_COUNT = PAINT_COLUMNS * PAINT_ROWS
 const SYMBOLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const HEX_LENGTH = 6
 const HEX_RADIX = 16
-const PALETTE_LENGTH = HEX_LENGTH * (SYMBOLS.length - 1)
+export const PAINT_PALETTE_HEX_LENGTH = HEX_LENGTH * (SYMBOLS.length - 1)
 const COLOR_PATTERN = /^[0-9a-f]+$/
 const CELL_PATTERN = /^[A-Za-z0-9_-]+$/
-export const EMPTY_PARTY_PAINT = `${'0'.repeat(PALETTE_LENGTH)}${SYMBOLS.charAt(0).repeat(CELL_COUNT)}`
+/** Index zero is always the stock body. */
+export const EMPTY_PARTY_PAINT = `${'0'.repeat(PAINT_PALETTE_HEX_LENGTH)}${SYMBOLS.charAt(0).repeat(CELL_COUNT)}`
 
 export function isPartyPaint(data: unknown): data is string {
   return typeof data === 'string' && data.length === EMPTY_PARTY_PAINT.length &&
-    COLOR_PATTERN.test(data.slice(0, PALETTE_LENGTH)) && CELL_PATTERN.test(data.slice(PALETTE_LENGTH))
+    COLOR_PATTERN.test(data.slice(0, PAINT_PALETTE_HEX_LENGTH)) && CELL_PATTERN.test(data.slice(PAINT_PALETTE_HEX_LENGTH))
 }
 
 export class PaintGrid {
@@ -53,7 +53,7 @@ export class PaintGrid {
     for (let i = 1; i < this.palette.length; i++) {
       this.palette[i] = Number.parseInt(data.slice((i - 1) * HEX_LENGTH, i * HEX_LENGTH), HEX_RADIX)
     }
-    for (let i = 0; i < CELL_COUNT; i++) this.cells[i] = SYMBOLS.indexOf(data.charAt(PALETTE_LENGTH + i))
+    for (let i = 0; i < CELL_COUNT; i++) this.cells[i] = SYMBOLS.indexOf(data.charAt(PAINT_PALETTE_HEX_LENGTH + i))
     return true
   }
 }

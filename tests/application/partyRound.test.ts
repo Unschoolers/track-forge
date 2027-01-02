@@ -15,7 +15,7 @@ import { requireFixture } from '../fixtures/requireFixture'
 const gas = { steering: 0, throttle: 1, braking: false }
 const coast = { ...gas, throttle: 0 }
 const reverse = { ...coast, braking: true }
-const hide = { mode: 'hide', seed: 0, players: 3 } as const
+const hide = { mode: 'hide', seed: 0, players: 3, hideSeconds: 30 } as const
 const potato = { mode: 'potato', seed: 0, players: 3 } as const
 
 function sessionFixture(setup: PartySetup, local = 0) {
@@ -104,7 +104,7 @@ describe('PartyRound in a live race session', () => {
     session.destroy()
   })
 
-  it('keeps the seeker blind and parked, then converts hiders on proximity and ends exactly once', () => {
+  it('keeps the seeker blind and parked, requires taps even on contact and ends exactly once', () => {
     const { session, player, round, pose, at, assertTransientFinish, messages } = sessionFixture(hide)
     const spawn = player()
     pose(1, spawn)
@@ -114,10 +114,14 @@ describe('PartyRound in a live race session', () => {
     expect(session.nearbyGhosts()).toEqual([])
     expect(round.canPaint).toBe(false)
     expect(round.state.seekers).toEqual([0])
+    expect(round.tap(1, spawn)).toBe(false)
     at(30, gas)
+    expect(round.state.seekers).toEqual([0])
+    expect(round.tap(1, spawn)).toBe(true)
+    at(30.1)
     expect(round.state.seekers).toEqual([0, 1])
     expect(session.nearbyGhosts()).toHaveLength(2)
-    pose(2, spawn)
+    expect(round.tap(2, { x: 0, y: 0 })).toBe(true)
     at(31)
     expect(round.state.phase).toBe('finished')
     expect(round.state.reveal).toBeUndefined()
@@ -125,6 +129,34 @@ describe('PartyRound in a live race session', () => {
     at(33)
     assertTransientFinish()
     session.destroy()
+  })
+
+  it('waits for the host to confirm a guest seeker tap before recruiting the painted driver', () => {
+    const setup = { ...hide, hideSeconds: 90, seed: 1 } as const
+    const host = sessionFixture(setup)
+    const guest = sessionFixture(setup, 1)
+    host.session.scheduleNearbyStart(0)
+    guest.session.scheduleNearbyStart(0)
+    host.pose(1, guest.player())
+    host.pose(2, { x: 0, y: 0 })
+    const target = host.player()
+    host.at(89)
+    expect(guest.round.tap(0, target)).toBe(false)
+    host.at(90)
+    for (const message of host.messages.splice(0)) guest.party.receive(message, 'host', true, undefined)
+    guest.at(90)
+    expect(guest.round.tap(0, target)).toBe(true)
+    expect(guest.round.points).toBe(0)
+    for (const message of guest.messages) host.party.receive(message, 'guest', false, 1)
+    host.at(90.05)
+    expect(host.round.canPaint).toBe(false)
+    expect(host.round.canSeek).toBe(true)
+    for (const message of host.messages) guest.party.receive(message, 'host', true, undefined)
+    expect(guest.round.state).toEqual(host.round.state)
+    expect(guest.round.points).toBe(15)
+    expect(guest.round.tap(0, target)).toBe(false)
+    host.session.destroy()
+    guest.session.destroy()
   })
 
   it('releases the car from paint mode, reverses with a held brake and clears transient state on a new round', () => {
@@ -167,6 +199,7 @@ describe('PartyRound in a live race session', () => {
     host.pose(1, host.player())
     host.pose(2, { x: 0, y: 0 })
     host.at(30)
+    expect(host.round.tap(1, host.player())).toBe(true)
     host.at(104)
     expect(host.messages.every(m => m.type !== 'party-state' || !m.state.reveal)).toBe(true)
     host.loseSignal(2)
@@ -195,7 +228,9 @@ describe('PartyRound in a live race session', () => {
     expect(party.sendHorn()).toBe(true)
     at(31.1)
     expect(round.points).toBe(11)
-    pose(1, local)
+    expect(round.tap(1, local)).toBe(false)
+    party.receive({ type: 'party-tap', slot: 1, target: 0, x: local.x, y: local.y,
+      round: 1, sequence: 1 }, 'guest', false, 1)
     at(31.2)
     expect(round.canPaint).toBe(false)
     expect(round.seeker).toBe(true)

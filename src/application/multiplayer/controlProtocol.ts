@@ -1,4 +1,4 @@
-import { isPartyState, type PartyState, type PartySetup } from '@/domain/party/rules'
+import { isHideSeconds, isPartyCoordinate, isPartyState, type PartyState, type PartySetup, type PartyTap } from '@/domain/party/rules'
 import { isPartyPaint } from '@/domain/party/paint'
 import { driftScore } from '@/domain/race/mixedCup'
 import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
@@ -13,16 +13,17 @@ import { Packet } from '@/application/multiplayer/raceWire'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isWeatherId, type WeatherId } from '@/domain/race/weather'
 import { validNearbyAppearance, type NearbyAppearance } from './nearbyAppearance'
+import { decodePartyPaint, encodePartyPaint, PARTY_PAINT_MARKER } from './partyPaintWire'
 
 export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
 /** Existing Race rooms keep v11. Only Drift requires score-aware peers. */
 export const NEARBY_WIRE_PROTOCOL_VERSION = 11
 export const NEARBY_DRIFT_PROTOCOL_VERSION = 12
 
-export const NEARBY_PARTY_PROTOCOL_VERSION = 13
-const PARTY_FIELDS = { setup: 3, horn: 4, payload: 5 }
+export const NEARBY_PARTY_PROTOCOL_VERSION = 14
+const PARTY_FIELDS = { potatoSetup: 3, hideSetup: 4, horn: 4, payload: 5, tap: 7 }
 const MAX_SEED = 0xffffffff
-const MAX_SEQUENCE = 65_535
+export const MAX_CONTROL_SEQUENCE = 65_535
 const MIN_PLAYERS = 2
 
 export function nearbyProtocol(drift: boolean, party?: PartySetup) {
@@ -52,6 +53,7 @@ export type PartyControl =
   | { type: 'horn'; slot: number; round: number; sequence: number }
   | { type: 'party-state'; slot: 0; round: number; sequence: number; state: PartyState }
   | { type: 'party-paint'; slot: number; round: number; sequence: number; data: string }
+  | ({ type: 'party-tap'; round: number; sequence: number } & PartyTap)
 
 export type Control =
   | PartyControl
@@ -73,6 +75,10 @@ export type Control =
   | { type: 'share-result'; status: 'saved' | 'declined' }
 
 export function encodeControl(message: Control): Uint8Array {
+  if (message.type === 'party-paint') {
+    if (!isControl(message)) throw new RangeError('Invalid Nearby party paint.')
+    return encodePartyPaint(message)
+  }
   if (message.type === 'lineup' && !validLineupNames(message.names, message.cars))
     throw new RangeError('Invalid Nearby lineup names.')
   const payload = encoder.encode(JSON.stringify(message))
@@ -199,15 +205,24 @@ function validPartySetup(message: ControlRecord) {
   const party = message.party
   if (message.protocolVersion !== NEARBY_PARTY_PROTOCOL_VERSION) return party === undefined
   if (message.round === undefined || message.cupTotal !== undefined || message.laps !== 1) return false
-  return isControlRecord(party) && Object.keys(party).length === PARTY_FIELDS.setup && (party.mode === 'hide' || party.mode === 'potato') &&
-    isIntegerInRange(party.seed, 0, MAX_SEED) && isIntegerInRange(party.players, MIN_PLAYERS, MAX_PLAYERS)
+  if (!isControlRecord(party) || !isIntegerInRange(party.seed, 0, MAX_SEED) ||
+      !isIntegerInRange(party.players, MIN_PLAYERS, MAX_PLAYERS)) return false
+  const count = Object.keys(party).length
+  if (party.mode === 'hide') return count === PARTY_FIELDS.hideSetup && isHideSeconds(party.hideSeconds)
+  return party.mode === 'potato' && count === PARTY_FIELDS.potatoSetup && party.hideSeconds === undefined
+}
+
+function validPartyTap(message: ControlRecord, count: number) {
+  return count === PARTY_FIELDS.tap && isIntegerInRange(message.target, 0, MAX_PLAYERS - 1) &&
+    message.slot !== message.target && isPartyCoordinate(message.x) && isPartyCoordinate(message.y)
 }
 
 function validPartyControl(message: ControlRecord) {
-  if (message.round === undefined || !isIntegerInRange(message.sequence, 1, MAX_SEQUENCE) ||
+  if (message.round === undefined || !isIntegerInRange(message.sequence, 1, MAX_CONTROL_SEQUENCE) ||
       !isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1)) return false
   const count = Object.keys(message).length
   if (message.type === 'horn') return count === PARTY_FIELDS.horn
+  if (message.type === 'party-tap') return validPartyTap(message, count)
   if (count !== PARTY_FIELDS.payload) return false
   if (message.type === 'party-paint') return isPartyPaint(message.data)
   return message.type === 'party-state' && message.slot === 0 && isPartyState(message.state)
@@ -273,7 +288,7 @@ function validFinish(message: ControlRecord): boolean {
 function validReaction(message: ControlRecord): boolean {
   return Object.keys(message).length === 5 && message.round !== undefined &&
     isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
-    isIntegerInRange(message.sequence, 1, MAX_SEQUENCE) && isRaceReaction(message.reaction)
+    isIntegerInRange(message.sequence, 1, MAX_CONTROL_SEQUENCE) && isRaceReaction(message.reaction)
 }
 
 function validLeft(message: ControlRecord): boolean {
@@ -326,6 +341,10 @@ function validRaceMessage(message: ControlRecord) {
 /** One bounded, validated control envelope. Unknown or malformed messages are rejected. */
 export function decodeControl(bytes: Uint8Array): Control | null {
   if (bytes.length < 2 || bytes.length > MAX_CONTROL_BYTES || bytes[0] !== Packet.Control) return null
+  if (bytes[1] === PARTY_PAINT_MARKER) {
+    const paint = decodePartyPaint(bytes)
+    return isControl(paint) ? paint : null
+  }
   try {
     const value: unknown = JSON.parse(decoder.decode(bytes.subarray(1)))
     return isControl(value) ? value : null

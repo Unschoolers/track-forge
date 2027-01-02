@@ -77,6 +77,21 @@ describe('Nearby body paint', () => {
     expect(pixels(hide).every((value, i) => value === original[i])).toBe(true)
   })
 
+  it('picks only visible car pixels including glass before and after painting', () => {
+    const paint = new LivePaint('blue', 'hide-camouflage')
+    expect(paint.canvas.width).toBe(384)
+    for (const painted of [false, true]) {
+      if (painted) expect(paint.begin(fill, .5, .5)).toBe(true)
+      expect(paint.contains(1.5, .5)).toBe(true)
+      expect(paint.contains(2.5, .5)).toBe(false)
+      expect(paint.contains(4, 0)).toBe(true)
+      expect(paint.contains(-.1, 0)).toBe(false)
+      expect(paint.contains(paint.canvas.width, 0)).toBe(false)
+      expect(paint.contains(0, paint.canvas.height)).toBe(false)
+      expect(paint.contains(0, NaN)).toBe(false)
+    }
+  })
+
   it('interpolates sparse swipes, erases locally and uses one undo per stroke', () => {
     const paint = new LivePaint('red')
     expect(paint.begin({ ...fill, tool: 'brush' }, .1, .5)).toBe(true)
@@ -87,11 +102,12 @@ describe('Nearby body paint', () => {
     const grid = new PaintGrid()
     expect(grid.apply(strip)).toBe(true)
     const middle = PAINT_COLUMNS * PAINT_ROWS / 2
-    expect(grid.cells.slice(middle + 6, middle + 58).every(slot => slot !== 0)).toBe(true)
+    const inset = Math.ceil(PAINT_COLUMNS * .1)
+    expect(grid.cells.slice(middle + inset, middle + PAINT_COLUMNS - inset).every(slot => slot !== 0)).toBe(true)
     expect(paint.begin({ ...fill, tool: 'erase' }, .5, .5)).toBe(true)
     expect(grid.apply(paint.encode())).toBe(true)
-    expect(grid.cells[middle + 32]).toBe(0)
-    expect(grid.cells[middle + 12]).not.toBe(0)
+    expect(grid.cells[middle + PAINT_COLUMNS / 2]).toBe(0)
+    expect(grid.cells[middle + PAINT_COLUMNS / 4]).not.toBe(0)
     expect(paint.undo()).toBe(true)
     expect(paint.encode()).toBe(strip)
     expect(paint.undo()).toBe(true)

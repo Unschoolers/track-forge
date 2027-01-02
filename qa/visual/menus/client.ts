@@ -13,13 +13,14 @@ const raceOverlays = new Set([
   'cup-round-result', 'cup-practice-result', 'cup-results',
 ])
 
-function preview(root: HTMLElement) {
+function preview(root: HTMLElement, artwork: HTMLImageElement) {
   let dispose = noop
   const render = () => {
     const name = location.hash.slice(1) || 'home'
     const create = menus.get(name)
     if (!create) throw new Error(`Unknown menu: ${name}`)
     dispose()
+    delete root.dataset.preview
     const screen = create()
     const layered = screen.matches('.modal-overlay:not([data-required-update])') &&
       !screen.querySelector('[data-navigation-screen]') && !name.startsWith('editor-') && !raceOverlays.has(name)
@@ -28,6 +29,11 @@ function preview(root: HTMLElement) {
     dispose = () => {
       glass()
       disposeMenu(screen)
+    }
+    if (screen.matches('.nearby-static-modal') && !getComputedStyle(screen).backgroundImage.includes(artwork.src)) {
+      dispose()
+      root.textContent = 'Cannot preview Multiplayer without its menu artwork.'
+      throw new Error(`Missing menu artwork for ${name}`)
     }
     root.dataset.preview = name
   }
@@ -40,7 +46,9 @@ async function start() {
   const root = document.getElementById('ui-root')
   if (!root) throw new Error('Missing UI host')
   attachGlassTouch(root)
-  root.style.setProperty('--session-artwork-image', `url("${titleArtworkByCar.blue}")`)
+  const artwork = new Image()
+  artwork.src = titleArtworkByCar.blue
+  root.style.setProperty('--session-artwork-image', `url("${artwork.src}")`)
   if (!new URLSearchParams(location.search).has('single')) {
     showGallery(root, [...menus.keys()])
     return
@@ -55,9 +63,10 @@ async function start() {
       event.stopPropagation()
     }
   }, true)
-  await loadVehicleBitmapArt()
+  // CSS backgrounds are absent from document.images. Decode the same source before marking any preview ready.
+  await Promise.all([loadVehicleBitmapArt(), artwork.decode()])
   root.dataset.menus = [...menus.keys()].join(',')
-  preview(root)
+  preview(root, artwork)
 }
 
 void start()

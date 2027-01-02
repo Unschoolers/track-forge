@@ -54,7 +54,15 @@
 .nearby-rule-laps output { text-align: center; font-variant-numeric: tabular-nums; }
 .nearby-rules .setup-label { margin: 0; font-size: .8rem; text-transform: uppercase; }
 .nearby-rules .setup-choice { min-width: 0; min-height: 44px; padding-inline: .25rem; font-size: .8rem; overflow-wrap: anywhere; }
-.nearby-rule-options:has(> :nth-child(3)) { grid-template-columns: .8fr 1.5fr 1.2fr; }
+.nearby-rule-options:has(> :nth-child(3):last-child) { grid-template-columns: .8fr 1.5fr 1.2fr; }
+
+@media (min-width: 480px) and (max-height: 440px) {
+  .nearby-hiding-time .nearby-rule {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: .75rem;
+  }
+}
 
 /* The results copy and controls frame the static artwork. The shared
    material adapter still owns the action and reaction lenses. */

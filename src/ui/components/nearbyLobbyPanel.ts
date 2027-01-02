@@ -1,3 +1,5 @@
+import { DEFAULT_HIDE_SECONDS, type PartySetup } from '@/domain/party/rules'
+import { hideGuide } from '../party/hideGuide'
 import { partyBrief } from '../party/partyCopy'
 import { vehicleBodyLabel } from '@/presentation/vehicleArtwork'
 import { weatherDefinition } from '@/domain/race/weather'
@@ -37,8 +39,13 @@ function lobbyFeedback(snapshot: LobbySnapshot): string {
   return 'Choose your car. The race starts when everyone is ready.'
 }
 
+function partyMetadata(party: PartySetup): string[] {
+  const info = party.mode === 'hide' ? `${party.hideSeconds ?? DEFAULT_HIDE_SECONDS}s to hide` : 'New arena each round'
+  return ['Unranked', 'Stock cars', info]
+}
+
 function lobbyMetadata(snapshot: LobbySnapshot): string[] {
-  if (snapshot.party) return ['Unranked', 'Stock cars', 'New arena each round']
+  if (snapshot.party) return partyMetadata(snapshot.party)
   const laps = snapshot.laps ?? 1
   const routeKind = snapshot.lobbyTrack?.routeKind ?? 'circuit'
   const metadata = [
@@ -108,7 +115,9 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
     } : undefined,
   })
   const details = element('p', 'modal-subtitle race-preparation-meta', metadata.join(' · '))
-  mountRacePreparation(frame.body, picker.vehicles, [rosterPanel], preview, details)
+  const sections = [rosterPanel]
+  if (snapshot.party?.mode === 'hide') sections.push(hideGuide('lobby'))
+  mountRacePreparation(frame.body, picker.vehicles, sections, preview, details)
 
   appendLobbyActions(frame, nearby, snapshot)
 }

@@ -30,3 +30,17 @@ it('opens a connected profile directly and discards its expanded account actions
   expect(profile.querySelector('[data-action="cloud-account-menu"]')?.getAttribute('aria-expanded')).toBe('false')
   disposeMenu(profile)
 })
+
+it.each(['host', 'scores', 'lobby'])('uses the production Hide & Ride %s screen with the static artwork surface', variant => {
+  const create = menus.get(`nearby-hide-${variant}`)
+  if (!create) throw new Error('Missing Hide & Ride preview')
+  const screen = create()
+  try {
+    expect(screen.matches('.nearby-static-modal.nearby-hide-room')).toBe(true)
+    expect(screen.querySelectorAll('.hide-roles h3')).toHaveLength(2)
+    expect(screen.querySelector('.hide-guide details')?.hasAttribute('open')).toBe(variant === 'scores')
+    expect(screen.querySelectorAll('[data-action^="nearby-hide-time-"]')).toHaveLength(variant === 'lobby' ? 0 : 4)
+  } finally {
+    disposeMenu(screen)
+  }
+})

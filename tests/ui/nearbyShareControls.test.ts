@@ -8,7 +8,10 @@ import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectN
 import { asTrackId } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { DEFAULT_DRIFT_BUILDS } from '@/domain/race/driftBuild'
-import { createNearbyLeaveConfirmation, createNearbyRaceModal, createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
+import {
+  captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceModal, createNearbyRaceResults,
+  restoreNearbyLobbyDiagnostics,
+} from '@/ui/modals/nearbyRaceModal'
 import { nearbyTrack } from '../fixtures/nearbyRace'
 
 const transport: NearbyTransport = {
@@ -51,6 +54,57 @@ function lobbyRace(overrides: Partial<ReturnType<NearbyRace['snapshot']>>) {
 }
 
 describe('Nearby sharing and rematch controls', () => {
+  it('shows the hiding time to everyone and lets only the host select it before opening the lobby', async () => {
+    const host = new NearbyRace(transport, () => true)
+    onTestFinished(() => host.destroy())
+    host.hostParty('hide', 'blue')
+    await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'))
+    const modal = createNearbyRaceModal(host, nearbyActions())
+    const buttons = modal.querySelectorAll<HTMLButtonElement>('[data-action^="nearby-hide-time-"]')
+    expect(Array.from(buttons, button => button.textContent)).toEqual(['30s', '60s', '90s', '120s'])
+    expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true')
+    expect(host.setHideSeconds(61)).toBe(false)
+    requireFixture(buttons[2]).click()
+    const party = requireFixture(host.snapshot().party)
+    expect(party.hideSeconds).toBe(90)
+    const guest = lobbyRace({ role: 'guest', party })
+    const view = createNearbyRaceModal(guest, nearbyActions())
+    expect(view.textContent).toContain('90s to hide')
+    expect(view.querySelector('[data-action^="nearby-hide-time-"]')).toBeNull()
+    expect(guest.setHideSeconds(30)).toBe(false)
+  })
+
+  it('separates the two roles from scoring and keeps an open guide during lobby updates', () => {
+    const party = { mode: 'hide', seed: 1, players: 2, hideSeconds: 60 } as const
+    const host = lobbyRace({ phase: 'hosting', room: 'Room 3058', players: 1, party })
+    const modal = createNearbyRaceModal(host, nearbyActions())
+    expect(modal.querySelector('.modal-header')?.textContent).toContain('Room 3058 · 1/8 players')
+    const roles = modal.querySelectorAll('.hide-roles p')
+    expect(roles[0]?.textContent).toContain('Paint your car')
+    expect(roles[1]?.textContent).toContain('Tap a hider’s car')
+    const points = requireFixture(modal.querySelector<HTMLDetailsElement>('.hide-guide details'))
+    expect(points.open).toBe(false)
+    expect(points.querySelector('summary')?.textContent).toBe('How to score')
+    expect(Array.from(points.querySelectorAll('dd'), item => item.textContent)).toEqual(['1–2 per second', 'Up to 10', '15', '20'])
+
+    const guest = lobbyRace({ role: 'guest', party })
+    const lobby = createNearbyRaceModal(guest, nearbyActions())
+    const guide = requireFixture(lobby.querySelector<HTMLDetailsElement>('.hide-guide details'))
+    expect(guide.querySelector('summary')?.textContent).toBe('How to play')
+    guide.open = true
+    const updated = createNearbyRaceModal(guest, nearbyActions())
+    restoreNearbyLobbyDiagnostics(updated, captureNearbyLobbyViewState(lobby))
+    expect(updated.querySelector<HTMLDetailsElement>('.hide-guide details')?.open).toBe(true)
+  })
+
+  it('keeps hiding controls off the Hot Potato setup', () => {
+    const party = { mode: 'potato', seed: 4, players: 3 } as const
+    const host = lobbyRace({ phase: 'hosting', party })
+    const modal = createNearbyRaceModal(host, nearbyActions())
+    expect(modal.querySelector('[data-action^="nearby-hide-time-"]')).toBeNull()
+    expect(modal.textContent).toContain('pass the bomb')
+  })
+
   it('lets the host configure a rematch before starting it', () => {
     const setLaps = vi.fn()
     const setWeather = vi.fn()

@@ -1,15 +1,16 @@
 import { EventBus } from '@/application/eventBus'
+import type { Vector2 } from '@/domain/model'
 import { isPartyPaint } from '@/domain/party/paint'
-import { HORN_LOCK_SECONDS, initialParty, isPartyState, type PartySetup, type PartyState } from '@/domain/party/rules'
-import type { Control, PartyControl } from './controlProtocol'
+import { HORN_LOCK_SECONDS, initialParty, isPartyCoordinate, isPartyState, type PartySetup, type PartyState, type PartyTap } from '@/domain/party/rules'
+import { MAX_CONTROL_SEQUENCE, type Control, type PartyControl } from './controlProtocol'
 
 const MS_PER_SECOND = 1000
 export const HORN_COOLDOWN_MS = HORN_LOCK_SECONDS * MS_PER_SECOND
 const PAINT_PERIOD_MS = 125
-const MAX_SEQUENCE = 65_535
 
 type Paint = Extract<PartyControl, { type: 'party-paint' }>
 type Horn = Extract<PartyControl, { type: 'horn' }>
+type Tap = Extract<PartyControl, { type: 'party-tap' }>
 interface PartyPorts {
   round(): number
   slot(): number
@@ -30,6 +31,8 @@ export class NearbyParty {
   private readonly horns = new EventBus<number>()
   private readonly paint = new EventBus<Paint>()
   private readonly states = new EventBus<PartyState>()
+  private readonly taps = new EventBus<PartyTap>()
+  private readonly tapSequences = new Map<number, number>()
   private readonly hornHistory = new Map<number, { sequence: number; at: number }>()
   private readonly streams = new Map<number, PaintStream>()
   private current: PartyState | undefined
@@ -45,11 +48,12 @@ export class NearbyParty {
     return this.paint.subscribe(({ slot, data }) => listener(slot, data))
   }
   onState(listener: (state: PartyState) => void) { return this.states.subscribe(listener) }
+  onTap(listener: (tap: PartyTap) => void) { return this.taps.subscribe(listener) }
 
   sendHorn(): boolean {
     const slot = this.ports.slot()
     const sequence = (this.hornHistory.get(slot)?.sequence ?? 0) + 1
-    if (!this.ports.active(slot) || this.finished || sequence > MAX_SEQUENCE) return false
+    if (!this.ports.active(slot) || this.finished || sequence > MAX_CONTROL_SEQUENCE) return false
     return this.acceptHorn({ type: 'horn', round: this.ports.round(), slot, sequence })
   }
 
@@ -57,31 +61,66 @@ export class NearbyParty {
     const slot = this.ports.slot()
     if (!this.canPaint(slot) || !isPartyPaint(data)) return
     const sequence = (this.streams.get(slot)?.frame.sequence ?? 0) + 1
-    if (sequence > MAX_SEQUENCE) return
+    if (sequence > MAX_CONTROL_SEQUENCE) return
     this.acceptPaint({ type: 'party-paint', round: this.ports.round(), slot, sequence, data })
+  }
+
+  sendTap(target: number, point: Vector2): boolean {
+    const slot = this.ports.slot()
+    if (!this.canTap(slot, target, point)) return false
+    const tap: PartyTap = { slot, target, x: point.x, y: point.y }
+    if (this.ports.host()) {
+      this.taps.publish(tap)
+      return true
+    }
+    const sequence = (this.tapSequences.get(slot) ?? 0) + 1
+    if (sequence > MAX_CONTROL_SEQUENCE) return false
+    this.tapSequences.set(slot, sequence)
+    this.ports.send({ type: 'party-tap', round: this.ports.round(), sequence, ...tap })
+    return true
   }
 
   sendState(state: PartyState): void {
     if (!this.ports.host() || !this.ports.active(0) || this.finished || state.mode !== this.current?.mode) return
-    if (!isPartyState(state) || this.stateSequence >= MAX_SEQUENCE) return
+    if (!isPartyState(state) || this.stateSequence >= MAX_CONTROL_SEQUENCE) return
     this.current = state
     this.ports.send({ type: 'party-state', round: this.ports.round(), slot: 0, sequence: ++this.stateSequence, state })
   }
 
-  /** Accept a guest's own slot or the room host's relay. Never relay an echo. */
   receive(message: Control, id: string, fromHost: boolean, guestSlot: number | undefined): boolean {
-    if (message.type !== 'horn' && message.type !== 'party-paint' && message.type !== 'party-state') return false
+    if (message.type !== 'horn' && message.type !== 'party-paint' && message.type !== 'party-state' &&
+        message.type !== 'party-tap') return false
     this.accept(message, id, fromHost, guestSlot)
     return true
   }
 
   private accept(message: PartyControl, id: string, fromHost: boolean, guestSlot: number | undefined) {
-    if (this.finished || message.round !== this.ports.round() || message.slot === this.ports.slot()) return
-    if (!this.ports.active(message.slot) || (!fromHost && guestSlot !== message.slot)) return
-    if (message.type === 'party-state') {
+    if (!this.acceptsSender(message, fromHost, guestSlot)) return
+    if (message.type === 'party-tap') {
+      if (this.ports.host() && !fromHost) this.acceptTap(message)
+    } else if (message.type === 'party-state') {
       if (fromHost && message.sequence > this.stateSequence) this.acceptState(message.state, message.sequence)
     } else if (message.type === 'horn') this.acceptHorn(message, id)
     else if (this.canPaint(message.slot)) this.acceptPaint(message, id)
+  }
+
+  private acceptsSender(message: PartyControl, fromHost: boolean, guestSlot: number | undefined): boolean {
+    return !this.finished && message.round === this.ports.round() && message.slot !== this.ports.slot() &&
+      this.ports.active(message.slot) && (fromHost || guestSlot === message.slot)
+  }
+
+  private canTap(slot: number, target: number, point: Vector2): boolean {
+    const state = this.current
+    return state?.mode === 'hide' && state.phase === 'hunt' && this.ports.active(slot) && this.ports.active(target) &&
+      state.seekers.includes(slot) && state.slots.includes(target) && !state.seekers.includes(target) &&
+      isPartyCoordinate(point.x) && isPartyCoordinate(point.y)
+  }
+
+  private acceptTap(message: Tap): void {
+    const { slot, target, x, y, sequence } = message
+    if (sequence <= (this.tapSequences.get(slot) ?? 0) || !this.canTap(slot, target, message)) return
+    this.tapSequences.set(slot, sequence)
+    this.taps.publish({ slot, target, x, y })
   }
 
   private acceptState(state: PartyState, sequence: number) {
@@ -137,6 +176,7 @@ export class NearbyParty {
     for (const stream of this.streams.values()) clearTimeout(stream.timer)
     this.streams.clear()
     this.hornHistory.clear()
+    this.tapSequences.clear()
     this.current = undefined
     this.stateSequence = 0
   }
@@ -146,5 +186,6 @@ export class NearbyParty {
     this.states.clear()
     this.paint.clear()
     this.horns.clear()
+    this.taps.clear()
   }
 }

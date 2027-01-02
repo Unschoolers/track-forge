@@ -10,7 +10,7 @@ function role(round: PartyRound) {
   if (round.spectating) return 'WATCH'
   if (round.state.mode === 'potato') return round.state.carrier === round.local ? 'PASS IT!' : 'ESCAPE'
   if (round.waiting) return 'WAIT'
-  if (round.seeker) return 'SEEK'
+  if (round.seeker) return 'TAP CARS'
   return round.parked ? 'PARKED' : 'HIDE'
 }
 
