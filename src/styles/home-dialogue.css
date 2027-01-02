@@ -36,7 +36,7 @@
   text-shadow: none;
   text-align: left;
   white-space: normal;
-  font: 550 clamp(.83rem, 3vw, 1rem)/1.35 var(--menu-control-font);
+  font: 500 clamp(.83rem, 3vw, 1rem)/1.35 var(--menu-control-font);
   overflow-wrap: anywhere;
 }
 .driver-speech::after {
@@ -125,6 +125,11 @@
   .driver-answers svg { width: 1.65rem; height: 1.65rem; }
   .home-conversation:not([data-step=greet]) .driver-speech { top: max(3%, env(safe-area-inset-top)); left: 5%; width: 45%; }
   #app .home-screen .driver-balloon.tf-menu-action[data-menu-action-intent] { padding: .6rem .75rem; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  #app .home-screen :where(.home-conversation[data-step=greet]) .driver-balloon.tf-menu-action[data-menu-action-intent] {
+    font-size: .83rem; padding: .55rem .7rem;
+  }
 }
 @media (orientation: portrait) {
   .home-screen:has(.home-conversation:not([data-step=greet])) :is(.home-racer-avatar, .home-racer-motion) {

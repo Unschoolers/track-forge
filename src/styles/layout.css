@@ -132,7 +132,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   cursor: pointer; touch-action: manipulation;
 }
 .toast-dismiss::after {
-  content: '×'; flex: none; margin-inline-start: .25rem;
+  content: '\00D7'; flex: none; margin-inline-start: .25rem;
   font-size: 1.1rem; line-height: 1; opacity: .8;
 }
 .toast-dismiss:focus-visible { outline: 2px solid var(--menu-control-ink); outline-offset: 2px; }

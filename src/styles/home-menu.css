@@ -269,7 +269,7 @@
   font-size: .97rem;
   font-weight: 800;
 }
-.pass-shortcut .reward-progress-count::after { content: '›'; margin-left: .45rem; font-size: 1.25em; }
+.pass-shortcut .reward-progress-count::after { content: '\203A'; margin-left: .45rem; font-size: 1.25em; }
 .pass-shortcut .reward-progress { grid-column: 1 / -1; height: .32rem; background: #334150; }
 .pass-shortcut .reward-progress::-webkit-progress-value { background: #ffbc61; }
 .pass-shortcut .reward-progress::-moz-progress-bar { background: #ffbc61; }

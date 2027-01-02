@@ -199,6 +199,9 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
   await expect(balloon).toHaveCSS('text-transform', 'none')
   await expect(career).toHaveAttribute('data-liquid-glass', '')
   await expect(page.locator('.home-identity > lg-panel')).toHaveCount(0)
+  // Check the computed glyphs, not just their CSS source bytes.
+  expect(await toast.locator('.toast-dismiss').evaluate(node => getComputedStyle(node, '::after').content)).toBe('"\u00d7"')
+  expect(await pass.locator('.reward-progress-count').evaluate(node => getComputedStyle(node, '::after').content)).toBe('"\u203a"')
   for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }, { width: 640, height: 320 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport)
     await expect(friends).toBeInViewport({ ratio: 1 })
@@ -218,6 +221,26 @@ test('responsive Home keeps identity, social actions, dialogue and notifications
     } else {
       const headerBounds = await page.locator('.tf-menu-header').boundingBox()
       expect(toastBounds.x).toBeGreaterThanOrEqual(headerBounds.x + headerBounds.width)
+    }
+    if (viewport.width === 640 && viewport.height === 320) {
+      await expect(balloon).toBeInViewport({ ratio: 1 })
+      // ResizeObserver may reposition the greeting: measure the text and both
+      // independently interactive surfaces together in the same browser frame.
+      await expect.poll(() => balloon.evaluate(node => {
+        const bounds = node.getBoundingClientRect()
+        const notice = document.querySelector('.toast').getBoundingClientRect()
+        const line = node.querySelector('.driver-line')
+        const greeting = line.getBoundingClientRect()
+        const text = node.querySelector('.driver-words')
+        return {
+          noOverlap: bounds.right <= notice.left || notice.right <= bounds.left ||
+            bounds.bottom <= notice.top || notice.bottom <= bounds.top,
+          noClipping: line.scrollWidth <= line.clientWidth + 1 && line.scrollHeight <= line.clientHeight + 1 &&
+            text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1,
+          textContained: greeting.left >= bounds.left && greeting.right <= bounds.right &&
+            greeting.top >= bounds.top && greeting.bottom <= bounds.bottom,
+        }
+      })).toEqual({ noOverlap: true, noClipping: true, textContained: true })
     }
     await testInfo.attach(`home-clarity-${viewport.width}x${viewport.height}`, { body: await page.screenshot(), contentType: 'image/png' })
     if (viewport.width < viewport.height) continue
