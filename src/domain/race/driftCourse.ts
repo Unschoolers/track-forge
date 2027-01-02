@@ -1,6 +1,7 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
+import { NEARBY_START_GRID_SIZE, validNearbyGridPositions } from '@/domain/race/startGrid'
 import { turnAmountAt } from '@/domain/race/trackContext'
 import { roadGateGeometry } from '@/domain/track/trackGeometry'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
@@ -165,6 +166,19 @@ function compileSegments(path: RoadPath, reversed: boolean) {
 
 function offset(center: Vector2, tangent: Vector2, lateral: number): Vector2 {
   return { x: center.x - tangent.y * lateral, y: center.y + tangent.x * lateral }
+}
+
+/** Fill pairs from the middle so every driver starts level with gate zero. */
+export function nearbyDriftGridPosition(course: DriftCourse, grid: readonly number[]) {
+  if (!validNearbyGridPositions(grid)) throw new RangeError('Invalid Nearby Drift grid')
+  const slot = grid[0]
+  const gate = course.gates[0]
+  if (slot === undefined || !gate) throw new Error('Missing Nearby Drift start')
+  const pairSize = 2
+  const halfPad = DRIFT_HALF_WIDTH / NEARBY_START_GRID_SIZE
+  const distance = (Math.floor(slot / pairSize) * pairSize + 1) * halfPad
+  const lane = slot % pairSize === 0 ? -distance : distance
+  return { ...offset(gate.center, gate.tangent, lane), lane }
 }
 
 function gateAt(path: RoadPath, reversed: boolean, position: number, gate: Pick<DriftGate, 'kind' | 'distance' | 'cursor'>): DriftGate | undefined {

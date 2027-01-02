@@ -265,9 +265,10 @@ export class RaceSession implements RaceSessionPort {
     },
   ): RaceState {
     const base = this.createBaseRace(track, setup, routeKind)
-    const trial = setup.party ?? setup.driftTrial
+    const nearbyGrid = nearby ? setup.gridPositions : undefined
     const created = setup.sectorPractice ? placeSectorPlayer(base, setup.sectorPractice.gate)
-      : trial ? trial.initialize(base) : placeEditorTestDrivePlayer(base, setup)
+      : setup.party ? setup.party.initialize(base)
+      : setup.driftTrial ? setup.driftTrial.initialize(base, nearbyGrid) : placeEditorTestDrivePlayer(base, setup)
     this.timing = this.createRunLapTiming(created, setup, previousTiming)
     if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) {
       return setup.difficulty === 'hard' ? { ...created, aiProfileOverrides: HARD_RIVAL_PROFILES } : created

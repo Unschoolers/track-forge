@@ -1,25 +1,28 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RaceSession } from '@/application/race/raceSession'
+import { DRIFT_HALF_WIDTH } from '@/domain/race/driftCourse'
 import { DriftTrial } from '@/domain/race/driftTrial'
-import { driftTrack, sprint } from '@/domain/race/driftLayouts'
+import { circuit, driftTrack, sprint } from '@/domain/race/driftLayouts'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import type { DriverInput } from '@/domain/race/raceState'
+import { gridPositionsForPlayer, NEARBY_START_GRID_SIZE } from '@/domain/race/startGrid'
 import { driftSprintInputs } from '../fixtures/driftInputs'
 
 const GO_AT = 10_000
-const TRACK = driftTrack(sprint)
 const FINISH_TICK = 605
 const NO_INPUT: DriverInput = { steering: 0, throttle: 0, braking: false }
 
-function startSession() {
+function startSession(layout = sprint, slot?: number, reversed = false) {
   let now = GO_AT - 4_000
-  const trial = new DriftTrial(sprint.seconds)
+  const trial = new DriftTrial(layout.seconds)
   const nearby = { update: vi.fn(), remotePoses: () => [], recovered: vi.fn(), finish: vi.fn(), captureFinalFrame: vi.fn() }
   const scoreStore = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
   const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
   const race = new RaceSession({ nearby, scoreStore, ghostStore, monotonicNow: () => now, random: { next: () => 0.5 },
     feedback: { unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(), silenceContinuous: vi.fn(), destroy: vi.fn() } })
-  race.start(TRACK, { mode: 'nearby', car: 'blue', difficulty: 'normal', laps: sprint.laps, driftTrial: trial })
+  const track = { ...driftTrack(layout), start: { ratio: 0, reversed } }
+  race.start(track, { mode: 'nearby', car: 'blue', difficulty: 'normal', laps: layout.laps, driftTrial: trial,
+    ...(slot === undefined ? {} : { gridPositions: gridPositionsForPlayer(slot) }) })
   return { race, trial, nearby, scoreStore, ghostStore, advance(elapsed: number, input: DriverInput, delta = RACE_TICK_SECONDS) {
     now = GO_AT + elapsed * 1000
     race.advance(delta, input)
@@ -40,6 +43,37 @@ function replayBeforeTick(session: ReturnType<typeof startSession>, stopAt: numb
 }
 
 describe('Nearby Drift session', () => {
+  it.each([
+    { label: 'sprint', layout: sprint, reversed: false },
+    { label: 'circuit', layout: circuit, reversed: false },
+    { label: 'reversed circuit', layout: circuit, reversed: true },
+  ])('holds eight distinct host-assigned pads at gate zero through GO on a $label', ({ layout, reversed }) => {
+    const lanes = []
+    for (let slot = 0; slot < NEARBY_START_GRID_SIZE; slot++) {
+      const session = startSession(layout, slot, reversed)
+      const { race, trial } = session
+      const { course, driver } = trial.read()
+      const gate = course.gates[0]
+      if (!gate) throw new Error('Missing Drift start gate')
+      const dx = driver.x - gate.center.x
+      const dy = driver.y - gate.center.y
+      const lane = dy * gate.tangent.x - dx * gate.tangent.y
+      expect(dx * gate.tangent.x + dy * gate.tangent.y).toBeCloseTo(0)
+      expect(Math.abs(lane)).toBeLessThan(DRIFT_HALF_WIDTH)
+      lanes.push(Math.round(lane))
+      race.scheduleNearbyStart(GO_AT)
+      session.advance(0, NO_INPUT)
+      expect(race.snapshot().state?.vehicles[0]).toMatchObject({ x: driver.x, y: driver.y, gridApproach: false })
+      expect(trial.read().ticks).toBe(0)
+      session.advance(RACE_TICK_SECONDS, { ...NO_INPUT, throttle: 1 })
+      expect(trial.read().progress).toMatchObject({ attached: true, inBounds: true, gate: 0, lap: 1 })
+      race.resetPlayer()
+      expect(trial.read().driver).toMatchObject(gate.center)
+      race.destroy()
+    }
+    expect(lanes).toEqual([-9, 9, -27, 27, -45, 45, -63, 63])
+  })
+
   it('waits for synchronized GO, sends banked points, and finishes without writing records', () => {
     const session = startSession()
     const { race, trial, nearby, scoreStore, ghostStore } = session
