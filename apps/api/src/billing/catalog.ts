@@ -1,16 +1,17 @@
 import { isSeasonId, winterSeason, type SeasonDefinition } from '../../../../src/domain/progression/seasonDefinition.js'
 import type { PlayerProgress } from '../progression/progress.js'
-import { configuredCoinPacks, STRIPE_PRICE_ID } from './stripeCoinPacks.js'
+import { configuredCoinPacks, PLAY_PRODUCT_ID, STRIPE_PRICE_ID } from './stripeCoinPacks.js'
 
 export type Product = {
   readonly id: string
-  readonly stripePriceId: string
+  readonly stripePriceId?: string
   readonly playProductId?: string
 } & ({ readonly kind: 'coins'; readonly coins: number } | { readonly kind: 'premium'; readonly seasonId: string })
 
 function validateProductIds(product: Product) {
-  if (!/^[a-z0-9._-]+$/.test(product.id) || !STRIPE_PRICE_ID.test(product.stripePriceId) ||
-    (product.playProductId !== undefined && !/^[a-z0-9][a-z0-9._]*$/.test(product.playProductId))) throw new Error('Invalid billing product.')
+  if (!/^[a-z0-9._-]+$/.test(product.id) || (!product.stripePriceId && !product.playProductId) ||
+    (product.stripePriceId !== undefined && !STRIPE_PRICE_ID.test(product.stripePriceId)) ||
+    (product.playProductId !== undefined && !PLAY_PRODUCT_ID.test(product.playProductId))) throw new Error('Invalid billing product.')
 }
 
 /** Identifiers and grants are immutable. Retain historical entries for delayed delivery. */
@@ -34,7 +35,7 @@ export function checkedCatalog(products: readonly Product[]): readonly Product[]
 }
 
 const configured = configuredCoinPacks(process.env)
-if (configured.invalidSettings.length) process.emitWarning(`Invalid Stripe coin pack settings: ${configured.invalidSettings.join(', ')}`)
+if (configured.invalidSettings.length) process.emitWarning(`Invalid billing coin pack settings: ${configured.invalidSettings.join(', ')}`)
 export const products = checkedCatalog(configured.products)
 
 export function paidSeason(id: string, catalog = products): boolean {
