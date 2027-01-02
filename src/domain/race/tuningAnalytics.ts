@@ -4,7 +4,9 @@ import { PLAYER_ATTRIBUTES } from './playerStatAllocation.js'
 import { createPlayerTuning, type PlayerTuning } from './playerTuningContract.js'
 
 export const TUNING_MODES = ['race', 'drift'] as const
-export const TUNING_WINDOWS = [1, 7, 30] as const
+const WEEK_DAYS = 7
+const MONTH_DAYS = 30
+export const TUNING_WINDOWS = [1, WEEK_DAYS, MONTH_DAYS] as const
 export const TUNING_LEVELS = 10
 export const TUNING_TOP_LIMIT = 5
 export const TUNING_DAY_MS = 86_400_000

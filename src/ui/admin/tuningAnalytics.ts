@@ -14,6 +14,7 @@ import './tuningAnalytics.css'
 
 const INVALID = 'Invalid tuning analytics response.'
 const PERCENT = 100
+const STRONG_HEAT_PERCENT = 50
 const labels: Readonly<Record<string, string>> = { ...TUNING_STAT_LABELS, ...DRIFT_LABELS }
 
 function statLabel(mode: TuningMode, key: string) {
@@ -84,7 +85,7 @@ function heatCell(count: number, total: number, label: string, points: number) {
   cell.style.setProperty('--tuning-intensity', `${share}%`)
   cell.setAttribute('aria-label', `${label}, ${points} points: ${count} players (${share}%)`)
   cell.title = `${count} players · ${share}%`
-  if (share >= PERCENT / 2) cell.classList.add('tuning-cell--strong')
+  if (share >= STRONG_HEAT_PERCENT) cell.classList.add('tuning-cell--strong')
   return cell
 }
 
