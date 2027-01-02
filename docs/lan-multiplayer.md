@@ -107,8 +107,12 @@ keeping one admission in flight, spacing fresh samples by at least half a period
 and skipping missed slots without catch-up bursts. The Google Nearby bridge
 must not repeat that rate gate: arrival times can shift across the JS/native
 boundary. Keep the one-outstanding-payload window per peer and stream, and
-native adaptive rate limits for degraded peers (15 Hz down to 1 Hz). Progress
-pacing and reliable control messages are unchanged. Compare accepted pose rate,
+native adaptive rate limits for degraded peers (15 Hz down to 1 Hz). Only pose
+failures or congested pose deliveries lower the movement rate. Ranking and Drift
+score updates keep their existing pacing and cannot change movement recovery.
+Each step back up requires at least one second and consecutive pose deliveries
+within 160 ms (three at 1–4 Hz, eight at 8–15 Hz). A late delivery breaks the
+streak. Reliable control messages are unchanged. Compare accepted pose rate,
 sequence gaps and native congestion counters in matched host/guest captures.
 
 ## Post-race reactions
@@ -120,6 +124,11 @@ Nearby results keep the track, outcome, finish time, room status and Liquid Glas
 ## Live Drift
 
 Choose **Host race → Drift**, pick a saved course or a practice layout, then prepare the room as usual. Android Nearby and local Wi-Fi share the lobby, Ready checks, synchronized start, personal Drift tuning, cosmetics, reactions and rematches. The course sets laps and time. Bank the most points and finish before zero. Equal scores go to the earlier finish, then the lower room slot. Leaving without finishing or timing out earns no place. A host can switch between Race and Drift with **Select track**. Nearby Cups keep their existing Race lineup.
+
+The host shuffles the starting slots once. Drift spreads the first four cars
+across the first gate, then fills the gaps for larger rooms. All eight pads are
+level with the start line. Manual recovery still uses the last accepted gate's
+center. Solo and Cup starts stay centered.
 
 The session runs the same Drift trial as Solo. Each device simulates one driver. Rivals are interpolated poses and never enter the local collision or scoring simulation. The HUD uses the shared GO clock even after a slow frame. The host ranks banked points on the existing eight-byte progress stream and accepts the final score and time together through reliable result delivery. These are casual peer results. They do not write Solo records, mastery, quests or verified Cup results.
 

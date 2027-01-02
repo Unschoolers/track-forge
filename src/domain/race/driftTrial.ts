@@ -1,5 +1,6 @@
 import { applyDriftAutoThrottle } from '@/domain/race/driftAutoThrottle'
 import { createDriftBuild, DEFAULT_DRIFT_BUILD, type DriftBuild } from '@/domain/race/driftBuild'
+import { nearbyDriftGridPosition } from '@/domain/race/driftCourse'
 import {
 	type DriftRun,
 	recoverDriftRun,
@@ -65,16 +66,20 @@ export class DriftTrial {
 		this.build = build === DEFAULT_DRIFT_BUILD ? build : createDriftBuild(build)
 	}
 
-	initialize(state: RaceState): RaceState {
+	initialize(state: RaceState, nearbyGrid?: readonly number[]): RaceState {
 		const player = state.vehicles.find((vehicle) => vehicle.player)
 		if (!player) throw new Error('Drift trial requires a player vehicle')
-		this.run = startDriftRun(
+		const run = startDriftRun(
 			state.path,
 			player.car,
 			state.totalLaps,
 			this.timeLimitSeconds,
 			{ reversed: state.reversed, build: this.build },
 		)
+		// Only the launch uses the assigned pad. Recovery still targets the gate center.
+		this.run = nearbyGrid
+			? { ...run, driver: { ...run.driver, ...nearbyDriftGridPosition(run.course, nearbyGrid) } }
+			: run
 		this.capture?.reset()
 		return this.project(state, this.run, state.elapsed)
 	}

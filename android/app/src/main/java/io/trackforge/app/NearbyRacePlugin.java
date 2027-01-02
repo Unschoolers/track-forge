@@ -346,7 +346,7 @@ public class NearbyRacePlugin extends Plugin {
                     .addOnFailureListener(error -> {
                         record("send_transient", "enqueue_failed", statusCode(error));
                         for (String endpoint : transientWindow.pendingEndpoints(payloadId))
-                            peerRates.failed(endpoint, SystemClock.elapsedRealtime());
+                            peerRates.failed(endpoint, progressPacket, SystemClock.elapsedRealtime());
                         transientWindow.abandon(payloadId);
                         failedTransientPackets++;
                         if (answered.compareAndSet(false, true)) call.reject("Could not queue nearby position data.", error);
@@ -356,7 +356,7 @@ public class NearbyRacePlugin extends Plugin {
                     timedOutTransientPackets++;
                     record("send_transient", "timeout", null);
                     for (String endpoint : transientWindow.pendingEndpoints(payloadId))
-                        peerRates.failed(endpoint, SystemClock.elapsedRealtime());
+                        peerRates.failed(endpoint, progressPacket, SystemClock.elapsedRealtime());
                     client().cancelPayload(payloadId);
                     transientWindow.abandon(payloadId);
                     if (answered.compareAndSet(false, true)) call.reject("Nearby position data timed out.");
@@ -466,7 +466,7 @@ public class NearbyRacePlugin extends Plugin {
                         peerRates.delivered(endpoint, progress, SystemClock.elapsedRealtime());
                         deliveredTransientPackets++;
                     } else {
-                        peerRates.failed(endpoint, SystemClock.elapsedRealtime());
+                        peerRates.failed(endpoint, progress, SystemClock.elapsedRealtime());
                         failedTransientPackets++;
                         record("send_transient", "transfer_failed", null);
                     }

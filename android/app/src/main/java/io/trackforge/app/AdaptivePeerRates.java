@@ -7,13 +7,16 @@ import java.util.Map;
 final class AdaptivePeerRates {
     private static final int[] HZ = {30, 15, 8, 4, 2, 1};
     private static final int[] PERIOD_MS = {34, 67, 125, 250, 500, 1000};
+    private static final int HEALTHY_POSE_MS = 160;
+    private static final int RECOVERY_INTERVAL_MS = 1000;
+    private static final int[] CLEAN_POSES_TO_RECOVER = {0, 8, 8, 3, 3, 3};
 
     private static final class State {
         int tier;
         int healthy;
         long lastPoseAt = -1;
         long lastProgressAt = -1;
-        long lastReductionAt = -1;
+        long recoveryStart;
     }
 
     private final Map<String, State> peers = new HashMap<>();
@@ -38,13 +41,14 @@ final class AdaptivePeerRates {
         else current.lastPoseAt = now;
     }
 
-    void failed(String peer, long now) {
+    void failed(String peer, boolean progress, long now) {
+        // Ranking and score packets have their own window. Only pose outcomes
+        // can change the movement tier or interrupt a clean delivery streak.
+        if (progress) return;
         State current = state(peer);
         current.healthy = 0;
-        if (current.tier < HZ.length - 1) {
-            current.tier++;
-            current.lastReductionAt = now;
-        }
+        current.recoveryStart = now;
+        if (current.tier < HZ.length - 1) current.tier++;
     }
 
     void delivered(String peer, boolean progress, long now) {
@@ -52,18 +56,24 @@ final class AdaptivePeerRates {
         State current = state(peer);
         long age = now - current.lastPoseAt;
         // A long delivery is congestion even when Google Nearby eventually succeeds.
-        if (age > Math.max(160, PERIOD_MS[current.tier] * 2)) {
-            failed(peer, now);
+        if (age > Math.max(HEALTHY_POSE_MS, PERIOD_MS[current.tier] * 2)) {
+            failed(peer, false, now);
             return;
         }
+        if (current.tier == 0) return;
+        if (age > HEALTHY_POSE_MS) {
+            current.healthy = 0;
+            current.recoveryStart = now;
+            return;
+        }
+        // Probe one tier at a time. At low rates, eight samples alone could
+        // keep a recovered connection at one update per second for eight seconds.
         current.healthy++;
-        // Require multiple clean packets and a quiet period before stepping up.
-        // A peer at 1 Hz needs at least eight good updates before recovering.
-        if (current.tier > 0 && current.healthy >= 8 &&
-            current.lastReductionAt >= 0 && now - current.lastReductionAt >= 4000) {
+        if (current.healthy >= CLEAN_POSES_TO_RECOVER[current.tier]
+                && now - current.recoveryStart >= RECOVERY_INTERVAL_MS) {
             current.tier--;
             current.healthy = 0;
-            current.lastReductionAt = now;
+            current.recoveryStart = now;
         }
     }
 

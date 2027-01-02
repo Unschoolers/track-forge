@@ -1,6 +1,7 @@
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
+import { NEARBY_START_GRID_SIZE, validNearbyGridPositions } from '@/domain/race/startGrid'
 import { turnAmountAt } from '@/domain/race/trackContext'
 import { roadGateGeometry } from '@/domain/track/trackGeometry'
 import type { RoadPath } from '@/domain/track/roadPathTypes'
@@ -165,6 +166,20 @@ function compileSegments(path: RoadPath, reversed: boolean) {
 
 function offset(center: Vector2, tangent: Vector2, lateral: number): Vector2 {
   return { x: center.x - tangent.y * lateral, y: center.y + tangent.x * lateral }
+}
+
+// Signed pad centers in half-pad units. Leave room for wide cars in two-
+// and four-player rooms, then fill the gaps without adding a slower back row.
+const DRIFT_GRID_CENTERS = [-3, 3, -7, 7, -1, 1, -5, 5] as const
+
+export function nearbyDriftGridPosition(course: DriftCourse, grid: readonly number[]) {
+  if (!validNearbyGridPositions(grid)) throw new RangeError('Invalid Nearby Drift grid')
+  const slot = grid[0]
+  const center = slot === undefined ? undefined : DRIFT_GRID_CENTERS[slot]
+  const gate = course.gates[0]
+  if (center === undefined || !gate) throw new Error('Missing Nearby Drift start')
+  const lane = center * DRIFT_HALF_WIDTH / NEARBY_START_GRID_SIZE
+  return { ...offset(gate.center, gate.tangent, lane), lane }
 }
 
 function gateAt(path: RoadPath, reversed: boolean, position: number, gate: Pick<DriftGate, 'kind' | 'distance' | 'cursor'>): DriftGate | undefined {
