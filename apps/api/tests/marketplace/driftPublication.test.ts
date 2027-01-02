@@ -64,7 +64,7 @@ it('publishes a densely drawn Drift course after replaying the applied controls 
     async readVote() { return 0 }, async vote() { throw new Error('Vote is outside this test.') },
   }
   const market = new TrackMarketplace(store, validatePublication, {
-    blocked: async () => [], suspended: async () => false, setBlock: async () => {}, report: async () => {},
+    blocked: async () => [], suspended: async () => false, suspendedAmong: async () => new Set(), setBlock: async () => {}, report: async () => {},
   })
   await expect(market.publish('owner', track.id, content, 10)).rejects.toMatchObject({ status: 400 })
   await expect(market.publish('owner', track.id, content, 10, { driftProof: { ...proof, controls: [[1, 0, 1, 0, 0]] } }))

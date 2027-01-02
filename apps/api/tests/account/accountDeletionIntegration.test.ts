@@ -81,8 +81,11 @@ function batchReplacement(op: AccountBatchOperation, current: Item | undefined):
   if (op.ifMatch !== undefined && current._etag !== op.ifMatch) throw { statusCode: 412 }
   if (op.operationType === 'Delete') return
   if (op.operationType === 'Replace') return op.resourceBody
-  const patch = op.resourceBody.operations[0]
+  const [patch, epoch] = op.resourceBody.operations
   if (patch?.op !== 'set') throw new Error('Unexpected account deletion patch.')
+  if (patch.path === '/score' && epoch?.op === 'set' && epoch.path === '/voteEpoch') {
+    return { ...current, score: patch.value, voteEpoch: epoch.value }
+  }
   if (patch.path === '/state') return { ...current, state: patch.value }
   if (patch.path !== '/accountDeletionRequestedAt') throw new Error('Unexpected account deletion patch.')
   return { ...current, accountDeletionRequestedAt: patch.value }
@@ -131,6 +134,7 @@ function setup() {
           .sort((a, b) => Number(a.nextAttempt) - Number(b.nextAttempt)).slice(0, 4)
         else if (spec.query.includes('NOT IS_DEFINED(c.userId)')) items = items.filter(row => row.kind === params['@kind'] && (row.userId === undefined || row.userId === params['@user']))
         else if (params['@registry']) items = items.filter(row => row.userId === params['@registry'] && row.owner === params['@user'])
+        else if (name === 'tracks' && params['@id'] === 'published') items = items.filter(row => row.id === 'published')
         else if (params['@id']) items = items.filter(row => row.ghostId === params['@id'] && row.kind === params['@kind'])
         else items = items.filter(row => row.userId === params['@user'] && (params['@kind'] === undefined || row.kind === params['@kind']))
         if (spec.query.includes('NOT IS_DEFINED(c.erasureComplete)')) items = items.filter(row => row.erasureComplete === undefined)

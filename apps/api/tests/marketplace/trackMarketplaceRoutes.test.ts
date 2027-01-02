@@ -13,7 +13,8 @@ import { cosmosPublicContentSafety } from '../../src/moderation/publicContentSaf
 import { app } from '@azure/functions'
 vi.mock('../../src/moderation/publicContentSafety.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../src/moderation/publicContentSafety.js')>()
-  return { ...actual, cosmosPublicContentSafety: vi.fn(() => ({ blocked: vi.fn(async () => []), suspended: vi.fn(async () => false), setBlock: vi.fn(), report: vi.fn() })) }
+  return { ...actual, cosmosPublicContentSafety: vi.fn(() => ({ blocked: vi.fn(async () => []), suspended: vi.fn(async () => false),
+    suspendedAmong: vi.fn(async () => new Set<string>()), setBlock: vi.fn(), report: vi.fn() })) }
 })
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -112,7 +113,7 @@ it('accepts absolute vote values only from the authenticated account', async () 
   vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: vi.fn(), read: async () => ({ id: 'published', trackId, revision, name: 'Harbor', author: 'Creator', authorVerified: true, userId: 'owner', localTrackId: 'local', kind: 'public-track', publishedAt: 1, payload: { encoding: 'gzip-base64-v1', data: '', bytes: 1 } }), readVote: vi.fn(), unpublish: vi.fn(), vote })
   const result = await marketplaceHandler('vote')(request('POST', JSON.stringify({ userId: 'spoofed', revision, value: 1 }), { trackId }), context)
   expect(result.status).toBe(200)
-  expect(vote).toHaveBeenCalledWith('voter', trackId, revision, 1)
+  expect(vote).toHaveBeenCalledWith('voter', trackId, revision, 1, expect.any(Function))
   expect(result.jsonBody).toMatchObject({ score: 1, myVote: 1 })
   expect((await marketplaceHandler('vote')(request('POST', JSON.stringify({ revision, value: 100 }), { trackId }), context)).status).toBe(400)
   expect(vote).toHaveBeenCalledTimes(1)

@@ -35,7 +35,11 @@ function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTra
     async list(_cursor, _sort, _search, filters) { return { rows: [...rows.values()].filter(row => !filters?.creatorOwner || row.userId === filters.creatorOwner) } },
     async read(trackId) { return rows.get(trackId) ?? null },
     async readVote() { return 0 },
-    async vote() { throw new Error('Not exercised by publication fixture') },
+    async vote(_userId, trackId, _revision, _value, visible) {
+      const row = rows.get(trackId)
+      if (!row || !await visible(row)) throw new HttpError(404, 'Public track not found.')
+      throw new Error('Vote persistence is outside this fixture.')
+    },
   }
   return { marketplace: new TrackMarketplace(store), rows, store }
 }
@@ -73,7 +77,10 @@ it('browses the exact publishing account rather than creators with identical lab
   rows.set(first.trackId, { ...row, moderated: true })
   await expect(marketplace.listByCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
   await expect(marketplace.resolveCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
-  const blocked = new TrackMarketplace(store, undefined, { blocked: async () => [{ key: creatorSafetyKey('222'), name: 'Claimed Racer' }], suspended: async () => false } as never)
+  const blocked = new TrackMarketplace(store, undefined, {
+    blocked: async () => [{ key: creatorSafetyKey('222'), name: 'Claimed Racer' }],
+    suspended: async () => false, suspendedAmong: async () => new Set(), setBlock: vi.fn(), report: vi.fn(),
+  })
   await expect(blocked.listByCreator('333', publicTrackId('222', 'local-1'))).rejects.toMatchObject({ status: 404 })
   await expect(blocked.resolveCreator('333', publicTrackId('222', 'local-1'))).rejects.toMatchObject({ status: 404 })
 })
@@ -97,7 +104,8 @@ it('authorizes the exact currently visible public revision for a ranked race', a
   const suspended = new Set<string>()
   const ranked = new TrackMarketplace(store, validatePublication, {
     blocked: async viewer => blocked.has(viewer) ? [{ key: creatorSafetyKey('111'), name: 'Creator' }] : [],
-    suspended: async key => suspended.has(key), setBlock: async () => {}, report: async () => {},
+    suspended: async key => suspended.has(key), suspendedAmong: async keys => new Set(keys.filter(key => suspended.has(key))),
+    setBlock: async () => {}, report: async () => {},
   })
   await expect(ranked.rankedRevision('222', published.trackId, published.revision)).resolves.toMatchObject({
     publisher: '111', trackId: published.trackId, revision: published.revision, content,
@@ -366,11 +374,11 @@ it('enforces creator blocks on listing, direct downloads and votes without affec
   const listing = await marketplace.publish('111', 'local-1', content, 10, 'Trusted Name')
   const blocked = new Map<string, { key: string; name: string }[]>()
   const report = vi.fn(async () => {})
-  const vote = vi.fn(store.vote)
   const suspended = new Set<string>()
-  const filtered = new TrackMarketplace({ ...store, vote }, validatePublication, {
+  const filtered = new TrackMarketplace(store, validatePublication, {
     blocked: async viewer => blocked.get(viewer) ?? [],
     suspended: async creator => suspended.has(creator),
+    suspendedAmong: async keys => new Set(keys.filter(key => suspended.has(key))),
     setBlock: async (viewer, creator) => { if (typeof creator !== 'string') blocked.set(viewer, [creator]) },
     report,
   })
@@ -378,7 +386,6 @@ it('enforces creator blocks on listing, direct downloads and votes without affec
   await expect(filtered.list('222')).resolves.toEqual({ items: [] })
   await expect(filtered.download('222', listing.trackId)).rejects.toMatchObject({ status: 404 })
   await expect(filtered.vote('222', listing.trackId, listing.revision, 1)).rejects.toMatchObject({ status: 404 })
-  expect(vote).not.toHaveBeenCalled()
   await expect(filtered.download('333', listing.trackId)).resolves.toHaveProperty('content', content)
   await expect(filtered.report('333', listing.trackId, { kind: 'track', reason: 'spam', revision: 'd'.repeat(64) }, 30)).rejects.toMatchObject({ status: 409 })
   await filtered.report('333', listing.trackId, { kind: 'track', reason: 'spam', revision: listing.revision }, 30)
@@ -390,4 +397,31 @@ it('enforces creator blocks on listing, direct downloads and votes without affec
   const row = requireFixture(rows.get(listing.trackId))
   rows.set(listing.trackId, { ...row, moderated: true })
   await expect(filtered.download('333', listing.trackId)).rejects.toMatchObject({ status: 404 })
+})
+
+it('checks eligible creators once per catalog page and reads votes only for visible tracks from other creators', async () => {
+  const { store } = fixture()
+  const catalog = [['first', 'creator-a'], ['second', 'creator-b'], ['third', 'creator-a'],
+    ['blocked', 'blocked-creator'], ['moderated', 'moderated-creator'], ['owned', 'viewer']] as const
+  const rows = catalog.map(([localTrackId, userId]): PublicTrackRow => ({
+    id: 'published', trackId: publicTrackId(userId, localTrackId), userId, localTrackId, kind: 'public-track',
+    revision: digest(content), name: localTrackId, author: userId, authorVerified: false, publishedAt: 1,
+    ...(localTrackId === 'moderated' ? { moderated: true } : {}), payload: encodeContent(content, 6_000_000),
+  }))
+  const blocked = vi.fn(async () => [{ key: creatorSafetyKey('blocked-creator'), name: 'Blocked creator' }])
+  const suspended = vi.fn()
+  const suspendedAmong = vi.fn(async () => new Set([creatorSafetyKey('creator-b')]))
+  const readVote = vi.fn(async (): Promise<1> => 1)
+  const marketplace = new TrackMarketplace({ ...store, readVote, list: async () => ({ rows, cursor: 'next' }) }, undefined,
+    { blocked, suspended, suspendedAmong, setBlock: vi.fn(), report: vi.fn() })
+
+  const page = await marketplace.list('viewer')
+  expect(blocked).toHaveBeenCalledExactlyOnceWith('viewer')
+  expect(suspendedAmong).toHaveBeenCalledExactlyOnceWith(['creator-a', 'creator-b', 'viewer'].map(creatorSafetyKey))
+  expect(suspended).not.toHaveBeenCalled()
+  expect(readVote).toHaveBeenCalledTimes(2)
+  expect(readVote).toHaveBeenNthCalledWith(1, 'viewer', rows[0])
+  expect(readVote).toHaveBeenNthCalledWith(2, 'viewer', rows[2])
+  expect(page.cursor).toBe('next')
+  expect(page.items.map(({ name, myVote }) => [name, myVote])).toEqual([['first', 1], ['third', 1], ['owned', 0]])
 })

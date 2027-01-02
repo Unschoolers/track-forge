@@ -32,6 +32,7 @@ export function reportSubmission(body: Record<string, unknown>, surface: 'track'
 export interface PublicContentSafety {
   blocked(userId: string): Promise<readonly BlockedCreator[]>
   suspended(creatorKey: string): Promise<boolean>
+  suspendedAmong(keys: readonly string[]): Promise<ReadonlySet<string>>
   setBlock(userId: string, creator: BlockedCreator | string): Promise<void>
   report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void>
 }
