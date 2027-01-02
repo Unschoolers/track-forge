@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { weeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 import type { AdminCupCalendar } from '@/domain/race/adminCupCalendar'
 import { createHomeCupBanner } from '@/ui/admin/homeCupBanner'
+import { requireFixture } from '../fixtures/requireFixture'
 
 function calendar(): AdminCupCalendar {
   const week = WEEKLY_CUP_START
@@ -26,11 +27,30 @@ it('uses server titles, navigates weeks and opens the selected Cup', () => {
   expect(banner.textContent).toContain('Custom Cup')
   next?.click()
   expect(banner.dataset.week).toBe(String(data.currentWeek + 7))
-  expect(banner.textContent).toContain('Unpublished forecast')
+  expect(banner.querySelector('.admin-kicker')?.textContent).toBe('Next Cup · Unpublished')
   banner.querySelector<HTMLButtonElement>('[data-action="admin-banner-studio"]')?.click()
   expect(open).toHaveBeenCalledWith(data.currentWeek + 7)
   for (let i = 0; i < 10; i++) next?.click()
   expect(next?.disabled).toBe(true)
+})
+
+it('keeps live, finalizing and frozen Cup states distinct from a locked configuration', () => {
+  const data = calendar()
+  const current = requireFixture(data.slots[0])
+  const next = requireFixture(data.slots[1])
+  const later = data.slots.slice(2)
+  function banner(closure: 'open' | 'finalizing' | 'frozen') {
+    return createHomeCupBanner({ ...data, slots: [
+      { ...current, admission: 'locked', verification: { closure, pending: 0 } },
+      { ...next, admission: 'automatic' }, ...later,
+    ] }, vi.fn())
+  }
+  const live = banner('open')
+  expect(live.querySelector('.admin-kicker')?.textContent).toBe('Current Cup · Live')
+  live.querySelector<HTMLButtonElement>('[data-action="admin-banner-next"]')?.click()
+  expect(live.querySelector('.admin-kicker')?.textContent).toBe('Next Cup · Automatic forecast')
+  expect(banner('finalizing').querySelector('.admin-kicker')?.textContent).toBe('Current Cup · Finalizing')
+  expect(banner('frozen').querySelector('.admin-kicker')?.textContent).toBe('Current Cup · Closed')
 })
 
 it('restores the selected week when available and ignores unknown weeks', () => {
