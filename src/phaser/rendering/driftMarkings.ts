@@ -74,7 +74,7 @@ export class DriftMarkings {
 
   constructor(private readonly scene: Phaser.Scene, private readonly key: string) {}
 
-  setCourse(path: RoadPath, course: DriftCourse, placeCone?: PlaceCone): void {
+  setCourse(path: RoadPath, course: Pick<DriftCourse, 'gates'>, placeCone?: PlaceCone): void {
     const bounds = driftMarkingBounds(path.points)
     this.source = bounds ? { bounds, paint: lot(path, course, undefined, placeCone) } : undefined
     this.invalidate()

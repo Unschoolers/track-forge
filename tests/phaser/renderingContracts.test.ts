@@ -28,7 +28,13 @@ import {
 } from '@/phaser/rendering/lighting'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH, ROAD_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
-import { createRaceCheckpointBatches, renderRoadTransitions, renderRecoveryCheckpoints } from '@/phaser/rendering/trackCues'
+import { createDriftCheckpointBatches, createRaceCheckpointBatches, nextCheckpointIndex, renderRoadTransitions, renderRecoveryCheckpoints, updateCheckpointBatches } from '@/phaser/rendering/trackCues'
+import { createDriftCourse } from '@/domain/race/driftCourse'
+import { circuit, road, sprint } from '@/domain/race/driftLayouts'
+import { DriftTrial } from '@/domain/race/driftTrial'
+import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
+import type { RaceState } from '@/domain/race/raceState'
+import { driftSprintInputs } from '../fixtures/driftInputs'
 import { terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
 import { MAX_RECOVERY_CHECKPOINTS } from '@/domain/track/recoveryCheckpoints'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
@@ -208,6 +214,76 @@ describe('race rendering contracts', () => {
     expect(second.clear).not.toHaveBeenCalled()
     expect(createRaceCheckpointBatches(scene as never, path, Array(MAX_RECOVERY_CHECKPOINTS + 1).fill(4)))
       .toHaveLength(MAX_RECOVERY_CHECKPOINTS)
+  })
+
+  it('uses the actual Drift checkpoint planes and toggles only the changing batches', () => {
+    const course = createDriftCourse(road(circuit), circuit.laps, true)
+    const objects: ReturnType<typeof checkpointGraphics>[] = []
+    const scene = { add: { graphics: () => {
+      const graphics = checkpointGraphics()
+      objects.push(graphics)
+      return graphics
+    } } }
+    const race = { phase: 'running' as const }
+    const next = (nextSector: number) => nextCheckpointIndex(race, { nextSector, finishedAt: null }, course)
+    const batches = createDriftCheckpointBatches(scene as never, course, next(1))
+    expect(batches.map(batch => batch.index)).toEqual([1, 2, 3])
+    for (const [i, batch] of batches.entries()) {
+      const gate = course.gates[batch.index]
+      const graphics = objects[i]
+      if (!gate || !graphics) throw new Error('Missing Drift checkpoint geometry')
+      const endpoints = [gate.left.x, gate.left.y, gate.right.x, gate.right.y]
+      expect(graphics.lineBetween.mock.calls).toEqual([endpoints, endpoints])
+      expect(graphics.setDepth).toHaveBeenCalledWith(ROAD_MARKINGS_DEPTH + .1)
+    }
+    const activeLine = [2.2, 0x91f2ff, .94]
+    const inactiveLine = [1.35, 0x58c7de, .47]
+    let active = next(1)
+    const updates = batches.map(batch => vi.spyOn(batch, 'setActive'))
+    const update = (sector: number) => { active = updateCheckpointBatches(batches, active, next(sector)) }
+    expect(objects[0]?.lineStyle).toHaveBeenLastCalledWith(...activeLine)
+    expect(objects[1]?.lineStyle).toHaveBeenLastCalledWith(...inactiveLine)
+    update(1)
+    for (const spy of updates) expect(spy).not.toHaveBeenCalled()
+    expect(objects[0]?.clear).not.toHaveBeenCalled()
+    update(2)
+    expect(objects[0]?.lineStyle).toHaveBeenLastCalledWith(...inactiveLine)
+    expect(objects[1]?.lineStyle).toHaveBeenLastCalledWith(...activeLine)
+    expect(objects[2]?.clear).not.toHaveBeenCalled()
+    update(3)
+    expect(objects[2]?.lineStyle).toHaveBeenLastCalledWith(...activeLine)
+    update(4)
+    expect(objects[2]?.lineStyle).toHaveBeenLastCalledWith(...inactiveLine)
+    update(5)
+    expect(objects[0]?.lineStyle).toHaveBeenLastCalledWith(...activeLine)
+  })
+
+  it('follows the authoritative Drift step through a checkpoint, recovery and a fresh countdown', () => {
+    const trial = new DriftTrial(sprint.seconds)
+    const initial = createRace({ path: road(sprint), playerCar: 'blue', difficulty: 'normal', laps: 1 })
+    let state: RaceState = { ...trial.initialize(initial), phase: 'running', countdown: 0 }
+    const stripe = (race: RaceState) => nextCheckpointIndex(race, race.vehicles[0], trial.read().course)
+    expect(stripe(state)).toBe(1)
+    for (const [ticks, steering, brakingTicks] of driftSprintInputs) {
+      for (let tick = 0; tick < ticks && trial.read().progress.gate === 0; tick++) {
+        state = trial.step(state, { steering, throttle: 1, braking: tick < brakingTicks }, RACE_TICK_SECONDS, { next: () => .5 }).state
+      }
+      if (trial.read().progress.gate > 0) break
+    }
+    expect(trial.read().progress.gate).toBe(1)
+    expect(stripe(state)).toBe(2)
+    expect(stripe(trial.recover(state))).toBe(2)
+    expect(stripe(trial.initialize(initial))).toBe(1)
+  })
+
+  it('does not reopen checkpoints after a finish or DNF and preserves regular Race timing gates', () => {
+    const course = createDriftCourse(road(sprint), sprint.laps)
+    const race = { phase: 'running' as const, timingGates: [100, 200] }
+    const player = { nextSector: 2, finishedAt: null }
+    expect(nextCheckpointIndex(race, { ...player, nextSector: 5, finishedAt: 10 }, course)).toBeUndefined()
+    expect(nextCheckpointIndex({ phase: 'finished' }, player, course)).toBeUndefined()
+    expect(nextCheckpointIndex(race, player)).toBe(200)
+    expect(nextCheckpointIndex(race, undefined, course)).toBeUndefined()
   })
 
   it('paints gates above their road section, including both zero-height bridge feet', () => {

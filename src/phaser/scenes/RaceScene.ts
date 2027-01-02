@@ -39,7 +39,7 @@ import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
 import { advanceRaceCamera, createRaceCamera, raceCameraView, raceCameraRotation,
   RACE_CAMERA_TUNING, type RaceCameraState } from '@/phaser/camera/raceCamera'
-import { createRaceCheckpointBatches, type RaceCheckpointBatch } from '@/phaser/rendering/trackCues'
+import { createDriftCheckpointBatches, createRaceCheckpointBatches, nextCheckpointIndex, updateCheckpointBatches, type RaceCheckpointBatch } from '@/phaser/rendering/trackCues'
 import { NearbyTireEffects, type NearbyEffectPose } from '@/phaser/rendering/nearbyTireEffects'
 import { renderRaceEffects, type RaceEffectLayer } from '@/phaser/rendering/raceEffectsRenderer'
 import { playerTireColors, type PlayerTireColors } from '@/phaser/rendering/playerTireColors'
@@ -132,6 +132,7 @@ export class RaceScene extends Phaser.Scene {
   private lightFrame: RaceLightFrame | undefined
   private vehicleLights: VehicleLightRenderer | undefined
   private checkpointGraphics: RaceCheckpointBatch[] = []
+  private driftCourse: DriftCourse | undefined
   private renderedNextCheckpoint: number | undefined
   private snapshot: AppSnapshot | undefined
   private raceCamera: RaceCameraState | undefined
@@ -229,10 +230,11 @@ export class RaceScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
     const trial = setup?.driftTrial
+    this.driftCourse = trial?.read().course
     this.courseCones = createCourseCones(this, track, geometry, {
       drift: !!trial, reducedMotion: this.reducedMotion, onHit: this.onConeHit,
     })
-    if (trial) this.createDriftLayers(track, geometry, night, trial.read().course)
+    if (this.driftCourse) this.createDriftLayers(track, geometry, night, this.driftCourse)
     else this.createGroundLayers(geometry, night)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
     this.createEffectLayers(night, this.snapshot, tireColors)
@@ -242,8 +244,8 @@ export class RaceScene extends Phaser.Scene {
       if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
       this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
       this.createWeather(geometry, night, track)
-      this.createCheckpointLayers(geometry, initialRace, initialPlayer)
     }
+    this.createCheckpointLayers(geometry, initialRace, initialPlayer)
     this.reserveVehicleEffects(initialRace.vehicles.length, night)
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
@@ -265,7 +267,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private createCheckpointLayers(geometry: TrackGeometry, race: RaceState, player: RaceVehicle | undefined): void {
-    if ((this.snapshot?.previewOrigin || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, {
+    if (!this.driftCourse && (this.snapshot?.previewOrigin || this.snapshot?.arcade) && showPlaygroundObjectives(this, this.raceSession, this.controller, {
       removeVehicle: () => {
         this.disposeVehicles()
         this.vehicleGraphics?.clear()
@@ -274,8 +276,10 @@ export class RaceScene extends Phaser.Scene {
       },
       refreshGround: rotation => this.renderGroundPresentation(this.raceSession.snapshot().setup?.lighting === 'night', rotation),
     })) return
-    this.renderedNextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
-    this.checkpointGraphics = createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
+    this.renderedNextCheckpoint = nextCheckpointIndex(race, player, this.driftCourse)
+    this.checkpointGraphics = this.driftCourse
+      ? createDriftCheckpointBatches(this, this.driftCourse, this.renderedNextCheckpoint)
+      : createRaceCheckpointBatches(this, geometry.path, race.recoveryCheckpoints ?? [], this.renderedNextCheckpoint)
   }
 
   private createGroundLayers(geometry: TrackGeometry, night: boolean): void {
@@ -579,11 +583,8 @@ export class RaceScene extends Phaser.Scene {
   ): number {
     const snapshot = this.snapshot
     if (!snapshot) return 0
-    const nextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
-    if (nextCheckpoint !== this.renderedNextCheckpoint) {
-      this.renderedNextCheckpoint = nextCheckpoint
-      for (const gate of this.checkpointGraphics) gate.setActive(gate.index === nextCheckpoint)
-    }
+    const nextCheckpoint = nextCheckpointIndex(race, player, this.driftCourse)
+    this.renderedNextCheckpoint = updateCheckpointBatches(this.checkpointGraphics, this.renderedNextCheckpoint, nextCheckpoint)
     let cameraRotation = 0
     if (player && this.raceCamera) {
       this.raceCamera = advanceRaceCamera(
@@ -967,6 +968,7 @@ export class RaceScene extends Phaser.Scene {
     this.nearbyLamps.length = 0
     this.turnSignGraphics = []
     this.checkpointGraphics = []
+    this.driftCourse = undefined
     this.bridgeGraphics = []
     this.courseCones?.destroy()
     this.courseCones = undefined

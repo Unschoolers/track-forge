@@ -114,7 +114,7 @@ function drawArrow(ctx: CanvasRenderingContext2D, point: RoadRibbonSample, overv
 }
 
 /** Only the Solo overview supplies its parking texture. Race and editor paint at world scale. */
-export function lot(path: RoadPath, course: DriftCourse, overview?: CanvasPattern, placeCone?: PlaceCone) {
+export function lot(path: RoadPath, course: Pick<DriftCourse, 'gates'>, overview?: CanvasPattern, placeCone?: PlaceCone) {
   const samples = buildRoadRibbon(path)
   if (!samples[0]) throw new Error('Missing ribbon')
   const sprite = placeCone ? undefined : coneSprite(samples[0])
