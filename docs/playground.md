@@ -30,14 +30,22 @@ Select a coin or target to drag, resize or remove it. **Done** brings back the t
 
 The separate `wheeligans-playground` IndexedDB store uses the existing course codec and checks the previous generation inside the write transaction. Legacy levels receive a draft key on their first explicit update. The API accepts only newer generations or equivalent retries for the same owner and key. Publishing records the generation and changes the live catalog in one conditional batch. The editor queries the owner’s publication history only when opening the workshop with linked drafts.
 
+
+## Deployment and rollback
+
+Verify that the schedule-aware API is live before configuring a rotation in Pages. The two deployments can finish at different times. Roll back the dashboard first. Keep a schedule-aware API while the catalog contains any scheduled entries, including ones whose start time has passed. Before restoring an older API, cancel future entries using Studio, then verify the intended live editions have been persisted in the catalog's `live` array and `scheduled` is empty. The previous API only understands the stored live array. Reverting too early can revive an older edition or expose a future draft as published.
+
 ## Publishing and replacing a course
 
 1. Test the course in the editor and choose **Save**. Check for the private Studio confirmation.
-2. Sign in to the separate admin dashboard. Open **Studio → Arcade Studio**. Each game offers only matching drafts. Select one, check the preview and confirm **Publish**.
+2. Sign in to the separate admin dashboard. Open **Live events → Arcade Studio**. Each game offers only matching drafts. Select one, check the preview and confirm **Publish**.
 3. To override the live selection, save a new revision or choose another draft. Check **Replace course** and confirm. The previous version stops accepting scores, and the published version gets a new leaderboard. The other games are unaffected.
-4. **Unpublish** removes one game from Home. With no live courses, the Arcade entry disappears on catalog refresh. The saved local copy and private Studio draft remain available.
+4. Open **Schedule** below the preview to choose a local start time and check its UTC equivalent. The server verifies and freezes that draft revision when you confirm. Future editor saves leave the scheduled copy intact. Each game supports up to 12 upcoming courses within 90 days, with a distinct start time for each course. Cancel a rotation from the upcoming list before it starts.
+5. **Unpublish** removes one game from Home. With no live courses, the Arcade entry disappears on catalog refresh. The saved local copy and private Studio draft remain available. Unpublishing pauses the selected game's Daily Arcade and weekly Arcade Triathlon medals when players need that game. Any future rotation remains scheduled.
 
-Studio checks the expected revision and Cosmos ETag. If a second admin window publishes first, refresh before making a new selection. Discovery reads names and revisions on Home with a short cache. Course and leaderboard reads check the publication again. A run already underway may finish locally, but can only post to its original live revision.
+Studio checks the expected live revision and catalog version. If a second admin window changes the lineup first, refresh and confirm again. An available draft stays selected across refreshes and when reopening Studio in the same session.
+
+At its start time, each rotation takes over from that game's previous edition and opens a fresh leaderboard. Scores stay with their original editions. Discovery reads current course names and revisions on Home. A response can give a refresh deadline for the next rotation, so a visible Home refreshes at that boundary without polling the catalog. Course, leaderboard and score requests check the active revision on the server. A run already underway may finish locally. The server accepts its score only while that edition is live.
 
 On a normal opening, `GET /trackforge/arcade?kind=…&revision=…&board=with-course` returns the validated course and leaderboard together. A leaderboard failure returns a null board so players can still drive. An owner's validated top-ten entry supplies their best score. Other owners get a separate personal-best lookup. Course-only and `board=1` reads remain available. Deploy the API before the client and roll the client back first.
 
