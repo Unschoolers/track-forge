@@ -83,6 +83,32 @@ describe('Party and driving controls', () => {
     session.destroy()
   })
 
+  it('uses the live camera and measured remote car for a honk, keeping our own horn centered', () => {
+    const { round, party } = hider()
+    const session = createScenarioRace({ forTrack: () => [], record: () => true, removeTrack: () => true })
+    session.start(createPartyArena(0, 2).track, { mode: 'nearby', party: round, laps: 1, car: 'blue', difficulty: 'normal' })
+    const player = requireFixture(session.snapshot().state?.vehicles[0])
+    const feedback = raceFeedback()
+    const partyPose = vi.fn(() => ({
+      x: player.x + 425, y: player.y, car: 'red' as const, t: 0, angle: 0, z: 0, structureRunId: null,
+    }))
+    let rotation = 0
+    const tools = drivingTools(session, document.body, vi.fn(), {
+      feedback, nearby: { party, partyPose, localSlot: () => 1 }, raceCameraRotation: () => rotation,
+    })
+    rotation = -Math.PI / 2
+    party.receive({ type: 'horn', slot: 0, round: 1, sequence: 1 }, 'host', true, undefined)
+    expect(partyPose).toHaveBeenCalledExactlyOnceWith(0)
+    expect(feedback.handle).toHaveBeenCalledExactlyOnceWith({
+      type: 'horn', volume: .5, direction: { right: expect.closeTo(0), forward: 1 },
+    })
+    expect(party.sendHorn()).toBe(true)
+    expect(feedback.handle).toHaveBeenLastCalledWith({ type: 'horn', volume: 1 })
+    tools.destroy()
+    session.destroy()
+    party.destroy()
+  })
+
   it('switches from erase to brush in one tap, samples a custom color and restores the last stroke', () => {
     const { round, party } = hider()
     const done = vi.fn()

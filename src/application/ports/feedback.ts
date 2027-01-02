@@ -27,8 +27,11 @@ export type UiSound =
   | 'paint-pop' | 'paint-jackpot' | 'paint-batch'
   | 'reward-charge' | 'reward-flip' | 'reward-avatar' | 'shop-unlock'
 
+/** Unit direction in camera space, with positive components pointing right and forward. */
+export type HornDirection = { readonly right: number; readonly forward: number }
+
 export type FeedbackEvent =
-  | { readonly type: 'horn'; readonly volume: number }
+  | { readonly type: 'horn'; readonly volume: number; readonly direction?: HornDirection }
   | { readonly type: 'countdown'; readonly cue: CountdownCue }
   | { readonly type: 'ui'; readonly emphasis: 'normal' | 'confirm' | 'danger'; readonly sound?: UiSound; readonly signal?: AbortSignal }
   | {

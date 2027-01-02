@@ -237,6 +237,12 @@ export class PhaserSceneHost implements SceneHost {
     return scene instanceof EditorScene ? scene : undefined
   }
 
+  raceCameraRotation(): number | undefined {
+    if (!this.game?.scene.isActive('RaceScene')) return undefined
+    const camera = this.game.scene.getScene('RaceScene')?.cameras.main
+    return camera && 'rotation' in camera && typeof camera.rotation === 'number' ? camera.rotation : undefined
+  }
+
   editorCameraSnapshot(): { x: number; y: number; zoom: number } | null {
     return this.activeEditor()?.cameraSnapshot() ?? null
   }

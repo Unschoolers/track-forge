@@ -51,6 +51,7 @@ export interface UiRuntime {
   readonly frameDiagnostics?: () => unknown
   readonly raceControls: RaceControlsPort
   readonly feedback: FeedbackPort
+  readonly raceCameraRotation?: () => number | undefined
   readonly geometry: TrackGeometryService
   readonly editorViewport?: {
     readonly camera: () => { x: number; y: number; zoom: number } | null

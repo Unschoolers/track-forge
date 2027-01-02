@@ -75,7 +75,7 @@ function bindCanvas(art: LivePaint, brush: () => LiveBrush, change: () => void) 
 export function paintPanel(round: PartyRound, car: CarId, done: () => void) {
   const view = element('div', 'live-paint')
   view.setAttribute('aria-label', 'Live car paint')
-  const art = new LivePaint(car)
+  const art = new LivePaint(car, 'hide-camouflage')
   const previous = round.paints.get(round.local)
   if (previous) art.apply(previous)
   const size = element('input')
@@ -143,7 +143,7 @@ function wirePalette(ui: PaintControls, actions: {
     sample.hidden = true
     delete view.dataset.picking
   })
-  const labels = { brush: 'Brush', fill: 'Fill body', camo: 'Camouflage', erase: 'Eraser', pick: 'Pick arena color' }
+  const labels = { brush: 'Brush', fill: 'Fill car', camo: 'Camouflage', erase: 'Eraser', pick: 'Pick arena color' }
   for (const id of ['brush', 'fill', 'camo', 'erase', 'pick'] as const) {
     const item = button('', `paint-${id}`, () => {
       if (id !== 'pick') return actions.choose(id)

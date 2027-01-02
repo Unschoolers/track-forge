@@ -10,6 +10,115 @@ function hornAudio() {
   return { sink, audio: new WebAudioAdapter(() => sink, true) }
 }
 
+function spatialHornAudio() {
+  const node = () => ({ connect: vi.fn((destination: unknown) => destination), disconnect: vi.fn() })
+  const gainNode = () => ({ ...node(), gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() } })
+  const oscillatorNode = () => {
+    const handler: { onended: (() => void) | null } = { onended: null }
+    return { ...node(), ...handler, frequency: { value: 0 }, type: '', start: vi.fn(), stop: vi.fn() }
+  }
+  const filter = { ...node(), type: '', frequency: { value: 0 } }
+  const balance = { ...node(), pan: { value: 0 } }
+  const panner = {
+    ...node(), panningModel: 'equalpower', rolloffFactor: 1,
+    positionX: { value: 0 }, positionZ: { value: 0 },
+  }
+  const oscillators = [oscillatorNode(), oscillatorNode()] as const
+  const gains = [gainNode(), gainNode()] as const
+  const context = {
+    currentTime: 2,
+    createPanner: vi.fn(() => panner),
+    createStereoPanner: vi.fn(() => balance),
+    createBiquadFilter: vi.fn(() => filter),
+    createOscillator: vi.fn().mockReturnValueOnce(oscillators[0]).mockReturnValueOnce(oscillators[1]),
+    createGain: vi.fn().mockReturnValueOnce(gains[0]).mockReturnValueOnce(gains[1]),
+  }
+  const output = gainNode()
+  const sink = new BrowserToneSink()
+  Object.assign(sink, { context, output })
+  return { sink, audio: new WebAudioAdapter(() => sink, true), context, panner, balance, filter, output, oscillators, gains }
+}
+
+const FRONT_HORN = { type: 'horn', volume: .5, direction: { right: 0, forward: 1 } } as const
+
+describe('spatial horn', () => {
+  it.each([
+    ['left', { right: -1, forward: 0 }, -1, 0, 9_000],
+    ['right', { right: 1, forward: 0 }, 1, 0, 9_000],
+    ['front', { right: 0, forward: 1 }, 0, -1, 9_000],
+    ['rear', { right: 0, forward: -1 }, 0, 1, 650],
+  ] as const)('plays a %s horn through a single positional effects path', (_name, direction, x, z, cutoff) => {
+    const { audio, context, panner, balance, filter, output, oscillators, gains } = spatialHornAudio()
+    audio.unlock()
+    audio.handle({ ...FRONT_HORN, direction })
+
+    expect(context.createPanner).toHaveBeenCalledOnce()
+    expect(panner.panningModel).toBe('HRTF')
+    expect(panner.positionX.value).toBe(x)
+    expect(panner.positionZ.value).toBeCloseTo(z)
+    expect(panner.rolloffFactor).toBe(0)
+    expect(panner.connect).toHaveBeenCalledExactlyOnceWith(balance)
+    expect(balance.pan.value).toBeCloseTo(x * .35)
+    expect(balance.connect).toHaveBeenCalledExactlyOnceWith(output)
+    expect(filter.type).toBe('lowpass')
+    expect(filter.frequency.value).toBeCloseTo(cutoff)
+    expect(filter.connect).toHaveBeenCalledExactlyOnceWith(panner)
+    expect(oscillators.map(({ frequency, type }) => [frequency.value, type])).toEqual([[405, 'sawtooth'], [510, 'triangle']])
+    for (const [index, oscillator] of oscillators.entries()) {
+      expect(oscillator.connect).toHaveBeenCalledExactlyOnceWith(gains[index])
+      expect(oscillator.start).toHaveBeenCalledExactlyOnceWith(2)
+      expect(oscillator.stop).toHaveBeenCalledExactlyOnceWith(2.23)
+    }
+    for (const gain of gains) {
+      expect(gain.connect).toHaveBeenCalledExactlyOnceWith(filter)
+      expect(gain.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(.021, 2)
+    }
+  })
+
+  it('keeps positional horns silent until unlocked and while muted, disabled or at zero event volume', () => {
+    const { audio, sink, context } = spatialHornAudio()
+    audio.handle(FRONT_HORN)
+    audio.unlock()
+    audio.handle({ ...FRONT_HORN, volume: 0 })
+    sink.setForeground(false)
+    audio.handle(FRONT_HORN)
+    sink.setForeground(true)
+    sink.setVolume(0)
+    audio.handle(FRONT_HORN)
+    sink.setVolume(1)
+    audio.setEnabled(false)
+    audio.handle(FRONT_HORN)
+    expect(context.createPanner).not.toHaveBeenCalled()
+    expect(context.createOscillator).not.toHaveBeenCalled()
+  })
+
+  it('releases both voices and their shared positional path after the horn ends', () => {
+    const { audio, panner, balance, filter, oscillators, gains } = spatialHornAudio()
+    audio.unlock()
+    audio.handle(FRONT_HORN)
+    oscillators[0].onended?.()
+    expect(panner.disconnect).not.toHaveBeenCalled()
+    oscillators[1].onended?.()
+    audio.destroy()
+    for (const node of [...oscillators, ...gains, filter, panner, balance]) expect(node.disconnect).toHaveBeenCalledOnce()
+    for (const oscillator of oscillators) expect(oscillator.stop).toHaveBeenCalledOnce()
+  })
+
+  it.each(['disable', 'mute', 'destroy'] as const)('releases an active positional horn on %s', action => {
+    const { audio, sink, panner, balance, filter, oscillators, gains } = spatialHornAudio()
+    audio.unlock()
+    audio.handle(FRONT_HORN)
+    if (action === 'disable') audio.setEnabled(false)
+    else if (action === 'mute') sink.setVolume(0)
+    else audio.destroy()
+    for (const oscillator of oscillators) {
+      expect(oscillator.stop).toHaveBeenCalledTimes(2)
+      expect(oscillator.onended).toBeNull()
+    }
+    for (const node of [...oscillators, ...gains, filter, panner, balance]) expect(node.disconnect).toHaveBeenCalledOnce()
+  })
+})
+
 describe('feedback adapters', () => {
   it('sounds both horn tones at the distance-scaled volume and stops on teardown', () => {
     const { audio, sink } = hornAudio()

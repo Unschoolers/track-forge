@@ -3,6 +3,8 @@ import { PAINT_COLUMNS, PAINT_ROWS, PAINT_RGB, type PaintGrid } from '@/domain/p
 import { getVehicleBitmap } from './vehicleBitmapArt'
 import { createVehiclePaintContext, vehiclePaintSource } from './vehiclePaintArt'
 
+export type PaintCoverage = 'body-mask' | 'hide-camouflage'
+
 const CELL_WIDTH = 6
 const WIDTH = PAINT_COLUMNS * CELL_WIDTH
 const RGBA = { stride: 4, green: 1, blue: 2, alpha: 3 }
@@ -34,7 +36,7 @@ function artwork(context: CanvasRenderingContext2D, image: HTMLImageElement, bas
 }
 
 /** Restore stock pixels on erase. Magenta bodywork contributes shade and neutral highlights. */
-function recolor(out: Uint8ClampedArray, i: number, color: number, { factory, mask, key }: Artwork) {
+function paintBody(out: Uint8ClampedArray, i: number, color: number, { factory, mask, key }: Artwork) {
   const weight = (mask[i + RGBA.alpha] ?? 0) / PAINT_RGB.mask
   if (!weight || !factory[i + RGBA.alpha]) return
   const shine = key[i + RGBA.green] ?? 0
@@ -46,6 +48,20 @@ function recolor(out: Uint8ClampedArray, i: number, color: number, { factory, ma
   }
 }
 
+// Preserve the silhouette and a little relief without leaving bright glass or lenses exposed.
+const MATTE = { shadow: .84, contrast: .42, greenWeight: 2, totalWeight: 4 }
+function paintCamouflage(out: Uint8ClampedArray, i: number, color: number, { factory }: Artwork) {
+  if (!factory[i + RGBA.alpha]) return
+  const light = (factory[i] ?? 0) + MATTE.greenWeight * (factory[i + RGBA.green] ?? 0) + (factory[i + RGBA.blue] ?? 0)
+  const shade = MATTE.shadow + MATTE.contrast * light / (MATTE.totalWeight * PAINT_RGB.mask)
+  for (let channel = 0; channel < CHANNELS.length; channel++) {
+    const component = (color >>> (CHANNELS[channel] ?? 0)) & PAINT_RGB.mask
+    out[i + channel] = color === FACTORY ? factory[i + channel] ?? 0 : shade * component
+  }
+}
+
+const COVERAGE = { 'body-mask': paintBody, 'hide-camouflage': paintCamouflage } satisfies Record<PaintCoverage, typeof paintBody>
+
 /** Reuse the canvas and pixel buffer. Only cells whose effective RGB changed need recoloring. */
 export class LivePaintSurface {
   private readonly context: CanvasRenderingContext2D
@@ -53,7 +69,10 @@ export class LivePaintSurface {
   private readonly source: Artwork
   private readonly colors = new Int32Array(PAINT_COLUMNS * PAINT_ROWS).fill(FACTORY)
 
-  constructor(car: CarId) {
+  private readonly recolor: typeof paintBody
+
+  constructor(car: CarId, coverage: PaintCoverage) {
+    this.recolor = COVERAGE[coverage]
     const image = getVehicleBitmap(car)
     if (!image) throw new Error(`Missing stock paint artwork for ${car}`)
     const height = Math.round(WIDTH * image.naturalHeight / image.naturalWidth)
@@ -86,7 +105,7 @@ export class LivePaintSurface {
     for (let y = top; y < bottom; y++) {
       const start = (y * WIDTH + x) * RGBA.stride
       const end = start + CELL_WIDTH * RGBA.stride
-      for (let i = start; i < end; i += RGBA.stride) recolor(this.image.data, i, color, this.source)
+      for (let i = start; i < end; i += RGBA.stride) this.recolor(this.image.data, i, color, this.source)
     }
   }
 }

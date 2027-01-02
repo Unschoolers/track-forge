@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createRace } from '@/domain/race/raceFactory'
-import { RaceLightFrame } from '@/phaser/rendering/raceLightFrame'
+import { enableVehicleLights, RaceLightFrame } from '@/phaser/rendering/raceLightFrame'
 import { RaceVehicleLayers } from '@/phaser/rendering/raceVehicleLayers'
 import { transformVehicleLights, vehicleScaleOnPath } from '@/phaser/rendering/vehicleRenderer'
 
@@ -10,6 +10,13 @@ const geometry = buildTrackGeometry({
   points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }],
 })
 const race = createRace({ path: geometry.path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+
+it('keeps Hide & Ride dark without changing ordinary racing or Hot Potato', () => {
+  expect(enableVehicleLights(true, 'hide')).toBe(false)
+  expect(enableVehicleLights(true, 'potato')).toBe(true)
+  expect(enableVehicleLights(true, undefined)).toBe(true)
+  for (const mode of [undefined, 'hide', 'potato'] as const) expect(enableVehicleLights(false, mode)).toBe(false)
+})
 
 it('refreshes borrowed lamp positions, brake state and occlusion as the visible grid changes', () => {
   const layers = new RaceVehicleLayers()

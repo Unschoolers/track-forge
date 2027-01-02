@@ -25,7 +25,7 @@ import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
 import { allowDriveApproach, driveApproach } from '@/phaser/camera/editorDriveCamera'
 import type { EditorCamera } from '@/phaser/camera/editorCamera'
-import { RaceLightFrame } from '@/phaser/rendering/raceLightFrame'
+import { enableVehicleLights, RaceLightFrame } from '@/phaser/rendering/raceLightFrame'
 import { NightBeamRenderer, createLampLayers } from '@/phaser/rendering/nightRenderer'
 import { renderRaceTrackGeometryBase, type RaceTrackVisibility } from '@/phaser/rendering/trackRenderer'
 import {
@@ -234,7 +234,7 @@ export class RaceScene extends Phaser.Scene {
     if (this.driftCourse) this.createDriftLayers(track, geometry, night, this.driftCourse)
     else this.createGroundLayers(geometry, night)
     const tireColors = this.createVehicleLayers(this.snapshot, night, initialPlayer?.id)
-    this.createEffectLayers(night, this.snapshot, tireColors)
+    this.createEffectLayers(setup, this.snapshot, tireColors)
     if (!trial) {
       this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
       const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
@@ -290,25 +290,26 @@ export class RaceScene extends Phaser.Scene {
     this.renderGroundPresentation(night)
     if (surface !== 'none') this.createWeatherEffects(geometry, night, track)
   }
-
-  private createEffectLayers(night: boolean, snapshot: AppSnapshot, tireColors: PlayerTireColors | undefined): void {
+  private createEffectLayers(setup: RaceSetup | null, snapshot: AppSnapshot, tireColors: PlayerTireColors | undefined): void {
     this.effectGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.effect)
     this.lowerRaceEffects = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lowerRaceEffect)
     this.upperRaceEffects = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperRaceEffect)
-    if (!this.party && this.raceSession.snapshot().setup?.mode === 'nearby')
+    if (!this.party && setup?.mode === 'nearby')
       this.nearbyTires = new NearbyTireEffects(snapshot.preferences.graphicsQuality ?? 'medium', this.reducedMotion)
     if (this.game.renderer && this.game.renderer.type === Phaser.WEBGL && typeof this.add.particles === 'function') {
       this.nativeParticles = new NativeRaceParticles(this, WORLD_RENDER_DEPTH.lowerRaceEffect + 0.01, this.desertParticles, snapshot.preferences.graphicsQuality === 'low', WORLD_RENDER_DEPTH.upperRaceEffect + 0.01)
     }
     const ground = { nativeParticles: this.nativeParticles !== undefined, desert: this.desertParticles, tireColors }
     this.raceEffectLayers = [ground, { ...ground, raised: true }]
-    if (night) {
-      const surface = weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering
+    this.createVehicleLights(setup)
+  }
+  private createVehicleLights(setup: RaceSetup | null) {
+    if (enableVehicleLights(setup?.lighting === 'night', setup?.party?.state.mode)) {
+      const surface = weatherDefinition(setup?.weather).surfaceWeathering
       this.nightBeamRenderer = new NightBeamRenderer(this, surface === 'wet' ? Phaser.BlendModes.SCREEN : Phaser.BlendModes.ADD, surface === 'none' ? undefined : surface)
       this.vehicleLights = new VehicleLightRenderer(this, Phaser.BlendModes.ADD)
     }
   }
-
   private recordRendererDimensions(): void {
     if (!this.frameDiagnostics) return
     const { canvas, renderer } = this.game
@@ -316,7 +317,6 @@ export class RaceScene extends Phaser.Scene {
     this.frameDiagnostics.setRenderer(renderer.type === Phaser.WEBGL ? 'webgl' : 'canvas', canvas.width, canvas.height,
       { cssWidth: display.width, cssHeight: display.height, devicePixelRatio: window.devicePixelRatio })
   }
-
   private createVehicleLayers(snapshot: AppSnapshot, night: boolean, playerId: string | undefined): PlayerTireColors | undefined {
     this.vehicleShadows = new VehicleShadowRenderer(this)
     this.vehicleGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
@@ -324,7 +324,7 @@ export class RaceScene extends Phaser.Scene {
     const race = this.raceSession.snapshot()
     const setup = race.setup
     if (setup?.party) {
-      this.party = new PartyRenderer(this, setup.party)
+      this.party = new PartyRenderer(this, setup.party, normalizeTrackEnvironmentId(snapshot.currentTrack?.environmentId), night, this.reducedMotion)
       if (setup.party.state.mode === 'hide') return undefined
       this.vehicleGraphics.setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     }

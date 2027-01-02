@@ -130,6 +130,8 @@ describe('PartyRound in a live race session', () => {
   it('releases the car from paint mode, reverses with a held brake and clears transient state on a new round', () => {
     const { session, round, at, stage, player, party } = sessionFixture(hide, 1)
     const spawn = player()
+    const heard = vi.fn()
+    const unsubscribe = party.onHorn(heard)
     session.scheduleNearbyStart(0)
     round.painting = true
     round.sample = vi.fn()
@@ -148,11 +150,12 @@ describe('PartyRound in a live race session', () => {
     const second = stage(potato)
     expect(round.sample).toBeUndefined()
     expect(round.paints.size).toBe(0)
-    expect(round.horns.size).toBe(0)
+    expect(heard.mock.calls).toEqual([[1]])
     expect(second.canPaint).toBe(false)
     expect(party.sendHorn()).toBe(true)
-    expect(second.horns.has(1)).toBe(true)
-    expect(round.horns.size).toBe(0)
+    expect(heard.mock.calls).toEqual([[1], [1]])
+    expect(second.paints.size).toBe(0)
+    unsubscribe()
     session.destroy()
   })
 

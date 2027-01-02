@@ -39,8 +39,8 @@
 .live-paint[data-picking] > :not(.paint-sample) { visibility: hidden; }
 .paint-sample { position: absolute; inset: 0; padding: 0 .75rem 2rem; display: grid; align-items: end; background: transparent; border: none; cursor: crosshair; color: white; font-weight: 800; text-shadow: 0 1px 4px black; }
 .live-paint[hidden], .paint-sample[hidden], .drive-tools [hidden], .party-notice[hidden] { display: none; }
-.party-reveal { position: relative; width: min(65%, 200px); margin: 12px auto; border: 2px solid #ffb957; }
-.party-island { position: absolute; background: #ffb95760; border: 1px solid #ffb957; }
+.party-reveal { position: relative; width: min(65%, 200px); margin: 12px auto; border: 1px solid var(--color-line); }
+.party-island { position: absolute; background: #9fb9c440; border-radius: 4px; }
 .party-pin { position: absolute; translate: -50% -50%; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #75e2ff; color: #121926; font-size: 13px; font-weight: 900; }
 .party-locations .setup-label { margin: 0; text-align: center; }
 @media (orientation: landscape) {
@@ -62,4 +62,46 @@
   .party-summary .modal-header, .party-summary .modal-footer { padding-block: 6px; }
   .party-summary .modal-body { padding-block: 8px; }
   .party-summary .party-board li { padding-block: 5px; }
+}
+
+/* Keep the fuse in the clear space between the score and the match clock. */
+.party-fuse {
+  --fuse-ink: #ffbc52;
+  position: absolute; top: .45rem; left: 50%; translate: -50% 0; margin: 0;
+  grid-template-columns: auto auto auto; grid-template-rows: auto 4px;
+  align-items: center; gap: 4px 7px; padding: 4px 12px 7px;
+  color: var(--fuse-ink); font-family: var(--race-display); line-height: 1;
+}
+.party-fuse[hidden] { display: none; }
+.party-fuse[data-carrier] { --fuse-ink: #ff8852; border-color: var(--fuse-ink); }
+.party-bomb { width: 25px; height: 25px; }
+.party-fuse-label { font-size: 15px; font-weight: 800; letter-spacing: .04em; }
+.party-fuse-readout { color: white; font-size: clamp(32px, 4vw, 42px); font-weight: 900; }
+.party-fuse-unit { font-size: .55em; margin-left: 2px; }
+.party-fuse-track { grid-column: 1 / -1; align-self: stretch; background: #ffffff30; }
+.party-fuse-wick { display: block; height: 100%; position: relative; background: var(--fuse-ink); transform-origin: left; }
+.party-fuse-wick::after { content: ''; position: absolute; right: 0; inset-block: -1px; width: 6px; background: white; }
+.party-fuse[data-critical] { --fuse-ink: #ff5246; border-color: var(--fuse-ink); border-width: 2px; }
+.party-fuse[data-critical] .party-fuse-readout { font-size: clamp(46px, 8vw, 68px); }
+.party-fuse[data-critical] .party-fuse-value { display: inline-block; text-shadow: 0 2px #c62916, 0 0 12px #ff482cbd; }
+.party-fuse[data-critical] .party-bomb { width: 31px; height: 31px; }
+.party-fuse[data-critical] .party-fuse-label { color: #ffaca2; }
+.race-hud:has(.party-fuse[data-critical][data-carrier]:not([hidden]))::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, #e92317a3, transparent 5%, transparent 95%, #e92317a3);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .party-fuse[data-critical] .party-fuse-value { animation: party-thump .67s ease-out infinite; }
+  .party-fuse[data-count='2'] .party-fuse-value { animation-duration: .5s; }
+  .party-fuse[data-count='1'] .party-fuse-value { animation-duration: .36s; }
+}
+@keyframes party-thump {
+  0% { transform: scale(1.18); }
+  55%, 100% { transform: scale(1); }
+}
+@media (orientation: portrait), (max-width: 559px) {
+  .party-fuse { top: clamp(64px, 9svh, 76px); gap: 4px; padding-inline: 8px; }
+  .party-fuse-label { font-size: 13px; }
+  .party-fuse[data-critical] .party-bomb { width: 24px; height: 24px; }
+  .party-fuse[data-critical] .party-fuse-readout { font-size: 45px; }
 }

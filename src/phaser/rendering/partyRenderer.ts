@@ -1,16 +1,17 @@
 import type Phaser from 'phaser'
 import type { PartyRound } from '@/application/party/partyRound'
 import type { CarId, Vector2 } from '@/domain/model'
-import type { ArenaBounds } from '@/domain/party/arena'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironmentId'
+import { partyBoundaries } from './partyBoundaries'
 import type { RaceState } from '@/domain/race/raceState'
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { LivePaint } from '@/presentation/livePaint'
 import type { NearbyEffectPose } from './nearbyTireEffects'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
-const INK = { seeker: 0x75e2ff, carrier: 0xff492f, edge: 0xffb957, dark: 0x121926, sound: 0xfff0a0 }
-const EDGE = { thickness: 6, line: 2, alpha: .92, tint: .24 }
-const MARK = { radius: 28, width: 3, alpha: .95, pulse: 7, travel: 55, shadow: 5 }
+const INK = { seeker: 0x75e2ff, carrier: 0xff492f, ember: 0xffa03d, dark: 0x121926 }
+const FUSE = { critical: 3, speed: 19, grow: 5, width: 5, glow: 11, fade: .35 }
+const MARK = { radius: 28, width: 3, alpha: .95, pulse: 7, motion: 2, shadow: 5 }
 const HALF = .5
 const HEX = 16
 const CHANNEL_DIGITS = 2
@@ -18,14 +19,6 @@ const CUE_DEPTH = WORLD_RENDER_DEPTH.effect + 1
 type Body = Vector2 & { readonly car: CarId; readonly angle: number }
 type Sprite = { image: Phaser.GameObjects.Image; texture: Phaser.Textures.CanvasTexture; art: LivePaint; data?: string }
 type Graphics = Phaser.GameObjects.Graphics
-
-function boundary(g: Graphics, box: ArenaBounds, solid: boolean) {
-  const { left, top, right, bottom } = box
-  const width = right - left, height = bottom - top
-  if (solid) g.fillStyle(INK.dark, EDGE.tint).fillRect(left, top, width, height)
-  g.lineStyle(EDGE.thickness, INK.dark, EDGE.alpha).strokeRect(left, top, width, height)
-  g.lineStyle(EDGE.line, INK.edge).strokeRect(left, top, width, height)
-}
 
 /** One pixel on deliberate eyedropper input. The HUD material never reads the scene. */
 function sample(scene: Phaser.Scene, point: Vector2, picked: (value: string) => void) {
@@ -41,20 +34,21 @@ function sample(scene: Phaser.Scene, point: Vector2, picked: (value: string) => 
 
 export class PartyRenderer {
   private readonly cues: Graphics
-  private readonly walls: Graphics
+  private readonly releaseBoundaries: () => void
   private readonly bodies = new Map<number, Sprite>()
   private blast = 0
 
-  constructor(private readonly scene: Phaser.Scene, private readonly round: PartyRound) {
-    this.walls = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.structureWall)
-    boundary(this.walls, round.layout.bounds, false)
-    for (const island of round.layout.islands) boundary(this.walls, island, true)
+  constructor(
+    private readonly scene: Phaser.Scene, private readonly round: PartyRound, environment: TrackEnvironmentId,
+    night: boolean, private readonly reducedMotion: boolean,
+  ) {
+    this.releaseBoundaries = partyBoundaries(scene, round.layout, environment, night)
     this.cues = scene.add.graphics().setDepth(CUE_DEPTH)
     round.sample = (x, y, picked) => sample(scene, { x, y }, picked)
   }
 
   private create(slot: number, car: CarId): Sprite {
-    const art = new LivePaint(car)
+    const art = new LivePaint(car, 'hide-camouflage')
     const key = `party-body-${slot}`
     const texture = this.scene.textures.addCanvas(key, art.canvas)
     if (!texture) throw new Error('Cannot register Party car')
@@ -77,20 +71,23 @@ export class PartyRenderer {
   }
 
   private draw(slot: number, car: Body, elapsed: number) {
-    const { state, horns } = this.round
+    const { state } = this.round
     if (state.mode === 'hide') this.paint(slot, car)
-    const pulse = (horns.get(slot) ?? 0) - elapsed
-    if (pulse > 0) this.cues.lineStyle(MARK.width, INK.sound, pulse)
-      .strokeCircle(car.x, car.y, MARK.radius + MARK.travel * (1 - pulse))
-    if (state.seekers.includes(slot) || slot === state.carrier) {
-      const radius = MARK.radius + Math.sin(elapsed * MARK.pulse) * EDGE.line
-      this.cues.lineStyle(MARK.shadow, INK.dark, MARK.alpha).strokeCircle(car.x, car.y, radius)
-      this.cues.lineStyle(MARK.width, slot === state.carrier ? INK.carrier : INK.seeker).strokeCircle(car.x, car.y, radius)
-    }
+    if (state.seekers.includes(slot) || slot === state.carrier) this.mark(slot === state.carrier, car, elapsed)
     if (slot === state.blastSlot && state.blast !== this.blast) {
       this.blast = state.blast
       this.detonate({ x: car.x, y: car.y })
     }
+  }
+
+  private mark(carrier: boolean, car: Body, elapsed: number) {
+    const urgent = carrier && this.round.state.fuse <= FUSE.critical
+    const speed = urgent ? FUSE.speed : MARK.pulse
+    const beat = this.reducedMotion ? 0 : Math.sin(elapsed * speed)
+    const radius = MARK.radius + (urgent ? FUSE.grow : MARK.motion) * beat
+    if (urgent) this.cues.lineStyle(FUSE.glow, INK.ember, FUSE.fade).strokeCircle(car.x, car.y, radius)
+    this.cues.lineStyle(MARK.shadow, INK.dark, MARK.alpha).strokeCircle(car.x, car.y, radius)
+    this.cues.lineStyle(urgent ? FUSE.width : MARK.width, carrier ? INK.carrier : INK.seeker).strokeCircle(car.x, car.y, radius)
   }
 
   private detonate(position: Vector2) {
@@ -120,6 +117,6 @@ export class PartyRenderer {
     }
     this.bodies.clear()
     this.cues.destroy()
-    this.walls.destroy()
+    this.releaseBoundaries()
   }
 }
