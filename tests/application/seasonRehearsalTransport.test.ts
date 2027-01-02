@@ -98,6 +98,36 @@ it('expires at launch and refreshes live inventory without replaying a scoped wr
   expect(String(transport.mock.calls.at(-1)?.[0])).toBe('https://game.example/api/trackforge/inventory?backgrounds=1')
 })
 
+it('shares the live refresh when a device resumes after expiry before the timer fires', async () => {
+  const { client, transport } = setup()
+  await client.signIn()
+  await client.startSeasonRehearsal()
+  transport.mockClear()
+  vi.setSystemTime(FORGE_PASS.startsAt)
+  await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 10 } })
+  expect(transport).toHaveBeenCalledOnce()
+  expect(String(transport.mock.calls[0]?.[0])).toBe('https://game.example/api/trackforge/inventory?backgrounds=1')
+})
+
+it('stops the live recovery read when the last scoped reader cancels', async () => {
+  const { client, transport } = setup()
+  await client.signIn()
+  await client.startSeasonRehearsal()
+  const reader = new AbortController()
+  let started!: () => void
+  const live = new Promise<void>(resolve => { started = resolve })
+  let finish!: (response: Response) => void
+  transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; started() }))
+  const refresh = client.refresh(reader.signal)
+  await live
+  const signal = transport.mock.calls.at(-1)?.[1]?.signal
+  reader.abort(new Error('Closed'))
+  finish(Response.json(response(10)))
+  await expect(refresh).rejects.toThrow('Closed')
+  expect(signal?.aborted).toBe(true)
+})
+
 it('rejects unverified rehearsal metadata and scoped responses on live routes', async () => {
   const { client, transport } = setup()
   await client.signIn()

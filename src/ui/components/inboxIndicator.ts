@@ -1,4 +1,5 @@
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { InboxBadge } from '@/domain/progression/inbox'
 import type { AppSnapshot } from '@/application/appState'
 
 const REFRESH_MS = 300_000
@@ -19,7 +20,7 @@ export class InboxIndicator {
   private count = 0
   private gifts = 0
 
-  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inbox' | 'gifts'> | undefined, private readonly changed: (count: number) => void) {}
+  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inboxBadge'> | undefined, private readonly changed: (count: number) => void) {}
 
   mount(): void {
     this.backgrounded = document.hidden
@@ -91,12 +92,10 @@ export class InboxIndicator {
     this.refresh()
   }
 
-  private async refreshGifts(signal: AbortSignal): Promise<number> {
-    const list = this.cloud?.gifts
-    if (!list) return 0
-    const page = await list.call(this.cloud, undefined, signal)
-    // Older servers may omit the count. Never walk permanent history for a badge.
-    return page.pendingCount ?? 0
+  private applyBadge({ unread, pendingGiftCount }: InboxBadge): void {
+    if (unread !== undefined) this.count = unread
+    if (pendingGiftCount !== undefined) this.gifts = pendingGiftCount
+    this.changed(this.unread)
   }
 
   private cancel(): void {
@@ -128,12 +127,16 @@ export class InboxIndicator {
     } else this.refresh()
   }
 
+  private canRefresh(): boolean {
+    return (this.active || (this.home && this.refreshRequested)) && !this.pending &&
+      !document.hidden && !this.nativePaused && navigator.onLine && Date.now() - this.last >= REFRESH_MS
+  }
+
   private readonly refresh = (): void => {
     const cloud = this.cloud
     const owner = this.owner
     const epoch = this.epoch
-    if (!(this.active || (this.home && this.refreshRequested)) || !owner || !cloud?.inbox || this.pending ||
-        document.hidden || this.nativePaused || !navigator.onLine || Date.now() - this.last < REFRESH_MS) return
+    if (!owner || !cloud?.inboxBadge || !this.canRefresh()) return
     if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
     this.last = Date.now()
     this.forcedPending = this.refreshRequested
@@ -141,17 +144,11 @@ export class InboxIndicator {
     const request = new AbortController()
     this.pending = request
     const current = () => !request.signal.aborted && this.pending === request && cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
-    const inbox = cloud.inbox(undefined, request.signal, true).then(page => {
-      if (current()) this.setUnread(page.unread)
+    void cloud.inboxBadge(request.signal).then(badge => {
+      if (current()) this.applyBadge(badge)
     }).catch(error => {
       if (!request.signal.aborted) console.error('Inbox indicator refresh failed', error)
-    })
-    const gifts = this.refreshGifts(request.signal).then(count => {
-      if (current()) { this.gifts = count; this.changed(this.unread) }
-    }).catch(error => {
-      if (!request.signal.aborted) console.error('Gift indicator refresh failed', error)
-    })
-    void Promise.all([inbox, gifts]).finally(() => {
+    }).finally(() => {
       if (this.pending === request) {
         this.pending = undefined
         this.forcedPending = false

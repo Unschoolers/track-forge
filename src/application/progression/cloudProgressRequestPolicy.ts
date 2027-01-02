@@ -5,6 +5,22 @@ import { readRankedProofFailure } from './rankedProofFailure'
 
 const HTTP_FORBIDDEN = 403
 
+export function accountRequestInit(body: unknown) {
+  return body === undefined ? { method: 'GET' } :
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+export function accountReadRoute(path: string): 'session' | 'inventory' | undefined {
+  return path === 'session' || path === 'inventory' ? path : undefined
+}
+
+export function requireCloudHttps(baseUrl: string): void {
+  const url = new URL(baseUrl)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
+    throw new Error('Cloud progression requires HTTPS.')
+  }
+}
+
 /** Opt in to background rewards so older clients never receive unknown season slots. */
 export function backgroundCapablePath(path: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}backgrounds=1`

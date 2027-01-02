@@ -1,6 +1,6 @@
 import { decodeGiftHistoryPage, decodeGiftView, isGiftHistoryCursor, type GiftHistoryPage, type GiftView } from '@/domain/progression/giftWire'
 import { isGiftKey } from '@/domain/progression/gifting'
-import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
+import { decodeInboxBadge, decodeInboxPage, inboxId, type InboxBadge, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
@@ -17,13 +17,31 @@ async function acceptedAcknowledgement(response: Response, errorMessage: string)
 export class CloudSocialClient {
   constructor(private readonly request: CloudAccountRequest, private readonly snapshot: () => CloudAccount | undefined) {}
 
-  async inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> {
+  private inboxQuery(): URLSearchParams {
     const account = this.snapshot()
     if (!account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.request(`inbox?${new URLSearchParams({ v: '2', ...(account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}), ...(unreadOnly ? { unreadOnly: '1' } : {}) })}`, { method: 'GET' }, async response => {
+    return new URLSearchParams({ v: '2', ...(account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(account.friendsAllowed ? { friends: '1' } : {}) })
+  }
+
+  async inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> {
+    const query = this.inboxQuery()
+    if (before) query.set('before', before)
+    if (unreadOnly) query.set('unreadOnly', '1')
+    return this.request(`inbox?${query}`, { method: 'GET' }, async response => {
       const page = decodeInboxPage(await response.json())
       if (!page) throw new Error('Invalid inbox response.')
       return page
+    }, signal)
+  }
+
+  async inboxBadge(signal?: AbortSignal): Promise<InboxBadge> {
+    const query = this.inboxQuery()
+    query.set('unreadOnly', '1')
+    query.set('badge', '1')
+    return this.request(`inbox?${query}`, { method: 'GET' }, async response => {
+      const badge = decodeInboxBadge(await response.json())
+      if (!badge) throw new Error('Invalid inbox badge response.')
+      return badge
     }, signal)
   }
 

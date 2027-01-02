@@ -23,7 +23,8 @@ import type { DrivingMinute, DrivingOwner } from './drivingTimeRecorder'
 import { rehearsalPath, type SeasonRehearsal } from './cloudRehearsal'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { DriftPublicationProof } from '@/domain/race/driftPublicationProof'
-import type { InboxPage } from '@/domain/progression/inbox'
+import { CloudInventoryReads } from './cloudInventoryReads'
+import { announcementId, type InboxBadge, type InboxPage } from '@/domain/progression/inbox'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import type { WeeklyCupConfiguration } from '@/domain/race/weeklyCupConfiguration'
@@ -36,12 +37,11 @@ import type { CupBoard, CupEntryModeration, CupRankResponse, CupSubmission, Solo
 import { credentialExpiry, abortableCredential, emailAuthentication } from './cloudCredentialSupport'
 import { SessionUnavailable } from './deviceSession'
 import { isChallengeRoute } from './challengeDeliveryError'
-import { accountErrorReader, backgroundCapablePath, isLiveEventRoute, preserveProtocolError, accountFailureDetail, exposesDomainError } from './cloudProgressRequestPolicy'
+import { accountRequestInit, accountReadRoute, requireCloudHttps, accountErrorReader, backgroundCapablePath, isLiveEventRoute, preserveProtocolError, accountFailureDetail, exposesDomainError } from './cloudProgressRequestPolicy'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { createCloudPushPreferences, type CloudPushPreferences } from './cloudPushNotifications'
 import type { PushNotificationDevice } from './pushNotificationPreferences'
 import { decodePaintHistory, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
-import { announcementId } from '@/domain/progression/inbox'
 import type { DialogueMemory } from '@/domain/dialogue/memory.js'
 import type { LiveEventProgress } from '@/domain/progression/liveChallenge'
 import { isPaintConversionBatchCount, PAINT_CONVERSION_COST, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
@@ -56,13 +56,6 @@ const INVENTORY_FRESH_MS = 5 * 60_000
 
 class ExpiredCredential extends Error {}
 class TemporaryAccountFailure extends Error {}
-function requireCloudHttps(baseUrl: string): void {
-  const url = new URL(baseUrl)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
-    throw new Error('Cloud progression requires HTTPS.')
-  }
-}
-
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
   readonly billing: BillingClient | undefined
@@ -77,6 +70,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private generation = 0
   private accountAbort = new AbortController()
   private readonly transport: CloudHttpTransport
+  private readonly inventory = new CloudInventoryReads(signal => this.request('inventory', undefined, signal))
   private userId: string | undefined
   private account: CloudAccount | undefined
   private sequence = 0
@@ -236,6 +230,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (this.rehearsalTimer !== undefined) clearTimeout(this.rehearsalTimer)
     this.rehearsalTimer = undefined
     this.liveRefreshRequired = false
+    this.inventory.invalidate()
     this.accountAbort.abort(new Error('Account changed.'))
     this.accountAbort = new AbortController()
     if (resetDiagnostics) this.transport.reset()
@@ -342,7 +337,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.account?.rehearsal || Date.now() < this.account.rehearsal.expiresAt) return
     this.clearRehearsalScope()
     // Refresh the live inventory without ever replaying the expired request.
-    void this.request('inventory').catch((error: unknown) => {
+    void this.inventory.read().catch((error: unknown) => {
       console.error('Could not refresh live inventory after season rehearsal ended.', error)
     })
   }
@@ -522,15 +517,16 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async readAccount(signal?: AbortSignal): Promise<CloudAccount> {
-    if (this.liveRefreshRequired) return this.request('inventory', undefined, signal)
+    this.expireRehearsalIfNeeded()
+    if (this.liveRefreshRequired) return this.inventory.read(signal)
     if (this.mode === true) return this.request('session', undefined, signal)
-    if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory', undefined, signal)
+    if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.inventory.read(signal)
     const generation = this.generation
     const session = await this.request('session', undefined, signal)
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
     if (!session.inventoryEnabled) return session
-    return this.request('inventory', undefined, signal)
+    return this.inventory.read(signal)
   }
   snapshot() { this.expireRehearsalIfNeeded(); return this.account }
 
@@ -679,6 +675,7 @@ export class CloudProgressClient implements CloudProgressPort {
   downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }> {
     return this.storageClient.downloadPersonal(kind, id, signal, key)
   }
+  inboxBadge(signal?: AbortSignal): Promise<InboxBadge> { return this.social.inboxBadge(signal) }
   inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> { return this.social.inbox(before, signal, unreadOnly) }
   friends(signal?: AbortSignal): Promise<readonly Friend[]> { return this.social.friends(signal) }
   findFriend(name: string, signal?: AbortSignal): Promise<string> { return this.social.findFriend(name, signal) }
@@ -844,8 +841,10 @@ export class CloudProgressClient implements CloudProgressPort {
     decode: (response: Response) => Promise<T>
     signal?: AbortSignal | undefined
   }): Promise<T> {
-    const accountRoute = logicalPath === 'session' || logicalPath === 'inventory' ? logicalPath : undefined
+    const accountRoute = accountReadRoute(logicalPath)
     if (token === this.linkingToken) throw new Error('Account linking in progress.')
+    const writing = init.method !== 'GET'
+    if (writing) this.inventory.invalidate()
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}`, [SHOP_PROTOCOL_HEADER]: SHOP_PROTOCOL_VERSION }
       const result = await this.transport.send(path, { ...init, headers },
@@ -859,6 +858,8 @@ export class CloudProgressClient implements CloudProgressPort {
       // Optional telemetry must not change the account or trigger recovery UI.
       if (logicalPath === 'driving-time') throw error
       return this.handleAuthenticatedFailure(logicalPath, token, accountRoute, error)
+    } finally {
+      if (writing && generation === this.generation) this.inventory.invalidate()
     }
   }
 
@@ -963,7 +964,8 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
     this.expireRehearsalIfNeeded()
     const scope = this.account?.rehearsal
-    const routedAction = backgroundCapablePath(this.scopedPath(action, body === undefined ? 'GET' : 'POST'))
+    const init = accountRequestInit(body)
+    const routedAction = backgroundCapablePath(this.scopedPath(action, init.method))
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
@@ -971,15 +973,12 @@ export class CloudProgressClient implements CloudProgressPort {
     const started = Date.now()
     let result: Awaited<ReturnType<typeof decodeAccountResponse>>
     try {
-      result = await this.authenticatedRequest(routedAction, {
-        method: body === undefined ? 'GET' : 'POST',
-        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-      }, token, { generation, logicalPath: action, decode: response =>
+      result = await this.authenticatedRequest(routedAction, init, token, { generation, logicalPath: action, decode: response =>
         decodeAccountResponse(response, action, () => this.userId, body), signal })
     } catch (error) {
       if (this.rehearsalInventoryUnavailable(error, action, scope, generation)) {
         this.clearRehearsalScope()
-        return this.request('inventory')
+        return this.inventory.read(signal)
       }
       throw error
     }
