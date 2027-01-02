@@ -1,3 +1,4 @@
+import { readBoundedText } from '../http/boundedBody.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -14,19 +15,27 @@ import { readReceivedReplay } from '../verification/receivedReplay.js'
 import { withCosmosRetry } from '../infrastructure/cosmosErrors.js'
 import { hasStoredDriftRoad, isStoredDriftCourse } from '../../../../src/domain/track/splitStorage.js'
 
+const MAX_JSON_ESCAPE_BYTES = 6
+const SYNC_ENVELOPE_BYTES = 4096
+const MAX_SYNC_KEY_CHARS = 512
+const LISTING_CURSOR_PREFIX = 'latest:'
+const SYNC_SCHEMA_VERSION = 2
+const DEFAULT_PAGE_SIZE = 25
+const LARGE_PAGE_SIZE = 100
+
 type SyncSaveBody = { key: string; content: string; payload: unknown; driftRequest: boolean; baseHash?: string | null }
 type SyncSaveWire = { key?: unknown; content?: unknown; driftContent?: unknown; baseHash?: unknown }
 
 async function readSaveBody(request: HttpRequest, maximum: number): Promise<SyncSaveBody> {
-  const raw = await request.text()
-  if (Buffer.byteLength(raw) > maximum * 6 + 4096) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Sync request too large.')
+  const maxBytes = maximum * MAX_JSON_ESCAPE_BYTES + SYNC_ENVELOPE_BYTES
+  const raw = await readBoundedText(request, { maxBytes }, 'Sync request too large.')
   let body: SyncSaveWire
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync JSON.') }
   return decodeSyncSaveBody(body, maximum)
 }
 
 function decodeSyncSaveBody(body: SyncSaveWire, maximum: number): SyncSaveBody {
-  if (!body || typeof body.key !== 'string' || !body.key || body.key.length > 512 ||
+  if (!body || typeof body.key !== 'string' || !body.key || body.key.length > MAX_SYNC_KEY_CHARS ||
       (body.baseHash !== undefined && body.baseHash !== null && !isDigest(body.baseHash))) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync item.')
   return { key: body.key, ...readSyncPayload(body, maximum),
     ...(body.baseHash === undefined ? {} : { baseHash: body.baseHash }) }
@@ -49,7 +58,7 @@ async function findVersion(store: SyncStore, id: string, key: string | null) {
   if (!isDigest(id)) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync ID.')
   // New clients already know the logical key from the metadata listing.
   if (key !== null) {
-    if (!key || key.length > 512) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync key.')
+    if (!key || key.length > MAX_SYNC_KEY_CHARS) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync key.')
     const current = await readCurrent(key)
     if (current) return current // The caller still verifies the exact requested version.
   }
@@ -81,12 +90,12 @@ export async function readPersonalSyncItem(store: SyncStore, id: string, key: st
   return { ...info, content }
 }
 
-const encodeListingCursor = (key: string) => `latest:${key}`
+const encodeListingCursor = (key: string) => LISTING_CURSOR_PREFIX + key
 
 function decodeListingCursor(value: string | null): string | null {
   if (!value) return null
-  const key = value.startsWith('latest:') ? value.slice(7) : ''
-  if (!key || key.length > 512) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync cursor; restart synchronization.')
+  const key = value.startsWith(LISTING_CURSOR_PREFIX) ? value.slice(LISTING_CURSOR_PREFIX.length) : ''
+  if (!key || key.length > MAX_SYNC_KEY_CHARS) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid sync cursor; restart synchronization.')
   return key
 }
 
@@ -155,7 +164,11 @@ async function readListingFeed<T>(store: SyncStore, kind: ListingFeedKind, after
 }
 
 function validateLegacyKey(legacyKey: unknown): void {
-  if (legacyKey !== undefined && (typeof legacyKey !== 'string' || !legacyKey || legacyKey.length > 512)) throw new Error('Invalid legacy sync key.')
+  if (legacyKey !== undefined && (typeof legacyKey !== 'string' || !legacyKey || legacyKey.length > MAX_SYNC_KEY_CHARS)) throw new Error('Invalid legacy sync key.')
+}
+
+function hasMore(feed: ListingFeed<unknown>, index: number): boolean {
+  return feed.more || index < feed.rows.length
 }
 
 async function mergeListingFeeds({ store, current, legacy, after, userId, kind, pageSize, recordQuery }: ListingMergeInput):
@@ -184,7 +197,7 @@ Promise<{ rows: SyncRow[]; after: string | null; more: boolean; legacyLookups: n
       legacyIndex++
     }
   }
-  return { rows, after, legacyLookups, more: current.more || legacy.more || currentIndex < current.rows.length || legacyIndex < legacy.rows.length }
+  return { rows, after, legacyLookups, more: hasMore(current, currentIndex) || hasMore(legacy, legacyIndex) }
 }
 
 export async function listPersonalSyncItems(store: SyncStore, cursor: string | null, pageSize: number, context: InvocationContext) {
@@ -213,7 +226,7 @@ function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | und
   baseHash: string | null | undefined, hash: string) {
   // A current row may have appeared between the point read and legacy query.
   const changed = baseHash !== undefined && baseHash !== (previous?.hash ?? null) && previous?.hash !== hash
-  if (changed || (!current && previous?.schemaVersion === 2)) {
+  if (changed || (!current && previous?.schemaVersion === SYNC_SCHEMA_VERSION)) {
     throw new HttpError(HTTP_STATUS.conflict, 'Cloud snapshot changed; synchronize before saving.')
   }
 }
@@ -293,7 +306,7 @@ async function readSyncRequest(request: HttpRequest, store: SyncStore, origin: s
   if (request.query.has('action')) throw new HttpError(HTTP_STATUS.badRequest, 'Unknown private sync action.')
   const id = request.query.get('id')
   const result = id ? await readPersonalSyncItem(store, id, request.query.get('key'))
-    : await listPersonalSyncItems(store, request.query.get('cursor'), request.query.get('pageSize') === '100' ? 100 : 25, context)
+    : await listPersonalSyncItems(store, request.query.get('cursor'), request.query.get('pageSize') === String(LARGE_PAGE_SIZE) ? LARGE_PAGE_SIZE : DEFAULT_PAGE_SIZE, context)
   return response(HTTP_STATUS.ok, result, origin)
 }
 

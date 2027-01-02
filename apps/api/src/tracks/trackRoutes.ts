@@ -1,3 +1,4 @@
+import { readBoundedText } from '../http/boundedBody.js'
 import { registerHttp } from '../infrastructure/monitoredFunctions.js'
 import { logBackendException } from '../infrastructure/backendException.js'
 import { HTTP_STATUS } from '../http/httpStatus.js'
@@ -8,6 +9,8 @@ import { getConfig } from '../infrastructure/config.js'
 import { MAX_TRACK_BYTES, TrackBackups } from './trackBackup.js'
 import { cosmosTrackMetadata } from './trackStorage.js'
 import { validatePublication } from './publicationValidation.js'
+
+const MAX_LIBRARY_CURSOR_CHARS = 8192
 
 export function trackHandler(action: 'backup' | 'library' | 'validate') {
   return async (request: HttpRequest, context: InvocationContext) => {
@@ -24,8 +27,7 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
     }
     const store = new TrackBackups(metadata)
     if (action === 'backup' && request.method === 'POST') {
-      if (Number(request.headers.get('content-length')) > MAX_TRACK_BYTES) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Track backup is too large.')
-      const content = await request.text()
+      const content = await readBoundedText(request, { maxBytes: MAX_TRACK_BYTES }, 'Track backup is too large.')
       return response(HTTP_STATUS.ok, await store.save(userId, content, Date.now()), origin)
     }
     if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
@@ -43,7 +45,7 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
 async function listPrivateTracks(request: HttpRequest, metadata: ReturnType<typeof cosmosTrackMetadata>, userId: string, origin: string | undefined) {
   if (request.method !== 'GET') throw new HttpError(HTTP_STATUS.methodNotAllowed, 'Method not allowed.')
   const cursor = request.query.get('cursor') ?? undefined
-  if (cursor && cursor.length > 8192) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid library cursor.')
+  if (cursor && cursor.length > MAX_LIBRARY_CURSOR_CHARS) throw new HttpError(HTTP_STATUS.badRequest, 'Invalid library cursor.')
   const page = await metadata.list(userId, cursor)
   if (page.items.some(item => item.userId !== userId || item.kind !== 'private-track-revision')) throw new Error('Invalid library partition result.')
   return response(HTTP_STATUS.ok, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)

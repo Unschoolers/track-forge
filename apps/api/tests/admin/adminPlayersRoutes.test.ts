@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { giftRecipientToken } from '../../src/admin/adminGiftRecipient.js'
 import { adminPlayersHandler } from '../../src/admin/adminPlayersRoutes.js'
 import { ADMIN_ORIGIN } from '../../src/admin/adminIdentity.js'
@@ -19,9 +20,8 @@ vi.mock('../../src/auth/playerPresence.js', () => ({ readPlayerLastConnectedAt: 
 vi.mock('../../src/auth/playerNames.js', () => ({ registeredPlayerName: vi.fn(), resolveChallengeRecipient: vi.fn() }))
 
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN) => ({
-  method, headers: new Headers({ origin }), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const request = (body: unknown, method = 'POST', origin = ADMIN_ORIGIN) =>
+  testRequest(method, { headers: { origin }, json: body })
 const progress = {
   id: 'progress', userId: '12345', schemaVersion: 1 as const, revision: 4, activityWeek: 10,
   ledger: { version: 3 as const, balance: 15, inventory: { ...createPaintInventory(), blue: 15 }, daily: { id: 1, counts: {}, builtTracks: [], claimed: [] }, weekly: { id: 2, counts: {}, builtTracks: [], claimed: [] } },

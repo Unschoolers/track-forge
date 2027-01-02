@@ -1,6 +1,7 @@
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HttpRequest } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { adminReviewHandler, authorizeModerator, ADMIN_ORIGIN } from '../../src/admin/adminReviewRoutes.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
 import { moderationCaseId, moderationCases, moderationLookup } from '../../src/moderation/moderationTriage.js'
@@ -39,7 +40,7 @@ const makeReport = (userId: string, patch: Partial<Report> = {}): Report => ({
   revision: digest('revision'), type: 'public-content-report', review: 'pending', createdAt: 100, ...patch,
 })
 function post(body: unknown): HttpRequest {
-  return { method: 'POST', headers: new Headers({ origin: ADMIN_ORIGIN }), text: async () => JSON.stringify(body) } as HttpRequest
+  return testRequest('POST', { headers: { origin: ADMIN_ORIGIN }, json: body })
 }
 function get(): HttpRequest { return { method: 'GET', headers: new Headers({ origin: ADMIN_ORIGIN }) } as HttpRequest }
 const context = { error: vi.fn() } as unknown as Parameters<typeof adminReviewHandler>[1]

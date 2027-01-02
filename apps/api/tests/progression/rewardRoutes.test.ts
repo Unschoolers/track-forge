@@ -1,6 +1,7 @@
 import { requireFixture } from '../../../../tests/fixtures/requireFixture.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { rewardHandler } from '../../src/progression/rewardRoutes.js'
 import { gameUser } from '../../src/auth/auth.js'
 import { getConfig } from '../../src/infrastructure/config.js'
@@ -16,7 +17,7 @@ vi.mock('../../src/cups/cupPodium.js', () => ({ reconcilePodiumCandidates: vi.fn
 vi.mock('../../src/progression/repository.js', () => ({ recordWeeklyCupEntitlement: vi.fn(), reconcileRewardEntitlements: vi.fn(), inspectRewardIntegrity: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+const request = (body: unknown) => testRequest('POST', { json: body })
 
 it('acknowledges legacy private submissions without creating participation entitlements', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')

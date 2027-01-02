@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { adminSessionHandler } from '../../src/admin/adminSessionRoutes.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
 import { verifyGoogleUser } from '../../src/auth/auth.js'
@@ -13,7 +14,7 @@ vi.mock('../../src/admin/adminSessions.js', () => ({
 }))
 const context = { error: vi.fn() } as unknown as InvocationContext
 function request(origin = ADMIN_ORIGIN, token = 'google.jwt.token', method = 'POST') {
-  return { method, headers: new Headers({ origin, authorization: `Bearer ${token}` }), text: async () => '{}' } as HttpRequest
+  return testRequest(method, { headers: { origin, authorization: `Bearer ${token}` }, json: {} })
 }
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID', 'admin-client')

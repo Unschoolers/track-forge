@@ -1,4 +1,5 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HttpError } from '../../src/http/http.js'
 import { EmailOtpError } from '../../src/auth/emailOtp.js'
@@ -28,7 +29,7 @@ const other = `guest_${'c'.repeat(32)}`
 const subject = `email_${'a'.repeat(64)}`
 const body = { challengeId: 'challenge', code: '123456' }
 const request = (value: unknown, headers: Record<string, string> = {}, method = 'POST') =>
-  ({ method, headers: new Headers(headers), text: async () => JSON.stringify(value) }) as HttpRequest
+  testRequest(method, { headers, json: value })
 const start = emailOtpHandler('start')
 const verify = emailOtpHandler('verify')
 

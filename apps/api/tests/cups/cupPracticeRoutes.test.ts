@@ -67,9 +67,7 @@ it('ignores a claimed Studio source on the game practice route', async () => {
     kind: 'admin-cup-draft', ttl: -1 }
   vi.mocked(readCupDraft).mockResolvedValue(draft)
   const body = { id, round: 0, source: 'studio', sessionId: 'test-session', raw: 'proof' }
-  const send = (action: string) => cupPracticeHandler(Object.assign(request(), {
-    text: async () => JSON.stringify({ ...body, action }),
-  }), context)
+  const send = (action: string) => cupPracticeHandler(testRequest('POST', { json: { ...body, action } }), context)
   vi.mocked(startPracticeCertification).mockResolvedValue({ status: 'pending' })
   vi.mocked(submitPracticeCertification).mockResolvedValue({ status: 'pending' })
   await send('certification-start')

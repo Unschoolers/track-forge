@@ -1,5 +1,6 @@
 import type { HttpRequest, HttpResponseInit } from '@azure/functions'
 
+import { readBoundedText } from './boundedBody.js'
 import { HttpError } from './httpError.js'
 import { HTTP_STATUS } from './httpStatus.js'
 export { HttpError } from './httpError.js'
@@ -29,8 +30,7 @@ export function response(status: number, body?: unknown, origin?: string): HttpR
 const DEFAULT_MAX_BODY_CHARS = 16_384
 
 export async function readBody(request: HttpRequest, maxLength = DEFAULT_MAX_BODY_CHARS): Promise<Record<string, unknown>> {
-  const raw = await request.text()
-  if (raw.length > maxLength) throw new HttpError(HTTP_STATUS.contentTooLarge, 'Request too large.')
+  const raw = await readBoundedText(request, { maxChars: maxLength })
   let body: unknown
   try { body = JSON.parse(raw) } catch { throw new HttpError(HTTP_STATUS.badRequest, 'Invalid JSON.') }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new HttpError(HTTP_STATUS.badRequest, 'Expected an object.')

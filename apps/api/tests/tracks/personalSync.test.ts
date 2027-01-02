@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { personalSyncHandler } from '../../src/tracks/personalSync.js'
 import { cosmosContainer } from '../../src/infrastructure/cloudCosmos.js'
 import { getConfig } from '../../src/infrastructure/config.js'
@@ -14,9 +15,8 @@ vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('../../src/auth/auth.js', () => ({ gameUser: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
 const context = { error: vi.fn(), log: vi.fn() } as unknown as InvocationContext
-const request = (method: string, query: Record<string, string>, body?: unknown) => ({
-  method, headers: new Headers(), query: new URLSearchParams(query), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const request = (method: string, query: Record<string, string>, body?: unknown) =>
+  testRequest(method, { query, json: body })
 type Kind = 'track' | 'score' | 'ghost'
 type Row = { id: string; key: string; hash: string; userId: string; kind: string; createdAt: number;
   versionId?: string; sequence?: number; schemaVersion?: number; _etag?: string; drift?: true; payload: ReturnType<typeof encodeContent> }

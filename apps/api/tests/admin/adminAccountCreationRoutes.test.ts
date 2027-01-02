@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { DEFAULT_ACCOUNT_CREATION_RULES } from '../../../../src/domain/progression/accountCreationRules.js'
 import { adminAccountCreationHandler } from '../../src/admin/adminAccountCreationRoutes.js'
 import { ADMIN_ORIGIN, authorizeModerator } from '../../src/admin/adminIdentity.js'
@@ -11,9 +12,8 @@ vi.mock('../../src/admin/adminIdentity.js', () => ({ ADMIN_ORIGIN: 'https://unsc
 vi.mock('../../src/infrastructure/config.js', () => ({ getConfig: vi.fn(() => ({ databaseId: 'test' })) }))
 vi.mock('../../src/auth/accountCreationConfig.js', () => ({ freshAccountCreationSettings: vi.fn(), updateAccountCreationSettings: vi.fn() }))
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) => ({
-  method, headers: new Headers({ origin }), text: async () => JSON.stringify(body),
-}) as unknown as HttpRequest
+const request = (method: string, body: unknown = {}, origin = ADMIN_ORIGIN) =>
+  testRequest(method, { headers: { origin }, json: body })
 afterEach(() => vi.clearAllMocks())
 
 it('requires the owner and approved origin before reading or changing policy', async () => {

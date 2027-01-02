@@ -1,4 +1,5 @@
-import type { HttpRequest, InvocationContext } from '@azure/functions'
+import type { InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HttpError } from '../../src/http/http.js'
 
@@ -18,8 +19,9 @@ const owner = `guest_${'a'.repeat(32)}`
 const other = '123'
 const comparison = { guest: { userId: owner, xp: 120, cans: 4, legendary: 0, revision: 1 }, existing: { userId: other, xp: 400, cans: 6, legendary: 2, revision: 3 } }
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (body: unknown) => ({ method: 'POST', url: 'https://example.test/session/guest/link',
-  headers: new Headers({ authorization: 'Bearer tf1a.test' }), text: async () => JSON.stringify(body) }) as HttpRequest
+const request = (body: unknown) => testRequest('POST', {
+  url: 'https://example.test/session/guest/link', headers: { authorization: 'Bearer tf1a.test' }, json: body,
+})
 beforeEach(() => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_SESSIONS_ENABLED', 'true')

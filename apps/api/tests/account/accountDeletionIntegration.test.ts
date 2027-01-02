@@ -2,7 +2,8 @@ import { purgeAccountData } from '../../src/account/accountPurge.js'
 import { processAccountArchive } from '../../src/account/archiveDeletionWorker.js'
 import { ARCHIVE_RETENTION_MS, scheduledAccountArchive, type StoredAccountArchive } from '../../src/account/accountArchiveContract.js'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import type { HttpRequest, InvocationContext, Timer } from '@azure/functions'
+import type { InvocationContext, Timer } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { OAuth2Client } from 'google-auth-library'
 import { afterEach, expect, it, vi } from 'vitest'
 import { accountDeletionHandler, processAccountDeletions } from '../../src/account/accountDeletionRoutes.js'
@@ -59,11 +60,10 @@ function googleToken(sub: string) {
 }
 
 function request(token: string | undefined, body: unknown, urlOrigin?: string, method = 'POST') {
-  return {
-    method, headers: new Headers({ ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(urlOrigin ? { Origin: urlOrigin } : {}) }),
-    query: new URLSearchParams({ kind: 'track' }), text: async () => JSON.stringify(body),
-  } as unknown as HttpRequest
+  return testRequest(method, {
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(urlOrigin ? { Origin: urlOrigin } : {}) },
+    query: { kind: 'track' }, json: body,
+  })
 }
 
 type Item = Record<string, unknown> & { id: string; _etag?: string }
@@ -241,9 +241,13 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   seed('inbox', { id: 'challenge:outgoing', userId: other, owner, kind: 'track-challenge' })
   seed('inbox', { id: 'challenge:unrelated', userId: other, owner: '333', kind: 'track-challenge' })
   const legacyToken = googleToken(owner)
-  const memoryRequest = (token: string) => ({ ...request(token, { entries: [{
-    id: '00000000-0000-4000-8000-000000000001', at: now, story: 'late-apex', tone: 'optimistic', voice: 'cool',
-  }] }), params: { id: BUNDLED_RACERS.blue } })
+  const memoryRequest = (token: string) => {
+    const input = request(token, { entries: [{
+      id: '00000000-0000-4000-8000-000000000001', at: now, story: 'late-apex', tone: 'optimistic', voice: 'cool',
+    }] })
+    input.params.id = BUNDLED_RACERS.blue
+    return input
+  }
   expect((await racerDialogueMemoryHandler(memoryRequest(device.accessToken), context)).status).toBe(200)
   expect((await racerDialogueMemoryHandler(memoryRequest(secondDevice.accessToken), context)).status).toBe(200)
   expect((await accountDeletionHandler(request(undefined, {}, undefined, 'GET'), context)).status).toBe(200)

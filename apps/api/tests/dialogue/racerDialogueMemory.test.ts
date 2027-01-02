@@ -1,4 +1,5 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { testRequest } from '../httpScenario.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { BUNDLED_RACERS } from '../../../../src/domain/dialogue/identity.js'
 import { MEMORY_LIMIT, type DialogueMemory } from '../../../../src/domain/dialogue/memory.js'
@@ -40,7 +41,7 @@ function entry(n: number, at = now + n): DialogueMemory {
 }
 
 function request(method: string, body?: unknown, racer = racerId, requestOrigin = origin): HttpRequest {
-  return { method, params: { id: racer }, headers: new Headers({ origin: requestOrigin }), text: async () => JSON.stringify(body) } as HttpRequest
+  return testRequest(method, { params: { id: racer }, headers: { origin: requestOrigin }, json: body })
 }
 
 function post(entries: unknown, racer = racerId) {
