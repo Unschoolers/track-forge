@@ -131,6 +131,32 @@ describe('PartyRound in a live race session', () => {
     session.destroy()
   })
 
+  it('keeps a measured hider at a generated zone center valid and confirms the winning tap', () => {
+    const setup = { mode: 'hide', seed: 0, players: 2, hideSeconds: 30 } as const
+    const { round, session, pose, at, player, assertTransientFinish } = sessionFixture(setup)
+    const arena = createPartyArena(setup.seed, setup.players)
+    const zone = requireFixture(arena.islands[0])
+    const zoneCenter = { x: (zone.left + zone.right) / 2, y: (zone.top + zone.bottom) / 2 }
+    const roundZone = requireFixture(round.layout.islands[0])
+
+    expect(roundZone).toEqual(zone)
+    pose(1, zoneCenter)
+    session.scheduleNearbyStart(0)
+    at(30)
+
+    expect(round.state.slots).toEqual([0, 1])
+    expect(round.state.seekers).toEqual([0])
+    expect(round.tap(1, zoneCenter)).toBe(true)
+    at(30.05)
+
+    expect(round.state).toMatchObject({ phase: 'finished', slots: [0, 1], seekers: [0, 1] })
+    expect(round.points).toBe(15)
+    expect(session.snapshot().result?.outcome).toBe('finished')
+    expect(player().finishedAt).toBeDefined()
+    assertTransientFinish()
+    session.destroy()
+  })
+
   it('waits for the host to confirm a guest seeker tap before recruiting the painted driver', () => {
     const setup = { ...hide, hideSeconds: 90, seed: 1 } as const
     const host = sessionFixture(setup)

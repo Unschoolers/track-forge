@@ -20,7 +20,8 @@ export const MAX_PLAYERS = NEARBY_START_GRID_SIZE
 export const NEARBY_WIRE_PROTOCOL_VERSION = 11
 export const NEARBY_DRIFT_PROTOCOL_VERSION = 12
 
-export const NEARBY_PARTY_PROTOCOL_VERSION = 14
+/** Seed-only arenas require peers to agree on scenery placement and traversable space. */
+export const NEARBY_PARTY_PROTOCOL_VERSION = 15
 const PARTY_FIELDS = { potatoSetup: 3, hideSetup: 4, horn: 4, payload: 5, tap: 7 }
 const MAX_SEED = 0xffffffff
 export const MAX_CONTROL_SEQUENCE = 65_535

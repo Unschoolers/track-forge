@@ -50,7 +50,7 @@ export class PartyRenderer {
     private readonly scene: Phaser.Scene, private readonly round: PartyRound, environment: TrackEnvironmentId,
     night: boolean, private readonly reducedMotion: boolean,
   ) {
-    this.releaseBoundaries = partyBoundaries(scene, round.layout, environment, night)
+    this.releaseBoundaries = partyBoundaries(scene, round.layout.bounds, environment, night)
     this.cues = scene.add.graphics().setDepth(CUE_DEPTH)
     if (round.state.mode === 'hide') {
       round.sample = (x, y, picked) => sample(scene, { x, y }, picked)

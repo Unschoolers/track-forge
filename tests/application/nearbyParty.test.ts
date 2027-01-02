@@ -95,8 +95,8 @@ describe('Nearby Party', () => {
     }
   })
 
-  it('requires a supported hiding time on v14 Hide preparations and omits it from Potato', () => {
-    expect(NEARBY_PARTY_PROTOCOL_VERSION).toBe(14)
+  it('requires a supported hiding time on Hide preparations and omits it from Potato', () => {
+    expect(NEARBY_PARTY_PROTOCOL_VERSION).toBe(15)
     for (const hideSeconds of [30, 60, 90, 120]) {
       const message = { ...prepare, party: { ...setup, hideSeconds } }
       expect(decodeControl(packet(message))).toEqual(message)
@@ -107,7 +107,10 @@ describe('Nearby Party', () => {
     const potato = { mode: 'potato', seed: setup.seed, players: setup.players }
     expect(decodeControl(packet({ ...prepare, party: potato }))).toEqual({ ...prepare, party: potato })
     expect(decodeControl(packet({ ...prepare, party: { ...potato, hideSeconds: 90 } }))).toBeNull()
-    expect(decodeControl(packet({ ...prepare, party: potato, protocolVersion: 13 }))).toBeNull()
+    for (const protocolVersion of [13, 14]) {
+      expect(decodeControl(packet({ ...prepare, protocolVersion }))).toBeNull()
+      expect(decodeControl(packet({ ...prepare, party: potato, protocolVersion }))).toBeNull()
+    }
     for (const protocolVersion of [11, 12]) {
       expect(decodeControl(packet({ ...prepare, party: undefined, protocolVersion }))).toMatchObject({ protocolVersion })
     }

@@ -16,24 +16,25 @@ export interface PartyLayout {
   readonly spawns: readonly (Vector2 & { readonly angle: number })[]
   /** All edges describe permitted car-center positions in world units. */
   readonly bounds: ArenaBounds
+  /** Scenery footprints for ground paint and the reveal map. Cars can cross them. */
   readonly islands: readonly ArenaBounds[]
 }
 
-// Half extents in zone cells. Every site keeps an open apron around a small
-// solid core. Extra guests grow the arena only when a new round is prepared.
+// Half extents in zone cells. Two rows keep a hiding area in each quadrant even in a duel.
 const MIN_PLAYERS = 2
 const LAYOUTS = [
-  { wide: 21, tall: 16, sites: 2, columns: 2, rows: 1 },
-  { wide: 22, tall: 19, sites: 2, columns: 2, rows: 1 },
-  { wide: 23, tall: 20, sites: 3, columns: 2, rows: 2 },
-  { wide: 24, tall: 22, sites: 4, columns: 2, rows: 2 },
-  { wide: 26, tall: 23, sites: 4, columns: 2, rows: 2 },
-  { wide: 29, tall: 24, sites: 5, columns: 3, rows: 2 },
-  { wide: 33, tall: 27, sites: 6, columns: 3, rows: 2 },
+  { wide: 21, tall: 18, sites: 4, columns: 2 },
+  { wide: 22, tall: 19, sites: 4, columns: 2 },
+  { wide: 23, tall: 20, sites: 4, columns: 2 },
+  { wide: 24, tall: 22, sites: 4, columns: 2 },
+  { wide: 26, tall: 23, sites: 4, columns: 2 },
+  { wide: 29, tall: 24, sites: 5, columns: 3 },
+  { wide: 33, tall: 27, sites: 6, columns: 3 },
 ] as const
 type Layout = typeof LAYOUTS[number]
 const HALF = .5
-const CORE = { minimum: 2, variation: 2, offset: 2 }
+const ROWS = 2
+const SITE = { minimum: 2, variation: 2, offset: 2 }
 const PERIMETER_CELLS = 3
 const LANE_INSET = PERIMETER_CELLS * ZONE_CELL_SIZE
 const CORNER_CUT = LANE_INSET
@@ -43,16 +44,16 @@ function rectangle(x: number, y: number, w: number, h: number): ArenaBounds {
 }
 
 function placeIslands(layout: Layout, swap: boolean, random: () => number): ArenaBounds[] {
-  const { columns, rows, wide, tall, sites } = layout
-  const span = () => (CORE.minimum + Math.floor(random() * CORE.variation)) * ZONE_CELL_SIZE
+  const { columns, wide, tall, sites } = layout
+  const span = () => (SITE.minimum + Math.floor(random() * SITE.variation)) * ZONE_CELL_SIZE
   const axis = (index: number, count: number, extent: number) => {
     const center = ((index + HALF) / count / HALF - 1) * extent
-    const offset = Math.round((random() - HALF) * CORE.offset / HALF)
+    const offset = Math.round((random() - HALF) * SITE.offset / HALF)
     return (Math.round(center) + offset) * ZONE_CELL_SIZE
   }
-  return randomGridPositions(columns * rows, random).slice(0, sites).map(index => {
+  return randomGridPositions(columns * ROWS, random).slice(0, sites).map(index => {
     const x = axis(index % columns, columns, wide)
-    const y = axis(Math.floor(index / columns), rows, tall)
+    const y = axis(Math.floor(index / columns), ROWS, tall)
     return swap ? rectangle(y, x, span(), span()) : rectangle(x, y, span(), span())
   })
 }
@@ -118,31 +119,12 @@ export function createPartyArena(seed: number, players: number): PartyArena {
   return { track, ...layout }
 }
 
-function inside(value: number, low: number, high: number): boolean {
-  return value > low && value < high
+export function isArenaPosition({ bounds }: PartyLayout, { x, y }: Vector2): boolean {
+  return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom
 }
 
-export function isArenaPosition({ bounds, islands }: PartyLayout, { x, y }: Vector2): boolean {
-  if (!(x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom)) return false
-  return !islands.some(lot => inside(x, lot.left, lot.right) && inside(y, lot.top, lot.bottom))
-}
-
-// Sweep each axis separately, retaining tangential motion along a wall.
-// Walls are inclusive so a stopped car can immediately turn or reverse away.
-function slide(previous: number, target: number, low: number, high: number): number {
-  if (previous <= low && target > low) return low
-  if (previous >= high && target < high) return high
-  return target
-}
-
-export function constrainArenaPosition({ bounds, islands }: PartyLayout, previous: Vector2, next: Vector2): Vector2 {
-  let x = clamp(next.x, bounds.left, bounds.right)
-  let y = clamp(next.y, bounds.top, bounds.bottom)
-  for (const lot of islands) {
-    if (inside(previous.y, lot.top, lot.bottom)) x = slide(previous.x, x, lot.left, lot.right)
-  }
-  for (const lot of islands) {
-    if (inside(x, lot.left, lot.right)) y = slide(previous.y, y, lot.top, lot.bottom)
-  }
+export function constrainArenaPosition({ bounds }: PartyLayout, next: Vector2): Vector2 {
+  const x = clamp(next.x, bounds.left, bounds.right)
+  const y = clamp(next.y, bounds.top, bounds.bottom)
   return x === next.x && y === next.y ? next : { x, y }
 }
